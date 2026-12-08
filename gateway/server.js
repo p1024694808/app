@@ -1,10 +1,25 @@
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
 const demoDriver = require('./drivers/demoDriver');
 const onstarjsDriver = require('./drivers/onstarjsDriver');
 const onstarChinaDriver = require('./drivers/onstarChinaDriver');
 
 const PORT = Number(process.env.PORT || 19000);
+const WWW_ROOT = path.resolve(__dirname, '..', 'www');
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.obj': 'text/plain; charset=utf-8',
+  '.mtl': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+};
 const drivers = {
   demo: demoDriver,
   onstarjs: onstarjsDriver,
@@ -113,7 +128,30 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, result);
     }
 
-    return sendJson(res, 404, { ok: false, message: 'Not Found' });
+    if (pathname.startsWith('/api/')) {
+      return sendJson(res, 404, { ok: false, message: 'Not Found' });
+    }
+
+    // Serve static 3D car control frontend from ../www
+    const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+    const filePath = path.resolve(WWW_ROOT, rel);
+    if (!filePath.startsWith(WWW_ROOT)) {
+      res.writeHead(403);
+      return res.end('Forbidden');
+    }
+    fs.readFile(filePath, (err, content) => {
+      if (err) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Not Found');
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, {
+        'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+        'Cache-Control': ext === '.obj' || ext === '.png' ? 'public, max-age=86400' : 'no-cache',
+      });
+      res.end(content);
+    });
+    return;
   } catch (err) {
     return sendJson(res, 400, { ok: false, message: err.message || 'Gateway error' });
   }

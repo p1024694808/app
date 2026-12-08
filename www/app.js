@@ -1100,7 +1100,7 @@ const gwPin = document.querySelector('#gwPin');
 const pasteCredBtn = document.querySelector('#pasteCredBtn');
 const saveGatewayBtn = document.querySelector('#saveGatewayBtn');
 
-const DEFAULT_CLOUD_GATEWAY = 'https://app-ptl0.onrender.com';
+const DEFAULT_CLOUD_GATEWAY = 'https://appnew-mv52.onrender.com';
 function getEffectiveGatewayUrl() {
   if (gatewayConfig.url && gatewayConfig.url.trim()) {
     return gatewayConfig.url.trim().replace(/\/+$/, '');
@@ -1113,6 +1113,10 @@ function getEffectiveGatewayUrl() {
   }
   if (host === '127.0.0.1' || host === 'localhost' || /^172\.|^192\.168\.|^10\./.test(host)) {
     return `http://${host}:19000`;
+  }
+  // When opened directly on Render web host, use same origin!
+  if (window.location && window.location.origin && /^https?:\/\//.test(window.location.origin)) {
+    return window.location.origin;
   }
   return DEFAULT_CLOUD_GATEWAY;
 }
