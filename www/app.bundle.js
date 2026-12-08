@@ -18340,6 +18340,412 @@ void main() {
       return data;
     }
   };
+  var InterleavedBuffer = class {
+    constructor(array, stride) {
+      this.isInterleavedBuffer = true;
+      this.array = array;
+      this.stride = stride;
+      this.count = array !== void 0 ? array.length / stride : 0;
+      this.usage = StaticDrawUsage;
+      this.updateRanges = [];
+      this.version = 0;
+      this.uuid = generateUUID();
+    }
+    onUploadCallback() {
+    }
+    set needsUpdate(value) {
+      if (value === true) this.version++;
+    }
+    setUsage(value) {
+      this.usage = value;
+      return this;
+    }
+    addUpdateRange(start, count) {
+      this.updateRanges.push({ start, count });
+    }
+    clearUpdateRanges() {
+      this.updateRanges.length = 0;
+    }
+    copy(source) {
+      this.array = new source.array.constructor(source.array);
+      this.count = source.count;
+      this.stride = source.stride;
+      this.usage = source.usage;
+      return this;
+    }
+    copyAt(index1, attribute, index2) {
+      index1 *= this.stride;
+      index2 *= attribute.stride;
+      for (let i = 0, l = this.stride; i < l; i++) {
+        this.array[index1 + i] = attribute.array[index2 + i];
+      }
+      return this;
+    }
+    set(value, offset = 0) {
+      this.array.set(value, offset);
+      return this;
+    }
+    clone(data) {
+      if (data.arrayBuffers === void 0) {
+        data.arrayBuffers = {};
+      }
+      if (this.array.buffer._uuid === void 0) {
+        this.array.buffer._uuid = generateUUID();
+      }
+      if (data.arrayBuffers[this.array.buffer._uuid] === void 0) {
+        data.arrayBuffers[this.array.buffer._uuid] = this.array.slice(0).buffer;
+      }
+      const array = new this.array.constructor(data.arrayBuffers[this.array.buffer._uuid]);
+      const ib = new this.constructor(array, this.stride);
+      ib.setUsage(this.usage);
+      return ib;
+    }
+    onUpload(callback) {
+      this.onUploadCallback = callback;
+      return this;
+    }
+    toJSON(data) {
+      if (data.arrayBuffers === void 0) {
+        data.arrayBuffers = {};
+      }
+      if (this.array.buffer._uuid === void 0) {
+        this.array.buffer._uuid = generateUUID();
+      }
+      if (data.arrayBuffers[this.array.buffer._uuid] === void 0) {
+        data.arrayBuffers[this.array.buffer._uuid] = Array.from(new Uint32Array(this.array.buffer));
+      }
+      return {
+        uuid: this.uuid,
+        buffer: this.array.buffer._uuid,
+        type: this.array.constructor.name,
+        stride: this.stride
+      };
+    }
+  };
+  var _vector$6 = /* @__PURE__ */ new Vector3();
+  var InterleavedBufferAttribute = class _InterleavedBufferAttribute {
+    constructor(interleavedBuffer, itemSize, offset, normalized = false) {
+      this.isInterleavedBufferAttribute = true;
+      this.name = "";
+      this.data = interleavedBuffer;
+      this.itemSize = itemSize;
+      this.offset = offset;
+      this.normalized = normalized;
+    }
+    get count() {
+      return this.data.count;
+    }
+    get array() {
+      return this.data.array;
+    }
+    set needsUpdate(value) {
+      this.data.needsUpdate = value;
+    }
+    applyMatrix4(m) {
+      for (let i = 0, l = this.data.count; i < l; i++) {
+        _vector$6.fromBufferAttribute(this, i);
+        _vector$6.applyMatrix4(m);
+        this.setXYZ(i, _vector$6.x, _vector$6.y, _vector$6.z);
+      }
+      return this;
+    }
+    applyNormalMatrix(m) {
+      for (let i = 0, l = this.count; i < l; i++) {
+        _vector$6.fromBufferAttribute(this, i);
+        _vector$6.applyNormalMatrix(m);
+        this.setXYZ(i, _vector$6.x, _vector$6.y, _vector$6.z);
+      }
+      return this;
+    }
+    transformDirection(m) {
+      for (let i = 0, l = this.count; i < l; i++) {
+        _vector$6.fromBufferAttribute(this, i);
+        _vector$6.transformDirection(m);
+        this.setXYZ(i, _vector$6.x, _vector$6.y, _vector$6.z);
+      }
+      return this;
+    }
+    getComponent(index, component) {
+      let value = this.array[index * this.data.stride + this.offset + component];
+      if (this.normalized) value = denormalize(value, this.array);
+      return value;
+    }
+    setComponent(index, component, value) {
+      if (this.normalized) value = normalize(value, this.array);
+      this.data.array[index * this.data.stride + this.offset + component] = value;
+      return this;
+    }
+    setX(index, x) {
+      if (this.normalized) x = normalize(x, this.array);
+      this.data.array[index * this.data.stride + this.offset] = x;
+      return this;
+    }
+    setY(index, y) {
+      if (this.normalized) y = normalize(y, this.array);
+      this.data.array[index * this.data.stride + this.offset + 1] = y;
+      return this;
+    }
+    setZ(index, z) {
+      if (this.normalized) z = normalize(z, this.array);
+      this.data.array[index * this.data.stride + this.offset + 2] = z;
+      return this;
+    }
+    setW(index, w) {
+      if (this.normalized) w = normalize(w, this.array);
+      this.data.array[index * this.data.stride + this.offset + 3] = w;
+      return this;
+    }
+    getX(index) {
+      let x = this.data.array[index * this.data.stride + this.offset];
+      if (this.normalized) x = denormalize(x, this.array);
+      return x;
+    }
+    getY(index) {
+      let y = this.data.array[index * this.data.stride + this.offset + 1];
+      if (this.normalized) y = denormalize(y, this.array);
+      return y;
+    }
+    getZ(index) {
+      let z = this.data.array[index * this.data.stride + this.offset + 2];
+      if (this.normalized) z = denormalize(z, this.array);
+      return z;
+    }
+    getW(index) {
+      let w = this.data.array[index * this.data.stride + this.offset + 3];
+      if (this.normalized) w = denormalize(w, this.array);
+      return w;
+    }
+    setXY(index, x, y) {
+      index = index * this.data.stride + this.offset;
+      if (this.normalized) {
+        x = normalize(x, this.array);
+        y = normalize(y, this.array);
+      }
+      this.data.array[index + 0] = x;
+      this.data.array[index + 1] = y;
+      return this;
+    }
+    setXYZ(index, x, y, z) {
+      index = index * this.data.stride + this.offset;
+      if (this.normalized) {
+        x = normalize(x, this.array);
+        y = normalize(y, this.array);
+        z = normalize(z, this.array);
+      }
+      this.data.array[index + 0] = x;
+      this.data.array[index + 1] = y;
+      this.data.array[index + 2] = z;
+      return this;
+    }
+    setXYZW(index, x, y, z, w) {
+      index = index * this.data.stride + this.offset;
+      if (this.normalized) {
+        x = normalize(x, this.array);
+        y = normalize(y, this.array);
+        z = normalize(z, this.array);
+        w = normalize(w, this.array);
+      }
+      this.data.array[index + 0] = x;
+      this.data.array[index + 1] = y;
+      this.data.array[index + 2] = z;
+      this.data.array[index + 3] = w;
+      return this;
+    }
+    clone(data) {
+      if (data === void 0) {
+        console.log("THREE.InterleavedBufferAttribute.clone(): Cloning an interleaved buffer attribute will de-interleave buffer data.");
+        const array = [];
+        for (let i = 0; i < this.count; i++) {
+          const index = i * this.data.stride + this.offset;
+          for (let j = 0; j < this.itemSize; j++) {
+            array.push(this.data.array[index + j]);
+          }
+        }
+        return new BufferAttribute(new this.array.constructor(array), this.itemSize, this.normalized);
+      } else {
+        if (data.interleavedBuffers === void 0) {
+          data.interleavedBuffers = {};
+        }
+        if (data.interleavedBuffers[this.data.uuid] === void 0) {
+          data.interleavedBuffers[this.data.uuid] = this.data.clone(data);
+        }
+        return new _InterleavedBufferAttribute(data.interleavedBuffers[this.data.uuid], this.itemSize, this.offset, this.normalized);
+      }
+    }
+    toJSON(data) {
+      if (data === void 0) {
+        console.log("THREE.InterleavedBufferAttribute.toJSON(): Serializing an interleaved buffer attribute will de-interleave buffer data.");
+        const array = [];
+        for (let i = 0; i < this.count; i++) {
+          const index = i * this.data.stride + this.offset;
+          for (let j = 0; j < this.itemSize; j++) {
+            array.push(this.data.array[index + j]);
+          }
+        }
+        return {
+          itemSize: this.itemSize,
+          type: this.array.constructor.name,
+          array,
+          normalized: this.normalized
+        };
+      } else {
+        if (data.interleavedBuffers === void 0) {
+          data.interleavedBuffers = {};
+        }
+        if (data.interleavedBuffers[this.data.uuid] === void 0) {
+          data.interleavedBuffers[this.data.uuid] = this.data.toJSON(data);
+        }
+        return {
+          isInterleavedBufferAttribute: true,
+          itemSize: this.itemSize,
+          data: this.data.uuid,
+          offset: this.offset,
+          normalized: this.normalized
+        };
+      }
+    }
+  };
+  var SpriteMaterial = class extends Material {
+    static get type() {
+      return "SpriteMaterial";
+    }
+    constructor(parameters) {
+      super();
+      this.isSpriteMaterial = true;
+      this.color = new Color(16777215);
+      this.map = null;
+      this.alphaMap = null;
+      this.rotation = 0;
+      this.sizeAttenuation = true;
+      this.transparent = true;
+      this.fog = true;
+      this.setValues(parameters);
+    }
+    copy(source) {
+      super.copy(source);
+      this.color.copy(source.color);
+      this.map = source.map;
+      this.alphaMap = source.alphaMap;
+      this.rotation = source.rotation;
+      this.sizeAttenuation = source.sizeAttenuation;
+      this.fog = source.fog;
+      return this;
+    }
+  };
+  var _geometry;
+  var _intersectPoint = /* @__PURE__ */ new Vector3();
+  var _worldScale = /* @__PURE__ */ new Vector3();
+  var _mvPosition = /* @__PURE__ */ new Vector3();
+  var _alignedPosition = /* @__PURE__ */ new Vector2();
+  var _rotatedPosition = /* @__PURE__ */ new Vector2();
+  var _viewWorldMatrix = /* @__PURE__ */ new Matrix4();
+  var _vA = /* @__PURE__ */ new Vector3();
+  var _vB = /* @__PURE__ */ new Vector3();
+  var _vC = /* @__PURE__ */ new Vector3();
+  var _uvA = /* @__PURE__ */ new Vector2();
+  var _uvB = /* @__PURE__ */ new Vector2();
+  var _uvC = /* @__PURE__ */ new Vector2();
+  var Sprite = class extends Object3D {
+    constructor(material = new SpriteMaterial()) {
+      super();
+      this.isSprite = true;
+      this.type = "Sprite";
+      if (_geometry === void 0) {
+        _geometry = new BufferGeometry();
+        const float32Array = new Float32Array([
+          -0.5,
+          -0.5,
+          0,
+          0,
+          0,
+          0.5,
+          -0.5,
+          0,
+          1,
+          0,
+          0.5,
+          0.5,
+          0,
+          1,
+          1,
+          -0.5,
+          0.5,
+          0,
+          0,
+          1
+        ]);
+        const interleavedBuffer = new InterleavedBuffer(float32Array, 5);
+        _geometry.setIndex([0, 1, 2, 0, 2, 3]);
+        _geometry.setAttribute("position", new InterleavedBufferAttribute(interleavedBuffer, 3, 0, false));
+        _geometry.setAttribute("uv", new InterleavedBufferAttribute(interleavedBuffer, 2, 3, false));
+      }
+      this.geometry = _geometry;
+      this.material = material;
+      this.center = new Vector2(0.5, 0.5);
+    }
+    raycast(raycaster, intersects) {
+      if (raycaster.camera === null) {
+        console.error('THREE.Sprite: "Raycaster.camera" needs to be set in order to raycast against sprites.');
+      }
+      _worldScale.setFromMatrixScale(this.matrixWorld);
+      _viewWorldMatrix.copy(raycaster.camera.matrixWorld);
+      this.modelViewMatrix.multiplyMatrices(raycaster.camera.matrixWorldInverse, this.matrixWorld);
+      _mvPosition.setFromMatrixPosition(this.modelViewMatrix);
+      if (raycaster.camera.isPerspectiveCamera && this.material.sizeAttenuation === false) {
+        _worldScale.multiplyScalar(-_mvPosition.z);
+      }
+      const rotation = this.material.rotation;
+      let sin, cos;
+      if (rotation !== 0) {
+        cos = Math.cos(rotation);
+        sin = Math.sin(rotation);
+      }
+      const center = this.center;
+      transformVertex(_vA.set(-0.5, -0.5, 0), _mvPosition, center, _worldScale, sin, cos);
+      transformVertex(_vB.set(0.5, -0.5, 0), _mvPosition, center, _worldScale, sin, cos);
+      transformVertex(_vC.set(0.5, 0.5, 0), _mvPosition, center, _worldScale, sin, cos);
+      _uvA.set(0, 0);
+      _uvB.set(1, 0);
+      _uvC.set(1, 1);
+      let intersect = raycaster.ray.intersectTriangle(_vA, _vB, _vC, false, _intersectPoint);
+      if (intersect === null) {
+        transformVertex(_vB.set(-0.5, 0.5, 0), _mvPosition, center, _worldScale, sin, cos);
+        _uvB.set(0, 1);
+        intersect = raycaster.ray.intersectTriangle(_vA, _vC, _vB, false, _intersectPoint);
+        if (intersect === null) {
+          return;
+        }
+      }
+      const distance = raycaster.ray.origin.distanceTo(_intersectPoint);
+      if (distance < raycaster.near || distance > raycaster.far) return;
+      intersects.push({
+        distance,
+        point: _intersectPoint.clone(),
+        uv: Triangle.getInterpolation(_intersectPoint, _vA, _vB, _vC, _uvA, _uvB, _uvC, new Vector2()),
+        face: null,
+        object: this
+      });
+    }
+    copy(source, recursive) {
+      super.copy(source, recursive);
+      if (source.center !== void 0) this.center.copy(source.center);
+      this.material = source.material;
+      return this;
+    }
+  };
+  function transformVertex(vertexPosition, mvPosition, center, scale, sin, cos) {
+    _alignedPosition.subVectors(vertexPosition, center).addScalar(0.5).multiply(scale);
+    if (sin !== void 0) {
+      _rotatedPosition.x = cos * _alignedPosition.x - sin * _alignedPosition.y;
+      _rotatedPosition.y = sin * _alignedPosition.x + cos * _alignedPosition.y;
+    } else {
+      _rotatedPosition.copy(_alignedPosition);
+    }
+    vertexPosition.copy(mvPosition);
+    vertexPosition.x += _rotatedPosition.x;
+    vertexPosition.y += _rotatedPosition.y;
+    vertexPosition.applyMatrix4(_viewWorldMatrix);
+  }
   var LineBasicMaterial = class extends Material {
     static get type() {
       return "LineBasicMaterial";
@@ -19479,6 +19885,154 @@ void main() {
       return new _CircleGeometry(data.radius, data.segments, data.thetaStart, data.thetaLength);
     }
   };
+  var CylinderGeometry = class _CylinderGeometry extends BufferGeometry {
+    constructor(radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = Math.PI * 2) {
+      super();
+      this.type = "CylinderGeometry";
+      this.parameters = {
+        radiusTop,
+        radiusBottom,
+        height,
+        radialSegments,
+        heightSegments,
+        openEnded,
+        thetaStart,
+        thetaLength
+      };
+      const scope = this;
+      radialSegments = Math.floor(radialSegments);
+      heightSegments = Math.floor(heightSegments);
+      const indices = [];
+      const vertices = [];
+      const normals = [];
+      const uvs = [];
+      let index = 0;
+      const indexArray = [];
+      const halfHeight = height / 2;
+      let groupStart = 0;
+      generateTorso();
+      if (openEnded === false) {
+        if (radiusTop > 0) generateCap(true);
+        if (radiusBottom > 0) generateCap(false);
+      }
+      this.setIndex(indices);
+      this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+      this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+      this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+      function generateTorso() {
+        const normal = new Vector3();
+        const vertex2 = new Vector3();
+        let groupCount = 0;
+        const slope = (radiusBottom - radiusTop) / height;
+        for (let y = 0; y <= heightSegments; y++) {
+          const indexRow = [];
+          const v = y / heightSegments;
+          const radius = v * (radiusBottom - radiusTop) + radiusTop;
+          for (let x = 0; x <= radialSegments; x++) {
+            const u = x / radialSegments;
+            const theta = u * thetaLength + thetaStart;
+            const sinTheta = Math.sin(theta);
+            const cosTheta = Math.cos(theta);
+            vertex2.x = radius * sinTheta;
+            vertex2.y = -v * height + halfHeight;
+            vertex2.z = radius * cosTheta;
+            vertices.push(vertex2.x, vertex2.y, vertex2.z);
+            normal.set(sinTheta, slope, cosTheta).normalize();
+            normals.push(normal.x, normal.y, normal.z);
+            uvs.push(u, 1 - v);
+            indexRow.push(index++);
+          }
+          indexArray.push(indexRow);
+        }
+        for (let x = 0; x < radialSegments; x++) {
+          for (let y = 0; y < heightSegments; y++) {
+            const a = indexArray[y][x];
+            const b = indexArray[y + 1][x];
+            const c = indexArray[y + 1][x + 1];
+            const d = indexArray[y][x + 1];
+            if (radiusTop > 0 || y !== 0) {
+              indices.push(a, b, d);
+              groupCount += 3;
+            }
+            if (radiusBottom > 0 || y !== heightSegments - 1) {
+              indices.push(b, c, d);
+              groupCount += 3;
+            }
+          }
+        }
+        scope.addGroup(groupStart, groupCount, 0);
+        groupStart += groupCount;
+      }
+      function generateCap(top) {
+        const centerIndexStart = index;
+        const uv = new Vector2();
+        const vertex2 = new Vector3();
+        let groupCount = 0;
+        const radius = top === true ? radiusTop : radiusBottom;
+        const sign = top === true ? 1 : -1;
+        for (let x = 1; x <= radialSegments; x++) {
+          vertices.push(0, halfHeight * sign, 0);
+          normals.push(0, sign, 0);
+          uvs.push(0.5, 0.5);
+          index++;
+        }
+        const centerIndexEnd = index;
+        for (let x = 0; x <= radialSegments; x++) {
+          const u = x / radialSegments;
+          const theta = u * thetaLength + thetaStart;
+          const cosTheta = Math.cos(theta);
+          const sinTheta = Math.sin(theta);
+          vertex2.x = radius * sinTheta;
+          vertex2.y = halfHeight * sign;
+          vertex2.z = radius * cosTheta;
+          vertices.push(vertex2.x, vertex2.y, vertex2.z);
+          normals.push(0, sign, 0);
+          uv.x = cosTheta * 0.5 + 0.5;
+          uv.y = sinTheta * 0.5 * sign + 0.5;
+          uvs.push(uv.x, uv.y);
+          index++;
+        }
+        for (let x = 0; x < radialSegments; x++) {
+          const c = centerIndexStart + x;
+          const i = centerIndexEnd + x;
+          if (top === true) {
+            indices.push(i, i + 1, c);
+          } else {
+            indices.push(i + 1, i, c);
+          }
+          groupCount += 3;
+        }
+        scope.addGroup(groupStart, groupCount, top === true ? 1 : 2);
+        groupStart += groupCount;
+      }
+    }
+    copy(source) {
+      super.copy(source);
+      this.parameters = Object.assign({}, source.parameters);
+      return this;
+    }
+    static fromJSON(data) {
+      return new _CylinderGeometry(data.radiusTop, data.radiusBottom, data.height, data.radialSegments, data.heightSegments, data.openEnded, data.thetaStart, data.thetaLength);
+    }
+  };
+  var ConeGeometry = class _ConeGeometry extends CylinderGeometry {
+    constructor(radius = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = Math.PI * 2) {
+      super(0, radius, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength);
+      this.type = "ConeGeometry";
+      this.parameters = {
+        radius,
+        height,
+        radialSegments,
+        heightSegments,
+        openEnded,
+        thetaStart,
+        thetaLength
+      };
+    }
+    static fromJSON(data) {
+      return new _ConeGeometry(data.radius, data.height, data.radialSegments, data.heightSegments, data.openEnded, data.thetaStart, data.thetaLength);
+    }
+  };
   var RingGeometry = class _RingGeometry extends BufferGeometry {
     constructor(innerRadius = 0.5, outerRadius = 1, thetaSegments = 32, phiSegments = 1, thetaStart = 0, thetaLength = Math.PI * 2) {
       super();
@@ -19977,6 +20531,80 @@ void main() {
       this.color.copy(source.color);
       this.specular.copy(source.specular);
       this.shininess = source.shininess;
+      this.map = source.map;
+      this.lightMap = source.lightMap;
+      this.lightMapIntensity = source.lightMapIntensity;
+      this.aoMap = source.aoMap;
+      this.aoMapIntensity = source.aoMapIntensity;
+      this.emissive.copy(source.emissive);
+      this.emissiveMap = source.emissiveMap;
+      this.emissiveIntensity = source.emissiveIntensity;
+      this.bumpMap = source.bumpMap;
+      this.bumpScale = source.bumpScale;
+      this.normalMap = source.normalMap;
+      this.normalMapType = source.normalMapType;
+      this.normalScale.copy(source.normalScale);
+      this.displacementMap = source.displacementMap;
+      this.displacementScale = source.displacementScale;
+      this.displacementBias = source.displacementBias;
+      this.specularMap = source.specularMap;
+      this.alphaMap = source.alphaMap;
+      this.envMap = source.envMap;
+      this.envMapRotation.copy(source.envMapRotation);
+      this.combine = source.combine;
+      this.reflectivity = source.reflectivity;
+      this.refractionRatio = source.refractionRatio;
+      this.wireframe = source.wireframe;
+      this.wireframeLinewidth = source.wireframeLinewidth;
+      this.wireframeLinecap = source.wireframeLinecap;
+      this.wireframeLinejoin = source.wireframeLinejoin;
+      this.flatShading = source.flatShading;
+      this.fog = source.fog;
+      return this;
+    }
+  };
+  var MeshLambertMaterial = class extends Material {
+    static get type() {
+      return "MeshLambertMaterial";
+    }
+    constructor(parameters) {
+      super();
+      this.isMeshLambertMaterial = true;
+      this.color = new Color(16777215);
+      this.map = null;
+      this.lightMap = null;
+      this.lightMapIntensity = 1;
+      this.aoMap = null;
+      this.aoMapIntensity = 1;
+      this.emissive = new Color(0);
+      this.emissiveIntensity = 1;
+      this.emissiveMap = null;
+      this.bumpMap = null;
+      this.bumpScale = 1;
+      this.normalMap = null;
+      this.normalMapType = TangentSpaceNormalMap;
+      this.normalScale = new Vector2(1, 1);
+      this.displacementMap = null;
+      this.displacementScale = 1;
+      this.displacementBias = 0;
+      this.specularMap = null;
+      this.alphaMap = null;
+      this.envMap = null;
+      this.envMapRotation = new Euler();
+      this.combine = MultiplyOperation;
+      this.reflectivity = 1;
+      this.refractionRatio = 0.98;
+      this.wireframe = false;
+      this.wireframeLinewidth = 1;
+      this.wireframeLinecap = "round";
+      this.wireframeLinejoin = "round";
+      this.flatShading = false;
+      this.fog = true;
+      this.setValues(parameters);
+    }
+    copy(source) {
+      super.copy(source);
+      this.color.copy(source.color);
       this.map = source.map;
       this.lightMap = source.lightMap;
       this.lightMapIntensity = source.lightMapIntensity;
@@ -22365,9 +22993,9 @@ void main() {
   var _material_use_pattern = /^usemtl /;
   var _map_use_pattern = /^usemap /;
   var _face_vertex_data_separator_pattern = /\s+/;
-  var _vA = new Vector3();
-  var _vB = new Vector3();
-  var _vC = new Vector3();
+  var _vA2 = new Vector3();
+  var _vB2 = new Vector3();
+  var _vC2 = new Vector3();
   var _ab = new Vector3();
   var _cb = new Vector3();
   var _color2 = new Color();
@@ -22515,11 +23143,11 @@ void main() {
       addFaceNormal: function(a, b, c) {
         const src = this.vertices;
         const dst = this.object.geometry.normals;
-        _vA.fromArray(src, a);
-        _vB.fromArray(src, b);
-        _vC.fromArray(src, c);
-        _cb.subVectors(_vC, _vB);
-        _ab.subVectors(_vA, _vB);
+        _vA2.fromArray(src, a);
+        _vB2.fromArray(src, b);
+        _vC2.fromArray(src, c);
+        _cb.subVectors(_vC2, _vB2);
+        _ab.subVectors(_vA2, _vB2);
         _cb.cross(_ab);
         _cb.normalize();
         dst.push(_cb.x, _cb.y, _cb.z);
@@ -23972,7 +24600,12 @@ void main() {
   var syncTime = document.querySelector("#syncTime");
   var toastEl = document.querySelector("#toast");
   var spinBtn = document.querySelector("#spinBtn");
-  var windBtn = document.querySelector("#windBtn");
+  var sceneBtn = document.querySelector("#sceneBtn");
+  var sceneDescSub = document.querySelector("#sceneDescSub");
+  var diyBgLayer = document.querySelector("#diyBgLayer");
+  var uploadDiyBgBtn = document.querySelector("#uploadDiyBgBtn");
+  var resetDiyBgBtn = document.querySelector("#resetDiyBgBtn");
+  var diyBgInput = document.querySelector("#diyBgInput");
   var gpsSpeedBtn = document.querySelector("#gpsSpeedBtn");
   var gpsDemoToggleBtn = document.querySelector("#gpsDemoToggleBtn");
   var gpsDemoPanel = document.querySelector("#gpsDemoPanel");
@@ -23982,8 +24615,6 @@ void main() {
   var speedHud = document.querySelector("#speedHud");
   var speedHudVal = document.querySelector("#speedHudVal");
   var speedHudMeta = document.querySelector("#speedHudMeta");
-  var badgeDriving = document.querySelector("#badgeDriving");
-  var badgeDrivingText = document.querySelector("#badgeDrivingText");
   var paintInput = document.querySelector("#paint");
   var actionLogEl = document.querySelector("#actionLog");
   var actionLogCount = document.querySelector("#actionLogCount");
@@ -24006,31 +24637,43 @@ void main() {
   function startIntroReveal() {
     if (introAnim.started) return;
     introAnim.started = true;
-    if (introSub) introSub.textContent = "3D \u8F66\u6A21\u5DF2\u5C31\u7EEA \xB7 \u6B63\u5728\u9A76\u5165\u5C55\u5385";
+    if (introSub) introSub.textContent = "\u5C55\u7FFC\u77E9\u9635\u5927\u706F\u6B63\u5728\u6697\u591C\u4E2D\u70B9\u4EAE\u2026";
     if (introOverlay) {
-      introOverlay.classList.add("reveal");
-      setTimeout(() => {
-        if (introOverlay) introOverlay.hidden = true;
-      }, 950);
+      introOverlay.classList.add("morph-lights");
     }
-    introAnim.active = true;
-    introAnim.startedAt = performance.now();
-    introAnim.prevZ = introAnim.startZ;
-    root.position.z = introAnim.startZ;
-    controls.autoRotate = false;
-    triggerSignalFlash(2);
+    setTimeout(() => {
+      if (introSub) introSub.textContent = "\u5168\u65B0\u4E00\u4EE3\u541B\u8D8A \xB7 \u9A76\u5165\u5C55\u5385";
+      if (introOverlay) {
+        introOverlay.classList.add("reveal");
+        setTimeout(() => {
+          if (introOverlay) introOverlay.hidden = true;
+        }, 920);
+      }
+      introAnim.active = true;
+      introAnim.startedAt = performance.now();
+      introAnim.prevZ = introAnim.startZ;
+      root.position.z = introAnim.startZ;
+      controls.autoRotate = false;
+      renderer.shadowMap.needsUpdate = true;
+      triggerSignalFlash(2);
+    }, 960);
   }
   setTimeout(() => {
     if (!introAnim.started && introOverlay) {
-      introOverlay.classList.add("reveal");
+      introOverlay.classList.add("morph-lights");
       setTimeout(() => {
-        if (introOverlay) introOverlay.hidden = true;
-      }, 950);
+        if (introOverlay) introOverlay.classList.add("reveal");
+        setTimeout(() => {
+          if (introOverlay) introOverlay.hidden = true;
+        }, 920);
+      }, 650);
     }
-  }, 6e3);
+  }, 6500);
   var state = {
     ready: false,
     theme: "dark",
+    sceneMode: "studio",
+    // 'studio' | 'city' | 'snow' | 'desert'
     soundEnabled: true,
     autoRotate: true,
     locked: true,
@@ -24039,6 +24682,8 @@ void main() {
     windowsOpen: false,
     sunroofOpen: false,
     trunkOpen: false,
+    hoodOpen: false,
+    mirrorsFolded: true,
     hornActive: false,
     hornStartedAt: 0,
     signalPulseUntil: 0,
@@ -24046,7 +24691,7 @@ void main() {
     doors: { lf: false, rf: false, lr: false, rr: false },
     // Driving & Wind-Tunnel Aerodynamics state
     driveMode: "off",
-    // 'off' | 'demo' | 'gps' | 'telemetry'
+    // 'off' | 'gps_demo' | 'gps' | 'telemetry'
     demoSpeedKmh: 0,
     targetSpeedKmh: 0,
     currentSpeedKmh: 0,
@@ -24161,6 +24806,8 @@ void main() {
   renderer.setClearColor(0, 0);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.96;
   renderer.outputColorSpace = SRGBColorSpace;
@@ -24221,7 +24868,7 @@ void main() {
   var keyLight = new DirectionalLight(16775408, 1.35);
   keyLight.position.set(-4.5, 8.2, -5.2);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.mapSize.set(1024, 1024);
   keyLight.shadow.camera.near = 1;
   keyLight.shadow.camera.far = 22;
   keyLight.shadow.camera.left = -3.4;
@@ -24403,7 +25050,7 @@ void main() {
   var baseRootY = 0.665;
   root.position.set(0, baseRootY, introAnim.startZ);
   scene.add(root);
-  var reflectionSize = 1024;
+  var reflectionSize = 384;
   var reflectionOpacityUniform = { value: 0.2 };
   var reflectionShader = {
     uniforms: UniformsUtils.merge([
@@ -24846,9 +25493,387 @@ void main() {
     rr: { x: 0.77, z: 0.29, sign: 1, ids: [34, 35, 64, 65, 80, 102, 128, 151, 33], windowId: 151 }
   };
   var trunkIds = /* @__PURE__ */ new Set([15, 16, 17, 50, 51, 53, 77, 78, 91, 137, 142]);
+  var hoodIds = /* @__PURE__ */ new Set([59]);
   var sunroofIds = /* @__PURE__ */ new Set([150, 36]);
   var clearLensIds = /* @__PURE__ */ new Set([142, 149]);
   var mirrorLensIds = /* @__PURE__ */ new Set([145, 153]);
+  var hoodPivot = new Group();
+  hoodPivot.position.set(0, 0.25, -1.01);
+  root.add(hoodPivot);
+  var engineBayGroup = new Group();
+  engineBayGroup.visible = false;
+  root.add(engineBayGroup);
+  var bayBaseMat = new MeshStandardMaterial({ color: 724500, roughness: 0.82, metalness: 0.25 });
+  var bayCoverMat = new MeshStandardMaterial({ color: 1975602, roughness: 0.42, metalness: 0.52 });
+  var bayAccentMat = new MeshStandardMaterial({ color: 10135226, roughness: 0.26, metalness: 0.85 });
+  var bayBase = new Mesh(new BoxGeometry(1.18, 0.14, 0.82), bayBaseMat);
+  bayBase.position.set(0, -0.02, -1.52);
+  engineBayGroup.add(bayBase);
+  var engineCover = new Mesh(new BoxGeometry(0.66, 0.12, 0.52), bayCoverMat);
+  engineCover.position.set(0, 0.08, -1.48);
+  engineBayGroup.add(engineCover);
+  var intakeBar = new Mesh(new BoxGeometry(0.54, 0.03, 0.1), bayAccentMat);
+  intakeBar.position.set(0, 0.145, -1.38);
+  engineBayGroup.add(intakeBar);
+  for (const side of [-1, 1]) {
+    const strut = new Mesh(new CylinderGeometry(0.012, 0.012, 0.56, 8), bayAccentMat);
+    strut.position.set(side * 0.56, 0.18, -1.45);
+    strut.rotation.x = 0.42;
+    engineBayGroup.add(strut);
+  }
+  var worldEnvGroup = new Group();
+  scene.add(worldEnvGroup);
+  function createSoftParticleTex(innerColor, outerColor) {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext("2d");
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, innerColor);
+    g.addColorStop(0.55, outerColor);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    const tex = new CanvasTexture(c);
+    tex.colorSpace = SRGBColorSpace;
+    return tex;
+  }
+  var cityEnvGroup = new Group();
+  cityEnvGroup.visible = false;
+  worldEnvGroup.add(cityEnvGroup);
+  var cityBuildingMat = new MeshLambertMaterial({ color: 1450035, transparent: true, opacity: 0.78 });
+  var cityWindowMat = new MeshBasicMaterial({ color: 7252223, transparent: true, opacity: 0.34 });
+  var cityRoadMarkMat = new MeshBasicMaterial({ color: 9348296, transparent: true, opacity: 0.32, depthWrite: false });
+  var cityPoleMat = new MeshStandardMaterial({ color: 3885150, roughness: 0.45, metalness: 0.65 });
+  var cityScrollItems = [];
+  var buildingSpecs = [
+    [-4.1, 2.3, 1.5, 2, -5.8],
+    [-4.3, 3.1, 1.6, 2.2, -2.1],
+    [-4, 2, 1.5, 1.9, 1.6],
+    [-4.2, 2.7, 1.6, 2.1, 5.2],
+    [4.1, 2.5, 1.5, 2.1, -5.4],
+    [4.3, 1.9, 1.5, 1.8, -1.7],
+    [4.1, 3, 1.6, 2.2, 2],
+    [4.2, 2.2, 1.5, 2, 5.6]
+  ];
+  for (const [bx, bh, bw, bd, bz] of buildingSpecs) {
+    const bGroup = new Group();
+    const body = new Mesh(new BoxGeometry(bw, bh, bd), cityBuildingMat);
+    body.position.y = bh * 0.5;
+    bGroup.add(body);
+    const faceX = bx < 0 ? bw * 0.505 : -bw * 0.505;
+    for (let row = 0; row < 3; row++) {
+      const win = new Mesh(new PlaneGeometry(bd * 0.68, 0.08), cityWindowMat);
+      win.position.set(faceX, 0.55 + row * (bh * 0.24), 0);
+      win.rotation.y = bx < 0 ? Math.PI / 2 : -Math.PI / 2;
+      bGroup.add(win);
+    }
+    bGroup.position.set(bx, 0, bz);
+    cityEnvGroup.add(bGroup);
+    cityScrollItems.push({ obj: bGroup, span: 15, minZ: -7.5, maxZ: 7.5, baseOpacity: 1 });
+  }
+  var laneDashGeo = new PlaneGeometry(0.11, 0.95);
+  laneDashGeo.rotateX(-Math.PI / 2);
+  for (let i = 0; i < 8; i++) {
+    for (const lx of [-1.85, 1.85]) {
+      const dash = new Mesh(laneDashGeo, cityRoadMarkMat);
+      dash.position.set(lx, 4e-3, -6.5 + i * 1.9);
+      cityEnvGroup.add(dash);
+      cityScrollItems.push({ obj: dash, span: 15.2, minZ: -7.6, maxZ: 7.6 });
+    }
+  }
+  var trafficLightGroup = new Group();
+  trafficLightGroup.position.set(2.05, 0, -2.55);
+  cityEnvGroup.add(trafficLightGroup);
+  var tlPost = new Mesh(new CylinderGeometry(0.042, 0.052, 2.38, 10), cityPoleMat);
+  tlPost.position.y = 1.19;
+  trafficLightGroup.add(tlPost);
+  var tlArm = new Mesh(new CylinderGeometry(0.03, 0.032, 0.72, 8), cityPoleMat);
+  tlArm.rotation.z = Math.PI / 2;
+  tlArm.position.set(-0.34, 2.28, 0);
+  trafficLightGroup.add(tlArm);
+  var tlBox = new Mesh(new BoxGeometry(0.2, 0.56, 0.16), new MeshStandardMaterial({ color: 1053983, roughness: 0.4, metalness: 0.5 }));
+  tlBox.position.set(-0.66, 2.12, 0);
+  trafficLightGroup.add(tlBox);
+  var tlRedMat = new MeshBasicMaterial({ color: 16722746, toneMapped: false });
+  var tlYellowMat = new MeshBasicMaterial({ color: 3877906 });
+  var tlGreenMat = new MeshBasicMaterial({ color: 1063717 });
+  var tlLensGeo = new CircleGeometry(0.056, 16);
+  var tlRedLensF = new Mesh(tlLensGeo, tlRedMat);
+  tlRedLensF.position.set(-0.66, 2.28, 0.085);
+  trafficLightGroup.add(tlRedLensF);
+  var tlRedLensB = new Mesh(tlLensGeo, tlRedMat);
+  tlRedLensB.position.set(-0.66, 2.28, -0.085);
+  tlRedLensB.rotation.y = Math.PI;
+  trafficLightGroup.add(tlRedLensB);
+  var tlYellowLensF = new Mesh(tlLensGeo, tlYellowMat);
+  tlYellowLensF.position.set(-0.66, 2.12, 0.085);
+  trafficLightGroup.add(tlYellowLensF);
+  var tlYellowLensB = new Mesh(tlLensGeo, tlYellowMat);
+  tlYellowLensB.position.set(-0.66, 2.12, -0.085);
+  tlYellowLensB.rotation.y = Math.PI;
+  trafficLightGroup.add(tlYellowLensB);
+  var tlGreenLensF = new Mesh(tlLensGeo, tlGreenMat);
+  tlGreenLensF.position.set(-0.66, 1.96, 0.085);
+  trafficLightGroup.add(tlGreenLensF);
+  var tlGreenLensB = new Mesh(tlLensGeo, tlGreenMat);
+  tlGreenLensB.position.set(-0.66, 1.96, -0.085);
+  tlGreenLensB.rotation.y = Math.PI;
+  trafficLightGroup.add(tlGreenLensB);
+  var tlHaloTex = createSoftParticleTex("rgba(255,255,255,1)", "rgba(255,255,255,0.28)");
+  var tlHaloMat = new SpriteMaterial({
+    map: tlHaloTex,
+    color: 16722746,
+    transparent: true,
+    opacity: 0.85,
+    blending: AdditiveBlending,
+    depthWrite: false
+  });
+  var tlHaloSprite = new Sprite(tlHaloMat);
+  tlHaloSprite.scale.set(0.55, 0.55, 1);
+  tlHaloSprite.position.set(-0.66, 2.28, 0.09);
+  trafficLightGroup.add(tlHaloSprite);
+  var lastTrafficGreen = null;
+  var snowEnvGroup = new Group();
+  snowEnvGroup.visible = false;
+  worldEnvGroup.add(snowEnvGroup);
+  var snowTrunkMat = new MeshLambertMaterial({ color: 4937059 });
+  var snowPineMat = new MeshLambertMaterial({ color: 7113896, transparent: true, opacity: 0.86 });
+  var snowCapMat = new MeshLambertMaterial({ color: 15398143, transparent: true, opacity: 0.92 });
+  var snowScrollItems = [];
+  var pineCoords = [
+    [-3.3, -5.6, 1.05],
+    [-3.8, -2, 1.25],
+    [-3.2, 1.7, 0.95],
+    [-3.7, 5.1, 1.15],
+    [3.4, -5.2, 1.18],
+    [3.1, -1.5, 0.92],
+    [3.8, 2.2, 1.28],
+    [3.3, 5.5, 1]
+  ];
+  for (const [px2, pz2, sc] of pineCoords) {
+    const tree = new Group();
+    const trunk = new Mesh(new CylinderGeometry(0.06, 0.08, 0.45, 7), snowTrunkMat);
+    trunk.position.y = 0.22;
+    tree.add(trunk);
+    const c1 = new Mesh(new ConeGeometry(0.52, 0.95, 7), snowPineMat);
+    c1.position.y = 0.82;
+    tree.add(c1);
+    const c2 = new Mesh(new ConeGeometry(0.38, 0.78, 7), snowCapMat);
+    c2.position.y = 1.38;
+    tree.add(c2);
+    tree.scale.setScalar(sc);
+    tree.position.set(px2, 0, pz2);
+    snowEnvGroup.add(tree);
+    snowScrollItems.push({ obj: tree, span: 15, minZ: -7.5, maxZ: 7.5 });
+  }
+  var SNOW_COUNT = 220;
+  var snowPosArr = new Float32Array(SNOW_COUNT * 3);
+  var snowSpeedArr = new Float32Array(SNOW_COUNT);
+  for (let i = 0; i < SNOW_COUNT; i++) {
+    snowPosArr[i * 3] = (Math.random() - 0.5) * 9.5;
+    snowPosArr[i * 3 + 1] = Math.random() * 4.4 + 0.05;
+    snowPosArr[i * 3 + 2] = (Math.random() - 0.5) * 11;
+    snowSpeedArr[i] = 0.55 + Math.random() * 0.75;
+  }
+  var snowGeo = new BufferGeometry();
+  snowGeo.setAttribute("position", new BufferAttribute(snowPosArr, 3));
+  var snowFlakeMat = new PointsMaterial({
+    map: createSoftParticleTex("rgba(255,255,255,1)", "rgba(220,238,255,0.45)"),
+    color: 16777215,
+    size: 0.11,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false
+  });
+  var snowPoints = new Points(snowGeo, snowFlakeMat);
+  snowEnvGroup.add(snowPoints);
+  var desertEnvGroup = new Group();
+  desertEnvGroup.visible = false;
+  worldEnvGroup.add(desertEnvGroup);
+  var duneMat = new MeshLambertMaterial({ color: 11568210, transparent: true, opacity: 0.76 });
+  var desertPostMat = new MeshLambertMaterial({ color: 8019006 });
+  var desertScrollItems = [];
+  var duneSpecs = [
+    [-4, -5.2, 1.5, 0.65, 2.2],
+    [-4.3, -0.8, 1.7, 0.82, 2.6],
+    [-3.9, 3.8, 1.4, 0.58, 2.1],
+    [4.1, -4.6, 1.6, 0.74, 2.4],
+    [4, 0.4, 1.45, 0.62, 2],
+    [4.2, 4.9, 1.65, 0.78, 2.5]
+  ];
+  for (const [dx, dz, sx, sy, sz] of duneSpecs) {
+    const dune = new Mesh(new SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), duneMat);
+    dune.scale.set(sx, sy, sz);
+    dune.position.set(dx, -0.02, dz);
+    desertEnvGroup.add(dune);
+    desertScrollItems.push({ obj: dune, span: 15, minZ: -7.5, maxZ: 7.5 });
+  }
+  for (let i = 0; i < 6; i++) {
+    for (const mx of [-2.25, 2.25]) {
+      const post = new Mesh(new BoxGeometry(0.06, 0.42, 0.06), desertPostMat);
+      post.position.set(mx, 0.21, -6.2 + i * 2.5);
+      desertEnvGroup.add(post);
+      desertScrollItems.push({ obj: post, span: 15, minZ: -7.5, maxZ: 7.5 });
+    }
+  }
+  var SAND_COUNT = 200;
+  var sandPosArr = new Float32Array(SAND_COUNT * 3);
+  var sandSpeedArr = new Float32Array(SAND_COUNT);
+  for (let i = 0; i < SAND_COUNT; i++) {
+    sandPosArr[i * 3] = (Math.random() - 0.5) * 9.5;
+    sandPosArr[i * 3 + 1] = Math.random() * 2.4 + 0.05;
+    sandPosArr[i * 3 + 2] = (Math.random() - 0.5) * 11;
+    sandSpeedArr[i] = 0.6 + Math.random() * 0.8;
+  }
+  var sandGeo = new BufferGeometry();
+  sandGeo.setAttribute("position", new BufferAttribute(sandPosArr, 3));
+  var sandDustMat = new PointsMaterial({
+    map: createSoftParticleTex("rgba(255,232,190,0.95)", "rgba(218,168,104,0.35)"),
+    color: 16043936,
+    size: 0.095,
+    transparent: true,
+    opacity: 0.68,
+    depthWrite: false
+  });
+  var sandPoints = new Points(sandGeo, sandDustMat);
+  desertEnvGroup.add(sandPoints);
+  function syncWorldEnvPalette() {
+    const isLight = state.theme === "light";
+    cityBuildingMat.color.set(isLight ? 12767458 : 1450035);
+    cityBuildingMat.opacity = isLight ? 0.62 : 0.78;
+    cityWindowMat.color.set(isLight ? 16317439 : 7252223);
+    cityWindowMat.opacity = isLight ? 0.65 : 0.36;
+    cityRoadMarkMat.color.set(isLight ? 6583435 : 9348296);
+    cityRoadMarkMat.opacity = isLight ? 0.28 : 0.32;
+    snowPineMat.color.set(isLight ? 9218500 : 3889269);
+    snowCapMat.color.set(isLight ? 16317439 : 13361397);
+    snowFlakeMat.color.set(isLight ? 9746652 : 16777215);
+    snowFlakeMat.opacity = isLight ? 0.75 : 0.88;
+    duneMat.color.set(isLight ? 14270107 : 7032627);
+    duneMat.opacity = isLight ? 0.68 : 0.74;
+    sandDustMat.color.set(isLight ? 12750418 : 16043936);
+    sandDustMat.opacity = isLight ? 0.52 : 0.68;
+    if (state.sceneMode === "snow") {
+      hemiLight.color.set(15004671);
+      rimLight.color.set(12641535);
+    } else if (state.sceneMode === "desert") {
+      hemiLight.color.set(16771532);
+      rimLight.color.set(16763793);
+    } else if (state.sceneMode === "city") {
+      hemiLight.color.set(13821183);
+      rimLight.color.set(9356031);
+    } else {
+      hemiLight.color.set(14478079);
+      rimLight.color.set(11194623);
+    }
+  }
+  var SCENE_STORAGE_KEY = "buick_3d_scene_mode_v1";
+  var SCENE_META = {
+    studio: { short: "\u573A\u666F", title: "\u7EAF\u51C0\u5C55\u5385" },
+    city: { short: "\u57CE\u5E02", title: "\u57CE\u5E02\u8857\u666F \xB7 \u9759\u6B62\u7EA2\u706F / \u884C\u9A76\u7EFF\u706F" },
+    snow: { short: "\u96EA\u5730", title: "\u51B0\u96EA\u79D8\u5883 \xB7 \u98D8\u96EA / \u75BE\u9A70\u98CE\u96EA" },
+    desert: { short: "\u6C99\u6F20", title: "\u5927\u6F20\u6208\u58C1 \xB7 \u5FAE\u98CE / \u75BE\u9A70\u6C99\u6D6A" }
+  };
+  function setSceneMode(mode, silent = false) {
+    const valid = SCENE_META[mode] ? mode : "studio";
+    state.sceneMode = valid;
+    document.documentElement.setAttribute("data-scene", valid);
+    cityEnvGroup.visible = valid === "city";
+    snowEnvGroup.visible = valid === "snow";
+    desertEnvGroup.visible = valid === "desert";
+    syncWorldEnvPalette();
+    try {
+      localStorage.setItem(SCENE_STORAGE_KEY, valid);
+    } catch (e) {
+    }
+    if (sceneBtn) {
+      sceneBtn.classList.toggle("active", valid !== "studio");
+      sceneBtn.textContent = SCENE_META[valid].short;
+    }
+    if (sceneDescSub) {
+      sceneDescSub.textContent = SCENE_META[valid].title;
+    }
+    document.querySelectorAll("[data-scene-pick]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.scenePick === valid);
+    });
+    if (!silent) {
+      showToast(`3D \u573A\u666F\u5DF2\u5207\u6362\uFF1A${SCENE_META[valid].title}`);
+    }
+  }
+  try {
+    const savedScene = localStorage.getItem(SCENE_STORAGE_KEY);
+    setSceneMode(savedScene || "studio", true);
+  } catch (e) {
+    setSceneMode("studio", true);
+  }
+  var DIY_BG_STORAGE_KEY = "buick_diy_global_bg_v1";
+  function applyDiyGlobalBg(dataUrl) {
+    if (!diyBgLayer) return;
+    if (dataUrl) {
+      diyBgLayer.style.backgroundImage = `url("${dataUrl}")`;
+      diyBgLayer.classList.add("active");
+      if (resetDiyBgBtn) resetDiyBgBtn.hidden = false;
+    } else {
+      diyBgLayer.style.backgroundImage = "";
+      diyBgLayer.classList.remove("active");
+      if (resetDiyBgBtn) resetDiyBgBtn.hidden = true;
+    }
+  }
+  try {
+    const savedBg = localStorage.getItem(DIY_BG_STORAGE_KEY);
+    if (savedBg) applyDiyGlobalBg(savedBg);
+  } catch (e) {
+  }
+  uploadDiyBgBtn?.addEventListener("click", () => {
+    diyBgInput?.click();
+  });
+  diyBgInput?.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1080;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+        try {
+          localStorage.setItem(DIY_BG_STORAGE_KEY, dataUrl);
+        } catch (err) {
+          showToast("\u56FE\u7247\u8F83\u5927\u672A\u80FD\u6301\u4E45\u4FDD\u5B58\uFF0C\u672C\u6B21\u751F\u6548");
+        }
+        applyDiyGlobalBg(dataUrl);
+        showToast("\u5168\u5C40 DIY \u80CC\u666F\u5DF2\u66F4\u65B0\uFF08\u4E0E 3D \u573A\u666F\u72EC\u7ACB\u751F\u6548\uFF09");
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  });
+  resetDiyBgBtn?.addEventListener("click", () => {
+    try {
+      localStorage.removeItem(DIY_BG_STORAGE_KEY);
+    } catch (e) {
+    }
+    applyDiyGlobalBg("");
+    showToast("\u5DF2\u6062\u590D\u9ED8\u8BA4\u5168\u5C40\u80CC\u666F");
+  });
+  sceneBtn?.addEventListener("click", () => {
+    const order = ["studio", "city", "snow", "desert"];
+    const next = order[(order.indexOf(state.sceneMode) + 1) % order.length];
+    setSceneMode(next, false);
+  });
+  document.querySelectorAll("[data-scene-pick]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setSceneMode(btn.dataset.scenePick, false);
+    });
+  });
   var doors = {};
   var mirrors = {};
   var windows = [];
@@ -25033,6 +26058,11 @@ void main() {
               }
             }
             if (wheelAttached) continue;
+            if (hoodIds.has(id)) {
+              hoodPivot.add(mesh);
+              mesh.position.sub(hoodPivot.position);
+              continue;
+            }
             if (trunkIds.has(id)) {
               trunkPivot.add(mesh);
               mesh.position.sub(trunkPivot.position);
@@ -25075,11 +26105,12 @@ void main() {
             }
           }
           state.ready = true;
+          renderer.shadowMap.needsUpdate = true;
           loadingOverlay.classList.add("done");
           setTimeout(() => loadingOverlay.hidden = true, 450);
           syncUIState();
           const elapsed = performance.now() - pageBootAt;
-          const remain = Math.max(0, 950 - elapsed);
+          const remain = Math.max(0, 850 - elapsed);
           setTimeout(() => startIntroReveal(), remain);
         },
         (evt) => {
@@ -25145,34 +26176,21 @@ void main() {
     setHidden("#badgeTrunk", bound && state.trunkOpen);
     setHidden("#badgeHorn", bound && state.hornActive, false);
     const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
-    const showSpeedHud = isDrivingActive || state.driveMode === "demo" || state.driveMode === "gps_demo";
-    if (badgeDriving) {
-      badgeDriving.hidden = !isDrivingActive;
-      if (badgeDrivingText) {
-        const spd = Math.round(state.currentSpeedKmh);
-        const srcTag = state.driveMode === "gps" ? "GPS \u884C\u9A76\u4E2D" : state.driveMode === "gps_demo" ? "GPS \u6A21\u62DF" : state.driveMode === "telemetry" ? "\u91CC\u7A0B\u611F\u77E5" : "\u98CE\u6D1E\u884C\u9A76";
-        badgeDrivingText.textContent = `${srcTag} \xB7 ${spd} km/h`;
-      }
-    }
     if (speedHud) {
-      speedHud.hidden = !showSpeedHud;
+      speedHud.hidden = !isDrivingActive;
       if (speedHudVal) speedHudVal.textContent = String(Math.round(state.currentSpeedKmh));
       if (speedHudMeta) {
         if (state.driveMode === "gps") {
           const acc = state.gpsAccuracyM != null ? ` \xB7 \xB1${Math.round(state.gpsAccuracyM)}m` : "";
-          speedHudMeta.textContent = `GPS \u5B9E\u901F\u8054\u52A8${acc}`;
+          speedHudMeta.textContent = `GPS \u5B9E\u901F${acc}`;
         } else if (state.driveMode === "gps_demo") {
-          speedHudMeta.textContent = `GPS \u6A21\u62DF\u6D4B\u8BD5 \xB7 Cd 0.26`;
+          speedHudMeta.textContent = `GPS \u6A21\u62DF\u6D4B\u8BD5`;
         } else if (state.driveMode === "telemetry") {
-          speedHudMeta.textContent = "\u5B89\u5409\u661F\u91CC\u7A0B\u611F\u77E5 \xB7 Cd 0.26";
+          speedHudMeta.textContent = "\u91CC\u7A0B\u611F\u77E5\u884C\u9A76";
         } else {
-          speedHudMeta.textContent = `\u98CE\u6D1E\u7A7A\u6C14\u6D41 \xB7 Cd 0.26`;
+          speedHudMeta.textContent = `\u5B9E\u65F6\u8F66\u901F`;
         }
       }
-    }
-    if (windBtn) {
-      windBtn.classList.toggle("active", state.driveMode === "demo");
-      windBtn.textContent = state.driveMode === "demo" ? `${state.demoSpeedKmh}` : "\u98CE\u6D1E";
     }
     if (gpsSpeedBtn) {
       gpsSpeedBtn.classList.toggle("active", state.gpsWatching);
@@ -25232,7 +26250,13 @@ void main() {
       lf: state.doors.lf,
       rf: state.doors.rf,
       lr: state.doors.lr,
-      rr: state.doors.rr
+      rr: state.doors.rr,
+      demoHood: state.hoodOpen,
+      demoTrunk: state.trunkOpen,
+      demoSunroof: state.sunroofOpen,
+      demoWindows: state.windowsOpen,
+      demoMirrors: !state.mirrorsFolded,
+      demoAllOpen: state.doors.lf && state.doors.rf && state.doors.lr && state.doors.rr && state.hoodOpen && state.trunkOpen && state.sunroofOpen
     };
     for (const [act, on] of Object.entries(tileStates)) {
       document.querySelectorAll(`[data-act="${act}"]`).forEach((el) => {
@@ -25258,6 +26282,7 @@ void main() {
     if (doors[k]) doors[k].target = open ? doors[k].sign * 1 : 0;
   }
   function setMirrorsFolded(folded) {
+    state.mirrorsFolded = Boolean(folded);
     for (const m of Object.values(mirrors)) {
       m.target = folded ? m.foldAngle : 0;
     }
@@ -25414,6 +26439,67 @@ void main() {
         flyCameraTo("side");
         const labels = { lf: "\u5DE6\u524D\u95E8", rf: "\u53F3\u524D\u95E8", lr: "\u5DE6\u540E\u95E8", rr: "\u53F3\u540E\u95E8" };
         showToast(`3D \u6F14\u793A\uFF1A${labels[action]}${next ? "\u6253\u5F00" : "\u5173\u95ED"}`);
+        break;
+      }
+      case "demoHood": {
+        state.hoodOpen = !state.hoodOpen;
+        flyCameraTo("front");
+        showToast(`3D \u6F14\u793A\uFF1A\u53D1\u52A8\u673A\u76D6\u5DF2${state.hoodOpen ? "\u6253\u5F00" : "\u95ED\u5408"}`);
+        break;
+      }
+      case "demoTrunk": {
+        state.trunkOpen = !state.trunkOpen;
+        flyCameraTo("rear");
+        triggerSignalFlash(1);
+        showToast(`3D \u6F14\u793A\uFF1A\u540E\u5907\u7BB1\u5DF2${state.trunkOpen ? "\u6253\u5F00" : "\u95ED\u5408"}`);
+        break;
+      }
+      case "demoSunroof": {
+        state.sunroofOpen = !state.sunroofOpen;
+        flyCameraTo("top");
+        showToast(`3D \u6F14\u793A\uFF1A\u5168\u666F\u5929\u7A97\u5DF2${state.sunroofOpen ? "\u6ED1\u5F00" : "\u5173\u95ED"}`);
+        break;
+      }
+      case "demoWindows": {
+        state.windowsOpen = !state.windowsOpen;
+        flyCameraTo("side");
+        showToast(`3D \u6F14\u793A\uFF1A\u56DB\u95E8\u8F66\u7A97\u5DF2${state.windowsOpen ? "\u964D\u4E0B" : "\u5347\u8D77"}`);
+        break;
+      }
+      case "demoMirrors": {
+        setMirrorsFolded(!state.mirrorsFolded);
+        flyCameraTo("front");
+        showToast(`3D \u6F14\u793A\uFF1A\u5916\u540E\u89C6\u955C\u5DF2${state.mirrorsFolded ? "\u6298\u53E0" : "\u5C55\u5F00"}`);
+        break;
+      }
+      case "demoAllOpen": {
+        doorStaggerTimers.forEach((t) => clearTimeout(t));
+        doorStaggerTimers = [];
+        state.locked = false;
+        state.hoodOpen = true;
+        state.trunkOpen = true;
+        state.sunroofOpen = true;
+        state.windowsOpen = true;
+        state.lightsOn = true;
+        setMirrorsFolded(false);
+        Object.keys(doors).forEach((k) => updateDoorTarget(k, true));
+        flyCameraTo("home");
+        triggerSignalFlash(2);
+        showToast("3D \u6F14\u793A\uFF1A\u5168\u8F66\u6240\u6709\u53EF\u5F00\u5408\u90E8\u4F4D\u5DF2\u5C55\u5F00");
+        break;
+      }
+      case "demoAllClose": {
+        doorStaggerTimers.forEach((t) => clearTimeout(t));
+        doorStaggerTimers = [];
+        state.hoodOpen = false;
+        state.trunkOpen = false;
+        state.sunroofOpen = false;
+        state.windowsOpen = false;
+        setMirrorsFolded(true);
+        Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
+        flyCameraTo("home");
+        triggerSignalFlash(1);
+        showToast("3D \u6F14\u793A\uFF1A\u5168\u8F66\u5DF2\u5168\u90E8\u95ED\u5408");
         break;
       }
       case "reset": {
@@ -26768,33 +27854,6 @@ void main() {
     });
   });
   gpsDemoCloseBtn?.addEventListener("click", stopGpsDemoSpeed);
-  windBtn?.addEventListener("click", () => {
-    if (state.gpsWatching) {
-      stopGpsSpeedWatch(true);
-    }
-    const presets = [0, 80, 120];
-    const curIdx = state.driveMode === "demo" ? presets.indexOf(state.demoSpeedKmh) : 0;
-    const nextSpeed = presets[(curIdx + 1) % presets.length];
-    if (nextSpeed === 0) {
-      state.driveMode = "off";
-      state.demoSpeedKmh = 0;
-      state.targetSpeedKmh = 0;
-      setBanner("\u5DF2\u5173\u95ED 3D \u884C\u9A76\u98CE\u6D1E\u6F14\u793A");
-      showToast("\u98CE\u6D1E\u6F14\u793A\u5DF2\u5173\u95ED");
-    } else {
-      state.driveMode = "demo";
-      state.demoSpeedKmh = nextSpeed;
-      state.targetSpeedKmh = nextSpeed;
-      if (Object.values(state.doors).some(Boolean)) {
-        Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
-      }
-      flyCameraTo("side");
-      setBanner(`\u98CE\u6D1E\u884C\u9A76\u6F14\u793A \xB7 ${nextSpeed} km/h \xB7 \u56DB\u8F6E\u6EDA\u52A8\u4E0E\u7A7A\u6C14\u52A8\u529B\u5B66\u98CE\u963B\u6FC0\u6D3B`, "busy");
-      showToast(`\u98CE\u6D1E\u884C\u9A76\u6A21\u5F0F\uFF1A${nextSpeed} km/h`);
-      addActionLog(`3D \u98CE\u6D1E\u6F14\u793A\uFF1A\u5F00\u542F ${nextSpeed} km/h \u6C14\u52A8\u98CE\u963B\u6D41\u7EBF`);
-    }
-    syncUIState();
-  });
   function toggleTheme() {
     state.theme = state.theme === "dark" ? "light" : "dark";
     const isLight = state.theme === "light";
@@ -26808,6 +27867,7 @@ void main() {
     shadowMat.opacity = isLight ? 0.72 : 0.96;
     aeroUniforms.uColorCore.value.set(isLight ? 6583435 : 16777215);
     aeroUniforms.uColorGlow.value.set(isLight ? 9741240 : 13358561);
+    syncWorldEnvPalette();
     if (mapView.carLat != null) renderAmapView();
     showToast(isLight ? "\u5DF2\u5207\u6362\uFF1A\u7231\u522B\u514B\u6D45\u8272\u5929\u5E55\u68DA" : "\u5DF2\u5207\u6362\uFF1A\u6697\u9ED1\u5149\u5F71\u5C55\u5385");
   }
@@ -26866,16 +27926,29 @@ void main() {
     camera.aspect = width / height;
     camera.fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(13)) * Math.max(1, 1.26 / camera.aspect)));
     camera.updateProjectionMatrix();
-    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 2.5), 3);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
   }
   new ResizeObserver(resize).observe(stage);
   resize();
+  var stageVisible = true;
+  if (typeof IntersectionObserver !== "undefined") {
+    new IntersectionObserver(
+      (entries) => {
+        stageVisible = entries[0] ? entries[0].isIntersecting : true;
+      },
+      { threshold: 0.01 }
+    ).observe(stage);
+  }
   var renderedLights = false;
   var prevAnimTime = 0;
   var lastHudSpeedDisplayed = -1;
   renderer.setAnimationLoop((time) => {
+    if (document.hidden || !stageVisible) {
+      prevAnimTime = 0;
+      return;
+    }
     const dt = prevAnimTime ? Math.min(0.05, Math.max(1e-3, (time - prevAnimTime) / 1e3)) : 0.016;
     prevAnimTime = time;
     let introLightsOn = false;
@@ -26919,10 +27992,9 @@ void main() {
     if (speedHud && !speedHud.hidden && roundedSpd !== lastHudSpeedDisplayed) {
       lastHudSpeedDisplayed = roundedSpd;
       if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
-      if (badgeDriving && !badgeDriving.hidden && badgeDrivingText) {
-        const srcTag = state.driveMode === "gps" ? "GPS \u884C\u9A76\u4E2D" : state.driveMode === "gps_demo" ? "GPS \u6A21\u62DF" : state.driveMode === "telemetry" ? "\u91CC\u7A0B\u611F\u77E5" : "\u98CE\u6D1E\u884C\u9A76";
-        badgeDrivingText.textContent = `${srcTag} \xB7 ${roundedSpd} km/h`;
-      }
+    }
+    if (speedHud && !speedHud.hidden && state.currentSpeedKmh < 2.5 && state.targetSpeedKmh < 2.5) {
+      speedHud.hidden = true;
     }
     if (state.hornActive && time - state.hornStartedAt >= 5600) {
       state.hornActive = false;
@@ -26967,16 +28039,40 @@ void main() {
         r.mesh.visible = false;
       }
     }
+    let shadowDirty = introAnim.active;
     for (const d of Object.values(doors)) {
-      d.p.rotation.y += (d.target - d.p.rotation.y) * 0.11;
+      const diff = d.target - d.p.rotation.y;
+      if (Math.abs(diff) > 1e-3) {
+        d.p.rotation.y += diff * 0.11;
+        shadowDirty = true;
+      }
     }
     for (const m of Object.values(mirrors)) {
-      m.p.rotation.y += (m.target - m.p.rotation.y) * 0.13;
+      const diff = m.target - m.p.rotation.y;
+      if (Math.abs(diff) > 1e-3) {
+        m.p.rotation.y += diff * 0.13;
+        shadowDirty = true;
+      }
     }
+    const targetHoodAngle = state.hoodOpen ? 0.76 : 0;
+    const hoodDiff = targetHoodAngle - hoodPivot.rotation.x;
+    if (Math.abs(hoodDiff) > 1e-3) {
+      hoodPivot.rotation.x += hoodDiff * 0.095;
+      shadowDirty = true;
+    }
+    engineBayGroup.visible = hoodPivot.rotation.x > 0.025;
     const targetTrunkAngle = state.trunkOpen ? -1.04 : 0;
-    trunkPivot.rotation.x += (targetTrunkAngle - trunkPivot.rotation.x) * 0.095;
+    const trunkDiff = targetTrunkAngle - trunkPivot.rotation.x;
+    if (Math.abs(trunkDiff) > 1e-3) {
+      trunkPivot.rotation.x += trunkDiff * 0.095;
+      shadowDirty = true;
+    }
     const targetSunroof = state.sunroofOpen ? 1 : 0;
-    sunroofProgress += (targetSunroof - sunroofProgress) * 0.075;
+    const sunDiff = targetSunroof - sunroofProgress;
+    if (Math.abs(sunDiff) > 1e-3) {
+      sunroofProgress += sunDiff * 0.075;
+      shadowDirty = true;
+    }
     const liftPhase = Math.min(1, sunroofProgress / 0.35);
     const slidePhase = Math.max(0, (sunroofProgress - 0.3) / 0.7);
     const easeLift = 1 - Math.pow(1 - liftPhase, 2);
@@ -26986,11 +28082,93 @@ void main() {
     sunroofPivot.position.z = sunroofBasePos.z + easeSlide * 0.38;
     const targetWinDrop = state.windowsOpen ? 1 : 0;
     for (const w of windows) {
-      w.currentDrop += (targetWinDrop - w.currentDrop) * 0.095;
-      w.mesh.position.y = w.basePos.y - w.currentDrop * 0.31;
-      w.mesh.position.x = w.basePos.x + w.sign * w.currentDrop * 0.05;
+      const wDiff = targetWinDrop - w.currentDrop;
+      if (Math.abs(wDiff) > 1e-3) {
+        w.currentDrop += wDiff * 0.095;
+        w.mesh.position.y = w.basePos.y - w.currentDrop * 0.31;
+        w.mesh.position.x = w.basePos.x + w.sign * w.currentDrop * 0.05;
+      }
     }
+    if (shadowDirty) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+    floorReflector.visible = state.sceneMode === "studio" && !driving && !introAnim.active && touchMode === "none";
     const speedMs = state.currentSpeedKmh / 3.6;
+    const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
+    if (state.sceneMode === "city") {
+      const isGreen = state.currentSpeedKmh >= 2.5;
+      if (isGreen !== lastTrafficGreen) {
+        lastTrafficGreen = isGreen;
+        if (isGreen) {
+          tlRedMat.color.set(3805206);
+          tlGreenMat.color.set(1503354);
+          tlHaloMat.color.set(1503354);
+          tlHaloSprite.position.y = 1.96;
+        } else {
+          tlRedMat.color.set(16722746);
+          tlGreenMat.color.set(996898);
+          tlHaloMat.color.set(16722746);
+          tlHaloSprite.position.y = 2.28;
+        }
+      }
+      tlHaloMat.opacity = 0.72 + Math.sin(time * 6e-3) * 0.16;
+      if (worldScrollStep > 0) {
+        for (const item of cityScrollItems) {
+          item.obj.position.z += worldScrollStep;
+          if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
+        }
+      }
+    } else if (state.sceneMode === "snow") {
+      if (worldScrollStep > 0) {
+        for (const item of snowScrollItems) {
+          item.obj.position.z += worldScrollStep;
+          if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
+        }
+      }
+      const pos = snowGeo.attributes.position.array;
+      const zPush = driving ? (1.4 + Math.min(speedMs * 0.55, 20)) * dt : 0.15 * dt;
+      const yFallBase = (driving ? 1.05 : 0.62) * dt;
+      const swayX = Math.sin(time * 13e-4) * 0.25 * dt;
+      for (let i = 0; i < SNOW_COUNT; i++) {
+        const i3 = i * 3;
+        const spd = snowSpeedArr[i];
+        pos[i3] += swayX * spd;
+        pos[i3 + 1] -= yFallBase * spd;
+        pos[i3 + 2] += zPush * (0.75 + spd * 0.4);
+        if (pos[i3 + 1] < 0.02) {
+          pos[i3 + 1] = 4.35;
+          pos[i3] = (Math.random() - 0.5) * 9.5;
+        }
+        if (pos[i3 + 2] > 5.5) {
+          pos[i3 + 2] = -5.5;
+          pos[i3 + 1] = Math.random() * 4.2 + 0.2;
+        }
+      }
+      snowGeo.attributes.position.needsUpdate = true;
+    } else if (state.sceneMode === "desert") {
+      if (worldScrollStep > 0) {
+        for (const item of desertScrollItems) {
+          item.obj.position.z += worldScrollStep;
+          if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
+        }
+      }
+      const pos = sandGeo.attributes.position.array;
+      const zWind = (driving ? 2.2 + Math.min(speedMs * 0.65, 24) : 0.75) * dt;
+      const xWind = (driving ? 0.65 : 0.35) * dt;
+      for (let i = 0; i < SAND_COUNT; i++) {
+        const i3 = i * 3;
+        const spd = sandSpeedArr[i];
+        pos[i3] += xWind * spd;
+        pos[i3 + 1] += Math.sin(time * 2e-3 + i) * 0.12 * dt;
+        pos[i3 + 2] += zWind * spd;
+        if (pos[i3] > 4.75) pos[i3] = -4.75;
+        if (pos[i3 + 2] > 5.5) {
+          pos[i3 + 2] = -5.5;
+          pos[i3 + 1] = Math.random() * 2.2 + 0.08;
+        }
+      }
+      sandGeo.attributes.position.needsUpdate = true;
+    }
     const aeroNorm = MathUtils.clamp((state.currentSpeedKmh - 4) / 175, 0, 1);
     const aeroFactor = state.currentSpeedKmh >= 4 ? 0.16 + Math.pow(aeroNorm, 0.72) * 0.96 : 0;
     if (state.currentSpeedKmh > 0.2) {

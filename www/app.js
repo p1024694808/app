@@ -17,7 +17,12 @@ const syncMsg = document.querySelector('#syncMsg');
 const syncTime = document.querySelector('#syncTime');
 const toastEl = document.querySelector('#toast');
 const spinBtn = document.querySelector('#spinBtn');
-const windBtn = document.querySelector('#windBtn');
+const sceneBtn = document.querySelector('#sceneBtn');
+const sceneDescSub = document.querySelector('#sceneDescSub');
+const diyBgLayer = document.querySelector('#diyBgLayer');
+const uploadDiyBgBtn = document.querySelector('#uploadDiyBgBtn');
+const resetDiyBgBtn = document.querySelector('#resetDiyBgBtn');
+const diyBgInput = document.querySelector('#diyBgInput');
 const gpsSpeedBtn = document.querySelector('#gpsSpeedBtn');
 // [TEMP_GPS_DEMO_START]
 const gpsDemoToggleBtn = document.querySelector('#gpsDemoToggleBtn');
@@ -29,8 +34,6 @@ const gpsDemoCloseBtn = document.querySelector('#gpsDemoCloseBtn');
 const speedHud = document.querySelector('#speedHud');
 const speedHudVal = document.querySelector('#speedHudVal');
 const speedHudMeta = document.querySelector('#speedHudMeta');
-const badgeDriving = document.querySelector('#badgeDriving');
-const badgeDrivingText = document.querySelector('#badgeDrivingText');
 const paintInput = document.querySelector('#paint');
 const actionLogEl = document.querySelector('#actionLog');
 const actionLogCount = document.querySelector('#actionLogCount');
@@ -58,35 +61,48 @@ const introAnim = {
 function startIntroReveal() {
   if (introAnim.started) return;
   introAnim.started = true;
-  if (introSub) introSub.textContent = '3D 车模已就绪 · 正在驶入展厅';
+  // Stage 2: Cyberpunk Logo morphs into glowing wing headlights in pitch-black night
+  if (introSub) introSub.textContent = '展翼矩阵大灯正在暗夜中点亮…';
   if (introOverlay) {
-    introOverlay.classList.add('reveal');
-    setTimeout(() => {
-      if (introOverlay) introOverlay.hidden = true;
-    }, 950);
+    introOverlay.classList.add('morph-lights');
   }
-  introAnim.active = true;
-  introAnim.startedAt = performance.now();
-  introAnim.prevZ = introAnim.startZ;
-  root.position.z = introAnim.startZ;
-  controls.autoRotate = false;
-  triggerSignalFlash(2);
+  // Stage 3: Headlights brighten, overlay dissolves and 3D LaCrosse drives smoothly into showcase spot
+  setTimeout(() => {
+    if (introSub) introSub.textContent = '全新一代君越 · 驶入展厅';
+    if (introOverlay) {
+      introOverlay.classList.add('reveal');
+      setTimeout(() => {
+        if (introOverlay) introOverlay.hidden = true;
+      }, 920);
+    }
+    introAnim.active = true;
+    introAnim.startedAt = performance.now();
+    introAnim.prevZ = introAnim.startZ;
+    root.position.z = introAnim.startZ;
+    controls.autoRotate = false;
+    renderer.shadowMap.needsUpdate = true;
+    triggerSignalFlash(2);
+  }, 960);
 }
 
 // Safety fallback so splash overlay never gets stuck
 setTimeout(() => {
   if (!introAnim.started && introOverlay) {
-    introOverlay.classList.add('reveal');
+    introOverlay.classList.add('morph-lights');
     setTimeout(() => {
-      if (introOverlay) introOverlay.hidden = true;
-    }, 950);
+      if (introOverlay) introOverlay.classList.add('reveal');
+      setTimeout(() => {
+        if (introOverlay) introOverlay.hidden = true;
+      }, 920);
+    }, 650);
   }
-}, 6000);
+}, 6500);
 
 // ---------- App & Vehicle State ----------
 const state = {
   ready: false,
   theme: 'dark',
+  sceneMode: 'studio', // 'studio' | 'city' | 'snow' | 'desert'
   soundEnabled: true,
   autoRotate: true,
   locked: true,
@@ -95,13 +111,15 @@ const state = {
   windowsOpen: false,
   sunroofOpen: false,
   trunkOpen: false,
+  hoodOpen: false,
+  mirrorsFolded: true,
   hornActive: false,
   hornStartedAt: 0,
   signalPulseUntil: 0,
   signalPulsePeriod: 360,
   doors: { lf: false, rf: false, lr: false, rr: false },
   // Driving & Wind-Tunnel Aerodynamics state
-  driveMode: 'off', // 'off' | 'demo' | 'gps' | 'telemetry'
+  driveMode: 'off', // 'off' | 'gps_demo' | 'gps' | 'telemetry'
   demoSpeedKmh: 0,
   targetSpeedKmh: 0,
   currentSpeedKmh: 0,
@@ -227,6 +245,9 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setClearColor(0x000000, 0);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// On-demand shadow updates save a full 1.1M-line shadow pass every frame on iPhone!
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.96;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -304,7 +325,7 @@ scene.add(hemiLight);
 const keyLight = new THREE.DirectionalLight(0xfff8f0, 1.35);
 keyLight.position.set(-4.5, 8.2, -5.2);
 keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.mapSize.set(1024, 1024);
 keyLight.shadow.camera.near = 1;
 keyLight.shadow.camera.far = 22;
 keyLight.shadow.camera.left = -3.4;
@@ -507,8 +528,8 @@ const baseRootY = 0.665;
 root.position.set(0, baseRootY, introAnim.startZ);
 scene.add(root);
 
-// ---------- Seamless Radial Reflection Floor (Zero Hard Edge) ----------
-const reflectionSize = 1024;
+// ---------- Seamless Radial Reflection Floor (Zero Hard Edge, GPU-Optimized) ----------
+const reflectionSize = 384;
 const reflectionOpacityUniform = { value: 0.2 };
 const reflectionShader = {
   uniforms: THREE.UniformsUtils.merge([
@@ -937,9 +958,421 @@ const doorDefs = {
   rr: { x: 0.77, z: 0.29, sign: 1, ids: [34, 35, 64, 65, 80, 102, 128, 151, 33], windowId: 151 },
 };
 const trunkIds = new Set([15, 16, 17, 50, 51, 53, 77, 78, 91, 137, 142]);
+const hoodIds = new Set([59]);
 const sunroofIds = new Set([150, 36]);
 const clearLensIds = new Set([142, 149]);
 const mirrorLensIds = new Set([145, 153]);
+
+// Engine Hood Pivot (hinged near windshield cowl so front nose lifts smoothly upward)
+const hoodPivot = new THREE.Group();
+hoodPivot.position.set(0, 0.25, -1.01);
+root.add(hoodPivot);
+
+// Sculpted Engine Bay Cover (visible only when hood opens so interior isn't hollow)
+const engineBayGroup = new THREE.Group();
+engineBayGroup.visible = false;
+root.add(engineBayGroup);
+const bayBaseMat = new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.82, metalness: 0.25 });
+const bayCoverMat = new THREE.MeshStandardMaterial({ color: 0x1e2532, roughness: 0.42, metalness: 0.52 });
+const bayAccentMat = new THREE.MeshStandardMaterial({ color: 0x9aa6ba, roughness: 0.26, metalness: 0.85 });
+const bayBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.14, 0.82), bayBaseMat);
+bayBase.position.set(0, -0.02, -1.52);
+engineBayGroup.add(bayBase);
+const engineCover = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.12, 0.52), bayCoverMat);
+engineCover.position.set(0, 0.08, -1.48);
+engineBayGroup.add(engineCover);
+const intakeBar = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.03, 0.10), bayAccentMat);
+intakeBar.position.set(0, 0.145, -1.38);
+engineBayGroup.add(intakeBar);
+for (const side of [-1, 1]) {
+  const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.56, 8), bayAccentMat);
+  strut.position.set(side * 0.56, 0.18, -1.45);
+  strut.rotation.x = 0.42;
+  engineBayGroup.add(strut);
+}
+
+// ---------- Seamless Dynamic 3D World Environments (City / Snow / Desert) ----------
+// Harmonized seamlessly with the app background (no hard box edges) and reactive to real GPS speed!
+const worldEnvGroup = new THREE.Group();
+scene.add(worldEnvGroup);
+
+function createSoftParticleTex(innerColor, outerColor) {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, innerColor);
+  g.addColorStop(0.55, outerColor);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// --- 1. CITY SCENE (Harmonized skyline + road dashes + interactive RED/GREEN traffic light!) ---
+const cityEnvGroup = new THREE.Group();
+cityEnvGroup.visible = false;
+worldEnvGroup.add(cityEnvGroup);
+
+const cityBuildingMat = new THREE.MeshLambertMaterial({ color: 0x162033, transparent: true, opacity: 0.78 });
+const cityWindowMat = new THREE.MeshBasicMaterial({ color: 0x6ea8ff, transparent: true, opacity: 0.34 });
+const cityRoadMarkMat = new THREE.MeshBasicMaterial({ color: 0x8ea4c8, transparent: true, opacity: 0.32, depthWrite: false });
+const cityPoleMat = new THREE.MeshStandardMaterial({ color: 0x3b485e, roughness: 0.45, metalness: 0.65 });
+const cityScrollItems = [];
+
+const buildingSpecs = [
+  [-4.1, 2.3, 1.5, 2.0, -5.8], [-4.3, 3.1, 1.6, 2.2, -2.1], [-4.0, 2.0, 1.5, 1.9, 1.6], [-4.2, 2.7, 1.6, 2.1, 5.2],
+  [4.1, 2.5, 1.5, 2.1, -5.4], [4.3, 1.9, 1.5, 1.8, -1.7], [4.1, 3.0, 1.6, 2.2, 2.0], [4.2, 2.2, 1.5, 2.0, 5.6],
+];
+for (const [bx, bh, bw, bd, bz] of buildingSpecs) {
+  const bGroup = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), cityBuildingMat);
+  body.position.y = bh * 0.5;
+  bGroup.add(body);
+  // Subtle illuminated horizontal facade strip facing street
+  const faceX = bx < 0 ? bw * 0.505 : -bw * 0.505;
+  for (let row = 0; row < 3; row++) {
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(bd * 0.68, 0.08), cityWindowMat);
+    win.position.set(faceX, 0.55 + row * (bh * 0.24), 0);
+    win.rotation.y = bx < 0 ? Math.PI / 2 : -Math.PI / 2;
+    bGroup.add(win);
+  }
+  bGroup.position.set(bx, 0, bz);
+  cityEnvGroup.add(bGroup);
+  cityScrollItems.push({ obj: bGroup, span: 15.0, minZ: -7.5, maxZ: 7.5, baseOpacity: 1 });
+}
+
+// Dashed city avenue lane markings
+const laneDashGeo = new THREE.PlaneGeometry(0.11, 0.95);
+laneDashGeo.rotateX(-Math.PI / 2);
+for (let i = 0; i < 8; i++) {
+  for (const lx of [-1.85, 1.85]) {
+    const dash = new THREE.Mesh(laneDashGeo, cityRoadMarkMat);
+    dash.position.set(lx, 0.004, -6.5 + i * 1.9);
+    cityEnvGroup.add(dash);
+    cityScrollItems.push({ obj: dash, span: 15.2, minZ: -7.6, maxZ: 7.6 });
+  }
+}
+
+// Interactive 3D Traffic Light Pole (RED when stopped / GPS=0, GREEN when moving!)
+const trafficLightGroup = new THREE.Group();
+trafficLightGroup.position.set(2.05, 0, -2.55);
+cityEnvGroup.add(trafficLightGroup);
+
+const tlPost = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 2.38, 10), cityPoleMat);
+tlPost.position.y = 1.19;
+trafficLightGroup.add(tlPost);
+const tlArm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.032, 0.72, 8), cityPoleMat);
+tlArm.rotation.z = Math.PI / 2;
+tlArm.position.set(-0.34, 2.28, 0);
+trafficLightGroup.add(tlArm);
+const tlBox = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.56, 0.16), new THREE.MeshStandardMaterial({ color: 0x10151f, roughness: 0.4, metalness: 0.5 }));
+tlBox.position.set(-0.66, 2.12, 0);
+trafficLightGroup.add(tlBox);
+
+const tlRedMat = new THREE.MeshBasicMaterial({ color: 0xff2b3a, toneMapped: false });
+const tlYellowMat = new THREE.MeshBasicMaterial({ color: 0x3b2c12 });
+const tlGreenMat = new THREE.MeshBasicMaterial({ color: 0x103b25 });
+const tlLensGeo = new THREE.CircleGeometry(0.056, 16);
+
+const tlRedLensF = new THREE.Mesh(tlLensGeo, tlRedMat);
+tlRedLensF.position.set(-0.66, 2.28, 0.085);
+trafficLightGroup.add(tlRedLensF);
+const tlRedLensB = new THREE.Mesh(tlLensGeo, tlRedMat);
+tlRedLensB.position.set(-0.66, 2.28, -0.085);
+tlRedLensB.rotation.y = Math.PI;
+trafficLightGroup.add(tlRedLensB);
+
+const tlYellowLensF = new THREE.Mesh(tlLensGeo, tlYellowMat);
+tlYellowLensF.position.set(-0.66, 2.12, 0.085);
+trafficLightGroup.add(tlYellowLensF);
+const tlYellowLensB = new THREE.Mesh(tlLensGeo, tlYellowMat);
+tlYellowLensB.position.set(-0.66, 2.12, -0.085);
+tlYellowLensB.rotation.y = Math.PI;
+trafficLightGroup.add(tlYellowLensB);
+
+const tlGreenLensF = new THREE.Mesh(tlLensGeo, tlGreenMat);
+tlGreenLensF.position.set(-0.66, 1.96, 0.085);
+trafficLightGroup.add(tlGreenLensF);
+const tlGreenLensB = new THREE.Mesh(tlLensGeo, tlGreenMat);
+tlGreenLensB.position.set(-0.66, 1.96, -0.085);
+tlGreenLensB.rotation.y = Math.PI;
+trafficLightGroup.add(tlGreenLensB);
+
+const tlHaloTex = createSoftParticleTex('rgba(255,255,255,1)', 'rgba(255,255,255,0.28)');
+const tlHaloMat = new THREE.SpriteMaterial({
+  map: tlHaloTex,
+  color: 0xff2b3a,
+  transparent: true,
+  opacity: 0.85,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+const tlHaloSprite = new THREE.Sprite(tlHaloMat);
+tlHaloSprite.scale.set(0.55, 0.55, 1);
+tlHaloSprite.position.set(-0.66, 2.28, 0.09);
+trafficLightGroup.add(tlHaloSprite);
+let lastTrafficGreen = null;
+
+// --- 2. SNOW SCENE (Frosted pines + reactive 3D snowfall: gentle vertical drift -> fast diagonal blizzard) ---
+const snowEnvGroup = new THREE.Group();
+snowEnvGroup.visible = false;
+worldEnvGroup.add(snowEnvGroup);
+
+const snowTrunkMat = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
+const snowPineMat = new THREE.MeshLambertMaterial({ color: 0x6c8ca8, transparent: true, opacity: 0.86 });
+const snowCapMat = new THREE.MeshLambertMaterial({ color: 0xeaf4ff, transparent: true, opacity: 0.92 });
+const snowScrollItems = [];
+
+const pineCoords = [
+  [-3.3, -5.6, 1.05], [-3.8, -2.0, 1.25], [-3.2, 1.7, 0.95], [-3.7, 5.1, 1.15],
+  [3.4, -5.2, 1.18], [3.1, -1.5, 0.92], [3.8, 2.2, 1.28], [3.3, 5.5, 1.0],
+];
+for (const [px, pz, sc] of pineCoords) {
+  const tree = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.45, 7), snowTrunkMat);
+  trunk.position.y = 0.22;
+  tree.add(trunk);
+  const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.95, 7), snowPineMat);
+  c1.position.y = 0.82;
+  tree.add(c1);
+  const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.78, 7), snowCapMat);
+  c2.position.y = 1.38;
+  tree.add(c2);
+  tree.scale.setScalar(sc);
+  tree.position.set(px, 0, pz);
+  snowEnvGroup.add(tree);
+  snowScrollItems.push({ obj: tree, span: 15.0, minZ: -7.5, maxZ: 7.5 });
+}
+
+const SNOW_COUNT = 220;
+const snowPosArr = new Float32Array(SNOW_COUNT * 3);
+const snowSpeedArr = new Float32Array(SNOW_COUNT);
+for (let i = 0; i < SNOW_COUNT; i++) {
+  snowPosArr[i * 3] = (Math.random() - 0.5) * 9.5;
+  snowPosArr[i * 3 + 1] = Math.random() * 4.4 + 0.05;
+  snowPosArr[i * 3 + 2] = (Math.random() - 0.5) * 11.0;
+  snowSpeedArr[i] = 0.55 + Math.random() * 0.75;
+}
+const snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPosArr, 3));
+const snowFlakeMat = new THREE.PointsMaterial({
+  map: createSoftParticleTex('rgba(255,255,255,1)', 'rgba(220,238,255,0.45)'),
+  color: 0xffffff,
+  size: 0.11,
+  transparent: true,
+  opacity: 0.85,
+  depthWrite: false,
+});
+const snowPoints = new THREE.Points(snowGeo, snowFlakeMat);
+snowEnvGroup.add(snowPoints);
+
+// --- 3. DESERT SCENE (Sculpted sand dunes + reactive golden sand/dust gusts) ---
+const desertEnvGroup = new THREE.Group();
+desertEnvGroup.visible = false;
+worldEnvGroup.add(desertEnvGroup);
+
+const duneMat = new THREE.MeshLambertMaterial({ color: 0xb08452, transparent: true, opacity: 0.76 });
+const desertPostMat = new THREE.MeshLambertMaterial({ color: 0x7a5c3e });
+const desertScrollItems = [];
+
+const duneSpecs = [
+  [-4.0, -5.2, 1.5, 0.65, 2.2], [-4.3, -0.8, 1.7, 0.82, 2.6], [-3.9, 3.8, 1.4, 0.58, 2.1],
+  [4.1, -4.6, 1.6, 0.74, 2.4], [4.0, 0.4, 1.45, 0.62, 2.0], [4.2, 4.9, 1.65, 0.78, 2.5],
+];
+for (const [dx, dz, sx, sy, sz] of duneSpecs) {
+  const dune = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), duneMat);
+  dune.scale.set(sx, sy, sz);
+  dune.position.set(dx, -0.02, dz);
+  desertEnvGroup.add(dune);
+  desertScrollItems.push({ obj: dune, span: 15.0, minZ: -7.5, maxZ: 7.5 });
+}
+for (let i = 0; i < 6; i++) {
+  for (const mx of [-2.25, 2.25]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.06), desertPostMat);
+    post.position.set(mx, 0.21, -6.2 + i * 2.5);
+    desertEnvGroup.add(post);
+    desertScrollItems.push({ obj: post, span: 15.0, minZ: -7.5, maxZ: 7.5 });
+  }
+}
+
+const SAND_COUNT = 200;
+const sandPosArr = new Float32Array(SAND_COUNT * 3);
+const sandSpeedArr = new Float32Array(SAND_COUNT);
+for (let i = 0; i < SAND_COUNT; i++) {
+  sandPosArr[i * 3] = (Math.random() - 0.5) * 9.5;
+  sandPosArr[i * 3 + 1] = Math.random() * 2.4 + 0.05;
+  sandPosArr[i * 3 + 2] = (Math.random() - 0.5) * 11.0;
+  sandSpeedArr[i] = 0.6 + Math.random() * 0.8;
+}
+const sandGeo = new THREE.BufferGeometry();
+sandGeo.setAttribute('position', new THREE.BufferAttribute(sandPosArr, 3));
+const sandDustMat = new THREE.PointsMaterial({
+  map: createSoftParticleTex('rgba(255,232,190,0.95)', 'rgba(218,168,104,0.35)'),
+  color: 0xf4cfa0,
+  size: 0.095,
+  transparent: true,
+  opacity: 0.68,
+  depthWrite: false,
+});
+const sandPoints = new THREE.Points(sandGeo, sandDustMat);
+desertEnvGroup.add(sandPoints);
+
+function syncWorldEnvPalette() {
+  const isLight = state.theme === 'light';
+  // Harmonize 3D prop hues with light/dark theme so there is ZERO visual seam against page background!
+  cityBuildingMat.color.set(isLight ? 0xc2d0e2 : 0x162033);
+  cityBuildingMat.opacity = isLight ? 0.62 : 0.78;
+  cityWindowMat.color.set(isLight ? 0xf8fbff : 0x6ea8ff);
+  cityWindowMat.opacity = isLight ? 0.65 : 0.36;
+  cityRoadMarkMat.color.set(isLight ? 0x64748b : 0x8ea4c8);
+  cityRoadMarkMat.opacity = isLight ? 0.28 : 0.32;
+
+  snowPineMat.color.set(isLight ? 0x8ca9c4 : 0x3b5875);
+  snowCapMat.color.set(isLight ? 0xf8fbff : 0xcbe0f5);
+  snowFlakeMat.color.set(isLight ? 0x94b8dc : 0xffffff);
+  snowFlakeMat.opacity = isLight ? 0.75 : 0.88;
+
+  duneMat.color.set(isLight ? 0xd9be9b : 0x6b4f33);
+  duneMat.opacity = isLight ? 0.68 : 0.74;
+  sandDustMat.color.set(isLight ? 0xc28e52 : 0xf4cfa0);
+  sandDustMat.opacity = isLight ? 0.52 : 0.68;
+
+  // Subtle ambient light tinting per scene
+  if (state.sceneMode === 'snow') {
+    hemiLight.color.set(0xe4f3ff);
+    rimLight.color.set(0xc0e4ff);
+  } else if (state.sceneMode === 'desert') {
+    hemiLight.color.set(0xffe9cc);
+    rimLight.color.set(0xffcb91);
+  } else if (state.sceneMode === 'city') {
+    hemiLight.color.set(0xd2e4ff);
+    rimLight.color.set(0x8ec2ff);
+  } else {
+    hemiLight.color.set(0xdceaff);
+    rimLight.color.set(0xaad0ff);
+  }
+}
+
+const SCENE_STORAGE_KEY = 'buick_3d_scene_mode_v1';
+const SCENE_META = {
+  studio: { short: '场景', title: '纯净展厅' },
+  city: { short: '城市', title: '城市街景 · 静止红灯 / 行驶绿灯' },
+  snow: { short: '雪地', title: '冰雪秘境 · 飘雪 / 疾驰风雪' },
+  desert: { short: '沙漠', title: '大漠戈壁 · 微风 / 疾驰沙浪' },
+};
+
+function setSceneMode(mode, silent = false) {
+  const valid = SCENE_META[mode] ? mode : 'studio';
+  state.sceneMode = valid;
+  document.documentElement.setAttribute('data-scene', valid);
+  cityEnvGroup.visible = valid === 'city';
+  snowEnvGroup.visible = valid === 'snow';
+  desertEnvGroup.visible = valid === 'desert';
+  syncWorldEnvPalette();
+  try {
+    localStorage.setItem(SCENE_STORAGE_KEY, valid);
+  } catch (e) {}
+  if (sceneBtn) {
+    sceneBtn.classList.toggle('active', valid !== 'studio');
+    sceneBtn.textContent = SCENE_META[valid].short;
+  }
+  if (sceneDescSub) {
+    sceneDescSub.textContent = SCENE_META[valid].title;
+  }
+  document.querySelectorAll('[data-scene-pick]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.scenePick === valid);
+  });
+  if (!silent) {
+    showToast(`3D 场景已切换：${SCENE_META[valid].title}`);
+  }
+}
+
+// Restore saved 3D scene mode (independent from DIY global background)
+try {
+  const savedScene = localStorage.getItem(SCENE_STORAGE_KEY);
+  setSceneMode(savedScene || 'studio', true);
+} catch (e) {
+  setSceneMode('studio', true);
+}
+
+// ---------- Global DIY Uploaded Image Background (Independent from 3D Car Scene) ----------
+const DIY_BG_STORAGE_KEY = 'buick_diy_global_bg_v1';
+
+function applyDiyGlobalBg(dataUrl) {
+  if (!diyBgLayer) return;
+  if (dataUrl) {
+    diyBgLayer.style.backgroundImage = `url("${dataUrl}")`;
+    diyBgLayer.classList.add('active');
+    if (resetDiyBgBtn) resetDiyBgBtn.hidden = false;
+  } else {
+    diyBgLayer.style.backgroundImage = '';
+    diyBgLayer.classList.remove('active');
+    if (resetDiyBgBtn) resetDiyBgBtn.hidden = true;
+  }
+}
+
+try {
+  const savedBg = localStorage.getItem(DIY_BG_STORAGE_KEY);
+  if (savedBg) applyDiyGlobalBg(savedBg);
+} catch (e) {}
+
+uploadDiyBgBtn?.addEventListener('click', () => {
+  diyBgInput?.click();
+});
+
+diyBgInput?.addEventListener('change', e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      // Compress to max 1080px JPEG so it stays fast & fits comfortably in iOS localStorage
+      const maxDim = 1080;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      try {
+        localStorage.setItem(DIY_BG_STORAGE_KEY, dataUrl);
+      } catch (err) {
+        showToast('图片较大未能持久保存，本次生效');
+      }
+      applyDiyGlobalBg(dataUrl);
+      showToast('全局 DIY 背景已更新（与 3D 场景独立生效）');
+    };
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+  e.target.value = '';
+});
+
+resetDiyBgBtn?.addEventListener('click', () => {
+  try {
+    localStorage.removeItem(DIY_BG_STORAGE_KEY);
+  } catch (e) {}
+  applyDiyGlobalBg('');
+  showToast('已恢复默认全局背景');
+});
+
+sceneBtn?.addEventListener('click', () => {
+  const order = ['studio', 'city', 'snow', 'desert'];
+  const next = order[(order.indexOf(state.sceneMode) + 1) % order.length];
+  setSceneMode(next, false);
+});
+
+document.querySelectorAll('[data-scene-pick]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    setSceneMode(btn.dataset.scenePick, false);
+  });
+});
 
 const doors = {};
 const mirrors = {};
@@ -1153,14 +1586,21 @@ new MTLLoader().setPath('./assets/').load(
           }
           if (wheelAttached) continue;
 
-          // 2. Check trunk lid
+          // 2. Check engine hood
+          if (hoodIds.has(id)) {
+            hoodPivot.add(mesh);
+            mesh.position.sub(hoodPivot.position);
+            continue;
+          }
+
+          // 3. Check trunk lid
           if (trunkIds.has(id)) {
             trunkPivot.add(mesh);
             mesh.position.sub(trunkPivot.position);
             continue;
           }
 
-          // 2. Check panoramic sunroof
+          // 4. Check panoramic sunroof
           if (sunroofIds.has(id)) {
             sunroofPivot.add(mesh);
             mesh.position.sub(sunroofPivot.position);
@@ -1203,12 +1643,13 @@ new MTLLoader().setPath('./assets/').load(
         }
 
         state.ready = true;
+        renderer.shadowMap.needsUpdate = true;
         loadingOverlay.classList.add('done');
         setTimeout(() => (loadingOverlay.hidden = true), 450);
         syncUIState();
-        // Smooth transition: hold luxury emblem at least 950ms, then fade emblem & drive 3D car into stage
+        // Smooth transition: show Cyberpunk logo ~850ms -> morph into glowing headlights -> 3D car drives in
         const elapsed = performance.now() - pageBootAt;
-        const remain = Math.max(0, 950 - elapsed);
+        const remain = Math.max(0, 850 - elapsed);
         setTimeout(() => startIntroReveal(), remain);
       },
       evt => {
@@ -1281,42 +1722,23 @@ function syncUIState() {
   setHidden('#badgeTrunk', bound && state.trunkOpen);
   setHidden('#badgeHorn', bound && state.hornActive, false);
 
-  // Driving & Wind-Tunnel Speed HUD (hide when stationary 0 km/h in default GPS mode to keep showroom clean)
+  // Driving Speed HUD: strictly hidden when parked (0 km/h) so stage stays completely clean!
   const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
-  const showSpeedHud = isDrivingActive || state.driveMode === 'demo' || state.driveMode === 'gps_demo';
-  if (badgeDriving) {
-    badgeDriving.hidden = !isDrivingActive;
-    if (badgeDrivingText) {
-      const spd = Math.round(state.currentSpeedKmh);
-      const srcTag = state.driveMode === 'gps'
-        ? 'GPS 行驶中'
-        : state.driveMode === 'gps_demo'
-          ? 'GPS 模拟'
-          : state.driveMode === 'telemetry'
-            ? '里程感知'
-            : '风洞行驶';
-      badgeDrivingText.textContent = `${srcTag} · ${spd} km/h`;
-    }
-  }
   if (speedHud) {
-    speedHud.hidden = !showSpeedHud;
+    speedHud.hidden = !isDrivingActive;
     if (speedHudVal) speedHudVal.textContent = String(Math.round(state.currentSpeedKmh));
     if (speedHudMeta) {
       if (state.driveMode === 'gps') {
         const acc = state.gpsAccuracyM != null ? ` · ±${Math.round(state.gpsAccuracyM)}m` : '';
-        speedHudMeta.textContent = `GPS 实速联动${acc}`;
+        speedHudMeta.textContent = `GPS 实速${acc}`;
       } else if (state.driveMode === 'gps_demo') {
-        speedHudMeta.textContent = `GPS 模拟测试 · Cd 0.26`;
+        speedHudMeta.textContent = `GPS 模拟测试`;
       } else if (state.driveMode === 'telemetry') {
-        speedHudMeta.textContent = '安吉星里程感知 · Cd 0.26';
+        speedHudMeta.textContent = '里程感知行驶';
       } else {
-        speedHudMeta.textContent = `风洞空气流 · Cd 0.26`;
+        speedHudMeta.textContent = `实时车速`;
       }
     }
-  }
-  if (windBtn) {
-    windBtn.classList.toggle('active', state.driveMode === 'demo');
-    windBtn.textContent = state.driveMode === 'demo' ? `${state.demoSpeedKmh}` : '风洞';
   }
   if (gpsSpeedBtn) {
     gpsSpeedBtn.classList.toggle('active', state.gpsWatching);
@@ -1387,6 +1809,19 @@ function syncUIState() {
     rf: state.doors.rf,
     lr: state.doors.lr,
     rr: state.doors.rr,
+    demoHood: state.hoodOpen,
+    demoTrunk: state.trunkOpen,
+    demoSunroof: state.sunroofOpen,
+    demoWindows: state.windowsOpen,
+    demoMirrors: !state.mirrorsFolded,
+    demoAllOpen:
+      state.doors.lf &&
+      state.doors.rf &&
+      state.doors.lr &&
+      state.doors.rr &&
+      state.hoodOpen &&
+      state.trunkOpen &&
+      state.sunroofOpen,
   };
   for (const [act, on] of Object.entries(tileStates)) {
     document.querySelectorAll(`[data-act="${act}"]`).forEach(el => {
@@ -1416,6 +1851,7 @@ function updateDoorTarget(k, open) {
 }
 
 function setMirrorsFolded(folded) {
+  state.mirrorsFolded = Boolean(folded);
   for (const m of Object.values(mirrors)) {
     m.target = folded ? m.foldAngle : 0;
   }
@@ -1576,6 +2012,67 @@ function executeAction(action, fromRemote = false) {
       flyCameraTo('side');
       const labels = { lf: '左前门', rf: '右前门', lr: '左后门', rr: '右后门' };
       showToast(`3D 演示：${labels[action]}${next ? '打开' : '关闭'}`);
+      break;
+    }
+    case 'demoHood': {
+      state.hoodOpen = !state.hoodOpen;
+      flyCameraTo('front');
+      showToast(`3D 演示：发动机盖已${state.hoodOpen ? '打开' : '闭合'}`);
+      break;
+    }
+    case 'demoTrunk': {
+      state.trunkOpen = !state.trunkOpen;
+      flyCameraTo('rear');
+      triggerSignalFlash(1);
+      showToast(`3D 演示：后备箱已${state.trunkOpen ? '打开' : '闭合'}`);
+      break;
+    }
+    case 'demoSunroof': {
+      state.sunroofOpen = !state.sunroofOpen;
+      flyCameraTo('top');
+      showToast(`3D 演示：全景天窗已${state.sunroofOpen ? '滑开' : '关闭'}`);
+      break;
+    }
+    case 'demoWindows': {
+      state.windowsOpen = !state.windowsOpen;
+      flyCameraTo('side');
+      showToast(`3D 演示：四门车窗已${state.windowsOpen ? '降下' : '升起'}`);
+      break;
+    }
+    case 'demoMirrors': {
+      setMirrorsFolded(!state.mirrorsFolded);
+      flyCameraTo('front');
+      showToast(`3D 演示：外后视镜已${state.mirrorsFolded ? '折叠' : '展开'}`);
+      break;
+    }
+    case 'demoAllOpen': {
+      doorStaggerTimers.forEach(t => clearTimeout(t));
+      doorStaggerTimers = [];
+      state.locked = false;
+      state.hoodOpen = true;
+      state.trunkOpen = true;
+      state.sunroofOpen = true;
+      state.windowsOpen = true;
+      state.lightsOn = true;
+      setMirrorsFolded(false);
+      Object.keys(doors).forEach(k => updateDoorTarget(k, true));
+      flyCameraTo('home');
+      triggerSignalFlash(2);
+      showToast('3D 演示：全车所有可开合部位已展开');
+      break;
+    }
+    case 'demoAllClose': {
+      doorStaggerTimers.forEach(t => clearTimeout(t));
+      doorStaggerTimers = [];
+      state.hoodOpen = false;
+      state.trunkOpen = false;
+      state.sunroofOpen = false;
+      state.windowsOpen = false;
+      setMirrorsFolded(true);
+      Object.keys(doors).forEach(k => updateDoorTarget(k, false));
+      flyCameraTo('home');
+      triggerSignalFlash(1);
+      showToast('3D 演示：全车已全部闭合');
       break;
     }
     case 'reset': {
@@ -3026,35 +3523,6 @@ document.querySelectorAll('[data-demo-speed]').forEach(btn => {
 gpsDemoCloseBtn?.addEventListener('click', stopGpsDemoSpeed);
 // [TEMP_GPS_DEMO_END]
 
-windBtn?.addEventListener('click', () => {
-  if (state.gpsWatching) {
-    stopGpsSpeedWatch(true);
-  }
-  const presets = [0, 80, 120];
-  const curIdx = state.driveMode === 'demo' ? presets.indexOf(state.demoSpeedKmh) : 0;
-  const nextSpeed = presets[(curIdx + 1) % presets.length];
-  if (nextSpeed === 0) {
-    state.driveMode = 'off';
-    state.demoSpeedKmh = 0;
-    state.targetSpeedKmh = 0;
-    setBanner('已关闭 3D 行驶风洞演示');
-    showToast('风洞演示已关闭');
-  } else {
-    state.driveMode = 'demo';
-    state.demoSpeedKmh = nextSpeed;
-    state.targetSpeedKmh = nextSpeed;
-    // Close doors if open so wind streamlines flow cleanly over closed body
-    if (Object.values(state.doors).some(Boolean)) {
-      Object.keys(doors).forEach(k => updateDoorTarget(k, false));
-    }
-    flyCameraTo('side');
-    setBanner(`风洞行驶演示 · ${nextSpeed} km/h · 四轮滚动与空气动力学风阻激活`, 'busy');
-    showToast(`风洞行驶模式：${nextSpeed} km/h`);
-    addActionLog(`3D 风洞演示：开启 ${nextSpeed} km/h 气动风阻流线`);
-  }
-  syncUIState();
-});
-
 // Theme switch: Dark Showroom (Video) <-> Light Sky (iOS OnStar / iBuick)
 function toggleTheme() {
   state.theme = state.theme === 'dark' ? 'light' : 'dark';
@@ -3070,6 +3538,7 @@ function toggleTheme() {
   // Natural white-mist air in dark showroom, soft smoky-silver air in light sky studio
   aeroUniforms.uColorCore.value.set(isLight ? 0x64748b : 0xffffff);
   aeroUniforms.uColorGlow.value.set(isLight ? 0x94a3b8 : 0xcbd5e1);
+  syncWorldEnvPalette();
   if (mapView.carLat != null) renderAmapView();
   showToast(isLight ? '已切换：爱别克浅色天幕棚' : '已切换：暗黑光影展厅');
 }
@@ -3128,7 +3597,7 @@ document.querySelectorAll('[data-jump]').forEach(el => {
   el.addEventListener('click', () => switchTab(el.dataset.jump));
 });
 
-// ---------- Responsive Resize (Telephoto Lens + 2.5x~3x Supersampling) ----------
+// ---------- Responsive Resize (Telephoto Lens + High-FPS 2x Retina Cap) ----------
 function resize() {
   const width = stage.clientWidth;
   const height = stage.clientHeight;
@@ -3136,18 +3605,34 @@ function resize() {
   camera.aspect = width / height;
   camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(13)) * Math.max(1, 1.26 / camera.aspect)));
   camera.updateProjectionMatrix();
-  const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 2.5), 3.0);
+  // Cap DPR at 2.0 on iPhone Pro 3x displays: cuts fragment fill-rate by ~55% for silky 60 FPS!
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
   if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
   renderer.setSize(width, height, false);
 }
 new ResizeObserver(resize).observe(stage);
 resize();
 
+// Pause WebGL render when stage is scrolled completely out of viewport (0% GPU while browsing lower cards)
+let stageVisible = true;
+if (typeof IntersectionObserver !== 'undefined') {
+  new IntersectionObserver(
+    entries => {
+      stageVisible = entries[0] ? entries[0].isIntersecting : true;
+    },
+    { threshold: 0.01 }
+  ).observe(stage);
+}
+
 // ---------- Main Animation Loop ----------
 let renderedLights = false;
 let prevAnimTime = 0;
 let lastHudSpeedDisplayed = -1;
 renderer.setAnimationLoop(time => {
+  if (document.hidden || !stageVisible) {
+    prevAnimTime = 0;
+    return;
+  }
   const dt = prevAnimTime ? Math.min(0.05, Math.max(0.001, (time - prevAnimTime) / 1000)) : 0.016;
   prevAnimTime = time;
 
@@ -3199,16 +3684,10 @@ renderer.setAnimationLoop(time => {
   if (speedHud && !speedHud.hidden && roundedSpd !== lastHudSpeedDisplayed) {
     lastHudSpeedDisplayed = roundedSpd;
     if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
-    if (badgeDriving && !badgeDriving.hidden && badgeDrivingText) {
-      const srcTag = state.driveMode === 'gps'
-        ? 'GPS 行驶中'
-        : state.driveMode === 'gps_demo'
-          ? 'GPS 模拟'
-          : state.driveMode === 'telemetry'
-            ? '里程感知'
-            : '风洞行驶';
-      badgeDrivingText.textContent = `${srcTag} · ${roundedSpd} km/h`;
-    }
+  }
+  // Hide HUD automatically when coasting back down to 0
+  if (speedHud && !speedHud.hidden && state.currentSpeedKmh < 2.5 && state.targetSpeedKmh < 2.5) {
+    speedHud.hidden = true;
   }
 
   // 1. Auto-stop horn after 5.6 seconds
@@ -3266,19 +3745,44 @@ renderer.setAnimationLoop(time => {
     }
   }
 
-  // 5. Mechanical Animations: Doors, Mirrors, Windows, Sunroof, Trunk
+  // 5. Mechanical Animations: Doors, Mirrors, Hood, Trunk, Sunroof, Windows + On-Demand Shadow Refresh
+  let shadowDirty = introAnim.active;
   for (const d of Object.values(doors)) {
-    d.p.rotation.y += (d.target - d.p.rotation.y) * 0.11;
+    const diff = d.target - d.p.rotation.y;
+    if (Math.abs(diff) > 0.001) {
+      d.p.rotation.y += diff * 0.11;
+      shadowDirty = true;
+    }
   }
   for (const m of Object.values(mirrors)) {
-    m.p.rotation.y += (m.target - m.p.rotation.y) * 0.13;
+    const diff = m.target - m.p.rotation.y;
+    if (Math.abs(diff) > 0.001) {
+      m.p.rotation.y += diff * 0.13;
+      shadowDirty = true;
+    }
   }
+  const targetHoodAngle = state.hoodOpen ? 0.76 : 0;
+  const hoodDiff = targetHoodAngle - hoodPivot.rotation.x;
+  if (Math.abs(hoodDiff) > 0.001) {
+    hoodPivot.rotation.x += hoodDiff * 0.095;
+    shadowDirty = true;
+  }
+  engineBayGroup.visible = hoodPivot.rotation.x > 0.025;
+
   const targetTrunkAngle = state.trunkOpen ? -1.04 : 0;
-  trunkPivot.rotation.x += (targetTrunkAngle - trunkPivot.rotation.x) * 0.095;
+  const trunkDiff = targetTrunkAngle - trunkPivot.rotation.x;
+  if (Math.abs(trunkDiff) > 0.001) {
+    trunkPivot.rotation.x += trunkDiff * 0.095;
+    shadowDirty = true;
+  }
 
   // 2-Stage Panoramic Sunroof Animation: Stage 1 lift & tilt up -> Stage 2 slide smoothly back over rear glass
   const targetSunroof = state.sunroofOpen ? 1 : 0;
-  sunroofProgress += (targetSunroof - sunroofProgress) * 0.075;
+  const sunDiff = targetSunroof - sunroofProgress;
+  if (Math.abs(sunDiff) > 0.001) {
+    sunroofProgress += sunDiff * 0.075;
+    shadowDirty = true;
+  }
   const liftPhase = Math.min(1, sunroofProgress / 0.35);
   const slidePhase = Math.max(0, (sunroofProgress - 0.3) / 0.7);
   const easeLift = 1 - Math.pow(1 - liftPhase, 2);
@@ -3290,13 +3794,100 @@ renderer.setAnimationLoop(time => {
 
   const targetWinDrop = state.windowsOpen ? 1 : 0;
   for (const w of windows) {
-    w.currentDrop += (targetWinDrop - w.currentDrop) * 0.095;
-    w.mesh.position.y = w.basePos.y - w.currentDrop * 0.31;
-    w.mesh.position.x = w.basePos.x + w.sign * w.currentDrop * 0.05;
+    const wDiff = targetWinDrop - w.currentDrop;
+    if (Math.abs(wDiff) > 0.001) {
+      w.currentDrop += wDiff * 0.095;
+      w.mesh.position.y = w.basePos.y - w.currentDrop * 0.31;
+      w.mesh.position.x = w.basePos.x + w.sign * w.currentDrop * 0.05;
+    }
+  }
+  if (shadowDirty) {
+    renderer.shadowMap.needsUpdate = true;
+  }
+
+  // Only render expensive second-pass floor reflector when stationary in studio mode & not dragging
+  floorReflector.visible = state.sceneMode === 'studio' && !driving && !introAnim.active && touchMode === 'none';
+
+  // 5.5 Dynamic 3D World Environments (City RED/GREEN traffic light + Snowfall + Desert Sand Gusts)
+  const speedMs = state.currentSpeedKmh / 3.6;
+  const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
+  if (state.sceneMode === 'city') {
+    const isGreen = state.currentSpeedKmh >= 2.5;
+    if (isGreen !== lastTrafficGreen) {
+      lastTrafficGreen = isGreen;
+      if (isGreen) {
+        tlRedMat.color.set(0x3a1016);
+        tlGreenMat.color.set(0x16f07a);
+        tlHaloMat.color.set(0x16f07a);
+        tlHaloSprite.position.y = 1.96;
+      } else {
+        tlRedMat.color.set(0xff2b3a);
+        tlGreenMat.color.set(0x0f3622);
+        tlHaloMat.color.set(0xff2b3a);
+        tlHaloSprite.position.y = 2.28;
+      }
+    }
+    // Subtle traffic signal breathing glow
+    tlHaloMat.opacity = 0.72 + Math.sin(time * 0.006) * 0.16;
+    if (worldScrollStep > 0) {
+      for (const item of cityScrollItems) {
+        item.obj.position.z += worldScrollStep;
+        if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
+      }
+    }
+  } else if (state.sceneMode === 'snow') {
+    if (worldScrollStep > 0) {
+      for (const item of snowScrollItems) {
+        item.obj.position.z += worldScrollStep;
+        if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
+      }
+    }
+    const pos = snowGeo.attributes.position.array;
+    const zPush = driving ? (1.4 + Math.min(speedMs * 0.55, 20)) * dt : 0.15 * dt;
+    const yFallBase = (driving ? 1.05 : 0.62) * dt;
+    const swayX = Math.sin(time * 0.0013) * 0.25 * dt;
+    for (let i = 0; i < SNOW_COUNT; i++) {
+      const i3 = i * 3;
+      const spd = snowSpeedArr[i];
+      pos[i3] += swayX * spd;
+      pos[i3 + 1] -= yFallBase * spd;
+      pos[i3 + 2] += zPush * (0.75 + spd * 0.4);
+      if (pos[i3 + 1] < 0.02) {
+        pos[i3 + 1] = 4.35;
+        pos[i3] = (Math.random() - 0.5) * 9.5;
+      }
+      if (pos[i3 + 2] > 5.5) {
+        pos[i3 + 2] = -5.5;
+        pos[i3 + 1] = Math.random() * 4.2 + 0.2;
+      }
+    }
+    snowGeo.attributes.position.needsUpdate = true;
+  } else if (state.sceneMode === 'desert') {
+    if (worldScrollStep > 0) {
+      for (const item of desertScrollItems) {
+        item.obj.position.z += worldScrollStep;
+        if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
+      }
+    }
+    const pos = sandGeo.attributes.position.array;
+    const zWind = (driving ? (2.2 + Math.min(speedMs * 0.65, 24)) : 0.75) * dt;
+    const xWind = (driving ? 0.65 : 0.35) * dt;
+    for (let i = 0; i < SAND_COUNT; i++) {
+      const i3 = i * 3;
+      const spd = sandSpeedArr[i];
+      pos[i3] += xWind * spd;
+      pos[i3 + 1] += Math.sin(time * 0.002 + i) * 0.12 * dt;
+      pos[i3 + 2] += zWind * spd;
+      if (pos[i3] > 4.75) pos[i3] = -4.75;
+      if (pos[i3 + 2] > 5.5) {
+        pos[i3 + 2] = -5.5;
+        pos[i3 + 1] = Math.random() * 2.2 + 0.08;
+      }
+    }
+    sandGeo.attributes.position.needsUpdate = true;
   }
 
   // 6. Driving Wheel Spin, Wind-Tunnel Aerodynamic Streamlines & Road Speed Streaks (calibrated for 10~200 km/h)
-  const speedMs = state.currentSpeedKmh / 3.6;
   // Smooth nonlinear aero intensity curve: gentle wisps at 10-40 km/h, vivid cruise at 80-120, full aero surge at 160-200
   const aeroNorm = THREE.MathUtils.clamp((state.currentSpeedKmh - 4) / 175, 0, 1);
   const aeroFactor = state.currentSpeedKmh >= 4 ? (0.16 + Math.pow(aeroNorm, 0.72) * 0.96) : 0;

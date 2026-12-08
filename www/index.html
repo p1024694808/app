@@ -67,6 +67,55 @@
       --bar-off: rgba(20, 38, 74, 0.1);
     }
 
+    /* Seamless 3D Scene Ambient Page Harmonization (zero hard edge between 3D scene & page) */
+    html[data-theme="dark"][data-scene="city"] {
+      --bg-page: radial-gradient(125% 85% at 50% 0%, #1d2638 0%, #111622 48%, #0a0d14 100%);
+      --stage-glow: radial-gradient(70% 56% at 50% 58%, rgba(120, 148, 204, 0.22) 0%, rgba(35, 48, 76, 0.06) 58%, transparent 80%);
+    }
+    html[data-theme="light"][data-scene="city"] {
+      --bg-page: linear-gradient(180deg, #cfd9e8 0%, #e1e8f2 28%, #edf1f7 56%, #f4f6fa 100%);
+    }
+    html[data-theme="dark"][data-scene="snow"] {
+      --bg-page: radial-gradient(125% 85% at 50% 0%, #243244 0%, #141c27 48%, #0c1118 100%);
+      --stage-glow: radial-gradient(72% 56% at 50% 60%, rgba(226, 238, 252, 0.24) 0%, rgba(148, 175, 206, 0.08) 58%, transparent 80%);
+    }
+    html[data-theme="light"][data-scene="snow"] {
+      --bg-page: linear-gradient(180deg, #dde9f7 0%, #edf4fc 30%, #f5f9ff 60%, #f8fafc 100%);
+    }
+    html[data-theme="dark"][data-scene="desert"] {
+      --bg-page: radial-gradient(125% 85% at 50% 0%, #33251a 0%, #1b1511 48%, #0f0c0a 100%);
+      --stage-glow: radial-gradient(70% 56% at 50% 58%, rgba(245, 182, 108, 0.22) 0%, rgba(120, 82, 44, 0.08) 58%, transparent 80%);
+    }
+    html[data-theme="light"][data-scene="desert"] {
+      --bg-page: linear-gradient(180deg, #f3dec4 0%, #f7ead8 28%, #faf3ea 58%, #faf7f2 100%);
+    }
+
+    /* Optional DIY Global Custom Image Background Layer */
+    .diy-bg-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+    .diy-bg-layer.active { opacity: 1; }
+    .diy-bg-layer::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(8, 10, 16, 0.48) 0%, rgba(8, 10, 16, 0.28) 42%, rgba(8, 10, 16, 0.56) 100%);
+    }
+    html[data-theme="light"] .diy-bg-layer::after {
+      background: linear-gradient(180deg, rgba(244, 246, 250, 0.56) 0%, rgba(244, 246, 250, 0.32) 42%, rgba(244, 246, 250, 0.62) 100%);
+    }
+    html.has-diy-bg .app-shell {
+      background: transparent;
+    }
+
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
       margin: 0;
@@ -356,68 +405,105 @@
       user-select: none;
     }
 
-    /* Cinematic Launch Splash Overlay (Logo -> Morphs into 3D Car Driving In) */
+    /* Cinematic Launch Splash Overlay: Cyberpunk Logo -> Morphs into Glowing Headlights in Pitch Dark -> 3D Car Drives In */
     .intro-overlay {
       position: fixed;
       inset: 0;
       z-index: 999;
-      background: radial-gradient(85% 65% at 50% 42%, #182133 0%, #0b0e16 55%, #05070b 100%);
+      background: radial-gradient(80% 60% at 50% 45%, #0c0e1a 0%, #05060b 58%, #020306 100%);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 18px;
-      transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), transform 0.95s cubic-bezier(0.22, 1, 0.36, 1);
-      will-change: opacity, transform;
+      overflow: hidden;
+      transition: opacity 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity;
     }
     .intro-overlay.reveal {
       opacity: 0;
-      transform: scale(1.16);
       pointer-events: none;
+    }
+    .intro-stage {
+      position: relative;
+      width: min(92vw, 380px);
+      height: 220px;
+      display: grid;
+      place-items: center;
+    }
+    .intro-logo-group {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      transition: opacity 0.75s cubic-bezier(0.4, 0, 0.2, 1), transform 0.85s cubic-bezier(0.4, 0, 0.2, 1), filter 0.75s ease;
+      will-change: opacity, transform;
+    }
+    .intro-overlay.morph-lights .intro-logo-group {
+      opacity: 0;
+      transform: scaleX(2.1) scaleY(0.18);
+      filter: blur(8px) brightness(2.2);
     }
     .intro-emblem-wrap {
       position: relative;
-      width: 124px;
-      height: 124px;
+      width: 118px;
+      height: 118px;
       display: grid;
       place-items: center;
-      animation: introPop 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: introPop 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
     .intro-ring {
       position: absolute;
       inset: -10px;
       border-radius: 50%;
-      border: 1.5px solid rgba(255, 255, 255, 0.14);
-      border-top-color: rgba(248, 250, 252, 0.88);
-      border-right-color: rgba(148, 163, 184, 0.45);
-      animation: spin 2.2s linear infinite;
+      border: 1.5px solid rgba(0, 240, 255, 0.16);
+      border-top-color: #00f0ff;
+      border-right-color: #ff2a6d;
+      animation: spin 2s linear infinite;
     }
     .intro-emblem-wrap img {
-      width: 104px;
-      height: 104px;
+      width: 100px;
+      height: 100px;
       border-radius: 26px;
-      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.6), 0 0 36px rgba(255, 255, 255, 0.08);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.75), 0 0 32px rgba(0, 240, 255, 0.24);
     }
     .intro-title {
-      font-size: 20px;
-      font-weight: 700;
-      letter-spacing: 0.14em;
-      color: #f8fafc;
-      animation: introFadeUp 0.8s 0.15s ease both;
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      color: #e2f8ff;
+      text-shadow: 0 0 16px rgba(0, 240, 255, 0.35);
+    }
+    .intro-lights-group {
+      position: absolute;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      opacity: 0;
+      transform: scale(0.78);
+      transition: opacity 0.95s cubic-bezier(0.16, 1, 0.3, 1), transform 1.05s cubic-bezier(0.16, 1, 0.3, 1);
+      will-change: opacity, transform;
+    }
+    .intro-overlay.morph-lights .intro-lights-group {
+      opacity: 1;
+      transform: scale(1.02);
+    }
+    .intro-lights-svg {
+      width: 100%;
+      max-width: 340px;
+      height: auto;
+      filter: drop-shadow(0 0 18px rgba(210, 238, 255, 0.92)) drop-shadow(0 0 42px rgba(96, 165, 250, 0.65));
     }
     .intro-sub {
-      font-size: 12px;
-      letter-spacing: 0.08em;
+      margin-top: 14px;
+      font-size: 11.5px;
+      letter-spacing: 0.12em;
       color: #94a3b8;
-      animation: introFadeUp 0.8s 0.28s ease both;
     }
     @keyframes introPop {
       from { opacity: 0; transform: scale(0.76); }
       to { opacity: 1; transform: scale(1); }
-    }
-    @keyframes introFadeUp {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: translateY(0); }
     }
 
     /* Live 3D State Badges on Stage (Restored) */
@@ -1246,13 +1332,47 @@
   </style>
 </head>
 <body>
-  <!-- Cinematic Launch Splash Overlay: Logo morphs smoothly into 3D car driving in -->
+  <!-- Global DIY Uploaded Image Background Layer (Independent from 3D Car Scene) -->
+  <div class="diy-bg-layer" id="diyBgLayer"></div>
+
+  <!-- Cinematic Launch Splash Overlay: Cyberpunk Logo -> Glowing Headlights in Dark Night -> 3D Car Drives In -->
   <div class="intro-overlay" id="introOverlay">
-    <div class="intro-emblem-wrap">
-      <div class="intro-ring"></div>
-      <img src="./icon.svg" alt="全新一代君越">
+    <div class="intro-stage">
+      <div class="intro-logo-group" id="introLogoGroup">
+        <div class="intro-emblem-wrap">
+          <div class="intro-ring"></div>
+          <img src="./icon.svg" alt="全新一代君越">
+        </div>
+        <div class="intro-title">LACROSSE · 3D</div>
+      </div>
+      <div class="intro-lights-group" id="introLightsGroup">
+        <svg class="intro-lights-svg" viewBox="0 0 360 120" fill="none">
+          <defs>
+            <radialGradient id="beamL" cx="25%" cy="50%" r="36%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+              <stop offset="45%" stop-color="#93c5fd" stop-opacity="0.38"/>
+              <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="beamR" cx="75%" cy="50%" r="36%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+              <stop offset="45%" stop-color="#93c5fd" stop-opacity="0.38"/>
+              <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <ellipse cx="86" cy="64" rx="78" ry="38" fill="url(#beamL)"/>
+          <ellipse cx="274" cy="64" rx="78" ry="38" fill="url(#beamR)"/>
+          <!-- Buick Wing LED DRL Left & Right -->
+          <path d="M24 44 L96 66 L128 63" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M36 58 L92 73 L118 71" stroke="#bae6fd" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.85"/>
+          <path d="M336 44 L264 66 L232 63" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M324 58 L268 73 L242 71" stroke="#bae6fd" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.85"/>
+          <!-- Center Subtle Illuminated Emblem Accent -->
+          <path d="M170 60 L175 56 V66 L170 70 Z" fill="#ff2a6d" fill-opacity="0.85"/>
+          <path d="M178 57 L183 53 V66 L178 70 Z" fill="#ffffff" fill-opacity="0.95"/>
+          <path d="M186 60 L191 56 V66 L186 70 Z" fill="#00f0ff" fill-opacity="0.85"/>
+        </svg>
+      </div>
     </div>
-    <div class="intro-title">全新一代君越</div>
     <div class="intro-sub" id="introSub">正在唤醒 3D 智能展厅…</div>
   </div>
 
@@ -1339,11 +1459,10 @@
         <span class="state-chip on" id="badgeSunroof" hidden><span class="chip-dot"></span>天窗已开启</span>
         <span class="state-chip on" id="badgeTrunk" hidden><span class="chip-dot"></span>后备箱已开</span>
         <span class="state-chip warn" id="badgeHorn" hidden><span class="chip-dot"></span>闪灯鸣笛中</span>
-        <span class="state-chip drive" id="badgeDriving" hidden><span class="chip-dot"></span><span id="badgeDrivingText">行驶中</span></span>
       </div>
       <div class="speed-hud" id="speedHud" hidden>
         <div class="speed-hud-num"><span id="speedHudVal">0</span><small>km/h</small></div>
-        <div class="speed-hud-meta" id="speedHudMeta">风洞气动 · Cd 0.26</div>
+        <div class="speed-hud-meta" id="speedHudMeta">GPS 实速</div>
       </div>
       <div id="stage"></div>
       <div id="loadingOverlay">
@@ -1363,8 +1482,8 @@
           <!-- [TEMP_GPS_DEMO_START] -->
           <button class="mini-pill-btn" id="gpsDemoToggleBtn" title="测试用：模拟手机 GPS 10~200 km/h 实时车速（后续可删除）">模拟</button>
           <!-- [TEMP_GPS_DEMO_END] -->
-          <button class="mini-pill-btn" id="gpsSpeedBtn" title="读取 iPhone 实时 GPS 车速联动车轮与风阻">GPS</button>
-          <button class="mini-pill-btn" id="windBtn" title="切换 3D 风洞行驶与风阻流线演示">风洞</button>
+          <button class="mini-pill-btn" id="gpsSpeedBtn" title="读取 iPhone 实时 GPS 车速联动车轮与场景">GPS</button>
+          <button class="mini-pill-btn" id="sceneBtn" title="切换 3D 车模场景：纯净 / 城市 / 雪地 / 沙漠">场景</button>
           <button class="mini-pill-btn active" id="spinBtn">旋转</button>
           <button class="mini-pill-btn" data-act="reset">复位</button>
         </div>
@@ -1640,17 +1759,29 @@
           </div>
         </div>
 
-        <!-- Per-Door & 3D Showcase Controls -->
+        <!-- Full 3D Openable Showcase & Camera Views -->
         <div class="section-card">
           <div class="section-head">
-            <span class="section-title">车门单独演示 &amp; 机位视角</span>
-            <span class="section-sub">支持独立开合单门</span>
+            <span class="section-title">全车 3D 开合演示 &amp; 机位视角</span>
+            <span class="section-sub">本地展厅互动（不操作实车）</span>
           </div>
           <div class="chip-grid" style="margin-bottom:8px">
             <button class="chip-btn" data-act="lf">左前门</button>
             <button class="chip-btn" data-act="rf">右前门</button>
             <button class="chip-btn" data-act="lr">左后门</button>
             <button class="chip-btn" data-act="rr">右后门</button>
+          </div>
+          <div class="chip-grid" style="margin-bottom:8px">
+            <button class="chip-btn" data-act="demoHood">发动机盖</button>
+            <button class="chip-btn" data-act="demoTrunk">后备箱</button>
+            <button class="chip-btn" data-act="demoSunroof">全景天窗</button>
+            <button class="chip-btn" data-act="demoWindows">四门车窗</button>
+          </div>
+          <div class="chip-grid" style="margin-bottom:8px">
+            <button class="chip-btn" data-act="demoMirrors">后视镜</button>
+            <button class="chip-btn" data-act="lights">迎宾车灯</button>
+            <button class="chip-btn" data-act="demoAllOpen">全车展开</button>
+            <button class="chip-btn" data-act="demoAllClose">全车闭合</button>
           </div>
           <div class="chip-grid">
             <button class="chip-btn" data-view="front">前 3/4</button>
@@ -1737,15 +1868,12 @@
         </div>
       </section>
 
-      <!-- TAB 5: 我的 (OnStar China Direct Only + Persistent JSON Config File + Command History Log) -->
+      <!-- TAB 5: 我的 (OnStar China Direct Only + Persistent JSON Config File + Dual Backgrounds + Command History Log) -->
       <section data-panel="me" hidden>
         <div class="section-card">
           <div class="section-head">
             <span class="section-title">安吉星直连配置</span>
             <span class="badge-ok" id="connModeBadge" style="background:rgba(245,165,36,0.18);color:var(--warning)">未绑定</span>
-          </div>
-          <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.55;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border)">
-            已内置开源 <strong>ha-onstar-china</strong> 安吉星中国区直连协议（iPhone App 内默认本机直连，走手机国内网络）。支持<strong>配置文件持久化</strong>：导出一次 <code>onstar-config.json</code> 到手机「文件」，以后重新安装直接导入或写入内置配置文件即可免抓包恢复。
           </div>
           <div style="display:flex;flex-direction:column;gap:8px">
             <button class="chip-btn active" id="openBindWizardBtn" type="button" style="width:100%;padding:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent">
@@ -1780,10 +1908,30 @@
         </div>
         <div class="section-card">
           <div class="section-head">
-            <span class="section-title">车辆设置与外观</span>
-            <span class="badge-ok" id="meStatusBadge">3D 展厅</span>
+            <span class="section-title">外观、DIY 全局背景与 3D 场景</span>
+            <span class="badge-ok" id="meStatusBadge">双背景独立</span>
           </div>
           <div class="diag-list">
+            <div class="diag-row" style="flex-direction:column;align-items:stretch;gap:8px">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span>3D 车模动态场景</span>
+                <span class="section-sub" id="sceneDescSub">纯净展厅</span>
+              </div>
+              <div class="chip-grid">
+                <button class="chip-btn active" type="button" data-scene-pick="studio">纯净</button>
+                <button class="chip-btn" type="button" data-scene-pick="city">城市</button>
+                <button class="chip-btn" type="button" data-scene-pick="snow">雪地</button>
+                <button class="chip-btn" type="button" data-scene-pick="desert">沙漠</button>
+              </div>
+            </div>
+            <div class="diag-row">
+              <span>全局页面 DIY 背景</span>
+              <div style="display:flex;gap:6px">
+                <button class="mini-pill-btn active" id="uploadDiyBgBtn" type="button">上传图片</button>
+                <button class="mini-pill-btn" id="resetDiyBgBtn" type="button" hidden>恢复默认</button>
+                <input id="diyBgInput" type="file" accept="image/*" hidden>
+              </div>
+            </div>
             <div class="diag-row">
               <span>鸣笛模拟音效</span>
               <button class="mini-pill-btn active" id="soundToggle">已开启</button>
