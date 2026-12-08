@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { hasNativeOnStarHttp, nativeOnStarClient } from './onstarChinaNative.js';
 
@@ -10,7 +11,6 @@ const stage = document.querySelector('#stage');
 const statusEl = document.querySelector('#status');
 const loadingOverlay = document.querySelector('#loadingOverlay');
 const introOverlay = document.querySelector('#introOverlay');
-const introSub = document.querySelector('#introSub');
 const syncBanner = document.querySelector('#syncBanner');
 const syncDot = document.querySelector('#syncDot');
 const syncMsg = document.querySelector('#syncMsg');
@@ -46,57 +46,62 @@ if (barEl) {
   barEl.innerHTML = Array.from({ length: 21 }, () => '<i></i>').join('');
 }
 
-// ---------- Launch Intro Animation Timing ----------
+// ---------- Pure-Black Headlight Ignition -> Slow 3D Drive-In -> Showroom & UI Reveal ----------
 const pageBootAt = performance.now();
 const introAnim = {
   started: false,
   active: false,
   done: false,
   startedAt: 0,
-  duration: 1650,
-  startZ: 4.8,
-  prevZ: 4.8,
+  duration: 2600,
+  startZ: 6.2,
+  prevZ: 6.2,
 };
+
+// Phase 1: Pure black screen -> Buick wing LED headlights slowly illuminate at natural pace (~2.2s)
+if (introOverlay) {
+  setTimeout(() => {
+    introOverlay.classList.add('lights-ignite');
+  }, 180);
+}
+
+function finishBootShowroomReveal() {
+  document.documentElement.classList.remove('boot-dark');
+  if (typeof worldEnvGroup !== 'undefined') {
+    worldEnvGroup.visible = true;
+  }
+}
 
 function startIntroReveal() {
   if (introAnim.started) return;
   introAnim.started = true;
-  // Stage 2: Cyberpunk Logo morphs into glowing wing headlights in pitch-black night
-  if (introSub) introSub.textContent = '展翼矩阵大灯正在暗夜中点亮…';
+  // Phase 2: Crossfade from pitch-black 2D headlights to real 3D car driving slowly into dark showroom
   if (introOverlay) {
-    introOverlay.classList.add('morph-lights');
+    introOverlay.classList.add('reveal');
+    setTimeout(() => {
+      if (introOverlay) introOverlay.hidden = true;
+    }, 980);
   }
-  // Stage 3: Headlights brighten, overlay dissolves and 3D LaCrosse drives smoothly into showcase spot
-  setTimeout(() => {
-    if (introSub) introSub.textContent = '全新一代君越 · 驶入展厅';
+  introAnim.active = true;
+  introAnim.startedAt = performance.now();
+  introAnim.prevZ = introAnim.startZ;
+  root.position.z = introAnim.startZ;
+  controls.autoRotate = false;
+  renderer.shadowMap.needsUpdate = true;
+}
+
+// Safety fallback so pure-black intro can never get stuck if assets fail
+setTimeout(() => {
+  if (!introAnim.done) {
     if (introOverlay) {
       introOverlay.classList.add('reveal');
       setTimeout(() => {
         if (introOverlay) introOverlay.hidden = true;
-      }, 920);
+      }, 950);
     }
-    introAnim.active = true;
-    introAnim.startedAt = performance.now();
-    introAnim.prevZ = introAnim.startZ;
-    root.position.z = introAnim.startZ;
-    controls.autoRotate = false;
-    renderer.shadowMap.needsUpdate = true;
-    triggerSignalFlash(2);
-  }, 960);
-}
-
-// Safety fallback so splash overlay never gets stuck
-setTimeout(() => {
-  if (!introAnim.started && introOverlay) {
-    introOverlay.classList.add('morph-lights');
-    setTimeout(() => {
-      if (introOverlay) introOverlay.classList.add('reveal');
-      setTimeout(() => {
-        if (introOverlay) introOverlay.hidden = true;
-      }, 920);
-    }, 650);
+    finishBootShowroomReveal();
   }
-}, 6500);
+}, 9500);
 
 // ---------- App & Vehicle State ----------
 const state = {
@@ -991,10 +996,41 @@ for (const side of [-1, 1]) {
   engineBayGroup.add(strut);
 }
 
-// ---------- Seamless Dynamic 3D World Environments (City / Snow / Desert) ----------
-// Harmonized seamlessly with the app background (no hard box edges) and reactive to real GPS speed!
+// ---------- Realistic Dynamic 3D World Environments (Real CC0 GLB Models + Poly Haven PBR Roads) ----------
+// Hidden during pitch-black drive-in intro, revealed smoothly once car halts in showroom
 const worldEnvGroup = new THREE.Group();
+worldEnvGroup.visible = false;
 scene.add(worldEnvGroup);
+
+const gltfLoader = new GLTFLoader().setPath('./assets/scenes/');
+const texLoader = new THREE.TextureLoader().setPath('./assets/scenes/');
+const glbTemplateCache = new Map();
+
+function loadGlbTemplate(filename) {
+  if (glbTemplateCache.has(filename)) return glbTemplateCache.get(filename);
+  const promise = new Promise((resolve, reject) => {
+    gltfLoader.load(
+      filename,
+      gltf => {
+        const sceneRoot = gltf.scene || new THREE.Group();
+        sceneRoot.traverse(o => {
+          if (o.isMesh) {
+            o.castShadow = false;
+            o.receiveShadow = false;
+          }
+        });
+        resolve(sceneRoot);
+      },
+      undefined,
+      err => {
+        console.warn('GLB load failed:', filename, err);
+        resolve(null);
+      }
+    );
+  });
+  glbTemplateCache.set(filename, promise);
+  return promise;
+}
 
 function createSoftParticleTex(innerColor, outerColor) {
   const c = document.createElement('canvas');
@@ -1012,190 +1048,581 @@ function createSoftParticleTex(innerColor, outerColor) {
   return tex;
 }
 
-// --- 1. CITY SCENE (Harmonized skyline + road dashes + interactive RED/GREEN traffic light!) ---
+// Radial alpha fade map so 3D ground disks dissolve seamlessly into the page/DIY background with ZERO hard border
+function createRadialFadeAlphaMap(innerStop = 0.48, outerStop = 0.96) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(128, 128, 128 * innerStop, 128, 128, 128 * outerStop);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.68, '#aaaaaa');
+  g.addColorStop(1, '#000000');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  const alphaTex = new THREE.CanvasTexture(c);
+  alphaTex.channel = 1; // Use static un-tiled uv1 so scrolling map.offset never moves the circular edge fade!
+  return alphaTex;
+}
+const radialGroundAlpha = createRadialFadeAlphaMap(0.42, 0.96);
+
+function withStaticAlphaUv1(geo) {
+  geo.setAttribute('uv1', geo.attributes.uv.clone());
+  return geo;
+}
+
+// High-res Chinese City Boulevard Road Markings Canvas Texture (double-yellow center, lane dashes, turn arrows, sidewalks)
+function createCityRoadOverlayTexture() {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 1024;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 1024, 1024);
+
+  // Subtle pedestrian concrete sidewalks on far left & right flanks
+  ctx.fillStyle = 'rgba(180, 192, 206, 0.58)';
+  ctx.fillRect(0, 0, 196, 1024);
+  ctx.fillRect(828, 0, 196, 1024);
+
+  // Sidewalk curb edges
+  ctx.fillStyle = 'rgba(235, 240, 248, 0.85)';
+  ctx.fillRect(194, 0, 12, 1024);
+  ctx.fillRect(818, 0, 12, 1024);
+
+  // Crisp double-yellow center divider line (classic Chinese boulevard)
+  ctx.fillStyle = '#f2b724';
+  ctx.fillRect(496, 0, 11, 1024);
+  ctx.fillRect(517, 0, 11, 1024);
+
+  // Crisp white solid edge lines
+  ctx.fillStyle = 'rgba(245, 249, 255, 0.88)';
+  ctx.fillRect(222, 0, 8, 1024);
+  ctx.fillRect(794, 0, 8, 1024);
+
+  // White dashed lane dividers
+  ctx.fillStyle = 'rgba(245, 249, 255, 0.88)';
+  for (let y = 30; y < 1024; y += 160) {
+    ctx.fillRect(358, y, 8, 84);
+    ctx.fillRect(658, y, 8, 84);
+  }
+
+  // Painted straight & left-turn road arrows
+  const drawArrow = (cx, cy, turnLeft) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = 'rgba(244, 248, 255, 0.86)';
+    ctx.fillRect(-5, -36, 10, 84);
+    ctx.beginPath();
+    ctx.moveTo(0, -64);
+    ctx.lineTo(-18, -32);
+    ctx.lineTo(18, -32);
+    ctx.closePath();
+    ctx.fill();
+    if (turnLeft) {
+      ctx.fillRect(-34, -8, 30, 10);
+      ctx.beginPath();
+      ctx.moveTo(-48, -3);
+      ctx.lineTo(-28, -16);
+      ctx.lineTo(-28, 10);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+  drawArrow(290, 270, false);
+  drawArrow(430, 740, true);
+  drawArrow(594, 270, false);
+  drawArrow(734, 740, false);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 3);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// Zebra Crosswalk & Stop Line Texture near Traffic Light
+function createZebraCrosswalkTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 128);
+  ctx.fillStyle = 'rgba(245, 249, 255, 0.92)';
+  // Stop line
+  ctx.fillRect(16, 108, 480, 10);
+  // Zebra stripes
+  for (let x = 22; x < 490; x += 38) {
+    ctx.fillRect(x, 12, 22, 82);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Shared helper to load seamless tiling Poly Haven PBR ground texture
+function loadPbrGroundTex(filename, repeatX, repeatY) {
+  const tex = texLoader.load(filename);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// --- 1. CITY SCENE (Realistic Avenue + Real CC0 GLB Buildings, Trees, Streetlamps & Interactive Traffic Lights) ---
 const cityEnvGroup = new THREE.Group();
 cityEnvGroup.visible = false;
 worldEnvGroup.add(cityEnvGroup);
 
-const cityBuildingMat = new THREE.MeshLambertMaterial({ color: 0x162033, transparent: true, opacity: 0.78 });
-const cityWindowMat = new THREE.MeshBasicMaterial({ color: 0x6ea8ff, transparent: true, opacity: 0.34 });
-const cityRoadMarkMat = new THREE.MeshBasicMaterial({ color: 0x8ea4c8, transparent: true, opacity: 0.32, depthWrite: false });
-const cityPoleMat = new THREE.MeshStandardMaterial({ color: 0x3b485e, roughness: 0.45, metalness: 0.65 });
-const cityScrollItems = [];
-
-const buildingSpecs = [
-  [-4.1, 2.3, 1.5, 2.0, -5.8], [-4.3, 3.1, 1.6, 2.2, -2.1], [-4.0, 2.0, 1.5, 1.9, 1.6], [-4.2, 2.7, 1.6, 2.1, 5.2],
-  [4.1, 2.5, 1.5, 2.1, -5.4], [4.3, 1.9, 1.5, 1.8, -1.7], [4.1, 3.0, 1.6, 2.2, 2.0], [4.2, 2.2, 1.5, 2.0, 5.6],
-];
-for (const [bx, bh, bw, bd, bz] of buildingSpecs) {
-  const bGroup = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), cityBuildingMat);
-  body.position.y = bh * 0.5;
-  bGroup.add(body);
-  // Subtle illuminated horizontal facade strip facing street
-  const faceX = bx < 0 ? bw * 0.505 : -bw * 0.505;
-  for (let row = 0; row < 3; row++) {
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(bd * 0.68, 0.08), cityWindowMat);
-    win.position.set(faceX, 0.55 + row * (bh * 0.24), 0);
-    win.rotation.y = bx < 0 ? Math.PI / 2 : -Math.PI / 2;
-    bGroup.add(win);
-  }
-  bGroup.position.set(bx, 0, bz);
-  cityEnvGroup.add(bGroup);
-  cityScrollItems.push({ obj: bGroup, span: 15.0, minZ: -7.5, maxZ: 7.5, baseOpacity: 1 });
-}
-
-// Dashed city avenue lane markings
-const laneDashGeo = new THREE.PlaneGeometry(0.11, 0.95);
-laneDashGeo.rotateX(-Math.PI / 2);
-for (let i = 0; i < 8; i++) {
-  for (const lx of [-1.85, 1.85]) {
-    const dash = new THREE.Mesh(laneDashGeo, cityRoadMarkMat);
-    dash.position.set(lx, 0.004, -6.5 + i * 1.9);
-    cityEnvGroup.add(dash);
-    cityScrollItems.push({ obj: dash, span: 15.2, minZ: -7.6, maxZ: 7.6 });
-  }
-}
-
-// Interactive 3D Traffic Light Pole (RED when stopped / GPS=0, GREEN when moving!)
-const trafficLightGroup = new THREE.Group();
-trafficLightGroup.position.set(2.05, 0, -2.55);
-cityEnvGroup.add(trafficLightGroup);
-
-const tlPost = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 2.38, 10), cityPoleMat);
-tlPost.position.y = 1.19;
-trafficLightGroup.add(tlPost);
-const tlArm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.032, 0.72, 8), cityPoleMat);
-tlArm.rotation.z = Math.PI / 2;
-tlArm.position.set(-0.34, 2.28, 0);
-trafficLightGroup.add(tlArm);
-const tlBox = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.56, 0.16), new THREE.MeshStandardMaterial({ color: 0x10151f, roughness: 0.4, metalness: 0.5 }));
-tlBox.position.set(-0.66, 2.12, 0);
-trafficLightGroup.add(tlBox);
-
-const tlRedMat = new THREE.MeshBasicMaterial({ color: 0xff2b3a, toneMapped: false });
-const tlYellowMat = new THREE.MeshBasicMaterial({ color: 0x3b2c12 });
-const tlGreenMat = new THREE.MeshBasicMaterial({ color: 0x103b25 });
-const tlLensGeo = new THREE.CircleGeometry(0.056, 16);
-
-const tlRedLensF = new THREE.Mesh(tlLensGeo, tlRedMat);
-tlRedLensF.position.set(-0.66, 2.28, 0.085);
-trafficLightGroup.add(tlRedLensF);
-const tlRedLensB = new THREE.Mesh(tlLensGeo, tlRedMat);
-tlRedLensB.position.set(-0.66, 2.28, -0.085);
-tlRedLensB.rotation.y = Math.PI;
-trafficLightGroup.add(tlRedLensB);
-
-const tlYellowLensF = new THREE.Mesh(tlLensGeo, tlYellowMat);
-tlYellowLensF.position.set(-0.66, 2.12, 0.085);
-trafficLightGroup.add(tlYellowLensF);
-const tlYellowLensB = new THREE.Mesh(tlLensGeo, tlYellowMat);
-tlYellowLensB.position.set(-0.66, 2.12, -0.085);
-tlYellowLensB.rotation.y = Math.PI;
-trafficLightGroup.add(tlYellowLensB);
-
-const tlGreenLensF = new THREE.Mesh(tlLensGeo, tlGreenMat);
-tlGreenLensF.position.set(-0.66, 1.96, 0.085);
-trafficLightGroup.add(tlGreenLensF);
-const tlGreenLensB = new THREE.Mesh(tlLensGeo, tlGreenMat);
-tlGreenLensB.position.set(-0.66, 1.96, -0.085);
-tlGreenLensB.rotation.y = Math.PI;
-trafficLightGroup.add(tlGreenLensB);
-
-const tlHaloTex = createSoftParticleTex('rgba(255,255,255,1)', 'rgba(255,255,255,0.28)');
-const tlHaloMat = new THREE.SpriteMaterial({
-  map: tlHaloTex,
-  color: 0xff2b3a,
+const cityAsphaltTex = loadPbrGroundTex('asphalt_diff.jpg', 7, 7);
+const cityGroundMat = new THREE.MeshStandardMaterial({
+  map: cityAsphaltTex,
+  alphaMap: radialGroundAlpha,
   transparent: true,
-  opacity: 0.85,
-  blending: THREE.AdditiveBlending,
-  depthWrite: false,
+  roughness: 0.72,
+  metalness: 0.08,
+  color: 0xc2c8d2,
 });
-const tlHaloSprite = new THREE.Sprite(tlHaloMat);
-tlHaloSprite.scale.set(0.55, 0.55, 1);
-tlHaloSprite.position.set(-0.66, 2.28, 0.09);
-trafficLightGroup.add(tlHaloSprite);
-let lastTrafficGreen = null;
+const cityGroundMesh = new THREE.Mesh(withStaticAlphaUv1(new THREE.CircleGeometry(14, 48)), cityGroundMat);
+cityGroundMesh.rotation.x = -Math.PI / 2;
+cityGroundMesh.position.y = -0.006;
+cityEnvGroup.add(cityGroundMesh);
 
-// --- 2. SNOW SCENE (Frosted pines + reactive 3D snowfall: gentle vertical drift -> fast diagonal blizzard) ---
+const cityRoadOverlayTex = createCityRoadOverlayTexture();
+const cityRoadMarkMesh = new THREE.Mesh(
+  withStaticAlphaUv1(new THREE.PlaneGeometry(7.2, 26)),
+  new THREE.MeshBasicMaterial({
+    map: cityRoadOverlayTex,
+    alphaMap: radialGroundAlpha,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  })
+);
+cityRoadMarkMesh.rotation.x = -Math.PI / 2;
+cityRoadMarkMesh.position.y = 0.002;
+cityEnvGroup.add(cityRoadMarkMesh);
+
+const zebraMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(4.4, 1.35),
+  new THREE.MeshBasicMaterial({
+    map: createZebraCrosswalkTexture(),
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+  })
+);
+zebraMesh.rotation.x = -Math.PI / 2;
+zebraMesh.position.set(0, 0.004, -3.15);
+cityEnvGroup.add(zebraMesh);
+
+const cityScrollItems = [];
+const cityWindowMats = [];
+const cityLampBulbMats = [];
+const trafficRedMats = [];
+const trafficGreenMats = [];
+const trafficYellowMats = [];
+const trafficHalos = [];
+const tlHaloTex = createSoftParticleTex('rgba(255,255,255,1)', 'rgba(255,255,255,0.34)');
+let lastTrafficGreen = null;
+let cityModelsLoaded = false;
+
+function cloneGlbWithUniqueMats(template, matCustomizer) {
+  const inst = template.clone(true);
+  inst.traverse(o => {
+    if (o.isMesh && o.material) {
+      o.castShadow = false;
+      o.receiveShadow = false;
+      if (Array.isArray(o.material)) {
+        o.material = o.material.map(m => {
+          const cm = m.clone();
+          if (matCustomizer) matCustomizer(cm);
+          return cm;
+        });
+      } else {
+        const cm = o.material.clone();
+        if (matCustomizer) matCustomizer(cm);
+        o.material = cm;
+      }
+    }
+  });
+  return inst;
+}
+
+async function ensureCityModelsLoaded() {
+  if (cityModelsLoaded) return;
+  cityModelsLoaded = true;
+  const [bTall, bApt, bOffice, bHotel, bShop, treeModel, bushModel, lampModel, trafficModel] = await Promise.all([
+    loadGlbTemplate('predio_alto.glb'),
+    loadGlbTemplate('predio_apartamentos.glb'),
+    loadGlbTemplate('escritorio.glb'),
+    loadGlbTemplate('hotel.glb'),
+    loadGlbTemplate('loja_esquina.glb'),
+    loadGlbTemplate('ipe_amarelo.glb'),
+    loadGlbTemplate('arbustos.glb'),
+    loadGlbTemplate('poste_luz.glb'),
+    loadGlbTemplate('semaforo.glb'),
+  ]);
+
+  const bPool = [bApt, bOffice, bTall, bHotel, bShop].filter(Boolean);
+  const bPlacements = [
+    [-5.6, -7.2, 0, Math.PI / 2, 1.55],
+    [-5.7, -2.6, 1, Math.PI / 2, 1.5],
+    [-5.6, 2.2, 2, Math.PI / 2, 1.48],
+    [-5.7, 6.8, 3, Math.PI / 2, 1.52],
+    [5.6, -6.8, 1, -Math.PI / 2, 1.52],
+    [5.7, -2.1, 4, -Math.PI / 2, 1.55],
+    [5.6, 2.7, 0, -Math.PI / 2, 1.5],
+    [5.7, 7.2, 2, -Math.PI / 2, 1.48],
+  ];
+  if (bPool.length) {
+    for (const [bx, bz, idx, rotY, sc] of bPlacements) {
+      const tmpl = bPool[idx % bPool.length];
+      const bInst = cloneGlbWithUniqueMats(tmpl, mat => {
+        const n = (mat.name || '').toLowerCase();
+        if (n.includes('vidro')) {
+          cityWindowMats.push(mat);
+        }
+      });
+      bInst.position.set(bx, 0, bz);
+      bInst.rotation.y = rotY;
+      bInst.scale.setScalar(sc);
+      cityEnvGroup.add(bInst);
+      cityScrollItems.push({ obj: bInst, span: 18.8, minZ: -9.4, maxZ: 9.4 });
+    }
+  }
+
+  // Lush boulevard trees lining both sidewalks (matching 图二)
+  if (treeModel) {
+    const treeZList = [-7.8, -4.4, -0.9, 2.6, 6.1];
+    for (const tz of treeZList) {
+      for (const side of [-1, 1]) {
+        const tInst = cloneGlbWithUniqueMats(treeModel, mat => {
+          const n = (mat.name || '').toLowerCase();
+          if (n.includes('amarelo') || n.includes('flor')) {
+            // Lush green city boulevard foliage (like 图二)
+            mat.color.set(side < 0 ? 0x3b8c3e : 0x469844);
+          }
+        });
+        tInst.position.set(side * 3.55, 0, tz + (side > 0 ? 0.65 : 0));
+        tInst.rotation.y = (tz * 1.3 + side) % (Math.PI * 2);
+        tInst.scale.setScalar(1.38);
+        cityEnvGroup.add(tInst);
+        cityScrollItems.push({ obj: tInst, span: 17.5, minZ: -8.75, maxZ: 8.75 });
+      }
+    }
+  }
+
+  // Roadside green bushes between trees
+  if (bushModel) {
+    const bushZList = [-6.0, -2.5, 1.0, 4.5, 7.8];
+    for (const bz of bushZList) {
+      for (const side of [-1, 1]) {
+        const bush = cloneGlbWithUniqueMats(bushModel);
+        bush.position.set(side * 3.45, 0, bz);
+        bush.scale.setScalar(1.3);
+        cityEnvGroup.add(bush);
+        cityScrollItems.push({ obj: bush, span: 17.5, minZ: -8.75, maxZ: 8.75 });
+      }
+    }
+  }
+
+  // Real 3D Streetlamps along both curbs
+  if (lampModel) {
+    const lampZList = [-6.2, -0.6, 5.0];
+    for (const lz of lampZList) {
+      for (const side of [-1, 1]) {
+        const lamp = cloneGlbWithUniqueMats(lampModel, mat => {
+          const n = (mat.name || '').toLowerCase();
+          if (n.includes('amarela') || n.includes('luz')) {
+            cityLampBulbMats.push(mat);
+          }
+        });
+        lamp.position.set(side * 2.95, 0, lz);
+        lamp.rotation.y = side < 0 ? 0 : Math.PI;
+        lamp.scale.setScalar(1.68);
+        cityEnvGroup.add(lamp);
+        cityScrollItems.push({ obj: lamp, span: 16.8, minZ: -8.4, maxZ: 8.4 });
+      }
+    }
+  }
+
+  // Hero Real 3D Traffic Lights (both sides of intersection, lenses clearly visible from front/side/rear!)
+  if (trafficModel) {
+    const tlSpecs = [
+      { pos: [-2.65, 0, -2.75], rotY: 0 },       // Left curb: arm extends right (+X), lenses face -Z (home camera!)
+      { pos: [2.65, 0, -2.75], rotY: Math.PI }, // Right curb: arm extends left (-X), lenses face +Z (driver view!)
+    ];
+    for (const spec of tlSpecs) {
+      const tlInst = cloneGlbWithUniqueMats(trafficModel, mat => {
+        const n = (mat.name || '').toLowerCase();
+        if (n.includes('vermelho')) {
+          mat.emissive = new THREE.Color(0xff1e2d);
+          trafficRedMats.push(mat);
+        } else if (n.includes('verde')) {
+          mat.emissive = new THREE.Color(0x12f57c);
+          trafficGreenMats.push(mat);
+        } else if (n.includes('amarelo')) {
+          mat.emissive = new THREE.Color(0xf5a623);
+          mat.emissiveIntensity = 0.05;
+          trafficYellowMats.push(mat);
+        }
+      });
+      tlInst.position.set(...spec.pos);
+      tlInst.rotation.y = spec.rotY;
+      tlInst.scale.setScalar(1.92);
+
+      // Attach glowing additive halo sprite right on the overhead traffic signal lens (in local GLB coords!)
+      const haloMat = new THREE.SpriteMaterial({
+        map: tlHaloTex,
+        color: 0xff2b3a,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const halo = new THREE.Sprite(haloMat);
+      halo.scale.set(0.42, 0.42, 1);
+      halo.position.set(0.72, 1.18, -0.14);
+      tlInst.add(halo);
+      trafficHalos.push({ sprite: halo, mat: haloMat });
+      cityEnvGroup.add(tlInst);
+    }
+    lastTrafficGreen = null; // force immediate color sync
+  }
+  syncWorldEnvPalette();
+}
+
+// --- 2. SNOW SCENE (Real Poly Haven Winter Ground + Real CC0 GLB Frosted Pines/Hills/Rocks + 3D Snowfall) ---
 const snowEnvGroup = new THREE.Group();
 snowEnvGroup.visible = false;
 worldEnvGroup.add(snowEnvGroup);
 
-const snowTrunkMat = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
-const snowPineMat = new THREE.MeshLambertMaterial({ color: 0x6c8ca8, transparent: true, opacity: 0.86 });
-const snowCapMat = new THREE.MeshLambertMaterial({ color: 0xeaf4ff, transparent: true, opacity: 0.92 });
-const snowScrollItems = [];
+const snowGroundTex = loadPbrGroundTex('snow_diff.jpg', 6, 6);
+const snowGroundMat = new THREE.MeshStandardMaterial({
+  map: snowGroundTex,
+  alphaMap: radialGroundAlpha,
+  transparent: true,
+  roughness: 0.78,
+  metalness: 0.04,
+  color: 0xeaf4ff,
+});
+const snowGroundMesh = new THREE.Mesh(withStaticAlphaUv1(new THREE.CircleGeometry(14, 48)), snowGroundMat);
+snowGroundMesh.rotation.x = -Math.PI / 2;
+snowGroundMesh.position.y = -0.006;
+snowEnvGroup.add(snowGroundMesh);
 
-const pineCoords = [
-  [-3.3, -5.6, 1.05], [-3.8, -2.0, 1.25], [-3.2, 1.7, 0.95], [-3.7, 5.1, 1.15],
-  [3.4, -5.2, 1.18], [3.1, -1.5, 0.92], [3.8, 2.2, 1.28], [3.3, 5.5, 1.0],
-];
-for (const [px, pz, sc] of pineCoords) {
-  const tree = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.45, 7), snowTrunkMat);
-  trunk.position.y = 0.22;
-  tree.add(trunk);
-  const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.95, 7), snowPineMat);
-  c1.position.y = 0.82;
-  tree.add(c1);
-  const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.78, 7), snowCapMat);
-  c2.position.y = 1.38;
-  tree.add(c2);
-  tree.scale.setScalar(sc);
-  tree.position.set(px, 0, pz);
-  snowEnvGroup.add(tree);
-  snowScrollItems.push({ obj: tree, span: 15.0, minZ: -7.5, maxZ: 7.5 });
+// Snow-dusted winter highway center track
+const snowRoadTex = loadPbrGroundTex('asphalt_diff.jpg', 3, 8);
+const snowRoadMesh = new THREE.Mesh(
+  withStaticAlphaUv1(new THREE.PlaneGeometry(3.8, 24)),
+  new THREE.MeshStandardMaterial({
+    map: snowRoadTex,
+    alphaMap: radialGroundAlpha,
+    transparent: true,
+    opacity: 0.62,
+    roughness: 0.65,
+    color: 0x9aaec4,
+  })
+);
+snowRoadMesh.rotation.x = -Math.PI / 2;
+snowRoadMesh.position.y = 0.001;
+snowEnvGroup.add(snowRoadMesh);
+
+const snowScrollItems = [];
+let snowModelsLoaded = false;
+
+async function ensureSnowModelsLoaded() {
+  if (snowModelsLoaded) return;
+  snowModelsLoaded = true;
+  const [pineModel, forestModel, hillModel, rockModel] = await Promise.all([
+    loadGlbTemplate('araucaria.glb'),
+    loadGlbTemplate('arvores_mata.glb'),
+    loadGlbTemplate('morro.glb'),
+    loadGlbTemplate('pedras.glb'),
+  ]);
+
+  const frostCustomizer = mat => {
+    const n = (mat.name || '').toLowerCase();
+    if (n.includes('grama') || n.includes('terra')) {
+      mat.color.set(0xeef6ff); // Snow-covered ground base
+    } else if (n.includes('folha') || n.includes('verde_escuro')) {
+      mat.color.set(0x2d4e4a); // Deep winter spruce
+    } else if (n.includes('verde')) {
+      mat.color.set(0xdbeafe); // Snow-dusted upper branches
+    } else if (n.includes('pedra') || n.includes('concreto')) {
+      mat.color.set(0x8899ad); // Frosted alpine granite
+    }
+  };
+
+  if (pineModel) {
+    const pineSpots = [
+      [-3.7, -7.0, 1.55], [-4.3, -3.2, 1.75], [-3.6, 0.8, 1.48], [-4.2, 4.8, 1.65],
+      [3.8, -6.4, 1.65], [3.5, -2.4, 1.42], [4.3, 1.8, 1.78], [3.7, 5.8, 1.52],
+    ];
+    for (const [px, pz, sc] of pineSpots) {
+      const p = cloneGlbWithUniqueMats(pineModel, frostCustomizer);
+      p.position.set(px, 0, pz);
+      p.rotation.y = (px * 2.1 + pz) % (Math.PI * 2);
+      p.scale.setScalar(sc);
+      snowEnvGroup.add(p);
+      snowScrollItems.push({ obj: p, span: 17.0, minZ: -8.5, maxZ: 8.5 });
+    }
+  }
+  if (hillModel) {
+    const hillSpots = [[-6.5, -4.5, 1.9], [-6.8, 3.8, 2.1], [6.5, -3.0, 2.0], [6.7, 5.2, 1.85]];
+    for (const [hx, hz, sc] of hillSpots) {
+      const h = cloneGlbWithUniqueMats(hillModel, frostCustomizer);
+      h.position.set(hx, 0, hz);
+      h.scale.set(sc, sc * 0.85, sc);
+      snowEnvGroup.add(h);
+      snowScrollItems.push({ obj: h, span: 17.0, minZ: -8.5, maxZ: 8.5 });
+    }
+  }
+  if (forestModel) {
+    const fSpots = [[-5.3, -0.5, 1.25], [5.4, 0.2, 1.3]];
+    for (const [fx, fz, sc] of fSpots) {
+      const f = cloneGlbWithUniqueMats(forestModel, frostCustomizer);
+      f.position.set(fx, 0.2, fz);
+      f.scale.setScalar(sc);
+      snowEnvGroup.add(f);
+      snowScrollItems.push({ obj: f, span: 17.0, minZ: -8.5, maxZ: 8.5 });
+    }
+  }
+  if (rockModel) {
+    const rSpots = [[-2.9, -4.8, 1.2], [3.0, -0.9, 1.15], [-3.1, 3.4, 1.25], [2.95, 4.6, 1.1]];
+    for (const [rx, rz, sc] of rSpots) {
+      const r = cloneGlbWithUniqueMats(rockModel, frostCustomizer);
+      r.position.set(rx, 0.05, rz);
+      r.scale.setScalar(sc);
+      snowEnvGroup.add(r);
+      snowScrollItems.push({ obj: r, span: 17.0, minZ: -8.5, maxZ: 8.5 });
+    }
+  }
 }
 
 const SNOW_COUNT = 220;
 const snowPosArr = new Float32Array(SNOW_COUNT * 3);
 const snowSpeedArr = new Float32Array(SNOW_COUNT);
 for (let i = 0; i < SNOW_COUNT; i++) {
-  snowPosArr[i * 3] = (Math.random() - 0.5) * 9.5;
-  snowPosArr[i * 3 + 1] = Math.random() * 4.4 + 0.05;
-  snowPosArr[i * 3 + 2] = (Math.random() - 0.5) * 11.0;
+  snowPosArr[i * 3] = (Math.random() - 0.5) * 9.8;
+  snowPosArr[i * 3 + 1] = Math.random() * 4.5 + 0.05;
+  snowPosArr[i * 3 + 2] = (Math.random() - 0.5) * 11.5;
   snowSpeedArr[i] = 0.55 + Math.random() * 0.75;
 }
 const snowGeo = new THREE.BufferGeometry();
 snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPosArr, 3));
 const snowFlakeMat = new THREE.PointsMaterial({
-  map: createSoftParticleTex('rgba(255,255,255,1)', 'rgba(220,238,255,0.45)'),
+  map: createSoftParticleTex('rgba(255,255,255,1)', 'rgba(220,238,255,0.48)'),
   color: 0xffffff,
-  size: 0.11,
+  size: 0.115,
   transparent: true,
-  opacity: 0.85,
+  opacity: 0.88,
   depthWrite: false,
 });
 const snowPoints = new THREE.Points(snowGeo, snowFlakeMat);
 snowEnvGroup.add(snowPoints);
 
-// --- 3. DESERT SCENE (Sculpted sand dunes + reactive golden sand/dust gusts) ---
+// --- 3. DESERT SCENE (Real Poly Haven Rippled Sand + Real CC0 GLB Dunes, Sandstone Rocks, Oasis Palms + Sand Gusts) ---
 const desertEnvGroup = new THREE.Group();
 desertEnvGroup.visible = false;
 worldEnvGroup.add(desertEnvGroup);
 
-const duneMat = new THREE.MeshLambertMaterial({ color: 0xb08452, transparent: true, opacity: 0.76 });
-const desertPostMat = new THREE.MeshLambertMaterial({ color: 0x7a5c3e });
-const desertScrollItems = [];
+const desertSandTex = loadPbrGroundTex('sand_diff.jpg', 6, 6);
+const desertGroundMat = new THREE.MeshStandardMaterial({
+  map: desertSandTex,
+  alphaMap: radialGroundAlpha,
+  transparent: true,
+  roughness: 0.88,
+  metalness: 0.02,
+  color: 0xe6c391,
+});
+const desertGroundMesh = new THREE.Mesh(withStaticAlphaUv1(new THREE.CircleGeometry(14, 48)), desertGroundMat);
+desertGroundMesh.rotation.x = -Math.PI / 2;
+desertGroundMesh.position.y = -0.006;
+desertEnvGroup.add(desertGroundMesh);
 
-const duneSpecs = [
-  [-4.0, -5.2, 1.5, 0.65, 2.2], [-4.3, -0.8, 1.7, 0.82, 2.6], [-3.9, 3.8, 1.4, 0.58, 2.1],
-  [4.1, -4.6, 1.6, 0.74, 2.4], [4.0, 0.4, 1.45, 0.62, 2.0], [4.2, 4.9, 1.65, 0.78, 2.5],
-];
-for (const [dx, dz, sx, sy, sz] of duneSpecs) {
-  const dune = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), duneMat);
-  dune.scale.set(sx, sy, sz);
-  dune.position.set(dx, -0.02, dz);
-  desertEnvGroup.add(dune);
-  desertScrollItems.push({ obj: dune, span: 15.0, minZ: -7.5, maxZ: 7.5 });
-}
-for (let i = 0; i < 6; i++) {
-  for (const mx of [-2.25, 2.25]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.06), desertPostMat);
-    post.position.set(mx, 0.21, -6.2 + i * 2.5);
-    desertEnvGroup.add(post);
-    desertScrollItems.push({ obj: post, span: 15.0, minZ: -7.5, maxZ: 7.5 });
+// Sun-baked Gobi Desert Highway strip
+const desertRoadTex = loadPbrGroundTex('asphalt_diff.jpg', 3, 8);
+const desertRoadMesh = new THREE.Mesh(
+  withStaticAlphaUv1(new THREE.PlaneGeometry(3.8, 24)),
+  new THREE.MeshStandardMaterial({
+    map: desertRoadTex,
+    alphaMap: radialGroundAlpha,
+    transparent: true,
+    opacity: 0.76,
+    roughness: 0.8,
+    color: 0x9b8976,
+  })
+);
+desertRoadMesh.rotation.x = -Math.PI / 2;
+desertRoadMesh.position.y = 0.001;
+desertEnvGroup.add(desertRoadMesh);
+
+const desertScrollItems = [];
+let desertModelsLoaded = false;
+
+async function ensureDesertModelsLoaded() {
+  if (desertModelsLoaded) return;
+  desertModelsLoaded = true;
+  const [hillModel, rockModel, palmModel] = await Promise.all([
+    loadGlbTemplate('morro.glb'),
+    loadGlbTemplate('pedras.glb'),
+    loadGlbTemplate('buriti.glb'),
+  ]);
+
+  const desertCustomizer = mat => {
+    const n = (mat.name || '').toLowerCase();
+    if (n.includes('grama') || n.includes('terra') || n.includes('agua')) {
+      mat.color.set(0xd7ab72); // Warm golden desert sand
+    } else if (n.includes('pedra') || n.includes('concreto')) {
+      mat.color.set(0xa67346); // Terracotta Gobi sandstone
+    } else if (n.includes('verde') || n.includes('folha')) {
+      mat.color.set(0x7c8b48); // Dry desert oasis sage-green
+    }
+  };
+
+  if (hillModel) {
+    const duneSpots = [
+      [-5.8, -6.5, 2.2, 1.35, 2.5], [-6.2, -0.4, 2.4, 1.6, 2.6], [-5.7, 5.5, 2.1, 1.25, 2.3],
+      [5.9, -5.2, 2.3, 1.45, 2.5], [6.1, 1.1, 2.2, 1.35, 2.4], [5.8, 6.4, 2.4, 1.55, 2.6],
+    ];
+    for (const [dx, dz, sx, sy, sz] of duneSpots) {
+      const d = cloneGlbWithUniqueMats(hillModel, desertCustomizer);
+      d.position.set(dx, 0.05, dz);
+      d.scale.set(sx, sy, sz);
+      desertEnvGroup.add(d);
+      desertScrollItems.push({ obj: d, span: 18.0, minZ: -9.0, maxZ: 9.0 });
+    }
+  }
+  if (rockModel) {
+    const rockSpots = [
+      [-3.1, -6.2, 1.65], [-3.6, -1.5, 1.9], [-3.0, 3.6, 1.5],
+      [3.2, -4.6, 1.8], [3.4, 0.9, 1.55], [3.1, 5.8, 1.75],
+    ];
+    for (const [rx, rz, sc] of rockSpots) {
+      const r = cloneGlbWithUniqueMats(rockModel, desertCustomizer);
+      r.position.set(rx, 0.05, rz);
+      r.rotation.y = (rx + rz) * 1.4;
+      r.scale.setScalar(sc);
+      desertEnvGroup.add(r);
+      desertScrollItems.push({ obj: r, span: 18.0, minZ: -9.0, maxZ: 9.0 });
+    }
+  }
+  if (palmModel) {
+    const palmSpots = [[-4.3, -4.0, 1.45], [4.5, -2.0, 1.55], [-4.5, 4.2, 1.38], [4.3, 5.0, 1.48]];
+    for (const [px, pz, sc] of palmSpots) {
+      const p = cloneGlbWithUniqueMats(palmModel, desertCustomizer);
+      p.position.set(px, 0, pz);
+      p.rotation.y = px * 1.7;
+      p.scale.setScalar(sc);
+      desertEnvGroup.add(p);
+      desertScrollItems.push({ obj: p, span: 18.0, minZ: -9.0, maxZ: 9.0 });
+    }
   }
 }
 
@@ -1203,19 +1630,19 @@ const SAND_COUNT = 200;
 const sandPosArr = new Float32Array(SAND_COUNT * 3);
 const sandSpeedArr = new Float32Array(SAND_COUNT);
 for (let i = 0; i < SAND_COUNT; i++) {
-  sandPosArr[i * 3] = (Math.random() - 0.5) * 9.5;
+  sandPosArr[i * 3] = (Math.random() - 0.5) * 9.8;
   sandPosArr[i * 3 + 1] = Math.random() * 2.4 + 0.05;
-  sandPosArr[i * 3 + 2] = (Math.random() - 0.5) * 11.0;
+  sandPosArr[i * 3 + 2] = (Math.random() - 0.5) * 11.5;
   sandSpeedArr[i] = 0.6 + Math.random() * 0.8;
 }
 const sandGeo = new THREE.BufferGeometry();
 sandGeo.setAttribute('position', new THREE.BufferAttribute(sandPosArr, 3));
 const sandDustMat = new THREE.PointsMaterial({
-  map: createSoftParticleTex('rgba(255,232,190,0.95)', 'rgba(218,168,104,0.35)'),
+  map: createSoftParticleTex('rgba(255,232,190,0.95)', 'rgba(218,168,104,0.38)'),
   color: 0xf4cfa0,
-  size: 0.095,
+  size: 0.1,
   transparent: true,
-  opacity: 0.68,
+  opacity: 0.72,
   depthWrite: false,
 });
 const sandPoints = new THREE.Points(sandGeo, sandDustMat);
@@ -1223,23 +1650,22 @@ desertEnvGroup.add(sandPoints);
 
 function syncWorldEnvPalette() {
   const isLight = state.theme === 'light';
-  // Harmonize 3D prop hues with light/dark theme so there is ZERO visual seam against page background!
-  cityBuildingMat.color.set(isLight ? 0xc2d0e2 : 0x162033);
-  cityBuildingMat.opacity = isLight ? 0.62 : 0.78;
-  cityWindowMat.color.set(isLight ? 0xf8fbff : 0x6ea8ff);
-  cityWindowMat.opacity = isLight ? 0.65 : 0.36;
-  cityRoadMarkMat.color.set(isLight ? 0x64748b : 0x8ea4c8);
-  cityRoadMarkMat.opacity = isLight ? 0.28 : 0.32;
-
-  snowPineMat.color.set(isLight ? 0x8ca9c4 : 0x3b5875);
-  snowCapMat.color.set(isLight ? 0xf8fbff : 0xcbe0f5);
-  snowFlakeMat.color.set(isLight ? 0x94b8dc : 0xffffff);
-  snowFlakeMat.opacity = isLight ? 0.75 : 0.88;
-
-  duneMat.color.set(isLight ? 0xd9be9b : 0x6b4f33);
-  duneMat.opacity = isLight ? 0.68 : 0.74;
+  cityGroundMat.color.set(isLight ? 0xd2d8e2 : 0x7d8796);
+  snowGroundMat.color.set(isLight ? 0xf6faff : 0x99b3cc);
+  desertGroundMat.color.set(isLight ? 0xf0d2a2 : 0xa68356);
+  snowFlakeMat.color.set(isLight ? 0xa3c4e6 : 0xffffff);
   sandDustMat.color.set(isLight ? 0xc28e52 : 0xf4cfa0);
-  sandDustMat.opacity = isLight ? 0.52 : 0.68;
+
+  for (const wm of cityWindowMats) {
+    if (!wm.emissive) wm.emissive = new THREE.Color();
+    wm.emissive.set(isLight ? 0x000000 : 0x3b6cb8);
+    wm.emissiveIntensity = isLight ? 0 : 0.42;
+  }
+  for (const lm of cityLampBulbMats) {
+    if (!lm.emissive) lm.emissive = new THREE.Color();
+    lm.emissive.set(0xffe6b3);
+    lm.emissiveIntensity = isLight ? 0.2 : 2.6;
+  }
 
   // Subtle ambient light tinting per scene
   if (state.sceneMode === 'snow') {
@@ -1249,8 +1675,8 @@ function syncWorldEnvPalette() {
     hemiLight.color.set(0xffe9cc);
     rimLight.color.set(0xffcb91);
   } else if (state.sceneMode === 'city') {
-    hemiLight.color.set(0xd2e4ff);
-    rimLight.color.set(0x8ec2ff);
+    hemiLight.color.set(0xd8e8ff);
+    rimLight.color.set(0x96c5ff);
   } else {
     hemiLight.color.set(0xdceaff);
     rimLight.color.set(0xaad0ff);
@@ -1260,7 +1686,7 @@ function syncWorldEnvPalette() {
 const SCENE_STORAGE_KEY = 'buick_3d_scene_mode_v1';
 const SCENE_META = {
   studio: { short: '场景', title: '纯净展厅' },
-  city: { short: '城市', title: '城市街景 · 静止红灯 / 行驶绿灯' },
+  city: { short: '城市', title: '真实城市街景 · 静止红灯 / 行驶绿灯' },
   snow: { short: '雪地', title: '冰雪秘境 · 飘雪 / 疾驰风雪' },
   desert: { short: '沙漠', title: '大漠戈壁 · 微风 / 疾驰沙浪' },
 };
@@ -1272,6 +1698,9 @@ function setSceneMode(mode, silent = false) {
   cityEnvGroup.visible = valid === 'city';
   snowEnvGroup.visible = valid === 'snow';
   desertEnvGroup.visible = valid === 'desert';
+  if (valid === 'city') ensureCityModelsLoaded();
+  if (valid === 'snow') ensureSnowModelsLoaded();
+  if (valid === 'desert') ensureDesertModelsLoaded();
   syncWorldEnvPalette();
   try {
     localStorage.setItem(SCENE_STORAGE_KEY, valid);
@@ -1304,7 +1733,9 @@ const DIY_BG_STORAGE_KEY = 'buick_diy_global_bg_v1';
 
 function applyDiyGlobalBg(dataUrl) {
   if (!diyBgLayer) return;
-  if (dataUrl) {
+  const hasBg = Boolean(dataUrl);
+  document.documentElement.classList.toggle('has-diy-bg', hasBg);
+  if (hasBg) {
     diyBgLayer.style.backgroundImage = `url("${dataUrl}")`;
     diyBgLayer.classList.add('active');
     if (resetDiyBgBtn) resetDiyBgBtn.hidden = false;
@@ -1329,9 +1760,10 @@ diyBgInput?.addEventListener('change', e => {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
+    const rawDataUrl = String(reader.result || '');
     const img = new Image();
     img.onload = () => {
-      // Compress to max 1080px JPEG so it stays fast & fits comfortably in iOS localStorage
+      // Compress to max 1080px JPEG so it renders fast & persists cleanly in iOS localStorage
       const maxDim = 1080;
       const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
       const canvas = document.createElement('canvas');
@@ -1339,16 +1771,20 @@ diyBgInput?.addEventListener('change', e => {
       canvas.height = Math.max(1, Math.round(img.height * scale));
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
       try {
         localStorage.setItem(DIY_BG_STORAGE_KEY, dataUrl);
       } catch (err) {
         showToast('图片较大未能持久保存，本次生效');
       }
       applyDiyGlobalBg(dataUrl);
-      showToast('全局 DIY 背景已更新（与 3D 场景独立生效）');
+      showToast('全局 DIY 背景已生效');
     };
-    img.src = String(reader.result || '');
+    img.onerror = () => {
+      applyDiyGlobalBg(rawDataUrl);
+      showToast('全局 DIY 背景已生效');
+    };
+    img.src = rawDataUrl;
   };
   reader.readAsDataURL(file);
   e.target.value = '';
@@ -1644,21 +2080,14 @@ new MTLLoader().setPath('./assets/').load(
 
         state.ready = true;
         renderer.shadowMap.needsUpdate = true;
-        loadingOverlay.classList.add('done');
-        setTimeout(() => (loadingOverlay.hidden = true), 450);
+        if (loadingOverlay) loadingOverlay.hidden = true;
         syncUIState();
-        // Smooth transition: show Cyberpunk logo ~850ms -> morph into glowing headlights -> 3D car drives in
+        // Wait until slow dark-night headlight ignition completes (~2.1s natural speed), then drive 3D car in
         const elapsed = performance.now() - pageBootAt;
-        const remain = Math.max(0, 850 - elapsed);
+        const remain = Math.max(0, 2100 - elapsed);
         setTimeout(() => startIntroReveal(), remain);
       },
-      evt => {
-        if (evt.total) {
-          const pct = Math.round((evt.loaded / evt.total) * 100);
-          statusEl.textContent = `正在加载高清君越 3D 车模 ${pct}%`;
-          if (introSub) introSub.textContent = `正在加载 3D 车模 ${pct}%`;
-        }
-      },
+      () => {},
       err => {
         statusEl.textContent = '模型加载失败，请通过本地服务打开页面';
         console.error(err);
@@ -3636,8 +4065,8 @@ renderer.setAnimationLoop(time => {
   const dt = prevAnimTime ? Math.min(0.05, Math.max(0.001, (time - prevAnimTime) / 1000)) : 0.016;
   prevAnimTime = time;
 
-  // 0. Cinematic Drive-In Intro Animation (Logo dissolves as 3D car rolls forward into center stage)
-  let introLightsOn = false;
+  // 0. Pure-Black Drive-In Intro Animation: Car glides slowly into dark showroom -> halts -> Background & UI fade in
+  let introLightsOn = !introAnim.done;
   if (introAnim.active) {
     const rawT = Math.min(1, (time - introAnim.startedAt) / introAnim.duration);
     // Smooth quintic ease-out deceleration into showroom stop
@@ -3652,11 +4081,14 @@ renderer.setAnimationLoop(time => {
         wp.rotation.x -= introWheelDelta;
       }
     }
-    introLightsOn = rawT < 0.88;
+    introLightsOn = rawT < 0.94;
     if (rawT >= 1) {
       introAnim.active = false;
       introAnim.done = true;
       root.position.z = 0;
+      renderer.shadowMap.needsUpdate = true;
+      // Car has come to a complete smooth halt -> gracefully reveal background, 3D scene & all App controls!
+      finishBootShowroomReveal();
       if (state.ready && state.autoRotate) {
         controls.autoRotate = true;
       }
@@ -3808,35 +4240,42 @@ renderer.setAnimationLoop(time => {
   // Only render expensive second-pass floor reflector when stationary in studio mode & not dragging
   floorReflector.visible = state.sceneMode === 'studio' && !driving && !introAnim.active && touchMode === 'none';
 
-  // 5.5 Dynamic 3D World Environments (City RED/GREEN traffic light + Snowfall + Desert Sand Gusts)
+  // 5.5 Realistic 3D World Environments (Real GLB City Traffic Light + Snowfall + Desert Sand Gusts)
   const speedMs = state.currentSpeedKmh / 3.6;
   const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
-  if (state.sceneMode === 'city') {
+  if (worldEnvGroup.visible && state.sceneMode === 'city') {
     const isGreen = state.currentSpeedKmh >= 2.5;
     if (isGreen !== lastTrafficGreen) {
       lastTrafficGreen = isGreen;
-      if (isGreen) {
-        tlRedMat.color.set(0x3a1016);
-        tlGreenMat.color.set(0x16f07a);
-        tlHaloMat.color.set(0x16f07a);
-        tlHaloSprite.position.y = 1.96;
-      } else {
-        tlRedMat.color.set(0xff2b3a);
-        tlGreenMat.color.set(0x0f3622);
-        tlHaloMat.color.set(0xff2b3a);
-        tlHaloSprite.position.y = 2.28;
+      for (const m of trafficRedMats) {
+        m.color.set(isGreen ? 0x381216 : 0xff2434);
+        m.emissiveIntensity = isGreen ? 0.0 : 3.2;
+      }
+      for (const m of trafficGreenMats) {
+        m.color.set(isGreen ? 0x18f57e : 0x103822);
+        m.emissiveIntensity = isGreen ? 3.2 : 0.0;
+      }
+      for (const h of trafficHalos) {
+        h.mat.color.set(isGreen ? 0x18f57e : 0xff2434);
+        h.sprite.position.y = isGreen ? 1.00 : 1.18;
       }
     }
-    // Subtle traffic signal breathing glow
-    tlHaloMat.opacity = 0.72 + Math.sin(time * 0.006) * 0.16;
+    const pulseOp = 0.74 + Math.sin(time * 0.006) * 0.16;
+    for (const h of trafficHalos) {
+      h.mat.opacity = pulseOp;
+    }
     if (worldScrollStep > 0) {
+      cityAsphaltTex.offset.y += worldScrollStep * 0.25;
+      cityRoadOverlayTex.offset.y += worldScrollStep * 0.115;
       for (const item of cityScrollItems) {
         item.obj.position.z += worldScrollStep;
         if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
       }
     }
-  } else if (state.sceneMode === 'snow') {
+  } else if (worldEnvGroup.visible && state.sceneMode === 'snow') {
     if (worldScrollStep > 0) {
+      snowGroundTex.offset.y += worldScrollStep * 0.22;
+      snowRoadTex.offset.y += worldScrollStep * 0.28;
       for (const item of snowScrollItems) {
         item.obj.position.z += worldScrollStep;
         if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
@@ -3853,17 +4292,19 @@ renderer.setAnimationLoop(time => {
       pos[i3 + 1] -= yFallBase * spd;
       pos[i3 + 2] += zPush * (0.75 + spd * 0.4);
       if (pos[i3 + 1] < 0.02) {
-        pos[i3 + 1] = 4.35;
-        pos[i3] = (Math.random() - 0.5) * 9.5;
+        pos[i3 + 1] = 4.45;
+        pos[i3] = (Math.random() - 0.5) * 9.8;
       }
-      if (pos[i3 + 2] > 5.5) {
-        pos[i3 + 2] = -5.5;
+      if (pos[i3 + 2] > 5.75) {
+        pos[i3 + 2] = -5.75;
         pos[i3 + 1] = Math.random() * 4.2 + 0.2;
       }
     }
     snowGeo.attributes.position.needsUpdate = true;
-  } else if (state.sceneMode === 'desert') {
+  } else if (worldEnvGroup.visible && state.sceneMode === 'desert') {
     if (worldScrollStep > 0) {
+      desertSandTex.offset.y += worldScrollStep * 0.22;
+      desertRoadTex.offset.y += worldScrollStep * 0.28;
       for (const item of desertScrollItems) {
         item.obj.position.z += worldScrollStep;
         if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
@@ -3878,9 +4319,9 @@ renderer.setAnimationLoop(time => {
       pos[i3] += xWind * spd;
       pos[i3 + 1] += Math.sin(time * 0.002 + i) * 0.12 * dt;
       pos[i3 + 2] += zWind * spd;
-      if (pos[i3] > 4.75) pos[i3] = -4.75;
-      if (pos[i3 + 2] > 5.5) {
-        pos[i3 + 2] = -5.5;
+      if (pos[i3] > 4.9) pos[i3] = -4.9;
+      if (pos[i3 + 2] > 5.75) {
+        pos[i3 + 2] = -5.75;
         pos[i3 + 1] = Math.random() * 2.2 + 0.08;
       }
     }
