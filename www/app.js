@@ -29,6 +29,8 @@ const gpsDemoCloseBtn = document.querySelector('#gpsDemoCloseBtn');
 const speedHud = document.querySelector('#speedHud');
 const speedHudVal = document.querySelector('#speedHudVal');
 const speedHudMeta = document.querySelector('#speedHudMeta');
+const badgeDriving = document.querySelector('#badgeDriving');
+const badgeDrivingText = document.querySelector('#badgeDrivingText');
 const paintInput = document.querySelector('#paint');
 const actionLogEl = document.querySelector('#actionLog');
 const actionLogCount = document.querySelector('#actionLogCount');
@@ -1235,10 +1237,23 @@ function triggerSignalFlash(pulses = 2) {
   state.signalPulseUntil = performance.now() + pulses * 340;
 }
 
-function setBanner(text, mode = 'ok') {
+let bannerAutoHideTimer = null;
+function setBanner(text, mode = 'ok', persistent = false) {
+  if (!syncBanner) return;
+  clearTimeout(bannerAutoHideTimer);
   if (syncMsg) syncMsg.textContent = text;
   if (syncDot) {
     syncDot.className = 'sync-dot' + (mode === 'busy' ? ' busy' : mode === 'alert' ? ' alert' : '');
+  }
+  syncBanner.hidden = false;
+  // Unbound prompt stays visible; once bound, hide banner automatically after command finishes so it never lingers on home screen!
+  if (!persistent && isBound() && mode !== 'busy') {
+    const delay = mode === 'alert' ? 3500 : 2500;
+    bannerAutoHideTimer = setTimeout(() => {
+      if (isBound() && syncBanner) {
+        syncBanner.hidden = true;
+      }
+    }, delay);
   }
 }
 
@@ -1246,16 +1261,50 @@ function syncUIState() {
   const anyDoorOpen = Object.values(state.doors).some(Boolean);
   const bound = isBound();
 
-  // Driving & Wind-Tunnel Speed HUD (no click badges over car!)
+  // Stage badges (restored: show confirmed vehicle states only when bound, plus driving chip)
+  const badgeLock = document.querySelector('#badgeLock');
+  const badgeLockText = document.querySelector('#badgeLockText');
+  if (badgeLock) {
+    badgeLock.hidden = !bound;
+    if (badgeLockText) badgeLockText.textContent = state.locked ? '已上锁' : '已解锁';
+    badgeLock.classList.toggle('on', !state.locked);
+  }
+  const setHidden = (sel, show, active = true) => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    el.hidden = !show;
+    if (active) el.classList.add('on');
+  };
+  setHidden('#badgeEngine', bound && state.engineOn);
+  setHidden('#badgeWindow', bound && state.windowsOpen);
+  setHidden('#badgeSunroof', bound && state.sunroofOpen);
+  setHidden('#badgeTrunk', bound && state.trunkOpen);
+  setHidden('#badgeHorn', bound && state.hornActive, false);
+
+  // Driving & Wind-Tunnel Speed HUD (hide when stationary 0 km/h in default GPS mode to keep showroom clean)
   const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
-  const showSpeedHud = state.driveMode !== 'off' || isDrivingActive;
+  const showSpeedHud = isDrivingActive || state.driveMode === 'demo' || state.driveMode === 'gps_demo';
+  if (badgeDriving) {
+    badgeDriving.hidden = !isDrivingActive;
+    if (badgeDrivingText) {
+      const spd = Math.round(state.currentSpeedKmh);
+      const srcTag = state.driveMode === 'gps'
+        ? 'GPS 行驶中'
+        : state.driveMode === 'gps_demo'
+          ? 'GPS 模拟'
+          : state.driveMode === 'telemetry'
+            ? '里程感知'
+            : '风洞行驶';
+      badgeDrivingText.textContent = `${srcTag} · ${spd} km/h`;
+    }
+  }
   if (speedHud) {
     speedHud.hidden = !showSpeedHud;
     if (speedHudVal) speedHudVal.textContent = String(Math.round(state.currentSpeedKmh));
     if (speedHudMeta) {
       if (state.driveMode === 'gps') {
         const acc = state.gpsAccuracyM != null ? ` · ±${Math.round(state.gpsAccuracyM)}m` : '';
-        speedHudMeta.textContent = state.currentSpeedKmh >= 2.5 ? `GPS 实速联动${acc}` : `GPS 待命 (停车)${acc}`;
+        speedHudMeta.textContent = `GPS 实速联动${acc}`;
       } else if (state.driveMode === 'gps_demo') {
         speedHudMeta.textContent = `GPS 模拟测试 · Cd 0.26`;
       } else if (state.driveMode === 'telemetry') {
@@ -2120,7 +2169,8 @@ function syncGatewayUI() {
     nativeOnStarClient.configure(gatewayConfig);
   }
   if (bound) {
-    setBanner(`安吉星已连接 (${modeText}) · VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''}`);
+    // Keep top banner hidden when idle on startup so home screen stays uncluttered
+    if (syncBanner) syncBanner.hidden = true;
     if (gatewayConfig.lastLocation) applyVehicleLocation(gatewayConfig.lastLocation);
   }
   renderTripHistory();
@@ -2611,6 +2661,107 @@ async function connectOnStarDirect() {
 saveGatewayBtn?.addEventListener('click', connectOnStarDirect);
 autoLoadBundledConfig();
 
+// ---------- Foolproof 3-Step WeChat Binding Wizard ----------
+const openBindWizardBtn = document.querySelector('#openBindWizardBtn');
+const bindWizardModal = document.querySelector('#bindWizardModal');
+const closeBindWizardBtn = document.querySelector('#closeBindWizardBtn');
+const wizardPinInput = document.querySelector('#wizardPinInput');
+const wizardGoWechatBtn = document.querySelector('#wizardGoWechatBtn');
+const wizardAutoBindBtn = document.querySelector('#wizardAutoBindBtn');
+const wizardStatusHint = document.querySelector('#wizardStatusHint');
+let waitingWechatReturn = false;
+
+function openBindWizard() {
+  if (!bindWizardModal) return;
+  if (wizardPinInput) wizardPinInput.value = (gwPin?.value || gatewayConfig.pin || '').trim();
+  if (wizardStatusHint) {
+    wizardStatusHint.textContent = '先开启抓包 → 点左侧跳转微信登录安吉星小程序 → 复制登录 JSON 回来自动绑定';
+    wizardStatusHint.style.color = 'var(--text-muted)';
+  }
+  bindWizardModal.hidden = false;
+}
+
+function closeBindWizard() {
+  waitingWechatReturn = false;
+  if (bindWizardModal) bindWizardModal.hidden = true;
+}
+
+async function tryAutoParseClipboardAndBind(fromAutoReturn = false) {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text || !text.trim()) {
+      if (!fromAutoReturn) showToast('剪贴板为空，请先复制抓包里的登录 JSON');
+      return false;
+    }
+    const res = applyCredentialTextToForm(text);
+    const hasUser = Boolean((gwUser?.value || '').trim());
+    const hasToken = Boolean((gwPermToken?.value || '').trim());
+    if (!res.matched || !hasUser || !hasToken) {
+      if (!fromAutoReturn) {
+        if (wizardStatusHint) {
+          wizardStatusHint.textContent = '剪贴板里未检测到完整的 username 与 perm_token，请复制 oauth 登录接口的响应 JSON';
+          wizardStatusHint.style.color = 'var(--warning)';
+        }
+        showToast('未识别到完整登录 JSON（需含 username 与 perm_token）');
+      }
+      return false;
+    }
+    const wizPin = (wizardPinInput?.value || '').trim();
+    if (wizPin && gwPin) gwPin.value = wizPin;
+    waitingWechatReturn = false;
+    if (wizardStatusHint) {
+      wizardStatusHint.textContent = '已自动解析出用户 ID 与 perm_token，正在直连安吉星绑定车辆…';
+      wizardStatusHint.style.color = 'var(--success)';
+    }
+    showToast('已识别凭据，正在自动绑定车辆…');
+    await connectOnStarDirect();
+    if (isBound()) {
+      closeBindWizard();
+      switchTab('home');
+      return true;
+    }
+    return false;
+  } catch (e) {
+    if (!fromAutoReturn) {
+      showToast('请允许粘贴权限，或关闭向导手动粘贴到输入框');
+    }
+    return false;
+  }
+}
+
+openBindWizardBtn?.addEventListener('click', openBindWizard);
+closeBindWizardBtn?.addEventListener('click', closeBindWizard);
+bindWizardModal?.addEventListener('click', e => {
+  if (e.target === bindWizardModal) closeBindWizard();
+});
+
+wizardGoWechatBtn?.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText('安吉星');
+  } catch (e) {}
+  waitingWechatReturn = true;
+  if (wizardStatusHint) {
+    wizardStatusHint.textContent = '已复制「安吉星」并跳转微信！登录后复制抓包 JSON 切回本 App 即自动绑定';
+    wizardStatusHint.style.color = 'var(--accent)';
+  }
+  showToast('已复制「安吉星」，正在跳转微信…');
+  setTimeout(() => {
+    window.location.href = 'weixin://';
+  }, 180);
+});
+
+wizardAutoBindBtn?.addEventListener('click', () => {
+  tryAutoParseClipboardAndBind(false);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && waitingWechatReturn && bindWizardModal && !bindWizardModal.hidden) {
+    setTimeout(() => {
+      tryAutoParseClipboardAndBind(true);
+    }, 350);
+  }
+});
+
 fetchLocationBtn?.addEventListener('click', async () => {
   if (!isBound()) {
     showToast('请先在「我的」绑定并连接安吉星');
@@ -2740,20 +2891,23 @@ function stopGpsSpeedWatch(silent = false) {
   syncUIState();
 }
 
-function startGpsSpeedWatch() {
+function startGpsSpeedWatch(silent = false) {
   if (!navigator.geolocation) {
-    showToast('当前环境不支持手机 GPS 定位');
+    if (!silent) showToast('当前环境不支持手机 GPS 定位');
     return;
   }
+  if (state.gpsWatching) return;
   state.driveMode = 'gps';
   state.demoSpeedKmh = 0;
   state.targetSpeedKmh = 0;
   state.gpsWatching = true;
   lastGpsFix = null;
   gpsTripSession = { distM: 0, maxSpeedKmh: 0 };
-  setBanner('正在读取手机 GPS 实时车速（行驶时车轮与风阻流线自动联动）…', 'busy');
-  showToast('已开启手机 GPS 实时车速联动');
-  addActionLog('开启 iPhone GPS 实时车速联动', 'info');
+  if (!silent) {
+    setBanner('已开启手机 GPS 实时车速联动（起步后自动驱动车轮与风阻）');
+    showToast('已开启手机 GPS 实时车速联动');
+    addActionLog('开启 iPhone GPS 实时车速联动', 'info');
+  }
   syncUIState();
 
   gpsWatchId = navigator.geolocation.watchPosition(
@@ -2791,11 +2945,6 @@ function startGpsSpeedWatch() {
         if (gpsTripSession && cleanSpeed > gpsTripSession.maxSpeedKmh) {
           gpsTripSession.maxSpeedKmh = cleanSpeed;
         }
-        if (cleanSpeed >= 2.5) {
-          setBanner(`GPS 实时行驶中 · ${Math.round(cleanSpeed)} km/h · 空气风阻已激活`, 'busy');
-        } else {
-          setBanner('GPS 实时车速待命 · 当前 0 km/h（起步后车模自动滚动加速）');
-        }
         syncUIState();
       }
     },
@@ -2806,8 +2955,10 @@ function startGpsSpeedWatch() {
         3: '获取 GPS 信号超时，请到室外开阔处重试',
       };
       const msg = reasons[err && err.code] || (err && err.message) || 'GPS 定位失败';
-      setBanner(`GPS 车速启动失败：${msg}`, 'alert');
-      showToast(msg);
+      if (!silent) {
+        setBanner(`GPS 车速启动失败：${msg}`, 'alert');
+        showToast(msg);
+      }
       stopGpsSpeedWatch(true);
     },
     { enableHighAccuracy: true, maximumAge: 1000, timeout: 12000 }
@@ -2818,7 +2969,7 @@ gpsSpeedBtn?.addEventListener('click', () => {
   if (state.gpsWatching) {
     stopGpsSpeedWatch(false);
   } else {
-    startGpsSpeedWatch();
+    startGpsSpeedWatch(false);
   }
 });
 
@@ -3024,6 +3175,10 @@ renderer.setAnimationLoop(time => {
       if (state.ready && state.autoRotate) {
         controls.autoRotate = true;
       }
+      // Auto-enable iPhone GPS real-time speed linkage silently after launch intro completes
+      if (!state.gpsWatching && state.driveMode === 'off') {
+        startGpsSpeedWatch(true);
+      }
     }
   }
 
@@ -3044,6 +3199,16 @@ renderer.setAnimationLoop(time => {
   if (speedHud && !speedHud.hidden && roundedSpd !== lastHudSpeedDisplayed) {
     lastHudSpeedDisplayed = roundedSpd;
     if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
+    if (badgeDriving && !badgeDriving.hidden && badgeDrivingText) {
+      const srcTag = state.driveMode === 'gps'
+        ? 'GPS 行驶中'
+        : state.driveMode === 'gps_demo'
+          ? 'GPS 模拟'
+          : state.driveMode === 'telemetry'
+            ? '里程感知'
+            : '风洞行驶';
+      badgeDrivingText.textContent = `${srcTag} · ${roundedSpd} km/h`;
+    }
   }
 
   // 1. Auto-stop horn after 5.6 seconds

@@ -23982,6 +23982,8 @@ void main() {
   var speedHud = document.querySelector("#speedHud");
   var speedHudVal = document.querySelector("#speedHudVal");
   var speedHudMeta = document.querySelector("#speedHudMeta");
+  var badgeDriving = document.querySelector("#badgeDriving");
+  var badgeDrivingText = document.querySelector("#badgeDrivingText");
   var paintInput = document.querySelector("#paint");
   var actionLogEl = document.querySelector("#actionLog");
   var actionLogCount = document.querySelector("#actionLogCount");
@@ -25103,24 +25105,62 @@ void main() {
     state.signalPulsePeriod = 340;
     state.signalPulseUntil = performance.now() + pulses * 340;
   }
-  function setBanner(text, mode = "ok") {
+  var bannerAutoHideTimer = null;
+  function setBanner(text, mode = "ok", persistent = false) {
+    if (!syncBanner) return;
+    clearTimeout(bannerAutoHideTimer);
     if (syncMsg) syncMsg.textContent = text;
     if (syncDot) {
       syncDot.className = "sync-dot" + (mode === "busy" ? " busy" : mode === "alert" ? " alert" : "");
+    }
+    syncBanner.hidden = false;
+    if (!persistent && isBound() && mode !== "busy") {
+      const delay = mode === "alert" ? 3500 : 2500;
+      bannerAutoHideTimer = setTimeout(() => {
+        if (isBound() && syncBanner) {
+          syncBanner.hidden = true;
+        }
+      }, delay);
     }
   }
   function syncUIState() {
     const anyDoorOpen = Object.values(state.doors).some(Boolean);
     const bound = isBound();
+    const badgeLock = document.querySelector("#badgeLock");
+    const badgeLockText = document.querySelector("#badgeLockText");
+    if (badgeLock) {
+      badgeLock.hidden = !bound;
+      if (badgeLockText) badgeLockText.textContent = state.locked ? "\u5DF2\u4E0A\u9501" : "\u5DF2\u89E3\u9501";
+      badgeLock.classList.toggle("on", !state.locked);
+    }
+    const setHidden = (sel, show, active = true) => {
+      const el = document.querySelector(sel);
+      if (!el) return;
+      el.hidden = !show;
+      if (active) el.classList.add("on");
+    };
+    setHidden("#badgeEngine", bound && state.engineOn);
+    setHidden("#badgeWindow", bound && state.windowsOpen);
+    setHidden("#badgeSunroof", bound && state.sunroofOpen);
+    setHidden("#badgeTrunk", bound && state.trunkOpen);
+    setHidden("#badgeHorn", bound && state.hornActive, false);
     const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
-    const showSpeedHud = state.driveMode !== "off" || isDrivingActive;
+    const showSpeedHud = isDrivingActive || state.driveMode === "demo" || state.driveMode === "gps_demo";
+    if (badgeDriving) {
+      badgeDriving.hidden = !isDrivingActive;
+      if (badgeDrivingText) {
+        const spd = Math.round(state.currentSpeedKmh);
+        const srcTag = state.driveMode === "gps" ? "GPS \u884C\u9A76\u4E2D" : state.driveMode === "gps_demo" ? "GPS \u6A21\u62DF" : state.driveMode === "telemetry" ? "\u91CC\u7A0B\u611F\u77E5" : "\u98CE\u6D1E\u884C\u9A76";
+        badgeDrivingText.textContent = `${srcTag} \xB7 ${spd} km/h`;
+      }
+    }
     if (speedHud) {
       speedHud.hidden = !showSpeedHud;
       if (speedHudVal) speedHudVal.textContent = String(Math.round(state.currentSpeedKmh));
       if (speedHudMeta) {
         if (state.driveMode === "gps") {
           const acc = state.gpsAccuracyM != null ? ` \xB7 \xB1${Math.round(state.gpsAccuracyM)}m` : "";
-          speedHudMeta.textContent = state.currentSpeedKmh >= 2.5 ? `GPS \u5B9E\u901F\u8054\u52A8${acc}` : `GPS \u5F85\u547D (\u505C\u8F66)${acc}`;
+          speedHudMeta.textContent = `GPS \u5B9E\u901F\u8054\u52A8${acc}`;
         } else if (state.driveMode === "gps_demo") {
           speedHudMeta.textContent = `GPS \u6A21\u62DF\u6D4B\u8BD5 \xB7 Cd 0.26`;
         } else if (state.driveMode === "telemetry") {
@@ -25924,7 +25964,7 @@ void main() {
       nativeOnStarClient.configure(gatewayConfig);
     }
     if (bound) {
-      setBanner(`\u5B89\u5409\u661F\u5DF2\u8FDE\u63A5 (${modeText}) \xB7 VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""}`);
+      if (syncBanner) syncBanner.hidden = true;
       if (gatewayConfig.lastLocation) applyVehicleLocation(gatewayConfig.lastLocation);
     }
     renderTripHistory();
@@ -26403,6 +26443,99 @@ void main() {
   }
   saveGatewayBtn?.addEventListener("click", connectOnStarDirect);
   autoLoadBundledConfig();
+  var openBindWizardBtn = document.querySelector("#openBindWizardBtn");
+  var bindWizardModal = document.querySelector("#bindWizardModal");
+  var closeBindWizardBtn = document.querySelector("#closeBindWizardBtn");
+  var wizardPinInput = document.querySelector("#wizardPinInput");
+  var wizardGoWechatBtn = document.querySelector("#wizardGoWechatBtn");
+  var wizardAutoBindBtn = document.querySelector("#wizardAutoBindBtn");
+  var wizardStatusHint = document.querySelector("#wizardStatusHint");
+  var waitingWechatReturn = false;
+  function openBindWizard() {
+    if (!bindWizardModal) return;
+    if (wizardPinInput) wizardPinInput.value = (gwPin?.value || gatewayConfig.pin || "").trim();
+    if (wizardStatusHint) {
+      wizardStatusHint.textContent = "\u5148\u5F00\u542F\u6293\u5305 \u2192 \u70B9\u5DE6\u4FA7\u8DF3\u8F6C\u5FAE\u4FE1\u767B\u5F55\u5B89\u5409\u661F\u5C0F\u7A0B\u5E8F \u2192 \u590D\u5236\u767B\u5F55 JSON \u56DE\u6765\u81EA\u52A8\u7ED1\u5B9A";
+      wizardStatusHint.style.color = "var(--text-muted)";
+    }
+    bindWizardModal.hidden = false;
+  }
+  function closeBindWizard() {
+    waitingWechatReturn = false;
+    if (bindWizardModal) bindWizardModal.hidden = true;
+  }
+  async function tryAutoParseClipboardAndBind(fromAutoReturn = false) {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text || !text.trim()) {
+        if (!fromAutoReturn) showToast("\u526A\u8D34\u677F\u4E3A\u7A7A\uFF0C\u8BF7\u5148\u590D\u5236\u6293\u5305\u91CC\u7684\u767B\u5F55 JSON");
+        return false;
+      }
+      const res = applyCredentialTextToForm(text);
+      const hasUser = Boolean((gwUser?.value || "").trim());
+      const hasToken = Boolean((gwPermToken?.value || "").trim());
+      if (!res.matched || !hasUser || !hasToken) {
+        if (!fromAutoReturn) {
+          if (wizardStatusHint) {
+            wizardStatusHint.textContent = "\u526A\u8D34\u677F\u91CC\u672A\u68C0\u6D4B\u5230\u5B8C\u6574\u7684 username \u4E0E perm_token\uFF0C\u8BF7\u590D\u5236 oauth \u767B\u5F55\u63A5\u53E3\u7684\u54CD\u5E94 JSON";
+            wizardStatusHint.style.color = "var(--warning)";
+          }
+          showToast("\u672A\u8BC6\u522B\u5230\u5B8C\u6574\u767B\u5F55 JSON\uFF08\u9700\u542B username \u4E0E perm_token\uFF09");
+        }
+        return false;
+      }
+      const wizPin = (wizardPinInput?.value || "").trim();
+      if (wizPin && gwPin) gwPin.value = wizPin;
+      waitingWechatReturn = false;
+      if (wizardStatusHint) {
+        wizardStatusHint.textContent = "\u5DF2\u81EA\u52A8\u89E3\u6790\u51FA\u7528\u6237 ID \u4E0E perm_token\uFF0C\u6B63\u5728\u76F4\u8FDE\u5B89\u5409\u661F\u7ED1\u5B9A\u8F66\u8F86\u2026";
+        wizardStatusHint.style.color = "var(--success)";
+      }
+      showToast("\u5DF2\u8BC6\u522B\u51ED\u636E\uFF0C\u6B63\u5728\u81EA\u52A8\u7ED1\u5B9A\u8F66\u8F86\u2026");
+      await connectOnStarDirect();
+      if (isBound()) {
+        closeBindWizard();
+        switchTab("home");
+        return true;
+      }
+      return false;
+    } catch (e) {
+      if (!fromAutoReturn) {
+        showToast("\u8BF7\u5141\u8BB8\u7C98\u8D34\u6743\u9650\uFF0C\u6216\u5173\u95ED\u5411\u5BFC\u624B\u52A8\u7C98\u8D34\u5230\u8F93\u5165\u6846");
+      }
+      return false;
+    }
+  }
+  openBindWizardBtn?.addEventListener("click", openBindWizard);
+  closeBindWizardBtn?.addEventListener("click", closeBindWizard);
+  bindWizardModal?.addEventListener("click", (e) => {
+    if (e.target === bindWizardModal) closeBindWizard();
+  });
+  wizardGoWechatBtn?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText("\u5B89\u5409\u661F");
+    } catch (e) {
+    }
+    waitingWechatReturn = true;
+    if (wizardStatusHint) {
+      wizardStatusHint.textContent = "\u5DF2\u590D\u5236\u300C\u5B89\u5409\u661F\u300D\u5E76\u8DF3\u8F6C\u5FAE\u4FE1\uFF01\u767B\u5F55\u540E\u590D\u5236\u6293\u5305 JSON \u5207\u56DE\u672C App \u5373\u81EA\u52A8\u7ED1\u5B9A";
+      wizardStatusHint.style.color = "var(--accent)";
+    }
+    showToast("\u5DF2\u590D\u5236\u300C\u5B89\u5409\u661F\u300D\uFF0C\u6B63\u5728\u8DF3\u8F6C\u5FAE\u4FE1\u2026");
+    setTimeout(() => {
+      window.location.href = "weixin://";
+    }, 180);
+  });
+  wizardAutoBindBtn?.addEventListener("click", () => {
+    tryAutoParseClipboardAndBind(false);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && waitingWechatReturn && bindWizardModal && !bindWizardModal.hidden) {
+      setTimeout(() => {
+        tryAutoParseClipboardAndBind(true);
+      }, 350);
+    }
+  });
   fetchLocationBtn?.addEventListener("click", async () => {
     if (!isBound()) {
       showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5E76\u8FDE\u63A5\u5B89\u5409\u661F");
@@ -26514,20 +26647,23 @@ void main() {
     }
     syncUIState();
   }
-  function startGpsSpeedWatch() {
+  function startGpsSpeedWatch(silent = false) {
     if (!navigator.geolocation) {
-      showToast("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u624B\u673A GPS \u5B9A\u4F4D");
+      if (!silent) showToast("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u624B\u673A GPS \u5B9A\u4F4D");
       return;
     }
+    if (state.gpsWatching) return;
     state.driveMode = "gps";
     state.demoSpeedKmh = 0;
     state.targetSpeedKmh = 0;
     state.gpsWatching = true;
     lastGpsFix = null;
     gpsTripSession = { distM: 0, maxSpeedKmh: 0 };
-    setBanner("\u6B63\u5728\u8BFB\u53D6\u624B\u673A GPS \u5B9E\u65F6\u8F66\u901F\uFF08\u884C\u9A76\u65F6\u8F66\u8F6E\u4E0E\u98CE\u963B\u6D41\u7EBF\u81EA\u52A8\u8054\u52A8\uFF09\u2026", "busy");
-    showToast("\u5DF2\u5F00\u542F\u624B\u673A GPS \u5B9E\u65F6\u8F66\u901F\u8054\u52A8");
-    addActionLog("\u5F00\u542F iPhone GPS \u5B9E\u65F6\u8F66\u901F\u8054\u52A8", "info");
+    if (!silent) {
+      setBanner("\u5DF2\u5F00\u542F\u624B\u673A GPS \u5B9E\u65F6\u8F66\u901F\u8054\u52A8\uFF08\u8D77\u6B65\u540E\u81EA\u52A8\u9A71\u52A8\u8F66\u8F6E\u4E0E\u98CE\u963B\uFF09");
+      showToast("\u5DF2\u5F00\u542F\u624B\u673A GPS \u5B9E\u65F6\u8F66\u901F\u8054\u52A8");
+      addActionLog("\u5F00\u542F iPhone GPS \u5B9E\u65F6\u8F66\u901F\u8054\u52A8", "info");
+    }
     syncUIState();
     gpsWatchId = navigator.geolocation.watchPosition(
       (pos) => {
@@ -26561,11 +26697,6 @@ void main() {
           if (gpsTripSession && cleanSpeed > gpsTripSession.maxSpeedKmh) {
             gpsTripSession.maxSpeedKmh = cleanSpeed;
           }
-          if (cleanSpeed >= 2.5) {
-            setBanner(`GPS \u5B9E\u65F6\u884C\u9A76\u4E2D \xB7 ${Math.round(cleanSpeed)} km/h \xB7 \u7A7A\u6C14\u98CE\u963B\u5DF2\u6FC0\u6D3B`, "busy");
-          } else {
-            setBanner("GPS \u5B9E\u65F6\u8F66\u901F\u5F85\u547D \xB7 \u5F53\u524D 0 km/h\uFF08\u8D77\u6B65\u540E\u8F66\u6A21\u81EA\u52A8\u6EDA\u52A8\u52A0\u901F\uFF09");
-          }
           syncUIState();
         }
       },
@@ -26576,8 +26707,10 @@ void main() {
           3: "\u83B7\u53D6 GPS \u4FE1\u53F7\u8D85\u65F6\uFF0C\u8BF7\u5230\u5BA4\u5916\u5F00\u9614\u5904\u91CD\u8BD5"
         };
         const msg = reasons[err && err.code] || err && err.message || "GPS \u5B9A\u4F4D\u5931\u8D25";
-        setBanner(`GPS \u8F66\u901F\u542F\u52A8\u5931\u8D25\uFF1A${msg}`, "alert");
-        showToast(msg);
+        if (!silent) {
+          setBanner(`GPS \u8F66\u901F\u542F\u52A8\u5931\u8D25\uFF1A${msg}`, "alert");
+          showToast(msg);
+        }
         stopGpsSpeedWatch(true);
       },
       { enableHighAccuracy: true, maximumAge: 1e3, timeout: 12e3 }
@@ -26587,7 +26720,7 @@ void main() {
     if (state.gpsWatching) {
       stopGpsSpeedWatch(false);
     } else {
-      startGpsSpeedWatch();
+      startGpsSpeedWatch(false);
     }
   });
   function applyGpsDemoSpeed(kmh) {
@@ -26767,6 +26900,9 @@ void main() {
         if (state.ready && state.autoRotate) {
           controls.autoRotate = true;
         }
+        if (!state.gpsWatching && state.driveMode === "off") {
+          startGpsSpeedWatch(true);
+        }
       }
     }
     if (state.driveMode === "telemetry" && time >= state.telemetryDriveUntil) {
@@ -26783,6 +26919,10 @@ void main() {
     if (speedHud && !speedHud.hidden && roundedSpd !== lastHudSpeedDisplayed) {
       lastHudSpeedDisplayed = roundedSpd;
       if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
+      if (badgeDriving && !badgeDriving.hidden && badgeDrivingText) {
+        const srcTag = state.driveMode === "gps" ? "GPS \u884C\u9A76\u4E2D" : state.driveMode === "gps_demo" ? "GPS \u6A21\u62DF" : state.driveMode === "telemetry" ? "\u91CC\u7A0B\u611F\u77E5" : "\u98CE\u6D1E\u884C\u9A76";
+        badgeDrivingText.textContent = `${srcTag} \xB7 ${roundedSpd} km/h`;
+      }
     }
     if (state.hornActive && time - state.hornStartedAt >= 5600) {
       state.hornActive = false;

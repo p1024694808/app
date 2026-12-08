@@ -267,11 +267,12 @@
       backdrop-filter: blur(12px);
     }
     .tire-compact {
-      font-size: 10.5px;
+      font-size: 10px;
       color: var(--text-secondary);
       text-align: right;
       line-height: 1.55;
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
 
     /* Sync status toast bar */
@@ -419,10 +420,51 @@
       to { opacity: 1; transform: translateY(0); }
     }
 
-    /* Live 3D Speed HUD on Stage (No click badges over car) */
+    /* Live 3D State Badges on Stage (Restored) */
+    .stage-badges {
+      position: absolute;
+      top: 8px;
+      left: 16px;
+      right: 16px;
+      z-index: 3;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .state-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--pill-bg);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      backdrop-filter: blur(10px);
+    }
+    .state-chip.on {
+      border-color: var(--tile-active-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .state-chip.warn {
+      border-color: rgba(245, 165, 36, 0.5);
+      background: rgba(245, 165, 36, 0.16);
+      color: var(--warning);
+    }
+    .state-chip.drive {
+      border-color: rgba(226, 232, 240, 0.5);
+      background: rgba(148, 163, 184, 0.22);
+      color: var(--text-primary);
+    }
+
+    /* Live 3D Speed HUD on Stage */
     .speed-hud {
       position: absolute;
-      top: 10px;
+      top: 38px;
       right: 16px;
       z-index: 3;
       padding: 7px 12px;
@@ -433,6 +475,55 @@
       text-align: right;
       pointer-events: none;
       box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25);
+    }
+
+    /* Foolproof Guided Binding Wizard Sheet */
+    .wizard-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      background: rgba(5, 8, 15, 0.72);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px;
+    }
+    .wizard-sheet {
+      width: min(100%, 460px);
+      background: var(--surface-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .wizard-step {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+    }
+    .wizard-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      margin-top: 1px;
     }
     .speed-hud-num {
       font-size: 24px;
@@ -1241,6 +1332,15 @@
 
     <!-- Full-Bleed Seamless 3D Studio Stage -->
     <div class="stage-wrap">
+      <div class="stage-badges" id="stageBadges">
+        <span class="state-chip" id="badgeLock" hidden><span class="chip-dot"></span><span id="badgeLockText">已上锁</span></span>
+        <span class="state-chip on" id="badgeEngine" hidden><span class="chip-dot"></span>远程启动中</span>
+        <span class="state-chip on" id="badgeWindow" hidden><span class="chip-dot"></span>车窗已开启</span>
+        <span class="state-chip on" id="badgeSunroof" hidden><span class="chip-dot"></span>天窗已开启</span>
+        <span class="state-chip on" id="badgeTrunk" hidden><span class="chip-dot"></span>后备箱已开</span>
+        <span class="state-chip warn" id="badgeHorn" hidden><span class="chip-dot"></span>闪灯鸣笛中</span>
+        <span class="state-chip drive" id="badgeDriving" hidden><span class="chip-dot"></span><span id="badgeDrivingText">行驶中</span></span>
+      </div>
       <div class="speed-hud" id="speedHud" hidden>
         <div class="speed-hud-num"><span id="speedHudVal">0</span><small>km/h</small></div>
         <div class="speed-hud-meta" id="speedHudMeta">风洞气动 · Cd 0.26</div>
@@ -1648,8 +1748,11 @@
             已内置开源 <strong>ha-onstar-china</strong> 安吉星中国区直连协议（iPhone App 内默认本机直连，走手机国内网络）。支持<strong>配置文件持久化</strong>：导出一次 <code>onstar-config.json</code> 到手机「文件」，以后重新安装直接导入或写入内置配置文件即可免抓包恢复。
           </div>
           <div style="display:flex;flex-direction:column;gap:8px">
+            <button class="chip-btn active" id="openBindWizardBtn" type="button" style="width:100%;padding:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent">
+              🚀 傻瓜一键去获取并绑定车辆（跳转微信）
+            </button>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
-              <button class="mini-pill-btn" id="pasteCredBtn" type="button" title="从剪贴板识别登录 JSON / perm_token / VIN">粘贴导入</button>
+              <button class="mini-pill-btn" id="pasteCredBtn" type="button" title="从剪贴板识别登录 JSON / perm_token / VIN">粘贴解析</button>
               <button class="mini-pill-btn" id="importConfigBtn" type="button" title="从手机文件选择 onstar-config.json">导入配置</button>
               <button class="mini-pill-btn" id="exportConfigBtn" type="button" title="导出 onstar-config.json 留作下次安装直读">导出配置</button>
               <input id="importConfigInput" type="file" accept=".json,application/json,text/plain" hidden>
@@ -1738,6 +1841,35 @@
   </div>
 
   <div class="toast" id="toast"></div>
+
+  <!-- Foolproof 3-Step OnStar Binding Wizard Modal -->
+  <div class="wizard-backdrop" id="bindWizardModal" hidden>
+    <div class="wizard-sheet">
+      <div class="section-head" style="margin-bottom:2px">
+        <span class="section-title" style="font-size:15px">一键获取安吉星凭据并绑定车辆</span>
+        <button class="mini-pill-btn" id="closeBindWizardBtn" type="button">关闭</button>
+      </div>
+      <div class="wizard-step">
+        <span class="wizard-num">1</span>
+        <div><strong style="color:var(--text-primary)">开启手机抓包（如 Stream / Reqable）</strong><br>先打开抓包软件开启 HTTPS 抓包，确保已信任根证书。</div>
+      </div>
+      <div class="wizard-step">
+        <span class="wizard-num">2</span>
+        <div><strong style="color:var(--text-primary)">跳转微信登录「安吉星」小程序</strong><br>点下方按钮自动复制「安吉星」并跳转微信 → 搜索进入「安吉星」小程序退出并重新登录 → 在抓包工具搜 <code>oauth</code> 复制登录响应 JSON。</div>
+      </div>
+      <div class="wizard-step">
+        <span class="wizard-num">3</span>
+        <div><strong style="color:var(--text-primary)">回到本 App 自动解析并完成绑定</strong><br>切回本页面会自动识别剪贴板；也可直接填好下方 6 位服务密码后点「一键解析并绑定」。</div>
+      </div>
+      <input id="wizardPinInput" type="password" maxlength="12" placeholder="先填 6 位安吉星服务密码 PIN（选填，控车/定位用）" style="width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--border-strong);background:var(--surface-elevated);color:var(--text-primary);font-size:12.5px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <button class="chip-btn" id="wizardGoWechatBtn" type="button" style="padding:11px;border-color:rgba(34,211,122,0.5);color:var(--success)">1. 复制并打开微信</button>
+        <button class="chip-btn active" id="wizardAutoBindBtn" type="button" style="padding:11px">2. 粘贴解析并绑定</button>
+      </div>
+      <div id="wizardStatusHint" style="font-size:11px;color:var(--text-muted);text-align:center">受 iOS 沙盒限制无法静默读取微信，复制登录 JSON 切回后即可 1 秒自动解析绑定</div>
+    </div>
+  </div>
+
   <script>
     window.addEventListener('error', function (e) {
       var st = document.querySelector('#status');
