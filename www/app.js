@@ -867,7 +867,7 @@ function syncUIState() {
   if (sc && ss) {
     sc.classList.toggle('active', state.engineOn);
     ss.textContent = isChinaGateway()
-      ? (state.engineOn ? '车辆引擎运行中' : '点击请求远程启动')
+      ? (state.engineOn ? '车辆引擎运行中 · 点击取消启动' : '点击请求远程启动')
       : (state.engineOn ? '引擎与空调运行中 · 点击熄火' : '点击启动空调/引擎');
   }
 
@@ -1084,7 +1084,17 @@ function executeAction(action) {
 
 // Bind all data-act buttons (routes through OnStar Relay Gateway: send -> await receipt -> animate 3D model)
 const GATEWAY_STORAGE_KEY = 'buick_onstar_gateway_cfg_v2';
-let gatewayConfig = { mode: 'demo', driver: 'demo', url: '', username: '', vin: '', token: '', pin: '' };
+let gatewayConfig = {
+  mode: 'demo',
+  driver: 'onstar_china',
+  url: '',
+  username: '',
+  permToken: '',
+  vin: '',
+  token: '',
+  pin: '',
+  lastLocation: null,
+};
 try {
   const saved = JSON.parse(localStorage.getItem(GATEWAY_STORAGE_KEY) || 'null');
   if (saved && typeof saved === 'object') gatewayConfig = { ...gatewayConfig, ...saved };
@@ -1096,15 +1106,18 @@ function isChinaGateway() {
 
 const modeSwitchBtn = document.querySelector('#modeSwitchBtn');
 const connModeBadge = document.querySelector('#connModeBadge');
+const homeConnSub = document.querySelector('#homeConnSub');
 const gatewayFields = document.querySelector('#gatewayFields');
 const gwDriver = document.querySelector('#gwDriver');
 const gwUser = document.querySelector('#gwUser');
+const gwPermToken = document.querySelector('#gwPermToken');
 const gwPass = document.querySelector('#gwPass');
 const gwUrl = document.querySelector('#gwUrl');
 const gwVin = document.querySelector('#gwVin');
 const gwPin = document.querySelector('#gwPin');
 const pasteCredBtn = document.querySelector('#pasteCredBtn');
 const saveGatewayBtn = document.querySelector('#saveGatewayBtn');
+const fetchLocationBtn = document.querySelector('#fetchLocationBtn');
 
 const DEFAULT_CLOUD_GATEWAY = 'https://appnew-mv52.onrender.com';
 function getEffectiveGatewayUrl() {
@@ -1127,18 +1140,194 @@ function getEffectiveGatewayUrl() {
   return DEFAULT_CLOUD_GATEWAY;
 }
 
+function formatIsoTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return String(ts);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${mm}-${dd} ${hh}:${mi}`;
+}
+
+function applyVehicleLocation(loc) {
+  if (!loc || typeof loc !== 'object') return;
+  const gcj = loc.gcj02 || { lat: loc.lat, lon: loc.lon };
+  const wgs = loc.wgs84 || { lat: loc.lat, lon: loc.lon };
+  if (gcj.lat == null || gcj.lon == null) return;
+
+  gatewayConfig.lastLocation = loc;
+  localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+
+  const label = loc.address
+    ? loc.address.split(',').slice(0, 2).join(' · ')
+    : `GCJ-02: ${gcj.lat}, ${gcj.lon}`;
+  const pinEl = document.querySelector('#locPinLabel');
+  if (pinEl) pinEl.textContent = label;
+  const subEl = document.querySelector('#locStatusSub');
+  if (subEl) subEl.textContent = loc.updated ? `上报于 ${formatIsoTime(loc.updated)}` : '实时定位已更新';
+  const homeLocSub = document.querySelector('#homeLocationSub');
+  if (homeLocSub) homeLocSub.textContent = loc.address || `${gcj.lat}, ${gcj.lon}`;
+
+  const detailEl = document.querySelector('#locCoordDetail');
+  if (detailEl) {
+    detailEl.style.display = 'block';
+    detailEl.textContent = `火星坐标(GCJ-02): ${gcj.lat}, ${gcj.lon} ｜ GPS(WGS-84): ${wgs.lat}, ${wgs.lon}`;
+  }
+
+  const linksWrap = document.querySelector('#locMapLinks');
+  const amapLink = document.querySelector('#openAmapLink');
+  const appleLink = document.querySelector('#openAppleMapLink');
+  if (linksWrap && amapLink && appleLink) {
+    linksWrap.style.display = 'grid';
+    amapLink.href = `https://uri.amap.com/marker?position=${gcj.lon},${gcj.lat}&name=${encodeURIComponent('我的爱车')}`;
+    appleLink.href = `https://maps.apple.com/?ll=${gcj.lat},${gcj.lon}&q=${encodeURIComponent('我的爱车')}`;
+  }
+}
+
 function applyRemoteTelemetry(data) {
   if (!data || typeof data !== 'object') return;
+
+  if (data.modelName) {
+    const titleEl = document.querySelector('#carTitle');
+    const meModelEl = document.querySelector('#meVehicleModel');
+    if (titleEl) titleEl.textContent = data.modelName;
+    if (meModelEl) meModelEl.textContent = data.modelName;
+  }
+  if (data.vin) {
+    const subEl = document.querySelector('#carSubtitle');
+    if (subEl) subEl.textContent = `VIN · ${data.vin.slice(-6)} · 安吉星实车联动`;
+  }
+
   if (data.odometer != null) {
     const odoEl = document.querySelector('#odoValue');
     if (odoEl) odoEl.textContent = Number(data.odometer).toLocaleString();
   }
+
   if (data.fuelPct != null) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(data.fuelPct))));
     const fp = document.querySelector('#fuelPctText');
     const fb = document.querySelector('#fuelMiniBar');
-    if (fp) fp.textContent = `${data.fuelPct}%`;
-    if (fb) fb.style.width = `${Math.max(0, Math.min(100, Number(data.fuelPct)))}%`;
+    const fcp = document.querySelector('#fuelCardPct');
+    if (fp) fp.textContent = `${pct}%`;
+    if (fb) fb.style.width = `${pct}%`;
+    if (fcp) fcp.innerHTML = `${pct}<small>%</small>`;
+    if (barEl) {
+      const litCount = Math.round((pct / 100) * 21);
+      barEl.innerHTML = Array.from({ length: 21 }, (_, idx) => `<i class="${idx < litCount ? 'lit' : ''}"></i>`).join('');
+    }
   }
+
+  if (data.fuelRangeKm != null) {
+    const fcr = document.querySelector('#fuelCardRange');
+    if (fcr) fcr.innerHTML = `${Math.round(Number(data.fuelRangeKm))}<small>km</small>`;
+  }
+
+  if (data.fuelAmountL != null) {
+    const fca = document.querySelector('#fuelCardAmount');
+    if (fca) {
+      const capStr = data.fuelCapacityL != null ? ` / ${data.fuelCapacityL} L` : '';
+      fca.textContent = `剩余油量 ${data.fuelAmountL} L${capStr}`;
+    }
+  }
+
+  if (data.oilLifePct != null) {
+    const oil = Math.max(0, Math.min(100, Math.round(Number(data.oilLifePct))));
+    const ot = document.querySelector('#oilLifeText');
+    const ob = document.querySelector('#oilMiniBar');
+    const dol = document.querySelector('#diagOilLife');
+    if (ot) ot.textContent = `${oil}%`;
+    if (ob) ob.style.width = `${oil}%`;
+    if (dol) dol.textContent = `${oil}%`;
+  }
+
+  if (data.fuelPct != null || data.oilLifePct != null) {
+    const hhs = document.querySelector('#homeHealthSub');
+    if (hhs) {
+      const fpText = document.querySelector('#fuelPctText')?.textContent || '--';
+      const oilText = document.querySelector('#oilLifeText')?.textContent || '--';
+      hhs.textContent = `油量 ${fpText} · 机油 ${oilText}`;
+    }
+  }
+
+  if (data.avgConsumption != null) {
+    const econ = Number(data.avgConsumption);
+    const et = document.querySelector('#avgEconText');
+    const eb = document.querySelector('#avgEconMiniBar');
+    const fce = document.querySelector('#fuelCardEcon');
+    const ler = document.querySelector('#lifetimeEconRow');
+    if (et) et.textContent = `${econ}`;
+    if (eb) eb.style.width = `${Math.max(15, Math.min(100, Math.round((econ / 18) * 100)))}%`;
+    if (fce) fce.textContent = `综合油耗 ${econ} L/100km`;
+    if (ler) ler.textContent = `${econ} L/100km`;
+  }
+
+  if (data.lastTripDistanceKm != null || data.lastTripEcon != null) {
+    const parts = [];
+    if (data.lastTripDistanceKm != null) parts.push(`${data.lastTripDistanceKm} km`);
+    if (data.lastTripEcon != null) parts.push(`${data.lastTripEcon} L/100km`);
+    const summary = parts.join(' · ');
+    const ltr = document.querySelector('#lastTripRow');
+    const hts = document.querySelector('#homeTripSub');
+    if (ltr) ltr.textContent = summary;
+    if (hts) hts.textContent = `上次行程 ${summary}`;
+  }
+
+  if (data.tirePressure && typeof data.tirePressure === 'object') {
+    const tp = data.tirePressure;
+    const ts = data.tireStatus || {};
+    const fmt = v => (v != null ? Math.round(Number(v)) : '--');
+    const compact = document.querySelector('#tireCompactText');
+    if (compact) {
+      compact.innerHTML = `胎压 kPa<br>左前 ${fmt(tp.lf)} · 右前 ${fmt(tp.rf)}<br>左后 ${fmt(tp.lr)} · 右后 ${fmt(tp.rr)}`;
+    }
+    const mapTire = [
+      ['lf', '#tireLfVal', '#tireLfStatus'],
+      ['rf', '#tireRfVal', '#tireRfStatus'],
+      ['lr', '#tireLrVal', '#tireLrStatus'],
+      ['rr', '#tireRrVal', '#tireRrStatus'],
+    ];
+    for (const [k, valSel, stSel] of mapTire) {
+      const vEl = document.querySelector(valSel);
+      const sEl = document.querySelector(stSel);
+      const msg = String(ts[k] || '').trim();
+      const abnormal = Boolean(msg && msg.toUpperCase() !== 'GREEN' && msg.toLowerCase() !== 'na');
+      if (vEl && tp[k] != null) {
+        vEl.innerHTML = `${fmt(tp[k])} <small style="font-size:11px;font-weight:500">kPa</small>`;
+        vEl.style.color = abnormal ? 'var(--warning)' : 'var(--success)';
+      }
+      if (sEl) {
+        sEl.textContent = abnormal ? msg : '正常';
+      }
+    }
+    const badge = document.querySelector('#tpmsBadge');
+    if (badge) {
+      badge.textContent = data.tireWarning ? '胎压告警' : '全部正常';
+      badge.style.background = data.tireWarning ? 'rgba(245, 165, 36, 0.2)' : '';
+      badge.style.color = data.tireWarning ? 'var(--warning)' : '';
+    }
+  }
+
+  if (data.dataTime || data.updatedAt) {
+    const dt = formatIsoTime(data.dataTime || data.updatedAt);
+    const ddt = document.querySelector('#diagDataTime');
+    if (ddt && dt) ddt.textContent = dt;
+    if (syncTime && dt) syncTime.textContent = dt;
+  }
+
+  if (data.lastResult && data.lastResult.cmd) {
+    const dlc = document.querySelector('#diagLastCmd');
+    if (dlc) {
+      const st = data.lastResult.status || '';
+      dlc.textContent = `${data.lastResult.cmd} (${st})`;
+    }
+  }
+
+  if (data.location) {
+    applyVehicleLocation(data.location);
+  }
+
   if (typeof data.locked === 'boolean') {
     state.locked = data.locked;
     setMirrorsFolded(data.locked);
@@ -1147,6 +1336,7 @@ function applyRemoteTelemetry(data) {
   if (typeof data.windowsOpen === 'boolean') state.windowsOpen = data.windowsOpen;
   if (typeof data.sunroofOpen === 'boolean') state.sunroofOpen = data.sunroofOpen;
   if (typeof data.trunkOpen === 'boolean') state.trunkOpen = data.trunkOpen;
+  if (typeof data.hornActive === 'boolean') state.hornActive = data.hornActive;
   if (typeof data.engineOn === 'boolean') {
     state.engineOn = data.engineOn;
     state.lightsOn = data.engineOn;
@@ -1154,31 +1344,65 @@ function applyRemoteTelemetry(data) {
   syncUIState();
 }
 
+function syncGatewayDriverFields() {
+  const drv = gwDriver ? gwDriver.value : gatewayConfig.driver || 'onstar_china';
+  const isChina = drv === 'onstar_china';
+  if (gwPermToken) gwPermToken.hidden = !isChina;
+  if (gwPass) gwPass.hidden = isChina;
+  if (gwUser) {
+    gwUser.placeholder = isChina
+      ? '用户 ID / idpUserId（如 LADPA017243106）'
+      : '安吉星手机号 / 邮箱账号';
+  }
+  if (gwPin) {
+    gwPin.placeholder = isChina
+      ? '服务密码 PIN（6位，控车/定位必填）'
+      : '4~6位安全 PIN 码';
+  }
+  if (gwVin) {
+    gwVin.placeholder = isChina
+      ? '17位车架号 VIN（留空尝试自动识别）'
+      : 'VIN 车架号（选填）';
+  }
+  if (saveGatewayBtn) {
+    saveGatewayBtn.textContent = isChina ? '连接安吉星并同步实车' : '登录并连接中转服务';
+  }
+}
+
 function syncGatewayUI() {
   const isReal = gatewayConfig.mode === 'gateway';
   const loggedIn = isReal && Boolean(gatewayConfig.token);
+  const driverLabel = gatewayConfig.driver === 'onstar_china' ? '中国区直连' : gatewayConfig.driver;
   if (connModeBadge) {
-    connModeBadge.textContent = loggedIn ? `已登录中转 (${gatewayConfig.driver})` : isReal ? '待登录中转' : '本地 3D 演示';
+    connModeBadge.textContent = loggedIn ? `已连接 (${driverLabel})` : isReal ? '待连接安吉星' : '本地 3D 演示';
+  }
+  if (homeConnSub) {
+    homeConnSub.textContent = loggedIn ? `已连 ${driverLabel}` : isReal ? '点击填写凭据连接' : '配置 ha-onstar-china';
   }
   if (modeSwitchBtn) {
     modeSwitchBtn.textContent = isReal ? '切回：本地演示' : '切至：安吉星中转';
     modeSwitchBtn.classList.toggle('active', isReal);
   }
   if (gatewayFields) gatewayFields.hidden = !isReal;
-  if (gwDriver) gwDriver.value = gatewayConfig.driver || 'demo';
+  if (gwDriver) gwDriver.value = gatewayConfig.driver || 'onstar_china';
   if (gwUser) gwUser.value = gatewayConfig.username || '';
+  if (gwPermToken) gwPermToken.value = gatewayConfig.permToken || '';
   if (gwUrl) gwUrl.value = gatewayConfig.url || '';
   if (gwVin) gwVin.value = gatewayConfig.vin || '';
   if (gwPin) gwPin.value = gatewayConfig.pin || '';
+  syncGatewayDriverFields();
+  if (gatewayConfig.lastLocation) applyVehicleLocation(gatewayConfig.lastLocation);
   syncUIState();
 }
 syncGatewayUI();
+
+gwDriver?.addEventListener('change', syncGatewayDriverFields);
 
 modeSwitchBtn?.addEventListener('click', () => {
   gatewayConfig.mode = gatewayConfig.mode === 'gateway' ? 'demo' : 'gateway';
   localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
   syncGatewayUI();
-  showToast(gatewayConfig.mode === 'gateway' ? '已切至中转模式，请登录账号（支持自动探测网关）' : '已切回本地 3D 演示模式');
+  showToast(gatewayConfig.mode === 'gateway' ? '已切至安吉星中转模式，请填入凭据连接' : '已切回本地 3D 演示模式');
 });
 
 pasteCredBtn?.addEventListener('click', async () => {
@@ -1186,46 +1410,144 @@ pasteCredBtn?.addEventListener('click', async () => {
     const text = await navigator.clipboard.readText();
     if (!text || !text.trim()) return showToast('剪贴板为空');
     const trimmed = text.trim();
-    if (trimmed.startsWith('{')) {
-      const parsed = JSON.parse(trimmed);
-      if (parsed.url && gwUrl) gwUrl.value = parsed.url;
-      if (parsed.vin && gwVin) gwVin.value = parsed.vin;
-      if (parsed.pin && gwPin) gwPin.value = parsed.pin;
-      if (parsed.username && gwUser) gwUser.value = parsed.username;
-      if (parsed.password && gwPass) gwPass.value = parsed.password;
-      if (parsed.driver && gwDriver) gwDriver.value = parsed.driver;
-      showToast('已从剪贴板自动填入配置');
-    } else if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(trimmed)) {
+    let matched = false;
+
+    if (trimmed.startsWith('{') || trimmed.includes('"perm_token"') || trimmed.includes('\\"perm_token\\"')) {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (e) {
+        parsed = null;
+      }
+      if (parsed && typeof parsed === 'object') {
+        const biz = parsed.bizData || parsed.data || parsed;
+        const inner = (biz && typeof biz.data === 'object' && biz.data) ? biz.data : biz;
+        const userVal = inner.username || parsed.username || parsed.idpUserId;
+        const tokenVal = inner.perm_token || inner.permToken || parsed.perm_token || parsed.permToken;
+        const vinVal = inner.vin || parsed.vin;
+        const pinVal = parsed.pin;
+        const urlVal = parsed.url;
+
+        if (userVal && gwUser) { gwUser.value = String(userVal).trim(); matched = true; }
+        if (tokenVal && gwPermToken) {
+          gwPermToken.value = String(tokenVal).trim();
+          if (gwDriver) { gwDriver.value = 'onstar_china'; syncGatewayDriverFields(); }
+          matched = true;
+        }
+        if (vinVal && gwVin) { gwVin.value = String(vinVal).trim().toUpperCase(); matched = true; }
+        if (pinVal && gwPin) { gwPin.value = String(pinVal).trim(); matched = true; }
+        if (urlVal && gwUrl) { gwUrl.value = String(urlVal).trim(); matched = true; }
+        if (parsed.password && gwPass) { gwPass.value = String(parsed.password); matched = true; }
+        if (parsed.driver && gwDriver && !tokenVal) { gwDriver.value = parsed.driver; syncGatewayDriverFields(); matched = true; }
+      } else {
+        // 兼容 HAR 文件中带转义引号的片段，如 \"perm_token\":\"...\"
+        const unescaped = trimmed.replace(/\\"/g, '"');
+        const permMatch = unescaped.match(/"perm_token"\s*:\s*"([^"]+)"/);
+        const userMatch = unescaped.match(/"username"\s*:\s*"([^"]+)"/);
+        const vinMatch = unescaped.match(/"vin"\s*:\s*"([A-HJ-NPR-Z0-9]{17})"/i);
+        if (permMatch && gwPermToken) {
+          gwPermToken.value = permMatch[1].trim();
+          if (gwDriver) { gwDriver.value = 'onstar_china'; syncGatewayDriverFields(); }
+          matched = true;
+        }
+        if (userMatch && gwUser) { gwUser.value = userMatch[1].trim(); matched = true; }
+        if (vinMatch && gwVin) { gwVin.value = vinMatch[1].toUpperCase(); matched = true; }
+      }
+      if (matched) {
+        showToast('已从剪贴板自动识别并填入安吉星凭据');
+        return;
+      }
+    }
+
+    if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(trimmed)) {
       if (gwVin) gwVin.value = trimmed.toUpperCase();
       showToast('已自动识别并填入 17 位 VIN');
     } else if (/^https?:\/\//i.test(trimmed)) {
       if (gwUrl) gwUrl.value = trimmed;
       showToast('已自动识别并填入网关地址');
+    } else if (/^LADPA\w+$/i.test(trimmed)) {
+      if (gwUser) gwUser.value = trimmed;
+      showToast('已自动识别并填入用户 ID (idpUserId)');
+    } else if (trimmed.length >= 64 && !/\s/.test(trimmed)) {
+      if (gwPermToken) gwPermToken.value = trimmed;
+      if (gwDriver) { gwDriver.value = 'onstar_china'; syncGatewayDriverFields(); }
+      showToast('已自动识别并填入 perm_token');
     } else {
-      showToast('未识别出 JSON / VIN / 网关链接');
+      showToast('未识别出登录 JSON / perm_token / VIN / 网关链接');
     }
   } catch (e) {
     showToast('当前环境不允许读取剪贴板，请手动粘贴');
   }
 });
 
+async function reloginOnStarSession() {
+  if (!isChinaGateway() || !gatewayConfig.username || !gatewayConfig.permToken) {
+    return false;
+  }
+  const base = getEffectiveGatewayUrl();
+  const resp = await fetch(`${base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      driver: 'onstar_china',
+      username: gatewayConfig.username,
+      permToken: gatewayConfig.permToken,
+      vin: gatewayConfig.vin,
+      pin: gatewayConfig.pin,
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.message || `自动续连失败 HTTP ${resp.status}`);
+  }
+  gatewayConfig.token = data.token || '';
+  if (data.vin) gatewayConfig.vin = data.vin;
+  if (data.permToken) gatewayConfig.permToken = data.permToken;
+  localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+  syncGatewayUI();
+  return true;
+}
+
+async function pollPendingCommandResult(base, requestId, action) {
+  const maxAttempts = 15; // 额外最多轮询 45 秒
+  for (let i = 0; i < maxAttempts; i++) {
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const resp = await fetch(
+      `${base}/api/vehicle/command-result?requestId=${encodeURIComponent(requestId)}&action=${encodeURIComponent(action)}`,
+      {
+        headers: gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {},
+      }
+    );
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data.ok === false) {
+      throw new Error(data.message || `轮询指令结果失败 HTTP ${resp.status}`);
+    }
+    if (resp.status !== 202 && data.status !== 'pending') {
+      return data;
+    }
+  }
+  return { ok: true, status: 'pending', requestId, message: '指令等待车辆确认超时，请稍后刷新车况查看' };
+}
+
 let commandBusy = false;
 async function dispatchGatewayCommand(action) {
-  if (gatewayConfig.mode !== 'gateway') return { ok: true, local: true };
-  const chinaStart = isChinaGateway() && action === 'start';
-  if (chinaStart && !gatewayConfig.token) {
-    setBanner('请先登录已获授权的中国区安吉星中转网关', 'alert');
+  if (gatewayConfig.mode !== 'gateway') return { ok: true, local: true, confirmed: true };
+  if (isChinaGateway() && !gatewayConfig.token && !(gatewayConfig.username && gatewayConfig.permToken)) {
+    setBanner('请先在「我的」中配置并连接中国区安吉星凭据', 'alert');
+    showToast('请先在「我的」中连接安吉星');
     return { ok: false };
   }
   if (commandBusy) {
     showToast('上一条安吉星指令正在执行中，请稍候…');
     return { ok: false };
   }
+
   const base = getEffectiveGatewayUrl();
   commandBusy = true;
-  setBanner(`正在通过中转网关发送指令 [${action}]，等待车辆回执…`, 'busy');
-  showToast(chinaStart ? '正在发送远程启动请求…' : '已下发指令，等待安吉星回执…');
-  try {
+  setBanner(`正在通过安吉星发送指令 [${action}]，等待车辆真实回执…`, 'busy');
+  showToast('已下发安吉星指令，等待车辆响应（约 5~30 秒）…');
+
+  const sendOnce = async () => {
     const resp = await fetch(`${base}/api/vehicle/command`, {
       method: 'POST',
       headers: {
@@ -1240,57 +1562,99 @@ async function dispatchGatewayCommand(action) {
       }),
     });
     const data = await resp.json().catch(() => ({}));
+    return { resp, data };
+  };
+
+  try {
+    let { resp, data } = await sendOnce();
+    // 云端网关休眠重启导致 401 时，自动用本地保存的 perm_token 静默续连一次
+    if (resp.status === 401 && isChinaGateway() && gatewayConfig.username && gatewayConfig.permToken) {
+      setBanner('中转网关冷启动重连中，正在自动恢复安吉星会话…', 'busy');
+      await reloginOnStarSession();
+      ({ resp, data } = await sendOnce());
+    }
     if (!resp.ok || data.ok === false) {
       throw new Error(data.message || `HTTP ${resp.status}`);
     }
-    if (chinaStart && (data.status !== 'succeeded' || data.telemetry?.engineOn !== true)) {
-      const message = resp.status === 202 || data.status === 'pending'
-        ? '启动请求已受理，车辆尚未确认启动'
-        : '未收到车辆启动确认，请先查看车况';
-      setBanner(message, 'busy');
-      showToast(message);
-      addActionLog(message);
-      return { ok: true, confirmed: false };
+
+    if (resp.status === 202 || data.status === 'pending') {
+      if (data.requestId && isChinaGateway()) {
+        setBanner(data.message || '指令已送达安吉星，继续等待车辆回执…', 'busy');
+        data = await pollPendingCommandResult(base, data.requestId, action);
+      }
     }
+
+    if (data.status === 'pending') {
+      const msg = data.message || '指令已受理，车辆尚未返回最终确认，请稍后刷新车况';
+      setBanner(msg, 'busy');
+      showToast(msg);
+      addActionLog(msg);
+      return { ok: true, confirmed: false, data };
+    }
+
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+    if (data.location) applyVehicleLocation(data.location);
+    setBanner(data.message || `安吉星回执成功：${action}`);
+    showToast(data.message || '指令执行成功');
     addActionLog(`安吉星回执成功：${data.message || action}`);
     return { ok: true, confirmed: true, data };
   } catch (err) {
-    setBanner(`中转执行失败：${err.message}`, 'alert');
-    showToast(chinaStart ? `未确认车辆启动：${err.message}` : `指令未执行：${err.message}`);
-    addActionLog(`中转指令失败：${action} (${err.message})`);
+    setBanner(`安吉星指令失败：${err.message}`, 'alert');
+    showToast(`执行失败：${err.message}`);
+    addActionLog(`安吉星指令失败：${action} (${err.message})`);
     return { ok: false };
   } finally {
     commandBusy = false;
   }
 }
 
-async function syncGatewayTelemetry() {
+async function syncGatewayTelemetry(live = false) {
   const base = getEffectiveGatewayUrl();
-  const resp = await fetch(`${base}/api/vehicle/telemetry?vin=${encodeURIComponent(gatewayConfig.vin || '')}`, {
-    headers: gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {},
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
+  const fetchOnce = async () => {
+    const qs = new URLSearchParams({
+      driver: gatewayConfig.driver || 'demo',
+      vin: gatewayConfig.vin || '',
+    });
+    if (live) qs.set('live', '1');
+    const resp = await fetch(`${base}/api/vehicle/telemetry?${qs.toString()}`, {
+      headers: gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {},
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { resp, data };
+  };
+
+  let { resp, data } = await fetchOnce();
+  if (resp.status === 401 && isChinaGateway() && gatewayConfig.username && gatewayConfig.permToken) {
+    await reloginOnStarSession();
+    ({ resp, data } = await fetchOnce());
+  }
+  if (!resp.ok || data.ok === false) throw new Error(data.message || `HTTP ${resp.status}`);
   applyRemoteTelemetry(data);
   return data;
 }
 
 saveGatewayBtn?.addEventListener('click', async () => {
-  gatewayConfig.driver = gwDriver ? gwDriver.value : 'demo';
+  gatewayConfig.driver = gwDriver ? gwDriver.value : 'onstar_china';
   gatewayConfig.username = (gwUser?.value || '').trim();
+  gatewayConfig.permToken = (gwPermToken?.value || '').trim();
   gatewayConfig.url = (gwUrl?.value || '').trim();
   gatewayConfig.vin = (gwVin?.value || '').trim().toUpperCase();
   gatewayConfig.pin = (gwPin?.value || '').trim();
   const password = gwPass ? gwPass.value : '';
 
-  if (!gatewayConfig.username || !password) {
+  const isChina = gatewayConfig.driver === 'onstar_china';
+  if (isChina) {
+    if (!gatewayConfig.username || !gatewayConfig.permToken) {
+      showToast('请输入用户 ID (idpUserId) 与抓包获取的 perm_token');
+      return;
+    }
+  } else if (!gatewayConfig.username || !password) {
     showToast('请输入安吉星账号和密码');
     return;
   }
 
   const base = getEffectiveGatewayUrl();
-  setBanner(`正在连接中转网关 (${base}) 登录…`, 'busy');
+  setBanner(`正在连接中转网关 (${base}) 并校验安吉星凭据…`, 'busy');
   try {
     const resp = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
@@ -1298,7 +1662,8 @@ saveGatewayBtn?.addEventListener('click', async () => {
       body: JSON.stringify({
         driver: gatewayConfig.driver,
         username: gatewayConfig.username,
-        password,
+        permToken: isChina ? gatewayConfig.permToken : undefined,
+        password: isChina ? undefined : password,
         vin: gatewayConfig.vin,
         pin: gatewayConfig.pin,
       }),
@@ -1309,36 +1674,61 @@ saveGatewayBtn?.addEventListener('click', async () => {
     }
     gatewayConfig.token = data.token || '';
     if (data.vin) gatewayConfig.vin = data.vin;
+    if (data.permToken) gatewayConfig.permToken = data.permToken;
     localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
     syncGatewayUI();
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-    setBanner(`登录成功 · 已连接 ${base} · 车控将等待回执后联动 3D 车模`);
-    showToast('安吉星中转登录成功！');
-    addActionLog(`安吉星中转登录成功 (${gatewayConfig.driver})`);
+    setBanner(`安吉星直连成功 · VIN ${gatewayConfig.vin || ''} · 车控将等待实车回执`);
+    showToast(isChina ? '中国区安吉星连接成功！已同步实车数据' : '安吉星中转登录成功！');
+    addActionLog(`安吉星连接成功 (${gatewayConfig.driver}${gatewayConfig.vin ? ` · ${gatewayConfig.vin.slice(-6)}` : ''})`);
   } catch (err) {
-    setBanner(`登录失败：${err.message}`, 'alert');
-    showToast(`登录失败：${err.message}`);
+    setBanner(`连接失败：${err.message}`, 'alert');
+    showToast(`连接失败：${err.message}`);
+  }
+});
+
+fetchLocationBtn?.addEventListener('click', async () => {
+  if (gatewayConfig.mode !== 'gateway') {
+    showToast('当前为本地演示模式，请先在「我的」中连接中国区安吉星');
+    return;
+  }
+  if (!isChinaGateway()) {
+    showToast('实车定位需切换至「中国区安吉星直连 (ha-onstar-china)」');
+    return;
+  }
+  const res = await dispatchGatewayCommand('location');
+  if (res.ok && res.confirmed && res.data && res.data.location) {
+    applyVehicleLocation(res.data.location);
   }
 });
 
 document.querySelectorAll('[data-act]').forEach(btn => {
   btn.addEventListener('click', async () => {
-    const act = btn.dataset.act;
-    if (isChinaGateway() && (act === 'start' || act === 'toggleStart')) {
-      const result = await dispatchGatewayCommand('start');
-      if (result.confirmed) {
-        setBanner('车辆已确认启动');
-        showToast('车辆已确认启动');
-        if (state.ready) flyCameraTo('front');
+    const rawAct = btn.dataset.act;
+    const remoteActions = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
+    if (gatewayConfig.mode === 'gateway' && remoteActions.includes(rawAct)) {
+      let resolvedAct = rawAct;
+      if (isChinaGateway()) {
+        if (rawAct === 'toggleLock') resolvedAct = state.locked ? 'unlock' : 'lock';
+        if (rawAct === 'toggleStart') resolvedAct = state.engineOn ? 'cancelStart' : 'start';
+        if (rawAct === 'toggleHorn') resolvedAct = state.hornActive ? 'stopHorn' : 'horn';
+
+        const chinaSupported = ['lock', 'unlock', 'start', 'cancelStart', 'horn', 'stopHorn'];
+        if (!chinaSupported.includes(resolvedAct)) {
+          const msg = '安吉星中国区接口暂不支持车窗/天窗/后备箱远程控车（支持：上锁/解锁/远程启动/取消启动/闪灯鸣笛/定位/车况）';
+          setBanner(msg, 'alert');
+          showToast('中国区安吉星暂不支持此指令');
+          addActionLog(msg);
+          return;
+        }
       }
+
+      const res = await dispatchGatewayCommand(resolvedAct);
+      if (!res.ok || !res.confirmed) return;
+      executeAction(resolvedAct);
       return;
     }
-    const remoteActions = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
-    if (gatewayConfig.mode === 'gateway' && remoteActions.includes(act)) {
-      const res = await dispatchGatewayCommand(act);
-      if (!res.ok) return;
-    }
-    executeAction(act);
+    executeAction(rawAct);
   });
 });
 
@@ -1402,17 +1792,18 @@ soundToggle?.addEventListener('click', () => {
   soundToggle.textContent = state.soundEnabled ? '已开启' : '已静音';
 });
 
-// Refresh telemetry (supports both Demo & Real OnStar Gateway)
-async function refreshTelemetry() {
+// Refresh telemetry (supports both Demo & Real OnStar Gateway; live=true triggers vehicle wake-up diagnostics)
+async function refreshTelemetry(live = false) {
   const btn = document.querySelector('#refreshBtn');
   btn?.classList.add('spinning');
-  setBanner('正在同步安吉星实时车况…', 'busy');
+  setBanner(live && isChinaGateway() ? '正在唤醒车机上报最新实时车况…' : '正在同步安吉星车况快照…', 'busy');
   if (gatewayConfig.mode === 'gateway') {
     try {
-      await syncGatewayTelemetry();
-      setBanner('已从真实车控网关同步最新车况');
-      showToast('实车车况同步成功');
-      addActionLog('实车车况同步成功');
+      await syncGatewayTelemetry(live && isChinaGateway());
+      const msg = live && isChinaGateway() ? '车机已上报最新实时车况' : '已同步安吉星最新车况';
+      setBanner(msg);
+      showToast(msg);
+      addActionLog(msg);
     } catch (err) {
       setBanner(`实车车况同步失败：${err.message}`, 'alert');
       showToast(`同步失败：${err.message}`);
@@ -1428,8 +1819,8 @@ async function refreshTelemetry() {
     addActionLog('车况同步：全车传感器检测正常');
   }, 780);
 }
-document.querySelector('#refreshBtn')?.addEventListener('click', refreshTelemetry);
-document.querySelector('#diagRefreshBtn')?.addEventListener('click', refreshTelemetry);
+document.querySelector('#refreshBtn')?.addEventListener('click', () => refreshTelemetry(false));
+document.querySelector('#diagRefreshBtn')?.addEventListener('click', () => refreshTelemetry(true));
 
 // Tab Navigation
 function switchTab(tabName) {

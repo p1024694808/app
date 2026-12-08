@@ -34,17 +34,15 @@ Windows 本机没有 macOS + Xcode 无法编译 iOS ARM64 可执行程序；本�
   - **内置获取指引**：每项参数点开“不知道怎么获取？”都有明确位置提示。
 
 ### 2. 开源安吉星项目对照与 3 种中转驱动
-- 本工程的 `gateway/` 目录已内置零依赖 Node.js 信号中转服务（监听 `19000` 端口），App 在中转模式下严格遵循 **「下发指令 → 等待中转服务返回成功回执 → 同步车况并驱动 3D 车模动画」** 闭环：
-  1. **`demo`（中转闭环测试，内置即用）**：模拟真实车联网 900ms 延迟与状态回执，立刻验证「登录 → 发指令 → 等回执 → 3D 车模联动」全链路。
-  2. **`onstarjs`（开源 `samrum/OnStarJS` / `onstarjs2`）**：已按开源库接口封装好 `gateway/drivers/onstarjsDriver.js`（需在 `gateway/` 执行 `npm install onstarjs2`）。**注意**：开源 `OnStarJS` / `onstar2mqtt` 仅支持**北美 GM 安吉星账号**。
-  3. **`onstar_china`（中国区安吉星自定义上游）**：上汽通用中国区安吉星（`api.shanghaionstar.com`）与北美架构完全独立且未开放个人公开 API。如果你自行搭建了合法的上游接口（或第三方 OBD 车联网网关），只需设置环境变量启动即可：
-     ```powershell
-     $env:UPSTREAM_BASE_URL="https://你的上游车控服务地址"
-     $env:UPSTREAM_API_KEY="你的密钥"
-     node C:\Users\asus\Desktop\buick-3d-ios\gateway\server.js
-     ```
-
-中国区远程启动走已授权的上游中转。上游 `POST /login` 返回会话 `upstreamToken` 和该会话绑定的 `vin`。随后网关通过上游 `POST /command` 发送 `action: "start"`，应用只在收到 `ok: true` 和 `telemetry.engineOn: true` 的确认后显示车辆已启动。上游 HTTP 202 或 `inProgress` 表示已受理，页面继续显示等待确认。上游密钥通过服务端环境变量配置。
+- 本工程的 `gateway/` 目录已内置零依赖 Node.js 信号中转服务（监听 `19000` 端口），并已融合开源项目 **[`w-sguang/ha-onstar-china`](https://github.com/w-sguang/ha-onstar-china)**（MIT 协议）的中国区安吉星协议，App 严格遵循 **「下发指令 → 等待实车回执 → 同步车况并驱动 3D 车模动画」** 闭环：
+  1. **`onstar_china`（中国区安吉星直连 · 内置 `ha-onstar-china` 协议，推荐）**：
+     - 直接对接上汽通用中国区安吉星（`https://api.shanghaionstar.com`），无需自建第三方上游服务；
+     - 支持 `perm_token` 自动刷新 `access_token`、服务密码（PIN）校验与 Cookie 持久化（防 `E7011`）、云端网关冷启动自动续连；
+     - 支持实车指令：**上锁车门、解锁车门、远程启动、取消启动、闪灯鸣笛、取消闪灯鸣笛、获取实时车辆位置（含 GCJ-02→WGS-84 坐标转换与地图跳转）、读取快照车况与唤醒车机刷新实时车况**；
+     - 凭据获取：用 Stream / Thor / Reqable / Charles 抓一次微信「安吉星」小程序重新登录请求，搜 `perm_token` 复制整段登录响应 JSON，在 App「我的 → 切至安吉星中转 → 粘贴导入」即可自动填入 `username`（`idpUserId`）与 `perm_token`，再填 17 位 VIN（可选自动识别）与 6 位服务密码 PIN 即可连接。
+     - 可选服务端默认环境变量：`ONSTAR_CN_USERNAME`、`ONSTAR_CN_PERM_TOKEN`、`ONSTAR_CN_VIN`、`ONSTAR_CN_PIN`。
+  2. **`demo`（中转闭环测试，内置即用）**：模拟真实车联网 900ms 延迟与状态回执，立刻验证「登录 → 发指令 → 等回执 → 3D 车模联动」全链路。
+  3. **`onstarjs`（开源 `samrum/OnStarJS` / `onstarjs2`）**：已按开源库接口封装好 `gateway/drivers/onstarjsDriver.js`（仅支持北美 GM 安吉星账号）。
 
 ---
 

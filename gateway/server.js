@@ -76,7 +76,12 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (req.method === 'GET' && pathname === '/api/health') {
-      return sendJson(res, 200, { ok: true, service: 'buick-onstar-relay-gateway', drivers: Object.keys(drivers) });
+      return sendJson(res, 200, {
+        ok: true,
+        service: 'buick-onstar-relay-gateway',
+        protocol: 'ha-onstar-china',
+        drivers: Object.keys(drivers),
+      });
     }
 
     if (req.method === 'POST' && pathname === '/api/auth/login') {
@@ -98,19 +103,45 @@ const server = http.createServer(async (req, res) => {
         token,
         driver: driverName,
         vin: loginRes.vin || body.vin,
+        permToken: loginRes.permToken || undefined,
+        pinConfigured: Boolean(loginRes.pinConfigured || body.pin),
+        vehicle: loginRes.vehicle || undefined,
         telemetry: loginRes.telemetry || {},
       });
     }
 
     if (req.method === 'GET' && pathname === '/api/vehicle/telemetry') {
       const session = getSession(req);
-      const driverName = session ? session.driverName : 'demo';
+      const requestedDriver = parsed.searchParams.get('driver');
+      const driverName = session
+        ? session.driverName
+        : (requestedDriver && drivers[requestedDriver] ? requestedDriver : 'demo');
+      if (driverName === 'onstar_china' && (!session || session.driverName !== 'onstar_china' || !session.upstreamToken)) {
+        return sendJson(res, 401, { ok: false, code: 'AUTH_ERROR', message: '中国区安吉星会话未建立或已过期，请重新登录' });
+      }
       const vin = parsed.searchParams.get('vin') || (session && session.vin) || 'LSGKE54H0NW000001';
+      const live = parsed.searchParams.get('live') === '1';
       const telemetry = await drivers[driverName].getTelemetry({
         vin,
         upstreamToken: session && session.upstreamToken,
+        live,
       });
       return sendJson(res, 200, telemetry);
+    }
+
+    if (req.method === 'GET' && pathname === '/api/vehicle/command-result') {
+      const session = getSession(req);
+      if (!session || session.driverName !== 'onstar_china' || !session.upstreamToken) {
+        return sendJson(res, 401, { ok: false, code: 'AUTH_ERROR', message: '中国区安吉星会话已过期，请重新登录' });
+      }
+      const requestId = parsed.searchParams.get('requestId') || '';
+      const action = parsed.searchParams.get('action') || '';
+      const result = await drivers.onstar_china.getCommandResult({
+        upstreamToken: session.upstreamToken,
+        requestId,
+        action,
+      });
+      return sendJson(res, result.status === 'pending' ? 202 : 200, result);
     }
 
     if (req.method === 'POST' && pathname === '/api/vehicle/command') {
@@ -121,10 +152,10 @@ const server = http.createServer(async (req, res) => {
       let action = body.action;
       if (driverName === 'onstar_china') {
         if (!session || session.driverName !== driverName || !session.upstreamToken) {
-          return sendJson(res, 401, { ok: false, message: '请先登录并完成中国区安吉星车辆授权' });
+          return sendJson(res, 401, { ok: false, code: 'AUTH_ERROR', message: '请先登录并完成中国区安吉星车辆授权' });
         }
-        if (typeof vin !== 'string' || vin.toUpperCase() !== session.vin) {
-          return sendJson(res, 403, { ok: false, message: '车辆与当前授权会话不匹配' });
+        if (vin && typeof vin === 'string' && session.vin && vin.toUpperCase() !== session.vin) {
+          return sendJson(res, 403, { ok: false, message: '车辆 VIN 与当前授权会话不匹配' });
         }
         vin = session.vin;
         if (action === 'toggleStart') action = 'start';
@@ -164,11 +195,16 @@ const server = http.createServer(async (req, res) => {
     });
     return;
   } catch (err) {
-    return sendJson(res, 400, { ok: false, message: err.message || 'Gateway error' });
+    const status = (err && Number.isInteger(err.httpStatus)) ? err.httpStatus : 400;
+    return sendJson(res, status, {
+      ok: false,
+      code: (err && err.code) || 'GATEWAY_ERROR',
+      message: (err && err.message) || 'Gateway error',
+    });
   }
 });
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[OnStar Relay Gateway] Listening on http://0.0.0.0:${PORT}`);
-  console.log('Drivers available: demo | onstarjs (North America) | onstar_china (Custom UPSTREAM_BASE_URL)');
+  console.log('Drivers available: onstar_china (Built-in ha-onstar-china) | demo | onstarjs (North America)');
 });

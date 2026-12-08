@@ -935,11 +935,11 @@
         </div>
         <div class="car-title-wrap">
           <div class="car-title-row">
-            <span class="car-title">全新一代君越 · 霹雳火</span>
+            <span class="car-title" id="carTitle">全新一代君越 · 霹雳火</span>
             <span class="bt-pill"><span class="bt-dot"></span>OnStar</span>
           </div>
           <div class="car-subtitle">
-            <span>艾维亚 · 3D 车控联动</span>
+            <span id="carSubtitle">艾维亚 · 3D 车控联动</span>
           </div>
         </div>
       </div>
@@ -972,18 +972,18 @@
             <div class="mini-track"><div class="mini-fill fuel" id="fuelMiniBar" style="width:58%"></div></div>
           </div>
           <div class="mini-metric">
-            <div class="mini-metric-label"><span>机油</span><strong>56%</strong></div>
-            <div class="mini-track"><div class="mini-fill" style="width:56%"></div></div>
+            <div class="mini-metric-label"><span>机油</span><strong id="oilLifeText">56%</strong></div>
+            <div class="mini-track"><div class="mini-fill" id="oilMiniBar" style="width:56%"></div></div>
           </div>
           <div class="mini-metric">
-            <div class="mini-metric-label"><span>油耗</span><strong style="color:var(--success)">12.6</strong></div>
-            <div class="mini-track"><div class="mini-fill" style="width:68%"></div></div>
+            <div class="mini-metric-label"><span>油耗</span><strong id="avgEconText" style="color:var(--success)">12.6</strong></div>
+            <div class="mini-track"><div class="mini-fill" id="avgEconMiniBar" style="width:68%"></div></div>
           </div>
         </div>
       </div>
       <div class="telemetry-right">
         <button class="status-link-pill" data-jump="health">查看车况 ›</button>
-        <div class="tire-compact">
+        <div class="tire-compact" id="tireCompactText">
           胎压 kPa<br>
           左前 236 · 右前 236<br>
           左后 236 · 右后 240
@@ -1092,17 +1092,17 @@
           <div class="fuel-header">
             <div>
               <div class="section-sub">剩余油量</div>
-              <div class="fuel-val">58<small>%</small></div>
+              <div class="fuel-val" id="fuelCardPct">58<small>%</small></div>
             </div>
             <div style="text-align:right">
               <div class="section-sub">预计续航</div>
-              <div class="fuel-val">291<small>km</small></div>
+              <div class="fuel-val" id="fuelCardRange">291<small>km</small></div>
             </div>
           </div>
           <div class="seg-bar" id="bar"></div>
           <div class="fuel-foot">
-            <span>剩余油量 35.24 L</span>
-            <span>综合油耗 12.6 L/100km</span>
+            <span id="fuelCardAmount">剩余油量 35.24 L</span>
+            <span id="fuelCardEcon">综合油耗 12.6 L/100km</span>
           </div>
         </div>
 
@@ -1132,7 +1132,7 @@
               </span>
               <div>
                 <div class="ibuick-card-title">位置服务</div>
-                <div class="ibuick-card-sub">山北街道江海西路…</div>
+                <div class="ibuick-card-sub" id="homeLocationSub">点击获取实车 GPS 定位</div>
               </div>
             </div>
           </div>
@@ -1146,7 +1146,7 @@
               </span>
               <div>
                 <div class="ibuick-card-title">车辆状态</div>
-                <div class="ibuick-card-sub">油量 58% · 机油 56%</div>
+                <div class="ibuick-card-sub" id="homeHealthSub">油量 58% · 机油 56%</div>
               </div>
             </div>
           </div>
@@ -1160,8 +1160,8 @@
                 </svg>
               </span>
               <div>
-                <div class="ibuick-card-title">车辆权限管理</div>
-                <div class="ibuick-card-sub">蓝牙数字钥匙已开启</div>
+                <div class="ibuick-card-title">安吉星直连</div>
+                <div class="ibuick-card-sub" id="homeConnSub">配置 ha-onstar-china</div>
               </div>
             </div>
           </div>
@@ -1175,7 +1175,7 @@
               </span>
               <div>
                 <div class="ibuick-card-title">安吉星全车控</div>
-                <div class="ibuick-card-sub">10 项远程指令联动</div>
+                <div class="ibuick-card-sub">锁车/启动/鸣笛 3D 联动</div>
               </div>
             </div>
           </div>
@@ -1189,7 +1189,7 @@
               </span>
               <div>
                 <div class="ibuick-card-title">行车报告</div>
-                <div class="ibuick-card-sub">本月行程 428 km</div>
+                <div class="ibuick-card-sub" id="homeTripSub">上次行程待同步</div>
               </div>
             </div>
           </div>
@@ -1307,24 +1307,24 @@
         <div class="section-card">
           <div class="section-head">
             <span class="section-title">四轮胎压监测 (TPMS)</span>
-            <span class="badge-ok">全部正常</span>
+            <span class="badge-ok" id="tpmsBadge">全部正常</span>
           </div>
           <div class="tire-diagram">
-            <div class="tire-card"><div><div class="section-sub">左前轮</div><strong>正常</strong></div><div class="tire-kpa">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
-            <div class="tire-card"><div><div class="section-sub">右前轮</div><strong>正常</strong></div><div class="tire-kpa">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
-            <div class="tire-card"><div><div class="section-sub">左后轮</div><strong>正常</strong></div><div class="tire-kpa">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
-            <div class="tire-card"><div><div class="section-sub">右后轮</div><strong>正常</strong></div><div class="tire-kpa">240 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">左前轮</div><strong id="tireLfStatus">正常</strong></div><div class="tire-kpa" id="tireLfVal">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">右前轮</div><strong id="tireRfStatus">正常</strong></div><div class="tire-kpa" id="tireRfVal">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">左后轮</div><strong id="tireLrStatus">正常</strong></div><div class="tire-kpa" id="tireLrVal">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">右后轮</div><strong id="tireRrStatus">正常</strong></div><div class="tire-kpa" id="tireRrVal">240 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
           </div>
         </div>
         <div class="section-card">
           <div class="section-head">
             <span class="section-title">安吉星全车体检</span>
-            <button class="mini-pill-btn" id="diagRefreshBtn">重新检测</button>
+            <button class="mini-pill-btn" id="diagRefreshBtn">唤醒车机刷新</button>
           </div>
           <div class="diag-list">
-            <div class="diag-row"><span>发动机与变速箱系统</span><span class="badge-ok">正常</span></div>
-            <div class="diag-row"><span>机油剩余寿命</span><strong>56%</strong></div>
-            <div class="diag-row"><span>蓄电池电压</span><strong>12.6 V</strong></div>
+            <div class="diag-row"><span>机油剩余寿命</span><strong id="diagOilLife">56%</strong></div>
+            <div class="diag-row"><span>车况上报时间</span><strong id="diagDataTime">等待同步</strong></div>
+            <div class="diag-row"><span>最近远程指令结果</span><strong id="diagLastCmd">暂无</strong></div>
             <div class="diag-row"><span>当前门锁 / 车窗 / 后备箱</span><strong id="diagDoorSummary">全车已闭合上锁</strong></div>
           </div>
         </div>
@@ -1335,32 +1335,37 @@
         <div class="section-card">
           <div class="section-head">
             <span class="section-title">车辆定位与寻车</span>
-            <span class="section-sub">距你约 85 m</span>
+            <span class="section-sub" id="locStatusSub">点击下方唤醒车机定位</span>
           </div>
           <div class="map-mock">
             <div class="map-pin">
-              <div class="map-pin-label">全新一代君越 · 山北街道江海西路</div>
+              <div class="map-pin-label" id="locPinLabel">尚未获取实车位置</div>
               <div class="map-pin-dot"></div>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-            <button class="chip-btn active" data-act="horn">闪灯鸣笛寻车</button>
-            <button class="chip-btn" data-jump="onstar">返回车控台</button>
+          <div id="locCoordDetail" style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.5;display:none"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+            <button class="chip-btn active" id="fetchLocationBtn" type="button">获取实时车辆位置</button>
+            <button class="chip-btn" data-act="horn">闪灯鸣笛寻车</button>
+          </div>
+          <div id="locMapLinks" style="display:none;grid-template-columns:1fr 1fr;gap:8px">
+            <a class="chip-btn" id="openAmapLink" href="#" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">高德地图导航</a>
+            <a class="chip-btn" id="openAppleMapLink" href="#" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">Apple 地图查看</a>
           </div>
         </div>
         <div class="section-card">
           <div class="section-head">
             <span class="section-title">近期行车报告</span>
-            <span class="section-sub">近 7 天</span>
+            <span class="section-sub">来自安吉星诊断快照</span>
           </div>
           <div class="diag-list">
-            <div class="diag-row"><span>今日 · 通勤往返</span><strong>24.6 km · 11.8 L/100km</strong></div>
-            <div class="diag-row"><span>昨日 · 高速巡航</span><strong>86.2 km · 7.4 L/100km</strong></div>
+            <div class="diag-row"><span>上次行程里程与油耗</span><strong id="lastTripRow">待连接同步</strong></div>
+            <div class="diag-row"><span>全生命周期综合油耗</span><strong id="lifetimeEconRow">12.6 L/100km</strong></div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 5: 我的 (Simplified OnStar Login, Help Guide & Action Log) -->
+      <!-- TAB 5: 我的 (ha-onstar-china Login, Help Guide & Action Log) -->
       <section data-panel="me" hidden>
         <div class="section-card">
           <div class="section-head">
@@ -1368,7 +1373,7 @@
             <span class="badge-ok" id="connModeBadge">本地 3D 演示</span>
           </div>
           <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.55;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border)">
-            受 iOS 沙盒限制，无法直接读取本机已登录的安吉星 App 登录态；请在下方直接登录中转服务（会自动探测本机/局域网网关，无需手动填复杂参数）。
+            已内置开源 <strong>ha-onstar-china</strong> 中国区安吉星协议（支持自动续期令牌、服务密码 PIN 校验、锁车/解锁/远程启动/取消启动/闪灯鸣笛/定位/实车车况）。抓一次微信小程序登录凭据即可长期自动刷新。
           </div>
           <div class="diag-list" style="gap:8px">
             <div class="diag-row">
@@ -1378,29 +1383,30 @@
             <div id="gatewayFields" hidden style="display:flex;flex-direction:column;gap:8px;padding-top:4px">
               <div style="display:flex;gap:6px">
                 <select id="gwDriver" style="flex:1;padding:9px 10px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-                  <option value="demo">中转闭环测试（立即体验：发指令→等回执→动车模）</option>
+                  <option value="onstar_china">中国区安吉星直连（内置 ha-onstar-china 协议）</option>
+                  <option value="demo">中转闭环测试（模拟发指令→等回执→动车模）</option>
                   <option value="onstarjs">开源 OnStarJS（仅支持北美 GM 安吉星）</option>
-                  <option value="onstar_china">中国区安吉星自定义上游网关</option>
                 </select>
-                <button class="mini-pill-btn" id="pasteCredBtn" type="button" title="从剪贴板自动识别 VIN / 网关 / Token">粘贴导入</button>
+                <button class="mini-pill-btn" id="pasteCredBtn" type="button" title="从剪贴板自动识别登录 JSON / perm_token / VIN">粘贴导入</button>
               </div>
-              <input id="gwUser" type="text" placeholder="安吉星手机号 / 邮箱账号" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-              <input id="gwPass" type="password" placeholder="安吉星登录密码" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+              <input id="gwUser" type="text" placeholder="用户 ID / idpUserId（如 LADPA017243106）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+              <textarea id="gwPermToken" rows="3" placeholder="perm_token（安吉星微信小程序抓包获取，约 256 位长串；也可直接复制登录 JSON 点右上角「粘贴导入」）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical"></textarea>
+              <input id="gwPass" type="password" placeholder="安吉星登录密码" hidden style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                <input id="gwPin" type="password" maxlength="6" placeholder="4位安全PIN码" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-                <input id="gwVin" type="text" maxlength="17" placeholder="VIN 车架号（选填）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+                <input id="gwPin" type="password" maxlength="12" placeholder="服务密码 PIN（6位，控车必填）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+                <input id="gwVin" type="text" maxlength="17" placeholder="17位车架号 VIN（留空尝试自动识别）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
               </div>
               <details style="font-size:11.5px;color:var(--text-secondary)">
-                <summary style="cursor:pointer;padding:4px 0;color:var(--accent)">高级设置 / 不知道怎么获取？点这里查看指引</summary>
+                <summary style="cursor:pointer;padding:4px 0;color:var(--accent)">如何抓包获取 perm_token 与高级网关设置？点此查看</summary>
                 <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border);line-height:1.55">
-                  <input id="gwUrl" type="url" placeholder="中转网关地址（留空自动探测 :19000）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
-                  <div><strong>1. VIN 车架号（17位）</strong>：打开爱别克/安吉星 App →「我的车辆」，或看前挡风玻璃左下角；演示模式可留空自动生成。</div>
-                  <div><strong>2. 安全 PIN 码</strong>：即平时在安吉星 App 点远程启动/锁车时输入的 4 位车控密码。</div>
-                  <div><strong>3. 中转网关地址</strong>：电脑运行 <code>node gateway/server.js</code> 后会自动监听 <code>19000</code> 端口，同 Wi-Fi 下留空会自动探测。</div>
-                  <div><strong>4. 一键粘贴</strong>：把 <code>{"url":"...","vin":"...","pin":"..."}</code> 复制到剪贴板，点右上角「粘贴导入」即可自动填好。</div>
+                  <input id="gwUrl" type="url" placeholder="中转网关地址（留空默认连云端 Render 或本机 :19000）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
+                  <div><strong>1. 为什么不能直接输手机号+密码？</strong>：安吉星登录绑定微信 <code>wx.login</code> code，需从微信「安吉星」小程序抓包一次取出 <code>perm_token</code>，之后本网关会自动续期 <code>access_token</code>。</div>
+                  <div><strong>2. 三步获取凭据（只需一次）</strong>：用 Stream / Thor / Reqable / Charles 抓 HTTPS → 打开微信「安吉星」小程序退出并重新登录 → 在抓包记录搜 <code>perm_token</code>（接口 <code>oauth/wechatRegisterAndLogIn</code> 或 <code>oauth/token</code>）→ 复制整个 JSON 响应，点上方「<strong>粘贴导入</strong>」即可自动填入 <code>username</code> 与 <code>perm_token</code>。</div>
+                  <div><strong>3. 服务密码 PIN</strong>：平时在安吉星 App 远程启动/锁车时输入的 6 位服务密码（仅查车况可留空，车控与定位必填）。</div>
+                  <div><strong>4. 防掉线提示</strong>：安吉星单点在线，抓完凭据后<strong>不要再在微信小程序里重新登录</strong>（安吉星 App 正常使用不影响），<code>perm_token</code> 即可长期有效。</div>
                 </div>
               </details>
-              <button class="chip-btn active" id="saveGatewayBtn" style="width:100%;padding:11px">登录并连接中转服务</button>
+              <button class="chip-btn active" id="saveGatewayBtn" style="width:100%;padding:11px">连接安吉星并同步实车</button>
             </div>
           </div>
         </div>
@@ -1418,7 +1424,7 @@
               <span>展厅主题风格</span>
               <button class="mini-pill-btn" id="themeToggle2">切换 暗黑 / 浅色天幕</button>
             </div>
-            <div class="diag-row"><span>绑定车型</span><strong>全新一代君越 艾维亚</strong></div>
+            <div class="diag-row"><span>绑定车型</span><strong id="meVehicleModel">全新一代君越 艾维亚</strong></div>
           </div>
         </div>
         <div class="section-card">
