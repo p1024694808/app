@@ -131,6 +131,7 @@ const state = {
   gpsWatching: false,
   gpsAccuracyM: null,
   lastOdometer: null,
+  telemetryDriving: false,
   telemetryDriveUntil: 0,
 };
 
@@ -234,11 +235,11 @@ clearLogBtn?.addEventListener('click', () => {
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 120);
 const cameraViews = {
-  home: { pos: new THREE.Vector3(-5.55, 1.82, -6.25), target: new THREE.Vector3(0, 0.56, 0.06) },
-  front: { pos: new THREE.Vector3(-4.45, 1.55, -6.65), target: new THREE.Vector3(0, 0.55, -0.22) },
-  side: { pos: new THREE.Vector3(-8.45, 1.65, -0.05), target: new THREE.Vector3(0, 0.58, 0.18) },
-  rear: { pos: new THREE.Vector3(4.95, 1.98, 6.45), target: new THREE.Vector3(0, 0.62, 0.42) },
-  top: { pos: new THREE.Vector3(-3.35, 5.15, -3.55), target: new THREE.Vector3(0, 0.62, 0.25) },
+  home: { pos: new THREE.Vector3(-4.85, 1.78, -5.85), target: new THREE.Vector3(0, 0.56, 0.06) },
+  front: { pos: new THREE.Vector3(-4.15, 1.52, -6.25), target: new THREE.Vector3(0, 0.55, -0.22) },
+  side: { pos: new THREE.Vector3(-7.45, 1.62, -0.05), target: new THREE.Vector3(0, 0.58, 0.18) },
+  rear: { pos: new THREE.Vector3(4.65, 1.92, 6.15), target: new THREE.Vector3(0, 0.62, 0.42) },
+  top: { pos: new THREE.Vector3(-3.25, 5.05, -3.45), target: new THREE.Vector3(0, 0.62, 0.25) },
 };
 camera.position.copy(cameraViews.home.pos);
 
@@ -367,7 +368,7 @@ controls.touches = {
   TWO: THREE.TOUCH.DOLLY_PAN,
 };
 controls.minDistance = 4.2;
-controls.maxDistance = 12.5;
+controls.maxDistance = 9.4;
 controls.minPolarAngle = 0.22;
 controls.maxPolarAngle = Math.PI * 0.482;
 controls.autoRotateSpeed = 0.68;
@@ -1187,14 +1188,14 @@ const cityGroundMat = new THREE.MeshStandardMaterial({
   metalness: 0.08,
   color: 0xc2c8d2,
 });
-const cityGroundMesh = new THREE.Mesh(withStaticAlphaUv1(new THREE.CircleGeometry(14, 48)), cityGroundMat);
+const cityGroundMesh = new THREE.Mesh(withStaticAlphaUv1(new THREE.CircleGeometry(18, 48)), cityGroundMat);
 cityGroundMesh.rotation.x = -Math.PI / 2;
 cityGroundMesh.position.y = -0.006;
 cityEnvGroup.add(cityGroundMesh);
 
 const cityRoadOverlayTex = createCityRoadOverlayTexture();
 const cityRoadMarkMesh = new THREE.Mesh(
-  withStaticAlphaUv1(new THREE.PlaneGeometry(7.2, 26)),
+  withStaticAlphaUv1(new THREE.PlaneGeometry(10.2, 32)),
   new THREE.MeshBasicMaterial({
     map: cityRoadOverlayTex,
     alphaMap: radialGroundAlpha,
@@ -1208,7 +1209,7 @@ cityRoadMarkMesh.position.y = 0.002;
 cityEnvGroup.add(cityRoadMarkMesh);
 
 const zebraMesh = new THREE.Mesh(
-  new THREE.PlaneGeometry(4.4, 1.35),
+  new THREE.PlaneGeometry(6.2, 1.45),
   new THREE.MeshBasicMaterial({
     map: createZebraCrosswalkTexture(),
     transparent: true,
@@ -1217,10 +1218,11 @@ const zebraMesh = new THREE.Mesh(
   })
 );
 zebraMesh.rotation.x = -Math.PI / 2;
-zebraMesh.position.set(0, 0.004, -3.15);
+zebraMesh.position.set(0, 0.004, -3.55);
 cityEnvGroup.add(zebraMesh);
 
 const cityScrollItems = [];
+const cityStaticProps = [];
 const cityWindowMats = [];
 const cityLampBulbMats = [];
 const trafficRedMats = [];
@@ -1268,16 +1270,18 @@ async function ensureCityModelsLoaded() {
     loadGlbTemplate('semaforo.glb'),
   ]);
 
+  // Wide grand boulevard placement (|x| = 9.4m for buildings, 6.2m for trees, 5.2m for lamps)
+  // guarantees camera sits cleanly inside the avenue with ZERO occlusion on home/reset/views!
   const bPool = [bApt, bOffice, bTall, bHotel, bShop].filter(Boolean);
   const bPlacements = [
-    [-5.6, -7.2, 0, Math.PI / 2, 1.55],
-    [-5.7, -2.6, 1, Math.PI / 2, 1.5],
-    [-5.6, 2.2, 2, Math.PI / 2, 1.48],
-    [-5.7, 6.8, 3, Math.PI / 2, 1.52],
-    [5.6, -6.8, 1, -Math.PI / 2, 1.52],
-    [5.7, -2.1, 4, -Math.PI / 2, 1.55],
-    [5.6, 2.7, 0, -Math.PI / 2, 1.5],
-    [5.7, 7.2, 2, -Math.PI / 2, 1.48],
+    [-9.5, -8.8, 0, Math.PI / 2, 1.75],
+    [-9.6, -3.2, 1, Math.PI / 2, 1.7],
+    [-9.5, 2.4, 2, Math.PI / 2, 1.65],
+    [-9.6, 8.0, 3, Math.PI / 2, 1.72],
+    [9.5, -8.4, 1, -Math.PI / 2, 1.72],
+    [9.6, -2.8, 4, -Math.PI / 2, 1.75],
+    [9.5, 2.8, 0, -Math.PI / 2, 1.7],
+    [9.6, 8.4, 2, -Math.PI / 2, 1.68],
   ];
   if (bPool.length) {
     for (const [bx, bz, idx, rotY, sc] of bPlacements) {
@@ -1292,48 +1296,47 @@ async function ensureCityModelsLoaded() {
       bInst.rotation.y = rotY;
       bInst.scale.setScalar(sc);
       cityEnvGroup.add(bInst);
-      cityScrollItems.push({ obj: bInst, span: 18.8, minZ: -9.4, maxZ: 9.4 });
+      cityScrollItems.push({ obj: bInst, span: 22.4, minZ: -11.2, maxZ: 11.2, radius: 2.8 });
     }
   }
 
-  // Lush boulevard trees lining both sidewalks (matching 图二)
+  // Lush boulevard trees lining both sidewalks (matching 图二, clear of camera orbit)
   if (treeModel) {
-    const treeZList = [-7.8, -4.4, -0.9, 2.6, 6.1];
+    const treeZList = [-9.2, -5.0, -0.8, 3.4, 7.6];
     for (const tz of treeZList) {
       for (const side of [-1, 1]) {
         const tInst = cloneGlbWithUniqueMats(treeModel, mat => {
           const n = (mat.name || '').toLowerCase();
           if (n.includes('amarelo') || n.includes('flor')) {
-            // Lush green city boulevard foliage (like 图二)
             mat.color.set(side < 0 ? 0x3b8c3e : 0x469844);
           }
         });
-        tInst.position.set(side * 3.55, 0, tz + (side > 0 ? 0.65 : 0));
+        tInst.position.set(side * 6.3, 0, tz + (side > 0 ? 0.8 : 0));
         tInst.rotation.y = (tz * 1.3 + side) % (Math.PI * 2);
-        tInst.scale.setScalar(1.38);
+        tInst.scale.setScalar(1.48);
         cityEnvGroup.add(tInst);
-        cityScrollItems.push({ obj: tInst, span: 17.5, minZ: -8.75, maxZ: 8.75 });
+        cityScrollItems.push({ obj: tInst, span: 21.0, minZ: -10.5, maxZ: 10.5, radius: 1.6 });
       }
     }
   }
 
   // Roadside green bushes between trees
   if (bushModel) {
-    const bushZList = [-6.0, -2.5, 1.0, 4.5, 7.8];
+    const bushZList = [-7.1, -2.9, 1.3, 5.5, 9.7];
     for (const bz of bushZList) {
       for (const side of [-1, 1]) {
         const bush = cloneGlbWithUniqueMats(bushModel);
-        bush.position.set(side * 3.45, 0, bz);
-        bush.scale.setScalar(1.3);
+        bush.position.set(side * 6.1, 0, bz);
+        bush.scale.setScalar(1.35);
         cityEnvGroup.add(bush);
-        cityScrollItems.push({ obj: bush, span: 17.5, minZ: -8.75, maxZ: 8.75 });
+        cityScrollItems.push({ obj: bush, span: 21.0, minZ: -10.5, maxZ: 10.5, radius: 1.0 });
       }
     }
   }
 
   // Real 3D Streetlamps along both curbs
   if (lampModel) {
-    const lampZList = [-6.2, -0.6, 5.0];
+    const lampZList = [-7.2, -0.4, 6.4];
     for (const lz of lampZList) {
       for (const side of [-1, 1]) {
         const lamp = cloneGlbWithUniqueMats(lampModel, mat => {
@@ -1342,20 +1345,20 @@ async function ensureCityModelsLoaded() {
             cityLampBulbMats.push(mat);
           }
         });
-        lamp.position.set(side * 2.95, 0, lz);
+        lamp.position.set(side * 5.2, 0, lz);
         lamp.rotation.y = side < 0 ? 0 : Math.PI;
-        lamp.scale.setScalar(1.68);
+        lamp.scale.setScalar(1.75);
         cityEnvGroup.add(lamp);
-        cityScrollItems.push({ obj: lamp, span: 16.8, minZ: -8.4, maxZ: 8.4 });
+        cityScrollItems.push({ obj: lamp, span: 20.4, minZ: -10.2, maxZ: 10.2, radius: 1.1 });
       }
     }
   }
 
-  // Hero Real 3D Traffic Lights (both sides of intersection, lenses clearly visible from front/side/rear!)
+  // Hero Real 3D Traffic Light on far right curb (+X, -Z) so it frames cleanly behind the car
+  // in home/reset view with ZERO occlusion, with double-sided glowing red/green halos visible from all angles!
   if (trafficModel) {
     const tlSpecs = [
-      { pos: [-2.65, 0, -2.75], rotY: 0 },       // Left curb: arm extends right (+X), lenses face -Z (home camera!)
-      { pos: [2.65, 0, -2.75], rotY: Math.PI }, // Right curb: arm extends left (-X), lenses face +Z (driver view!)
+      { pos: [4.35, 0, -3.65], rotY: Math.PI },
     ];
     for (const spec of tlSpecs) {
       const tlInst = cloneGlbWithUniqueMats(trafficModel, mat => {
@@ -1374,23 +1377,26 @@ async function ensureCityModelsLoaded() {
       });
       tlInst.position.set(...spec.pos);
       tlInst.rotation.y = spec.rotY;
-      tlInst.scale.setScalar(1.92);
+      tlInst.scale.setScalar(2.05);
 
-      // Attach glowing additive halo sprite right on the overhead traffic signal lens (in local GLB coords!)
-      const haloMat = new THREE.SpriteMaterial({
-        map: tlHaloTex,
-        color: 0xff2b3a,
-        transparent: true,
-        opacity: 0.9,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const halo = new THREE.Sprite(haloMat);
-      halo.scale.set(0.42, 0.42, 1);
-      halo.position.set(0.72, 1.18, -0.14);
-      tlInst.add(halo);
-      trafficHalos.push({ sprite: halo, mat: haloMat });
+      // Attach glowing additive halo sprites on BOTH sides of overhead signal head so RED/GREEN shines from every angle
+      for (const zSide of [-0.14, 0.14]) {
+        const haloMat = new THREE.SpriteMaterial({
+          map: tlHaloTex,
+          color: 0xff2b3a,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const halo = new THREE.Sprite(haloMat);
+        halo.scale.set(0.48, 0.48, 1);
+        halo.position.set(0.72, 1.18, zSide);
+        tlInst.add(halo);
+        trafficHalos.push({ sprite: halo, mat: haloMat });
+      }
       cityEnvGroup.add(tlInst);
+      cityStaticProps.push({ obj: tlInst, radius: 1.4 });
     }
     lastTrafficGreen = null; // force immediate color sync
   }
@@ -1461,8 +1467,8 @@ async function ensureSnowModelsLoaded() {
 
   if (pineModel) {
     const pineSpots = [
-      [-3.7, -7.0, 1.55], [-4.3, -3.2, 1.75], [-3.6, 0.8, 1.48], [-4.2, 4.8, 1.65],
-      [3.8, -6.4, 1.65], [3.5, -2.4, 1.42], [4.3, 1.8, 1.78], [3.7, 5.8, 1.52],
+      [-6.3, -8.4, 1.68], [-6.8, -3.6, 1.85], [-6.2, 1.2, 1.58], [-6.7, 6.2, 1.75],
+      [6.4, -7.6, 1.75], [6.1, -2.6, 1.52], [6.8, 2.4, 1.88], [6.3, 7.2, 1.62],
     ];
     for (const [px, pz, sc] of pineSpots) {
       const p = cloneGlbWithUniqueMats(pineModel, frostCustomizer);
@@ -1470,37 +1476,37 @@ async function ensureSnowModelsLoaded() {
       p.rotation.y = (px * 2.1 + pz) % (Math.PI * 2);
       p.scale.setScalar(sc);
       snowEnvGroup.add(p);
-      snowScrollItems.push({ obj: p, span: 17.0, minZ: -8.5, maxZ: 8.5 });
+      snowScrollItems.push({ obj: p, span: 20.0, minZ: -10.0, maxZ: 10.0, radius: 1.7 });
     }
   }
   if (hillModel) {
-    const hillSpots = [[-6.5, -4.5, 1.9], [-6.8, 3.8, 2.1], [6.5, -3.0, 2.0], [6.7, 5.2, 1.85]];
+    const hillSpots = [[-9.8, -5.5, 2.2], [-10.2, 4.5, 2.3], [9.8, -3.8, 2.2], [10.0, 6.2, 2.1]];
     for (const [hx, hz, sc] of hillSpots) {
       const h = cloneGlbWithUniqueMats(hillModel, frostCustomizer);
       h.position.set(hx, 0, hz);
       h.scale.set(sc, sc * 0.85, sc);
       snowEnvGroup.add(h);
-      snowScrollItems.push({ obj: h, span: 17.0, minZ: -8.5, maxZ: 8.5 });
+      snowScrollItems.push({ obj: h, span: 20.0, minZ: -10.0, maxZ: 10.0, radius: 2.8 });
     }
   }
   if (forestModel) {
-    const fSpots = [[-5.3, -0.5, 1.25], [5.4, 0.2, 1.3]];
+    const fSpots = [[-8.5, -0.5, 1.4], [8.6, 0.2, 1.45]];
     for (const [fx, fz, sc] of fSpots) {
       const f = cloneGlbWithUniqueMats(forestModel, frostCustomizer);
       f.position.set(fx, 0.2, fz);
       f.scale.setScalar(sc);
       snowEnvGroup.add(f);
-      snowScrollItems.push({ obj: f, span: 17.0, minZ: -8.5, maxZ: 8.5 });
+      snowScrollItems.push({ obj: f, span: 20.0, minZ: -10.0, maxZ: 10.0, radius: 2.2 });
     }
   }
   if (rockModel) {
-    const rSpots = [[-2.9, -4.8, 1.2], [3.0, -0.9, 1.15], [-3.1, 3.4, 1.25], [2.95, 4.6, 1.1]];
+    const rSpots = [[-5.1, -5.8, 1.3], [5.2, -1.2, 1.25], [-5.3, 4.0, 1.35], [5.1, 5.4, 1.2]];
     for (const [rx, rz, sc] of rSpots) {
       const r = cloneGlbWithUniqueMats(rockModel, frostCustomizer);
       r.position.set(rx, 0.05, rz);
       r.scale.setScalar(sc);
       snowEnvGroup.add(r);
-      snowScrollItems.push({ obj: r, span: 17.0, minZ: -8.5, maxZ: 8.5 });
+      snowScrollItems.push({ obj: r, span: 20.0, minZ: -10.0, maxZ: 10.0, radius: 1.2 });
     }
   }
 }
@@ -1588,21 +1594,21 @@ async function ensureDesertModelsLoaded() {
 
   if (hillModel) {
     const duneSpots = [
-      [-5.8, -6.5, 2.2, 1.35, 2.5], [-6.2, -0.4, 2.4, 1.6, 2.6], [-5.7, 5.5, 2.1, 1.25, 2.3],
-      [5.9, -5.2, 2.3, 1.45, 2.5], [6.1, 1.1, 2.2, 1.35, 2.4], [5.8, 6.4, 2.4, 1.55, 2.6],
+      [-9.5, -7.8, 2.5, 1.45, 2.8], [-9.9, -0.6, 2.7, 1.7, 2.9], [-9.4, 6.8, 2.4, 1.35, 2.6],
+      [9.6, -6.4, 2.6, 1.55, 2.8], [9.8, 1.2, 2.5, 1.45, 2.7], [9.5, 7.6, 2.7, 1.65, 2.9],
     ];
     for (const [dx, dz, sx, sy, sz] of duneSpots) {
       const d = cloneGlbWithUniqueMats(hillModel, desertCustomizer);
       d.position.set(dx, 0.05, dz);
       d.scale.set(sx, sy, sz);
       desertEnvGroup.add(d);
-      desertScrollItems.push({ obj: d, span: 18.0, minZ: -9.0, maxZ: 9.0 });
+      desertScrollItems.push({ obj: d, span: 21.0, minZ: -10.5, maxZ: 10.5, radius: 3.0 });
     }
   }
   if (rockModel) {
     const rockSpots = [
-      [-3.1, -6.2, 1.65], [-3.6, -1.5, 1.9], [-3.0, 3.6, 1.5],
-      [3.2, -4.6, 1.8], [3.4, 0.9, 1.55], [3.1, 5.8, 1.75],
+      [-5.2, -7.2, 1.75], [-5.6, -1.8, 2.0], [-5.1, 4.4, 1.6],
+      [5.3, -5.6, 1.9], [5.5, 1.0, 1.65], [5.2, 6.8, 1.85],
     ];
     for (const [rx, rz, sc] of rockSpots) {
       const r = cloneGlbWithUniqueMats(rockModel, desertCustomizer);
@@ -1610,18 +1616,18 @@ async function ensureDesertModelsLoaded() {
       r.rotation.y = (rx + rz) * 1.4;
       r.scale.setScalar(sc);
       desertEnvGroup.add(r);
-      desertScrollItems.push({ obj: r, span: 18.0, minZ: -9.0, maxZ: 9.0 });
+      desertScrollItems.push({ obj: r, span: 21.0, minZ: -10.5, maxZ: 10.5, radius: 1.4 });
     }
   }
   if (palmModel) {
-    const palmSpots = [[-4.3, -4.0, 1.45], [4.5, -2.0, 1.55], [-4.5, 4.2, 1.38], [4.3, 5.0, 1.48]];
+    const palmSpots = [[-6.8, -4.6, 1.58], [6.9, -2.4, 1.68], [-6.9, 4.8, 1.5], [6.8, 5.8, 1.6]];
     for (const [px, pz, sc] of palmSpots) {
       const p = cloneGlbWithUniqueMats(palmModel, desertCustomizer);
       p.position.set(px, 0, pz);
       p.rotation.y = px * 1.7;
       p.scale.setScalar(sc);
       desertEnvGroup.add(p);
-      desertScrollItems.push({ obj: p, span: 18.0, minZ: -9.0, maxZ: 9.0 });
+      desertScrollItems.push({ obj: p, span: 21.0, minZ: -10.5, maxZ: 10.5, radius: 1.6 });
     }
   }
 }
@@ -2163,7 +2169,7 @@ function syncUIState() {
       } else if (state.driveMode === 'gps_demo') {
         speedHudMeta.textContent = `GPS 模拟测试`;
       } else if (state.driveMode === 'telemetry') {
-        speedHudMeta.textContent = '里程感知行驶';
+        speedHudMeta.textContent = state.telemetryDriving ? '安吉星 · 实车行驶中' : '里程感知行驶';
       } else {
         speedHudMeta.textContent = `实时车速`;
       }
@@ -2908,13 +2914,40 @@ function applyRemoteTelemetry(data, persist = true) {
     // Auto-detect vehicle movement when OnStar odometer increases between syncs
     if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode === 'off') {
       const deltaKm = Number((nextOdo - state.lastOdometer).toFixed(1));
+      Object.keys(doors).forEach(k => updateDoorTarget(k, false));
+      state.hoodOpen = false;
+      state.trunkOpen = false;
       state.driveMode = 'telemetry';
+      state.telemetryDriving = false;
       state.targetSpeedKmh = 68;
-      state.telemetryDriveUntil = performance.now() + 15000;
-      setBanner(`检测到车辆里程增加 +${deltaKm} km · 已自动开启 3D 行驶风洞动态`, 'busy');
-      addActionLog(`安吉星里程变化 +${deltaKm} km，触发行驶风阻联动`, 'info');
+      state.telemetryDriveUntil = performance.now() + 25000;
+      setBanner(`检测到车辆行驶里程 +${deltaKm} km · 3D 实车动态行驶已联动`, 'busy');
+      addActionLog(`安吉星里程变化 +${deltaKm} km，触发行驶联动`, 'info');
     }
     state.lastOdometer = nextOdo;
+  }
+
+  // Real-time OnStar Driving State Linkage ("行驶中" -> 3D car drives continuously with spinning wheels, wind & scene!)
+  const reportedSpeed = data.vehicleSpeedKmh != null ? Number(data.vehicleSpeedKmh) : null;
+  const reportedDriving =
+    data.isDriving === true ||
+    (reportedSpeed != null && Number.isFinite(reportedSpeed) && reportedSpeed >= 2.5) ||
+    /行驶中|DRIVING|MOVING/i.test(String(data.drivingStatusText || data.vehicleStatus || ''));
+  if (reportedDriving && state.driveMode !== 'gps' && state.driveMode !== 'gps_demo') {
+    Object.keys(doors).forEach(k => updateDoorTarget(k, false));
+    state.hoodOpen = false;
+    state.trunkOpen = false;
+    state.driveMode = 'telemetry';
+    state.telemetryDriving = true;
+    state.telemetryDriveUntil = 0; // Stay driving continuously while OnStar reports "行驶中"
+    state.targetSpeedKmh = reportedSpeed != null && reportedSpeed >= 2.5 ? Math.min(200, reportedSpeed) : 62;
+    setBanner(`实车状态：行驶中 · ${Math.round(state.targetSpeedKmh)} km/h · 3D 车模动态巡航中`, 'busy');
+    if (persist) addActionLog(`车况同步：检测到实车行驶中 (${Math.round(state.targetSpeedKmh)} km/h)`, 'info');
+  } else if (data.isDriving === false && state.driveMode === 'telemetry' && state.telemetryDriving) {
+    state.telemetryDriving = false;
+    state.driveMode = 'off';
+    state.targetSpeedKmh = 0;
+    setBanner('实车已驻车 · 3D 车模已平稳停下');
   }
 
   if (data.fuelPct != null) {
@@ -4088,21 +4121,19 @@ renderer.setAnimationLoop(time => {
       root.position.z = 0;
       renderer.shadowMap.needsUpdate = true;
       // Car has come to a complete smooth halt -> gracefully reveal background, 3D scene & all App controls!
+      // GPS stays OFF by default until the user taps the GPS button manually.
       finishBootShowroomReveal();
       if (state.ready && state.autoRotate) {
         controls.autoRotate = true;
       }
-      // Auto-enable iPhone GPS real-time speed linkage silently after launch intro completes
-      if (!state.gpsWatching && state.driveMode === 'off') {
-        startGpsSpeedWatch(true);
-      }
     }
   }
 
-  // 0.5 Auto-finish telemetry odometer cruise after 15s
-  if (state.driveMode === 'telemetry' && time >= state.telemetryDriveUntil) {
+  // 0.5 Auto-finish temporary odometer-delta cruise (continuous telemetryDriving stays active until parked!)
+  if (state.driveMode === 'telemetry' && !state.telemetryDriving && state.telemetryDriveUntil > 0 && time >= state.telemetryDriveUntil) {
     state.driveMode = 'off';
     state.targetSpeedKmh = 0;
+    state.telemetryDriveUntil = 0;
     syncUIState();
   }
 
@@ -4240,9 +4271,39 @@ renderer.setAnimationLoop(time => {
   // Only render expensive second-pass floor reflector when stationary in studio mode & not dragging
   floorReflector.visible = state.sceneMode === 'studio' && !driving && !introAnim.active && touchMode === 'none';
 
-  // 5.5 Realistic 3D World Environments (Real GLB City Traffic Light + Snowfall + Desert Sand Gusts)
+  // 5.5 Realistic 3D World Environments + Real-Time Camera Sightline Occlusion Avoidance
   const speedMs = state.currentSpeedKmh / 3.6;
   const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
+
+  // Hide any roadside building/tree/hill/pole that crosses between camera and car so ZERO occlusion ever occurs!
+  if (worldEnvGroup.visible && state.sceneMode !== 'studio') {
+    const cx = camera.position.x;
+    const cz = camera.position.z;
+    const segDx = -cx;
+    const segDz = -cz;
+    const segLenSq = segDx * segDx + segDz * segDz || 1;
+    const segLen = Math.sqrt(segLenSq);
+    const activePropLists =
+      state.sceneMode === 'city'
+        ? [cityScrollItems, cityStaticProps]
+        : state.sceneMode === 'snow'
+          ? [snowScrollItems]
+          : [desertScrollItems];
+    for (const list of activePropLists) {
+      for (const item of list) {
+        const px = item.obj.position.x;
+        const pz = item.obj.position.z;
+        const r = item.radius || 2.0;
+        const relX = px - cx;
+        const relZ = pz - cz;
+        const t = (relX * segDx + relZ * segDz) / segLenSq;
+        const perp = Math.abs(relX * segDz - relZ * segDx) / segLen;
+        const distCam = Math.hypot(relX, relZ);
+        const blocksView = (t > -0.25 && t < 0.94 && perp < r + 0.95) || distCam < r + 1.35;
+        item.obj.visible = !blocksView;
+      }
+    }
+  }
   if (worldEnvGroup.visible && state.sceneMode === 'city') {
     const isGreen = state.currentSpeedKmh >= 2.5;
     if (isGreen !== lastTrafficGreen) {

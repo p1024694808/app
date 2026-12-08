@@ -538,6 +538,35 @@ export class NativeOnStarChinaClient {
     const lastTripEcon = normalizeFuelEconomyL100(p['LAST TRIP FUEL ECON']);
     const avgConsumption = normalizeFuelEconomyL100(p['LIFETIME FUEL ECON']);
 
+    // Detect real-time driving status from OnStar diagnostics / vehicle / location payloads
+    const rawSpeed =
+      getVal('VEHICLE SPEED') ??
+      getVal('CURRENT SPEED') ??
+      getVal('SPEED') ??
+      (this.lastLocation && this.lastLocation.raw ? toNum(this.lastLocation.raw.speed) : null);
+    let drivingHint = null;
+    for (const [key, item] of Object.entries(p)) {
+      if (key === '_meta' || !item) continue;
+      const kUp = key.toUpperCase();
+      if (/(DRIV|MOTION|IGNITION|ENGINE|POWER\s*MODE|VEHICLE\s*STATUS|GEAR|RUN)/i.test(kUp)) {
+        const txt = `${item.value ?? ''} ${item.message ?? ''}`.toUpperCase();
+        if (/(DRIVING|MOVING|IN_MOTION|RUNNING|STARTED|DRIVE|行驶中)/.test(txt)) {
+          drivingHint = true;
+          break;
+        }
+        if (/(PARKED|STOPPED|OFF|IDLE|驻车|熄火)/.test(txt) && drivingHint === null) {
+          drivingHint = false;
+        }
+      }
+    }
+    const vehicleSpeedKmh = rawSpeed != null && Number.isFinite(rawSpeed) ? Math.max(0, Math.round(rawSpeed)) : undefined;
+    const isDriving =
+      vehicleSpeedKmh != null
+        ? vehicleSpeedKmh >= 2.5
+        : drivingHint !== null
+          ? drivingHint
+          : undefined;
+
     return {
       vin: this.vin,
       driver: 'onstar_china',
@@ -545,6 +574,9 @@ export class NativeOnStarChinaClient {
       modelName: formatVehicleModel(this.vehicle) || undefined,
       vehicle: this.vehicle || undefined,
       odometer: odometer != null ? Math.round(odometer) : undefined,
+      vehicleSpeedKmh,
+      isDriving,
+      drivingStatusText: isDriving === true ? '行驶中' : isDriving === false ? '驻车' : undefined,
       fuelPct: fuelPct != null ? Math.round(fuelPct) : undefined,
       fuelAmountL: fuelAmountL != null ? Number(fuelAmountL.toFixed(2)) : undefined,
       fuelCapacityL: fuelCapacityL != null ? Number(fuelCapacityL.toFixed(1)) : undefined,
