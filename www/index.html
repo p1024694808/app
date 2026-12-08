@@ -917,14 +917,6 @@
 
     [hidden] { display: none !important; }
   </style>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-      }
-    }
-  </script>
 </head>
 <body>
   <div class="app-shell">
@@ -1478,6 +1470,15 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script type="module" src="app.js"></script>
+  <script>
+    window.addEventListener('error', function (e) {
+      var st = document.querySelector('#status');
+      var sm = document.querySelector('#syncMsg');
+      var msg = (e && e.message) ? e.message : '脚本初始化异常';
+      if (st) st.textContent = '启动异常: ' + msg;
+      if (sm) sm.textContent = '启动异常: ' + msg;
+    });
+  </script>
+  <script src="app.bundle.js" defer></script>
 </body>
 </html>
