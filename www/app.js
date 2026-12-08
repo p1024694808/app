@@ -1100,14 +1100,21 @@ const gwPin = document.querySelector('#gwPin');
 const pasteCredBtn = document.querySelector('#pasteCredBtn');
 const saveGatewayBtn = document.querySelector('#saveGatewayBtn');
 
+const DEFAULT_CLOUD_GATEWAY = 'https://app-ptl0.onrender.com';
 function getEffectiveGatewayUrl() {
   if (gatewayConfig.url && gatewayConfig.url.trim()) {
     return gatewayConfig.url.trim().replace(/\/+$/, '');
   }
-  const host = (window.location && window.location.hostname && !['localhost', ''].includes(window.location.hostname))
-    ? window.location.hostname
-    : '127.0.0.1';
-  return `http://${host}:19000`;
+  const proto = (window.location && window.location.protocol) || '';
+  const host = (window.location && window.location.hostname) || '';
+  // Inside Capacitor iOS App (capacitor:// or file://) default directly to deployed Render HTTPS gateway!
+  if (proto === 'capacitor:' || proto === 'file:' || !host) {
+    return DEFAULT_CLOUD_GATEWAY;
+  }
+  if (host === '127.0.0.1' || host === 'localhost' || /^172\.|^192\.168\.|^10\./.test(host)) {
+    return `http://${host}:19000`;
+  }
+  return DEFAULT_CLOUD_GATEWAY;
 }
 
 function applyRemoteTelemetry(data) {
