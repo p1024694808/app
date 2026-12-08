@@ -866,7 +866,9 @@ function syncUIState() {
   const ss = document.querySelector('#ibuickStartSub');
   if (sc && ss) {
     sc.classList.toggle('active', state.engineOn);
-    ss.textContent = state.engineOn ? '引擎与空调运行中 · 点击熄火' : '点击启动空调/引擎';
+    ss.textContent = isChinaGateway()
+      ? (state.engineOn ? '车辆引擎运行中' : '点击请求远程启动')
+      : (state.engineOn ? '引擎与空调运行中 · 点击熄火' : '点击启动空调/引擎');
   }
 
   // OnStar 12 tiles active state
@@ -1088,6 +1090,10 @@ try {
   if (saved && typeof saved === 'object') gatewayConfig = { ...gatewayConfig, ...saved };
 } catch (e) {}
 
+function isChinaGateway() {
+  return gatewayConfig.mode === 'gateway' && gatewayConfig.driver === 'onstar_china';
+}
+
 const modeSwitchBtn = document.querySelector('#modeSwitchBtn');
 const connModeBadge = document.querySelector('#connModeBadge');
 const gatewayFields = document.querySelector('#gatewayFields');
@@ -1164,6 +1170,7 @@ function syncGatewayUI() {
   if (gwUrl) gwUrl.value = gatewayConfig.url || '';
   if (gwVin) gwVin.value = gatewayConfig.vin || '';
   if (gwPin) gwPin.value = gatewayConfig.pin || '';
+  syncUIState();
 }
 syncGatewayUI();
 
@@ -1205,6 +1212,11 @@ pasteCredBtn?.addEventListener('click', async () => {
 let commandBusy = false;
 async function dispatchGatewayCommand(action) {
   if (gatewayConfig.mode !== 'gateway') return { ok: true, local: true };
+  const chinaStart = isChinaGateway() && action === 'start';
+  if (chinaStart && !gatewayConfig.token) {
+    setBanner('请先登录已获授权的中国区安吉星中转网关', 'alert');
+    return { ok: false };
+  }
   if (commandBusy) {
     showToast('上一条安吉星指令正在执行中，请稍候…');
     return { ok: false };
@@ -1212,7 +1224,7 @@ async function dispatchGatewayCommand(action) {
   const base = getEffectiveGatewayUrl();
   commandBusy = true;
   setBanner(`正在通过中转网关发送指令 [${action}]，等待车辆回执…`, 'busy');
-  showToast('已下发指令，等待安吉星回执…');
+  showToast(chinaStart ? '正在发送远程启动请求…' : '已下发指令，等待安吉星回执…');
   try {
     const resp = await fetch(`${base}/api/vehicle/command`, {
       method: 'POST',
@@ -1231,12 +1243,21 @@ async function dispatchGatewayCommand(action) {
     if (!resp.ok || data.ok === false) {
       throw new Error(data.message || `HTTP ${resp.status}`);
     }
+    if (chinaStart && (data.status !== 'succeeded' || data.telemetry?.engineOn !== true)) {
+      const message = resp.status === 202 || data.status === 'pending'
+        ? '启动请求已受理，车辆尚未确认启动'
+        : '未收到车辆启动确认，请先查看车况';
+      setBanner(message, 'busy');
+      showToast(message);
+      addActionLog(message);
+      return { ok: true, confirmed: false };
+    }
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
     addActionLog(`安吉星回执成功：${data.message || action}`);
-    return { ok: true, data };
+    return { ok: true, confirmed: true, data };
   } catch (err) {
     setBanner(`中转执行失败：${err.message}`, 'alert');
-    showToast(`指令未执行：${err.message}`);
+    showToast(chinaStart ? `未确认车辆启动：${err.message}` : `指令未执行：${err.message}`);
     addActionLog(`中转指令失败：${action} (${err.message})`);
     return { ok: false };
   } finally {
@@ -1303,6 +1324,15 @@ saveGatewayBtn?.addEventListener('click', async () => {
 document.querySelectorAll('[data-act]').forEach(btn => {
   btn.addEventListener('click', async () => {
     const act = btn.dataset.act;
+    if (isChinaGateway() && (act === 'start' || act === 'toggleStart')) {
+      const result = await dispatchGatewayCommand('start');
+      if (result.confirmed) {
+        setBanner('车辆已确认启动');
+        showToast('车辆已确认启动');
+        if (state.ready) flyCameraTo('front');
+      }
+      return;
+    }
     const remoteActions = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
     if (gatewayConfig.mode === 'gateway' && remoteActions.includes(act)) {
       const res = await dispatchGatewayCommand(act);

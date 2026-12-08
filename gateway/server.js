@@ -117,15 +117,26 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const session = getSession(req);
       const driverName = (body.driver && drivers[body.driver]) ? body.driver : (session ? session.driverName : 'demo');
-      const vin = body.vin || (session && session.vin) || 'LSGKE54H0NW000001';
+      let vin = body.vin || (session && session.vin) || 'LSGKE54H0NW000001';
+      let action = body.action;
+      if (driverName === 'onstar_china') {
+        if (!session || session.driverName !== driverName || !session.upstreamToken) {
+          return sendJson(res, 401, { ok: false, message: '请先登录并完成中国区安吉星车辆授权' });
+        }
+        if (typeof vin !== 'string' || vin.toUpperCase() !== session.vin) {
+          return sendJson(res, 403, { ok: false, message: '车辆与当前授权会话不匹配' });
+        }
+        vin = session.vin;
+        if (action === 'toggleStart') action = 'start';
+      }
       const pin = body.pin || (session && session.pin) || '';
       const result = await drivers[driverName].sendCommand({
         vin,
-        action: body.action,
+        action,
         pin,
         upstreamToken: session && session.upstreamToken,
       });
-      return sendJson(res, 200, result);
+      return sendJson(res, result.status === 'pending' ? 202 : 200, result);
     }
 
     if (pathname.startsWith('/api/')) {

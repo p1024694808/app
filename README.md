@@ -44,6 +44,8 @@ Windows 本机没有 macOS + Xcode 无法编译 iOS ARM64 可执行程序；本�
      node C:\Users\asus\Desktop\buick-3d-ios\gateway\server.js
      ```
 
+中国区远程启动走已授权的上游中转。上游 `POST /login` 返回会话 `upstreamToken` 和该会话绑定的 `vin`。随后网关通过上游 `POST /command` 发送 `action: "start"`，应用只在收到 `ok: true` 和 `telemetry.engineOn: true` 的确认后显示车辆已启动。上游 HTTP 202 或 `inProgress` 表示已受理，页面继续显示等待确认。上游密钥通过服务端环境变量配置。
+
 ---
 
 ## 三、本机立即启动信号中转测试

@@ -34,7 +34,12 @@ class OnStarChinaDriver {
       body: JSON.stringify(payload),
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.message || `上游登录失败 HTTP ${resp.status}`);
+    if (!resp.ok || data.ok === false) throw new Error(data.message || `上游登录失败 HTTP ${resp.status}`);
+    if (typeof data.upstreamToken !== 'string' || !data.upstreamToken.trim() ||
+        typeof data.vin !== 'string' || !/^[A-HJ-NPR-Z0-9]{17}$/i.test(data.vin)) {
+      throw new Error('上游登录未返回有效授权会话和绑定车辆');
+    }
+    data.vin = data.vin.toUpperCase();
     return data;
   }
 
@@ -54,7 +59,16 @@ class OnStarChinaDriver {
       body: JSON.stringify({ vin, action, pin }),
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.message || `上游指令失败 HTTP ${resp.status}`);
+    if (!resp.ok || data.ok === false) throw new Error(data.message || `上游指令失败 HTTP ${resp.status}`);
+    if (action === 'start') {
+      if (resp.status === 202 || data.status === 'pending' || data.commandResponse?.status === 'inProgress') {
+        return { ok: true, action, status: 'pending', message: '启动请求已受理，车辆尚未确认启动' };
+      }
+      if (data.ok !== true || data.telemetry?.engineOn !== true) {
+        return { ok: true, action, status: 'unknown', message: '未收到车辆启动确认，请先查看车况' };
+      }
+      return { ok: true, action, status: 'succeeded', message: '车辆已确认启动', telemetry: data.telemetry };
+    }
     return {
       ok: true,
       driver: 'onstar_china',
