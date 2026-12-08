@@ -14,6 +14,13 @@ const syncMsg = document.querySelector('#syncMsg');
 const syncTime = document.querySelector('#syncTime');
 const toastEl = document.querySelector('#toast');
 const spinBtn = document.querySelector('#spinBtn');
+const windBtn = document.querySelector('#windBtn');
+const gpsSpeedBtn = document.querySelector('#gpsSpeedBtn');
+const speedHud = document.querySelector('#speedHud');
+const speedHudVal = document.querySelector('#speedHudVal');
+const speedHudMeta = document.querySelector('#speedHudMeta');
+const badgeDriving = document.querySelector('#badgeDriving');
+const badgeDrivingText = document.querySelector('#badgeDrivingText');
 const paintInput = document.querySelector('#paint');
 const actionLogEl = document.querySelector('#actionLog');
 const diagDoorSummary = document.querySelector('#diagDoorSummary');
@@ -41,6 +48,15 @@ const state = {
   signalPulseUntil: 0,
   signalPulsePeriod: 360,
   doors: { lf: false, rf: false, lr: false, rr: false },
+  // Driving & Wind-Tunnel Aerodynamics state
+  driveMode: 'off', // 'off' | 'demo' | 'gps' | 'telemetry'
+  demoSpeedKmh: 0,
+  targetSpeedKmh: 0,
+  currentSpeedKmh: 0,
+  gpsWatching: false,
+  gpsAccuracyM: null,
+  lastOdometer: null,
+  telemetryDriveUntil: 0,
 };
 
 // ---------- Audio Feedback (Optional Dual-Tone Horn) ----------
@@ -566,6 +582,149 @@ headlightPool.position.set(0, 0.004, -3.25);
 headlightPool.renderOrder = 3;
 scene.add(headlightPool);
 
+// ---------- 3D Wind-Tunnel Aerodynamic Streamlines & High-Speed Ground Streaks ----------
+const aeroGroup = new THREE.Group();
+aeroGroup.visible = false;
+root.add(aeroGroup);
+
+const aeroUniforms = {
+  uTime: { value: 0 },
+  uIntensity: { value: 0 },
+  uColorCore: { value: new THREE.Color(0xe8fbff) },
+  uColorGlow: { value: new THREE.Color(0x38bdf8) },
+};
+
+function createAeroStreamMaterial(phaseOffset, freq = 2.4, opacityScale = 1.0) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: aeroUniforms.uTime,
+      uIntensity: aeroUniforms.uIntensity,
+      uColorCore: aeroUniforms.uColorCore,
+      uColorGlow: aeroUniforms.uColorGlow,
+      uPhase: { value: phaseOffset },
+      uFreq: { value: freq },
+      uOpacityScale: { value: opacityScale },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform vec3 uColorCore;
+      uniform vec3 uColorGlow;
+      uniform float uPhase;
+      uniform float uFreq;
+      uniform float uOpacityScale;
+      varying vec2 vUv;
+      void main() {
+        // Taper cleanly at nose & wake tail
+        float env = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.76, 1.0, vUv.x));
+        // Flowing pulses from front (0.0) toward rear (1.0)
+        float flow = fract(vUv.x * uFreq - uTime + uPhase);
+        float pulse = smoothstep(0.18, 0.72, flow) * (1.0 - smoothstep(0.84, 1.0, flow));
+        float core = pow(pulse, 2.2);
+        // Subtle continuous laminar airflow base + bright energy wisps
+        float baseStream = 0.16;
+        vec3 col = mix(uColorGlow, uColorCore, core * 0.85);
+        float alpha = env * (baseStream + pulse * 0.88) * uIntensity * uOpacityScale;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+}
+
+// Sculpted aerodynamic streamline paths hugging the exact Buick LaCrosse silhouette (measured from 1.obj)
+const aeroPathDefs = [
+  // 5 overhead streamlines (center + twin inner + twin outer hood/windshield/roof/fastback)
+  {
+    radius: 0.011, phase: 0.0, freq: 2.3, opacity: 0.95,
+    pts: [
+      [0.0, -0.02, -3.55], [0.0, 0.06, -2.65], [0.0, 0.21, -2.18], [0.0, 0.29, -1.55],
+      [0.0, 0.36, -1.00], [0.0, 0.56, -0.62], [0.0, 0.71, -0.25], [0.0, 0.76, 0.35],
+      [0.0, 0.75, 0.98], [0.0, 0.64, 1.50], [0.0, 0.49, 2.02], [0.0, 0.44, 2.55], [0.0, 0.39, 3.65],
+    ],
+  },
+  ...[-1, 1].map((side, idx) => ({
+    radius: 0.0095, phase: 0.27 + idx * 0.18, freq: 2.5, opacity: 0.88,
+    pts: [
+      [side * 0.28, -0.02, -3.50], [side * 0.28, 0.06, -2.62], [side * 0.28, 0.20, -2.14], [side * 0.28, 0.28, -1.50],
+      [side * 0.29, 0.35, -0.96], [side * 0.30, 0.55, -0.60], [side * 0.30, 0.69, -0.22], [side * 0.30, 0.74, 0.35],
+      [side * 0.30, 0.73, 0.96], [side * 0.29, 0.62, 1.48], [side * 0.29, 0.48, 2.02], [side * 0.28, 0.43, 2.55], [side * 0.26, 0.38, 3.60],
+    ],
+  })),
+  ...[-1, 1].map((side, idx) => ({
+    radius: 0.0085, phase: 0.54 + idx * 0.19, freq: 2.2, opacity: 0.80,
+    pts: [
+      [side * 0.56, -0.04, -3.40], [side * 0.56, 0.04, -2.55], [side * 0.57, 0.18, -2.06], [side * 0.58, 0.26, -1.42],
+      [side * 0.58, 0.33, -0.90], [side * 0.56, 0.50, -0.54], [side * 0.55, 0.64, -0.18], [side * 0.55, 0.69, 0.38],
+      [side * 0.55, 0.67, 0.96], [side * 0.56, 0.56, 1.48], [side * 0.57, 0.45, 2.02], [side * 0.55, 0.41, 2.55], [side * 0.48, 0.35, 3.55],
+    ],
+  })),
+  // 2 upper sculpted shoulder flank ribbons
+  ...[-1, 1].map((side, idx) => ({
+    radius: 0.0085, phase: 0.14 + idx * 0.31, freq: 2.6, opacity: 0.82,
+    pts: [
+      [side * 0.68, -0.06, -3.35], [side * 0.86, 0.02, -2.35], [side * 0.97, 0.11, -1.55],
+      [side * 1.05, 0.20, -0.70], [side * 0.99, 0.22, 0.15], [side * 0.99, 0.24, 1.15],
+      [side * 0.97, 0.26, 1.98], [side * 0.88, 0.24, 2.62], [side * 0.72, 0.22, 3.55],
+    ],
+  })),
+  // 2 lower air-curtain / rocker-panel ribbons
+  ...[-1, 1].map((side, idx) => ({
+    radius: 0.0075, phase: 0.42 + idx * 0.37, freq: 2.8, opacity: 0.72,
+    pts: [
+      [side * 0.76, -0.34, -3.25], [side * 0.96, -0.30, -2.10], [side * 1.01, -0.26, -1.15],
+      [side * 0.98, -0.25, 0.05], [side * 1.01, -0.24, 1.25], [side * 0.96, -0.21, 2.25],
+      [side * 0.80, -0.17, 3.40],
+    ],
+  })),
+];
+
+for (const def of aeroPathDefs) {
+  const curve = new THREE.CatmullRomCurve3(def.pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  const geo = new THREE.TubeGeometry(curve, 64, def.radius, 6, false);
+  const mat = createAeroStreamMaterial(def.phase, def.freq, def.opacity);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 4;
+  aeroGroup.add(mesh);
+}
+
+// High-speed studio road light streaks racing backward under the vehicle
+const roadStreakGroup = new THREE.Group();
+roadStreakGroup.position.y = 0.006;
+roadStreakGroup.visible = false;
+scene.add(roadStreakGroup);
+const roadStreaks = [];
+const roadStreakBaseGeo = new THREE.PlaneGeometry(0.032, 1.15);
+for (let i = 0; i < 18; i++) {
+  const laneSide = i % 2 === 0 ? -1 : 1;
+  const xOff = laneSide * (0.55 + ((i * 0.37) % 1.45));
+  const zInit = -4.2 + ((i / 18) * 8.4);
+  const mat = new THREE.MeshBasicMaterial({
+    color: i % 3 === 0 ? 0xbae6fd : 0x38bdf8,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const m = new THREE.Mesh(roadStreakBaseGeo, mat);
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(xOff, 0, zInit);
+  m.scale.set(1, 0.65 + (i % 4) * 0.32, 1);
+  m.renderOrder = 3;
+  roadStreakGroup.add(m);
+  roadStreaks.push({ mesh: m, mat, baseOpacity: 0.24 + (i % 3) * 0.12 });
+}
+
 // ---------- Realistic 2-Layer Automotive Clearcoat Lacquer ----------
 const paint = new THREE.MeshPhysicalMaterial({
   color: 0x05070b,
@@ -690,6 +849,22 @@ const mirrorLensIds = new Set([145, 153]);
 const doors = {};
 const mirrors = {};
 const windows = [];
+
+// Exact 4-wheel rotation pivots (measured from 1.obj wheel mesh bounding centers, tire radius = 0.337 m)
+const WHEEL_RADIUS_M = 0.337;
+const wheelDefs = {
+  rr: { prefix: 'mesh_7_22_nr_', pos: [0.769, -0.328, 1.468] },
+  rf: { prefix: 'mesh_7_22_nr.001_', pos: [0.769, -0.324, -1.320] },
+  lr: { prefix: 'mesh_7_22_nr.002_', pos: [-0.778, -0.328, 1.468] },
+  lf: { prefix: 'mesh_7_22_nr.003_', pos: [-0.776, -0.324, -1.320] },
+};
+const wheelPivots = {};
+for (const [k, def] of Object.entries(wheelDefs)) {
+  const wp = new THREE.Group();
+  wp.position.set(...def.pos);
+  root.add(wp);
+  wheelPivots[k] = wp;
+}
 const sunroofPivot = new THREE.Group();
 const sunroofBasePos = new THREE.Vector3(0, 0.66, -0.02);
 sunroofPivot.position.copy(sunroofBasePos);
@@ -870,7 +1045,20 @@ new MTLLoader().setPath('./assets/').load(
           mesh.castShadow = !isGlass;
           mesh.receiveShadow = !isGlass;
 
-          // 1. Check trunk lid
+          // 1. Check 4 wheels (group tire + alloy rim + center cap on exact axle pivot for zero-wobble rolling)
+          let wheelAttached = false;
+          for (const [wk, wdef] of Object.entries(wheelDefs)) {
+            if (mesh.name.startsWith(wdef.prefix)) {
+              const wp = wheelPivots[wk];
+              wp.add(mesh);
+              mesh.position.sub(wp.position);
+              wheelAttached = true;
+              break;
+            }
+          }
+          if (wheelAttached) continue;
+
+          // 2. Check trunk lid
           if (trunkIds.has(id)) {
             trunkPivot.add(mesh);
             mesh.position.sub(trunkPivot.position);
@@ -977,6 +1165,40 @@ function syncUIState() {
   setHidden('#badgeSunroof', state.sunroofOpen);
   setHidden('#badgeTrunk', state.trunkOpen);
   setHidden('#badgeHorn', state.hornActive, false);
+
+  // Driving & Wind-Tunnel HUD / Badges
+  const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
+  const showSpeedHud = state.driveMode !== 'off' || isDrivingActive;
+  if (badgeDriving) {
+    badgeDriving.hidden = !isDrivingActive;
+    if (badgeDrivingText) {
+      const spd = Math.round(state.currentSpeedKmh);
+      const srcTag = state.driveMode === 'gps' ? 'GPS 行驶中' : state.driveMode === 'telemetry' ? '里程感知行驶' : '风洞行驶中';
+      badgeDrivingText.textContent = `${srcTag} · ${spd} km/h`;
+    }
+  }
+  if (speedHud) {
+    speedHud.hidden = !showSpeedHud;
+    if (speedHudVal) speedHudVal.textContent = String(Math.round(state.currentSpeedKmh));
+    if (speedHudMeta) {
+      if (state.driveMode === 'gps') {
+        const acc = state.gpsAccuracyM != null ? ` · ±${Math.round(state.gpsAccuracyM)}m` : '';
+        speedHudMeta.textContent = state.currentSpeedKmh >= 2.5 ? `GPS 实速联动${acc}` : `GPS 待命 (停车)${acc}`;
+      } else if (state.driveMode === 'telemetry') {
+        speedHudMeta.textContent = '安吉星里程感知 · Cd 0.26';
+      } else {
+        speedHudMeta.textContent = `风洞模拟 · Cd 0.26`;
+      }
+    }
+  }
+  if (windBtn) {
+    windBtn.classList.toggle('active', state.driveMode === 'demo');
+    windBtn.textContent = state.driveMode === 'demo' ? `${state.demoSpeedKmh}km/h` : '风洞';
+  }
+  if (gpsSpeedBtn) {
+    gpsSpeedBtn.classList.toggle('active', state.gpsWatching);
+    gpsSpeedBtn.textContent = state.gpsWatching ? 'GPS中' : 'GPS车速';
+  }
 
   // Quick round buttons (iBuick)
   const ql = document.querySelector('#quickLockBtn');
@@ -1350,8 +1572,19 @@ function applyRemoteTelemetry(data) {
   }
 
   if (data.odometer != null) {
+    const nextOdo = Number(data.odometer);
     const odoEl = document.querySelector('#odoValue');
-    if (odoEl) odoEl.textContent = Number(data.odometer).toLocaleString();
+    if (odoEl) odoEl.textContent = nextOdo.toLocaleString();
+    // Auto-detect vehicle movement when OnStar odometer increases between syncs
+    if (state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode === 'off') {
+      const deltaKm = Number((nextOdo - state.lastOdometer).toFixed(1));
+      state.driveMode = 'telemetry';
+      state.targetSpeedKmh = 68;
+      state.telemetryDriveUntil = performance.now() + 15000;
+      setBanner(`检测到车辆里程增加 +${deltaKm} km · 已自动开启 3D 行驶风洞动态`, 'busy');
+      addActionLog(`安吉星里程变化 +${deltaKm} km，触发行驶风阻联动`);
+    }
+    state.lastOdometer = nextOdo;
   }
 
   if (data.fuelPct != null) {
@@ -1981,6 +2214,140 @@ if (spinBtn) {
   });
 }
 
+// ---------- Wind-Tunnel Demo Mode & iPhone Real-Time GPS Speed Linkage ----------
+let gpsWatchId = null;
+let lastGpsFix = null;
+
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = d => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function stopGpsSpeedWatch(silent = false) {
+  if (gpsWatchId != null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(gpsWatchId);
+  }
+  gpsWatchId = null;
+  lastGpsFix = null;
+  state.gpsWatching = false;
+  state.gpsAccuracyM = null;
+  if (state.driveMode === 'gps') {
+    state.driveMode = 'off';
+    state.targetSpeedKmh = 0;
+  }
+  if (!silent) {
+    setBanner('已关闭手机 GPS 实时车速联动');
+    showToast('GPS 实时车速已关闭');
+  }
+  syncUIState();
+}
+
+function startGpsSpeedWatch() {
+  if (!navigator.geolocation) {
+    showToast('当前环境不支持手机 GPS 定位');
+    return;
+  }
+  // Close doors/trunk/windows cleanly when entering driving visual mode? Keep user controls untouched, just switch driveMode
+  state.driveMode = 'gps';
+  state.demoSpeedKmh = 0;
+  state.targetSpeedKmh = 0;
+  state.gpsWatching = true;
+  lastGpsFix = null;
+  setBanner('正在读取手机 GPS 实时车速（行驶时车轮与风阻流线自动联动）…', 'busy');
+  showToast('已开启手机 GPS 实时车速联动');
+  addActionLog('车控展厅：开启 iPhone GPS 实时车速联动');
+  syncUIState();
+
+  gpsWatchId = navigator.geolocation.watchPosition(
+    pos => {
+      if (!state.gpsWatching) return;
+      const c = pos.coords || {};
+      const nowMs = pos.timestamp || Date.now();
+      state.gpsAccuracyM = typeof c.accuracy === 'number' ? c.accuracy : null;
+
+      let speedKmh = null;
+      if (typeof c.speed === 'number' && Number.isFinite(c.speed) && c.speed >= 0) {
+        speedKmh = c.speed * 3.6;
+      } else if (lastGpsFix && typeof c.latitude === 'number' && typeof c.longitude === 'number') {
+        const dtSec = (nowMs - lastGpsFix.time) / 1000;
+        if (dtSec >= 1.0 && (c.accuracy == null || c.accuracy <= 35)) {
+          const distM = haversineMeters(lastGpsFix.lat, lastGpsFix.lon, c.latitude, c.longitude);
+          speedKmh = (distM / dtSec) * 3.6;
+        }
+      }
+
+      if (typeof c.latitude === 'number' && typeof c.longitude === 'number') {
+        lastGpsFix = { lat: c.latitude, lon: c.longitude, time: nowMs };
+      }
+
+      if (speedKmh != null && Number.isFinite(speedKmh)) {
+        // Snap GPS stationary noise (< 2.5 km/h) cleanly to 0; cap realistic max at 220 km/h
+        const cleanSpeed = speedKmh < 2.5 ? 0 : Math.min(220, speedKmh);
+        state.targetSpeedKmh = cleanSpeed;
+        if (cleanSpeed >= 2.5) {
+          setBanner(`GPS 实时行驶中 · ${Math.round(cleanSpeed)} km/h · 风阻流线已激活`, 'busy');
+        } else {
+          setBanner('GPS 实时车速待命 · 当前 0 km/h（起步后车模自动滚动加速）');
+        }
+        syncUIState();
+      }
+    },
+    err => {
+      const reasons = {
+        1: '请在 iPhone 设置 → 隐私与安全性 → 定位服务 中允许「君越3D车控」使用位置',
+        2: '暂时无法获取 GPS 信号（室内/地库信号较弱）',
+        3: '获取 GPS 信号超时，请到室外开阔处重试',
+      };
+      const msg = reasons[err && err.code] || (err && err.message) || 'GPS 定位失败';
+      setBanner(`GPS 车速启动失败：${msg}`, 'alert');
+      showToast(msg);
+      stopGpsSpeedWatch(true);
+    },
+    { enableHighAccuracy: true, maximumAge: 1000, timeout: 12000 }
+  );
+}
+
+gpsSpeedBtn?.addEventListener('click', () => {
+  if (state.gpsWatching) {
+    stopGpsSpeedWatch(false);
+  } else {
+    startGpsSpeedWatch();
+  }
+});
+
+windBtn?.addEventListener('click', () => {
+  if (state.gpsWatching) {
+    stopGpsSpeedWatch(true);
+  }
+  const presets = [0, 80, 120];
+  const curIdx = state.driveMode === 'demo' ? presets.indexOf(state.demoSpeedKmh) : 0;
+  const nextSpeed = presets[(curIdx + 1) % presets.length];
+  if (nextSpeed === 0) {
+    state.driveMode = 'off';
+    state.demoSpeedKmh = 0;
+    state.targetSpeedKmh = 0;
+    setBanner('已关闭 3D 行驶风洞演示');
+    showToast('风洞演示已关闭');
+  } else {
+    state.driveMode = 'demo';
+    state.demoSpeedKmh = nextSpeed;
+    state.targetSpeedKmh = nextSpeed;
+    // Close doors if open so wind streamlines flow cleanly over closed body
+    if (Object.values(state.doors).some(Boolean)) {
+      Object.keys(doors).forEach(k => updateDoorTarget(k, false));
+    }
+    flyCameraTo('side');
+    setBanner(`风洞行驶演示 · ${nextSpeed} km/h · 四轮滚动与空气动力学风阻激活`, 'busy');
+    showToast(`风洞行驶模式：${nextSpeed} km/h`);
+    addActionLog(`3D 风洞演示：开启 ${nextSpeed} km/h 气动风阻流线`);
+  }
+  syncUIState();
+});
+
 // Theme switch: Dark Showroom (Video) <-> Light Sky (iOS OnStar / iBuick)
 function toggleTheme() {
   state.theme = state.theme === 'dark' ? 'light' : 'dark';
@@ -1993,6 +2360,8 @@ function toggleTheme() {
   keyLight.intensity = isLight ? 1.48 : 1.35;
   reflectionOpacityUniform.value = isLight ? 0.065 : 0.22;
   shadowMat.opacity = isLight ? 0.72 : 0.96;
+  aeroUniforms.uColorCore.value.set(isLight ? 0x0284c7 : 0xe8fbff);
+  aeroUniforms.uColorGlow.value.set(isLight ? 0x2563eb : 0x38bdf8);
   showToast(isLight ? '已切换：爱别克浅色天幕棚' : '已切换：暗黑光影展厅');
 }
 document.querySelector('#themeToggle')?.addEventListener('click', toggleTheme);
@@ -2067,7 +2436,35 @@ resize();
 
 // ---------- Main Animation Loop ----------
 let renderedLights = false;
+let prevAnimTime = 0;
+let lastHudSpeedDisplayed = -1;
 renderer.setAnimationLoop(time => {
+  const dt = prevAnimTime ? Math.min(0.05, Math.max(0.001, (time - prevAnimTime) / 1000)) : 0.016;
+  prevAnimTime = time;
+
+  // 0. Auto-finish telemetry odometer cruise after 15s
+  if (state.driveMode === 'telemetry' && time >= state.telemetryDriveUntil) {
+    state.driveMode = 'off';
+    state.targetSpeedKmh = 0;
+    syncUIState();
+  }
+
+  // Smooth speed interpolation for wheels & wind-tunnel aero
+  state.currentSpeedKmh += (state.targetSpeedKmh - state.currentSpeedKmh) * 0.085;
+  if (state.targetSpeedKmh === 0 && state.currentSpeedKmh < 0.25) {
+    state.currentSpeedKmh = 0;
+  }
+  const driving = state.currentSpeedKmh >= 1.5;
+  const roundedSpd = Math.round(state.currentSpeedKmh);
+  if (speedHud && !speedHud.hidden && roundedSpd !== lastHudSpeedDisplayed) {
+    lastHudSpeedDisplayed = roundedSpd;
+    if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
+    if (badgeDriving && !badgeDriving.hidden && badgeDrivingText) {
+      const srcTag = state.driveMode === 'gps' ? 'GPS 行驶中' : state.driveMode === 'telemetry' ? '里程感知行驶' : '风洞行驶中';
+      badgeDrivingText.textContent = `${srcTag} · ${roundedSpd} km/h`;
+    }
+  }
+
   // 1. Auto-stop horn after 5.6 seconds
   if (state.hornActive && time - state.hornStartedAt >= 5600) {
     state.hornActive = false;
@@ -2087,7 +2484,7 @@ renderer.setAnimationLoop(time => {
   // 3. Headlights, DRL, Taillights & Signal Blink
   const hornFlash = state.hornActive && ((time - state.hornStartedAt) % 420 < 240);
   const pulseFlash = time < state.signalPulseUntil && ((state.signalPulseUntil - time) % state.signalPulsePeriod > state.signalPulsePeriod * 0.42);
-  const lightsVisible = state.lightsOn || state.engineOn || hornFlash;
+  const lightsVisible = state.lightsOn || state.engineOn || hornFlash || driving;
 
   if (lightsVisible !== renderedLights) {
     renderedLights = lightsVisible;
@@ -2152,11 +2549,43 @@ renderer.setAnimationLoop(time => {
     w.mesh.position.x = w.basePos.x + w.sign * w.currentDrop * 0.05;
   }
 
-  // 6. Remote Start Engine Idle Micro-Vibration & Cabin Ambient Light
+  // 6. Driving Wheel Spin, Wind-Tunnel Aerodynamic Streamlines & Road Speed Streaks
+  const speedMs = state.currentSpeedKmh / 3.6;
+  const aeroFactor = THREE.MathUtils.clamp((state.currentSpeedKmh - 2) / 90, 0, 1);
+  if (state.currentSpeedKmh > 0.2) {
+    // Physical tire rolling angular velocity: omega = v / R (negative X rotation rolls top of tire forward toward -Z)
+    const wheelDelta = (speedMs / WHEEL_RADIUS_M) * dt;
+    for (const wp of Object.values(wheelPivots)) {
+      wp.rotation.x -= wheelDelta;
+    }
+  }
+
+  aeroUniforms.uIntensity.value += (aeroFactor - aeroUniforms.uIntensity.value) * 0.08;
+  const showAero = aeroUniforms.uIntensity.value > 0.015;
+  aeroGroup.visible = showAero;
+  roadStreakGroup.visible = showAero;
+  if (showAero) {
+    // Advance aerodynamic flow speed proportional to vehicle velocity
+    aeroUniforms.uTime.value += dt * (0.9 + (state.currentSpeedKmh / 42));
+    const roadSpeed = (1.8 + speedMs * 0.42) * dt;
+    const isLight = state.theme === 'light';
+    for (const st of roadStreaks) {
+      st.mesh.position.z += roadSpeed;
+      if (st.mesh.position.z > 4.4) st.mesh.position.z = -4.2;
+      const edgeFade = 1 - Math.abs(st.mesh.position.z) / 4.6;
+      st.mat.opacity = Math.max(0, edgeFade) * st.baseOpacity * aeroUniforms.uIntensity.value * (isLight ? 0.55 : 0.95);
+    }
+  }
+
+  // 7. Remote Start Engine Idle / Driving Road Micro-Suspension & Cabin Ambient Light
   const anyDoorOpen = Object.values(state.doors).some(Boolean);
-  const targetCabin = state.engineOn ? 2.4 + Math.sin(time * 0.004) * 0.45 : anyDoorOpen ? 1.8 : 0;
+  const targetCabin = state.engineOn || driving ? 2.4 + Math.sin(time * 0.004) * 0.45 : anyDoorOpen ? 1.8 : 0;
   cabinLight.intensity += (targetCabin - cabinLight.intensity) * 0.08;
-  if (state.engineOn) {
+  if (driving) {
+    const roadHeave = Math.sin(time * 0.018) * 0.0038 * aeroFactor + Math.sin(time * 0.047) * 0.0018 * aeroFactor;
+    const downforceDrop = 0.012 * aeroFactor;
+    root.position.y += (baseRootY - downforceDrop + roadHeave - root.position.y) * 0.16;
+  } else if (state.engineOn) {
     root.position.y = baseRootY + Math.sin(time * 0.055) * 0.0022;
   } else {
     root.position.y += (baseRootY - root.position.y) * 0.15;

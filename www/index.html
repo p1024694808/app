@@ -390,6 +390,52 @@
       background: rgba(245, 165, 36, 0.16);
       color: var(--warning);
     }
+    .state-chip.drive {
+      border-color: rgba(56, 189, 248, 0.65);
+      background: rgba(14, 165, 233, 0.22);
+      color: #38bdf8;
+    }
+    html[data-theme="light"] .state-chip.drive {
+      color: #0284c7;
+      background: rgba(14, 165, 233, 0.14);
+    }
+    .speed-hud {
+      position: absolute;
+      top: 40px;
+      right: 16px;
+      z-index: 3;
+      padding: 7px 12px;
+      border-radius: 14px;
+      background: var(--pill-bg);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      backdrop-filter: blur(14px);
+      text-align: right;
+      pointer-events: none;
+      box-shadow: 0 8px 22px rgba(14, 165, 233, 0.18);
+    }
+    .speed-hud-num {
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+    .speed-hud-num small {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-left: 2px;
+    }
+    .speed-hud-meta {
+      font-size: 10px;
+      color: #38bdf8;
+      margin-top: 3px;
+      font-weight: 600;
+    }
+    html[data-theme="light"] .speed-hud-meta {
+      color: #0284c7;
+    }
 
     .stage-toolbar {
       position: absolute;
@@ -440,17 +486,19 @@
     .view-pills {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
+      flex-shrink: 0;
     }
     .mini-pill-btn {
-      padding: 5px 9px;
+      padding: 5px 8px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--pill-bg);
       color: var(--text-secondary);
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 500;
       cursor: pointer;
+      white-space: nowrap;
       backdrop-filter: blur(12px);
       transition: all 0.16s ease;
     }
@@ -1006,6 +1054,11 @@
         <span class="state-chip on" id="badgeSunroof" hidden><span class="chip-dot"></span>天窗已开启</span>
         <span class="state-chip on" id="badgeTrunk" hidden><span class="chip-dot"></span>后备箱已开</span>
         <span class="state-chip warn" id="badgeHorn" hidden><span class="chip-dot"></span>闪灯鸣笛中</span>
+        <span class="state-chip drive" id="badgeDriving" hidden><span class="chip-dot"></span><span id="badgeDrivingText">行驶中</span></span>
+      </div>
+      <div class="speed-hud" id="speedHud" hidden>
+        <div class="speed-hud-num"><span id="speedHudVal">0</span><small>km/h</small></div>
+        <div class="speed-hud-meta" id="speedHudMeta">风洞气动 · Cd 0.26</div>
       </div>
       <div id="stage"></div>
       <div id="loadingOverlay">
@@ -1022,6 +1075,8 @@
           <input class="swatch-picker" id="paint" type="color" value="#05070b" title="自定义车漆">
         </div>
         <div class="view-pills">
+          <button class="mini-pill-btn" id="gpsSpeedBtn" title="读取 iPhone 实时 GPS 车速联动车轮与风阻">GPS车速</button>
+          <button class="mini-pill-btn" id="windBtn" title="切换 3D 风洞行驶与风阻流线演示">风洞</button>
           <button class="mini-pill-btn active" id="spinBtn">旋转</button>
           <button class="mini-pill-btn" data-act="reset">复位</button>
         </div>
