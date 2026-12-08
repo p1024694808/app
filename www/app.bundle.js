@@ -23971,6 +23971,11 @@ void main() {
   var spinBtn = document.querySelector("#spinBtn");
   var windBtn = document.querySelector("#windBtn");
   var gpsSpeedBtn = document.querySelector("#gpsSpeedBtn");
+  var gpsDemoToggleBtn = document.querySelector("#gpsDemoToggleBtn");
+  var gpsDemoPanel = document.querySelector("#gpsDemoPanel");
+  var gpsDemoSlider = document.querySelector("#gpsDemoSlider");
+  var gpsDemoSpeedText = document.querySelector("#gpsDemoSpeedText");
+  var gpsDemoCloseBtn = document.querySelector("#gpsDemoCloseBtn");
   var speedHud = document.querySelector("#speedHud");
   var speedHudVal = document.querySelector("#speedHudVal");
   var speedHudMeta = document.querySelector("#speedHudMeta");
@@ -25047,7 +25052,7 @@ void main() {
       badgeDriving.hidden = !isDrivingActive;
       if (badgeDrivingText) {
         const spd = Math.round(state.currentSpeedKmh);
-        const srcTag = state.driveMode === "gps" ? "GPS \u884C\u9A76\u4E2D" : state.driveMode === "telemetry" ? "\u91CC\u7A0B\u611F\u77E5\u884C\u9A76" : "\u98CE\u6D1E\u884C\u9A76\u4E2D";
+        const srcTag = state.driveMode === "gps" ? "GPS \u5B9E\u901F" : state.driveMode === "gps_demo" ? "GPS \u6A21\u62DF" : state.driveMode === "telemetry" ? "\u91CC\u7A0B\u611F\u77E5" : "\u98CE\u6D1E\u884C\u9A76";
         badgeDrivingText.textContent = `${srcTag} \xB7 ${spd} km/h`;
       }
     }
@@ -25058,6 +25063,8 @@ void main() {
         if (state.driveMode === "gps") {
           const acc = state.gpsAccuracyM != null ? ` \xB7 \xB1${Math.round(state.gpsAccuracyM)}m` : "";
           speedHudMeta.textContent = state.currentSpeedKmh >= 2.5 ? `GPS \u5B9E\u901F\u8054\u52A8${acc}` : `GPS \u5F85\u547D (\u505C\u8F66)${acc}`;
+        } else if (state.driveMode === "gps_demo") {
+          speedHudMeta.textContent = `GPS \u6A21\u62DF\u6D4B\u8BD5 \xB7 Cd 0.26`;
         } else if (state.driveMode === "telemetry") {
           speedHudMeta.textContent = "\u5B89\u5409\u661F\u91CC\u7A0B\u611F\u77E5 \xB7 Cd 0.26";
         } else {
@@ -25067,11 +25074,17 @@ void main() {
     }
     if (windBtn) {
       windBtn.classList.toggle("active", state.driveMode === "demo");
-      windBtn.textContent = state.driveMode === "demo" ? `${state.demoSpeedKmh}km/h` : "\u98CE\u6D1E";
+      windBtn.textContent = state.driveMode === "demo" ? `${state.demoSpeedKmh}` : "\u98CE\u6D1E";
     }
     if (gpsSpeedBtn) {
       gpsSpeedBtn.classList.toggle("active", state.gpsWatching);
-      gpsSpeedBtn.textContent = state.gpsWatching ? "GPS\u4E2D" : "GPS\u8F66\u901F";
+      gpsSpeedBtn.textContent = state.gpsWatching ? "GPS\u4E2D" : "GPS";
+    }
+    if (gpsDemoToggleBtn) {
+      gpsDemoToggleBtn.classList.toggle("active", state.driveMode === "gps_demo");
+    }
+    if (gpsDemoPanel) {
+      gpsDemoPanel.hidden = state.driveMode !== "gps_demo";
     }
     const ql = document.querySelector("#quickLockBtn");
     const qll = document.querySelector("#quickLockLabel");
@@ -26121,6 +26134,51 @@ void main() {
       startGpsSpeedWatch();
     }
   });
+  function applyGpsDemoSpeed(kmh) {
+    const clamped = Math.max(10, Math.min(200, Math.round(Number(kmh) || 10)));
+    if (state.gpsWatching) stopGpsSpeedWatch(true);
+    state.driveMode = "gps_demo";
+    state.demoSpeedKmh = 0;
+    state.targetSpeedKmh = clamped;
+    if (gpsDemoSlider) gpsDemoSlider.value = String(clamped);
+    if (gpsDemoSpeedText) gpsDemoSpeedText.textContent = String(clamped);
+    document.querySelectorAll("[data-demo-speed]").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.demoSpeed) === clamped);
+    });
+    setBanner(`GPS \u6A21\u62DF\u6D4B\u8BD5\u4E2D \xB7 ${clamped} km/h \xB7 \u8F66\u8F6E\u8F6C\u901F\u4E0E\u98CE\u963B\u6D41\u7EBF\u5B9E\u65F6\u8054\u52A8`, "busy");
+    syncUIState();
+  }
+  function stopGpsDemoSpeed() {
+    if (state.driveMode === "gps_demo") {
+      state.driveMode = "off";
+      state.targetSpeedKmh = 0;
+      setBanner("\u5DF2\u505C\u6B62 GPS \u8F66\u901F\u6A21\u62DF\u6D4B\u8BD5");
+      showToast("\u5DF2\u505C\u6B62\u6A21\u62DF\u8F66\u901F");
+      syncUIState();
+    }
+  }
+  gpsDemoToggleBtn?.addEventListener("click", () => {
+    if (state.driveMode === "gps_demo") {
+      stopGpsDemoSpeed();
+    } else {
+      if (Object.values(state.doors).some(Boolean)) {
+        Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
+      }
+      const initVal = gpsDemoSlider ? Number(gpsDemoSlider.value) || 80 : 80;
+      flyCameraTo("side");
+      applyGpsDemoSpeed(initVal);
+      showToast(`GPS \u6A21\u62DF\u6D4B\u8BD5\u5DF2\u5F00\u542F\uFF08\u62D6\u52A8\u6ED1\u6746\u8C03\u8282 10~200 km/h\uFF09`);
+    }
+  });
+  gpsDemoSlider?.addEventListener("input", (e) => {
+    applyGpsDemoSpeed(e.target.value);
+  });
+  document.querySelectorAll("[data-demo-speed]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyGpsDemoSpeed(btn.dataset.demoSpeed);
+    });
+  });
+  gpsDemoCloseBtn?.addEventListener("click", stopGpsDemoSpeed);
   windBtn?.addEventListener("click", () => {
     if (state.gpsWatching) {
       stopGpsSpeedWatch(true);
@@ -26245,7 +26303,7 @@ void main() {
       lastHudSpeedDisplayed = roundedSpd;
       if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
       if (badgeDriving && !badgeDriving.hidden && badgeDrivingText) {
-        const srcTag = state.driveMode === "gps" ? "GPS \u884C\u9A76\u4E2D" : state.driveMode === "telemetry" ? "\u91CC\u7A0B\u611F\u77E5\u884C\u9A76" : "\u98CE\u6D1E\u884C\u9A76\u4E2D";
+        const srcTag = state.driveMode === "gps" ? "GPS \u5B9E\u901F" : state.driveMode === "gps_demo" ? "GPS \u6A21\u62DF" : state.driveMode === "telemetry" ? "\u91CC\u7A0B\u611F\u77E5" : "\u98CE\u6D1E\u884C\u9A76";
         badgeDrivingText.textContent = `${srcTag} \xB7 ${roundedSpd} km/h`;
       }
     }
@@ -26316,7 +26374,8 @@ void main() {
       w.mesh.position.x = w.basePos.x + w.sign * w.currentDrop * 0.05;
     }
     const speedMs = state.currentSpeedKmh / 3.6;
-    const aeroFactor = MathUtils.clamp((state.currentSpeedKmh - 2) / 90, 0, 1);
+    const aeroNorm = MathUtils.clamp((state.currentSpeedKmh - 4) / 175, 0, 1);
+    const aeroFactor = state.currentSpeedKmh >= 4 ? 0.16 + Math.pow(aeroNorm, 0.72) * 0.96 : 0;
     if (state.currentSpeedKmh > 0.2) {
       const wheelDelta = speedMs / WHEEL_RADIUS_M * dt;
       for (const wp of Object.values(wheelPivots)) {
@@ -26328,11 +26387,13 @@ void main() {
     aeroGroup.visible = showAero;
     roadStreakGroup.visible = showAero;
     if (showAero) {
-      aeroUniforms.uTime.value += dt * (0.9 + state.currentSpeedKmh / 42);
-      const roadSpeed = (1.8 + speedMs * 0.42) * dt;
+      aeroUniforms.uTime.value += dt * (0.45 + state.currentSpeedKmh / 28);
+      const roadSpeed = (0.9 + speedMs * 0.48) * dt;
+      const streakStretch = 0.65 + MathUtils.clamp(state.currentSpeedKmh / 140, 0, 1.45);
       const isLight = state.theme === "light";
       for (const st of roadStreaks) {
         st.mesh.position.z += roadSpeed;
+        st.mesh.scale.y = streakStretch;
         if (st.mesh.position.z > 4.4) st.mesh.position.z = -4.2;
         const edgeFade = 1 - Math.abs(st.mesh.position.z) / 4.6;
         st.mat.opacity = Math.max(0, edgeFade) * st.baseOpacity * aeroUniforms.uIntensity.value * (isLight ? 0.55 : 0.95);
@@ -26342,8 +26403,8 @@ void main() {
     const targetCabin = state.engineOn || driving ? 2.4 + Math.sin(time * 4e-3) * 0.45 : anyDoorOpen ? 1.8 : 0;
     cabinLight.intensity += (targetCabin - cabinLight.intensity) * 0.08;
     if (driving) {
-      const roadHeave = Math.sin(time * 0.018) * 38e-4 * aeroFactor + Math.sin(time * 0.047) * 18e-4 * aeroFactor;
-      const downforceDrop = 0.012 * aeroFactor;
+      const roadHeave = Math.sin(time * (0.014 + aeroNorm * 0.018)) * 42e-4 * aeroFactor + Math.sin(time * (0.039 + aeroNorm * 0.03)) * 2e-3 * aeroFactor;
+      const downforceDrop = 0.018 * aeroNorm;
       root.position.y += (baseRootY - downforceDrop + roadHeave - root.position.y) * 0.16;
     } else if (state.engineOn) {
       root.position.y = baseRootY + Math.sin(time * 0.055) * 22e-4;

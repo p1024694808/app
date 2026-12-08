@@ -436,6 +436,59 @@
     html[data-theme="light"] .speed-hud-meta {
       color: #0284c7;
     }
+    /* [TEMP_GPS_DEMO_START] */
+    .gps-demo-bar {
+      position: relative;
+      z-index: 4;
+      margin: 6px 16px 4px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(16px);
+    }
+    .gps-demo-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+    .gps-demo-val {
+      font-size: 16px;
+      font-weight: 700;
+      color: #38bdf8;
+      font-variant-numeric: tabular-nums;
+    }
+    .gps-demo-slider {
+      width: 100%;
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+    .gps-demo-presets {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 5px;
+      margin-top: 8px;
+    }
+    .gps-demo-preset {
+      padding: 5px 0;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .gps-demo-preset.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    /* [TEMP_GPS_DEMO_END] */
 
     .stage-toolbar {
       position: absolute;
@@ -1075,13 +1128,35 @@
           <input class="swatch-picker" id="paint" type="color" value="#05070b" title="自定义车漆">
         </div>
         <div class="view-pills">
-          <button class="mini-pill-btn" id="gpsSpeedBtn" title="读取 iPhone 实时 GPS 车速联动车轮与风阻">GPS车速</button>
+          <!-- [TEMP_GPS_DEMO_START] -->
+          <button class="mini-pill-btn" id="gpsDemoToggleBtn" title="测试用：模拟手机 GPS 10~200 km/h 实时车速（后续可删除）">模拟</button>
+          <!-- [TEMP_GPS_DEMO_END] -->
+          <button class="mini-pill-btn" id="gpsSpeedBtn" title="读取 iPhone 实时 GPS 车速联动车轮与风阻">GPS</button>
           <button class="mini-pill-btn" id="windBtn" title="切换 3D 风洞行驶与风阻流线演示">风洞</button>
           <button class="mini-pill-btn active" id="spinBtn">旋转</button>
           <button class="mini-pill-btn" data-act="reset">复位</button>
         </div>
       </div>
     </div>
+
+    <!-- [TEMP_GPS_DEMO_START] 临时 GPS 车速模拟调试面板（后续可直接整块删除） -->
+    <div class="gps-demo-bar" id="gpsDemoPanel" hidden>
+      <div class="gps-demo-head">
+        <span><strong>GPS 实时车速模拟（测试用）</strong></span>
+        <span class="gps-demo-val"><span id="gpsDemoSpeedText">80</span> <small style="font-size:11px;font-weight:500;color:var(--text-secondary)">km/h</small></span>
+        <button class="mini-pill-btn" id="gpsDemoCloseBtn" type="button">停止</button>
+      </div>
+      <input class="gps-demo-slider" id="gpsDemoSlider" type="range" min="10" max="200" step="1" value="80">
+      <div class="gps-demo-presets">
+        <button class="gps-demo-preset" type="button" data-demo-speed="10">10</button>
+        <button class="gps-demo-preset" type="button" data-demo-speed="30">30</button>
+        <button class="gps-demo-preset" type="button" data-demo-speed="60">60</button>
+        <button class="gps-demo-preset" type="button" data-demo-speed="100">100</button>
+        <button class="gps-demo-preset" type="button" data-demo-speed="160">160</button>
+        <button class="gps-demo-preset" type="button" data-demo-speed="200">200</button>
+      </div>
+    </div>
+    <!-- [TEMP_GPS_DEMO_END] -->
 
     <!-- Main Tab Panels -->
     <main class="content">

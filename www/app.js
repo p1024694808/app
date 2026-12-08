@@ -16,6 +16,13 @@ const toastEl = document.querySelector('#toast');
 const spinBtn = document.querySelector('#spinBtn');
 const windBtn = document.querySelector('#windBtn');
 const gpsSpeedBtn = document.querySelector('#gpsSpeedBtn');
+// [TEMP_GPS_DEMO_START]
+const gpsDemoToggleBtn = document.querySelector('#gpsDemoToggleBtn');
+const gpsDemoPanel = document.querySelector('#gpsDemoPanel');
+const gpsDemoSlider = document.querySelector('#gpsDemoSlider');
+const gpsDemoSpeedText = document.querySelector('#gpsDemoSpeedText');
+const gpsDemoCloseBtn = document.querySelector('#gpsDemoCloseBtn');
+// [TEMP_GPS_DEMO_END]
 const speedHud = document.querySelector('#speedHud');
 const speedHudVal = document.querySelector('#speedHudVal');
 const speedHudMeta = document.querySelector('#speedHudMeta');
@@ -1173,7 +1180,13 @@ function syncUIState() {
     badgeDriving.hidden = !isDrivingActive;
     if (badgeDrivingText) {
       const spd = Math.round(state.currentSpeedKmh);
-      const srcTag = state.driveMode === 'gps' ? 'GPS 行驶中' : state.driveMode === 'telemetry' ? '里程感知行驶' : '风洞行驶中';
+      const srcTag = state.driveMode === 'gps'
+        ? 'GPS 实速'
+        : state.driveMode === 'gps_demo'
+          ? 'GPS 模拟'
+          : state.driveMode === 'telemetry'
+            ? '里程感知'
+            : '风洞行驶';
       badgeDrivingText.textContent = `${srcTag} · ${spd} km/h`;
     }
   }
@@ -1184,6 +1197,8 @@ function syncUIState() {
       if (state.driveMode === 'gps') {
         const acc = state.gpsAccuracyM != null ? ` · ±${Math.round(state.gpsAccuracyM)}m` : '';
         speedHudMeta.textContent = state.currentSpeedKmh >= 2.5 ? `GPS 实速联动${acc}` : `GPS 待命 (停车)${acc}`;
+      } else if (state.driveMode === 'gps_demo') {
+        speedHudMeta.textContent = `GPS 模拟测试 · Cd 0.26`;
       } else if (state.driveMode === 'telemetry') {
         speedHudMeta.textContent = '安吉星里程感知 · Cd 0.26';
       } else {
@@ -1193,12 +1208,20 @@ function syncUIState() {
   }
   if (windBtn) {
     windBtn.classList.toggle('active', state.driveMode === 'demo');
-    windBtn.textContent = state.driveMode === 'demo' ? `${state.demoSpeedKmh}km/h` : '风洞';
+    windBtn.textContent = state.driveMode === 'demo' ? `${state.demoSpeedKmh}` : '风洞';
   }
   if (gpsSpeedBtn) {
     gpsSpeedBtn.classList.toggle('active', state.gpsWatching);
-    gpsSpeedBtn.textContent = state.gpsWatching ? 'GPS中' : 'GPS车速';
+    gpsSpeedBtn.textContent = state.gpsWatching ? 'GPS中' : 'GPS';
   }
+  // [TEMP_GPS_DEMO_START]
+  if (gpsDemoToggleBtn) {
+    gpsDemoToggleBtn.classList.toggle('active', state.driveMode === 'gps_demo');
+  }
+  if (gpsDemoPanel) {
+    gpsDemoPanel.hidden = state.driveMode !== 'gps_demo';
+  }
+  // [TEMP_GPS_DEMO_END]
 
   // Quick round buttons (iBuick)
   const ql = document.querySelector('#quickLockBtn');
@@ -2319,6 +2342,59 @@ gpsSpeedBtn?.addEventListener('click', () => {
   }
 });
 
+// [TEMP_GPS_DEMO_START] 临时 GPS 实时车速模拟控制器（10~200 km/h，后续可直接整块删除）
+function applyGpsDemoSpeed(kmh) {
+  const clamped = Math.max(10, Math.min(200, Math.round(Number(kmh) || 10)));
+  if (state.gpsWatching) stopGpsSpeedWatch(true);
+  state.driveMode = 'gps_demo';
+  state.demoSpeedKmh = 0;
+  state.targetSpeedKmh = clamped;
+  if (gpsDemoSlider) gpsDemoSlider.value = String(clamped);
+  if (gpsDemoSpeedText) gpsDemoSpeedText.textContent = String(clamped);
+  document.querySelectorAll('[data-demo-speed]').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.demoSpeed) === clamped);
+  });
+  setBanner(`GPS 模拟测试中 · ${clamped} km/h · 车轮转速与风阻流线实时联动`, 'busy');
+  syncUIState();
+}
+
+function stopGpsDemoSpeed() {
+  if (state.driveMode === 'gps_demo') {
+    state.driveMode = 'off';
+    state.targetSpeedKmh = 0;
+    setBanner('已停止 GPS 车速模拟测试');
+    showToast('已停止模拟车速');
+    syncUIState();
+  }
+}
+
+gpsDemoToggleBtn?.addEventListener('click', () => {
+  if (state.driveMode === 'gps_demo') {
+    stopGpsDemoSpeed();
+  } else {
+    if (Object.values(state.doors).some(Boolean)) {
+      Object.keys(doors).forEach(k => updateDoorTarget(k, false));
+    }
+    const initVal = gpsDemoSlider ? Number(gpsDemoSlider.value) || 80 : 80;
+    flyCameraTo('side');
+    applyGpsDemoSpeed(initVal);
+    showToast(`GPS 模拟测试已开启（拖动滑杆调节 10~200 km/h）`);
+  }
+});
+
+gpsDemoSlider?.addEventListener('input', e => {
+  applyGpsDemoSpeed(e.target.value);
+});
+
+document.querySelectorAll('[data-demo-speed]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    applyGpsDemoSpeed(btn.dataset.demoSpeed);
+  });
+});
+
+gpsDemoCloseBtn?.addEventListener('click', stopGpsDemoSpeed);
+// [TEMP_GPS_DEMO_END]
+
 windBtn?.addEventListener('click', () => {
   if (state.gpsWatching) {
     stopGpsSpeedWatch(true);
@@ -2460,7 +2536,13 @@ renderer.setAnimationLoop(time => {
     lastHudSpeedDisplayed = roundedSpd;
     if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
     if (badgeDriving && !badgeDriving.hidden && badgeDrivingText) {
-      const srcTag = state.driveMode === 'gps' ? 'GPS 行驶中' : state.driveMode === 'telemetry' ? '里程感知行驶' : '风洞行驶中';
+      const srcTag = state.driveMode === 'gps'
+        ? 'GPS 实速'
+        : state.driveMode === 'gps_demo'
+          ? 'GPS 模拟'
+          : state.driveMode === 'telemetry'
+            ? '里程感知'
+            : '风洞行驶';
       badgeDrivingText.textContent = `${srcTag} · ${roundedSpd} km/h`;
     }
   }
@@ -2549,9 +2631,11 @@ renderer.setAnimationLoop(time => {
     w.mesh.position.x = w.basePos.x + w.sign * w.currentDrop * 0.05;
   }
 
-  // 6. Driving Wheel Spin, Wind-Tunnel Aerodynamic Streamlines & Road Speed Streaks
+  // 6. Driving Wheel Spin, Wind-Tunnel Aerodynamic Streamlines & Road Speed Streaks (calibrated for 10~200 km/h)
   const speedMs = state.currentSpeedKmh / 3.6;
-  const aeroFactor = THREE.MathUtils.clamp((state.currentSpeedKmh - 2) / 90, 0, 1);
+  // Smooth nonlinear aero intensity curve: gentle wisps at 10-40 km/h, vivid cruise at 80-120, full aero surge at 160-200
+  const aeroNorm = THREE.MathUtils.clamp((state.currentSpeedKmh - 4) / 175, 0, 1);
+  const aeroFactor = state.currentSpeedKmh >= 4 ? (0.16 + Math.pow(aeroNorm, 0.72) * 0.96) : 0;
   if (state.currentSpeedKmh > 0.2) {
     // Physical tire rolling angular velocity: omega = v / R (negative X rotation rolls top of tire forward toward -Z)
     const wheelDelta = (speedMs / WHEEL_RADIUS_M) * dt;
@@ -2565,12 +2649,14 @@ renderer.setAnimationLoop(time => {
   aeroGroup.visible = showAero;
   roadStreakGroup.visible = showAero;
   if (showAero) {
-    // Advance aerodynamic flow speed proportional to vehicle velocity
-    aeroUniforms.uTime.value += dt * (0.9 + (state.currentSpeedKmh / 42));
-    const roadSpeed = (1.8 + speedMs * 0.42) * dt;
+    // Aerodynamic pulse velocity scales realistically from 10 km/h breeze up to 200 km/h wind-tunnel blast
+    aeroUniforms.uTime.value += dt * (0.45 + (state.currentSpeedKmh / 28));
+    const roadSpeed = (0.9 + speedMs * 0.48) * dt;
+    const streakStretch = 0.65 + THREE.MathUtils.clamp(state.currentSpeedKmh / 140, 0, 1.45);
     const isLight = state.theme === 'light';
     for (const st of roadStreaks) {
       st.mesh.position.z += roadSpeed;
+      st.mesh.scale.y = streakStretch;
       if (st.mesh.position.z > 4.4) st.mesh.position.z = -4.2;
       const edgeFade = 1 - Math.abs(st.mesh.position.z) / 4.6;
       st.mat.opacity = Math.max(0, edgeFade) * st.baseOpacity * aeroUniforms.uIntensity.value * (isLight ? 0.55 : 0.95);
@@ -2582,8 +2668,9 @@ renderer.setAnimationLoop(time => {
   const targetCabin = state.engineOn || driving ? 2.4 + Math.sin(time * 0.004) * 0.45 : anyDoorOpen ? 1.8 : 0;
   cabinLight.intensity += (targetCabin - cabinLight.intensity) * 0.08;
   if (driving) {
-    const roadHeave = Math.sin(time * 0.018) * 0.0038 * aeroFactor + Math.sin(time * 0.047) * 0.0018 * aeroFactor;
-    const downforceDrop = 0.012 * aeroFactor;
+    const roadHeave = Math.sin(time * (0.014 + aeroNorm * 0.018)) * 0.0042 * aeroFactor
+      + Math.sin(time * (0.039 + aeroNorm * 0.03)) * 0.0020 * aeroFactor;
+    const downforceDrop = 0.018 * aeroNorm;
     root.position.y += (baseRootY - downforceDrop + roadHeave - root.position.y) * 0.16;
   } else if (state.engineOn) {
     root.position.y = baseRootY + Math.sin(time * 0.055) * 0.0022;
