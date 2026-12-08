@@ -220,12 +220,18 @@ const cabinLight = new THREE.PointLight(0x7cc4ff, 0, 2.5, 2);
 cabinLight.position.set(0, 0.92, 0.05);
 scene.add(cabinLight);
 
-// OrbitControls + Smooth Camera Tween
+// OrbitControls (desktop mouse + damping/autoRotate) + Dedicated Native iOS Touch Controls
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.copy(cameraViews.home.target);
 controls.enableDamping = true;
 controls.dampingFactor = 0.065;
 controls.enablePan = false;
+controls.enableRotate = true;
+controls.enableZoom = true;
+controls.touches = {
+  ONE: THREE.TOUCH.ROTATE,
+  TWO: THREE.TOUCH.DOLLY_PAN,
+};
 controls.minDistance = 4.2;
 controls.maxDistance = 12.5;
 controls.minPolarAngle = 0.22;
@@ -247,6 +253,144 @@ function flyCameraTo(viewName) {
 }
 controls.addEventListener('start', () => {
   cameraTween = null;
+});
+
+// Dedicated iOS/Mobile Touch Controller:
+// - Prevents iOS WKWebView stale PointerEvent bug (which causes 1-finger drag to zoom & freezes autoRotate)
+// - Strictly 1-finger drag = rotate car, 2-finger pinch = zoom in/out
+const touchSpherical = new THREE.Spherical();
+const touchOffset = new THREE.Vector3();
+let touchMode = 'none'; // 'none' | 'rotate' | 'zoom'
+let lastTouchX = 0;
+let lastTouchY = 0;
+let lastPinchDist = 0;
+let touchVelTheta = 0;
+let touchVelPhi = 0;
+
+function applyCameraSphericalDelta(dTheta, dPhi, radiusScale = 1) {
+  touchOffset.copy(camera.position).sub(controls.target);
+  touchSpherical.setFromVector3(touchOffset);
+  touchSpherical.theta += dTheta;
+  touchSpherical.phi = THREE.MathUtils.clamp(
+    touchSpherical.phi + dPhi,
+    controls.minPolarAngle,
+    controls.maxPolarAngle
+  );
+  if (radiusScale !== 1) {
+    touchSpherical.radius = THREE.MathUtils.clamp(
+      touchSpherical.radius * radiusScale,
+      controls.minDistance,
+      controls.maxDistance
+    );
+  }
+  touchSpherical.makeSafe();
+  touchOffset.setFromSpherical(touchSpherical);
+  camera.position.copy(controls.target).add(touchOffset);
+  camera.lookAt(controls.target);
+}
+
+// Intercept touch PointerEvents on capture phase so OrbitControls never accumulates zombie touch pointers on iOS
+for (const evtName of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+  renderer.domElement.addEventListener(
+    evtName,
+    e => {
+      if (e.pointerType === 'touch') {
+        e.stopImmediatePropagation();
+      }
+    },
+    true
+  );
+}
+
+renderer.domElement.addEventListener(
+  'touchstart',
+  e => {
+    e.preventDefault();
+    cameraTween = null;
+    controls.autoRotate = false;
+    touchVelTheta = 0;
+    touchVelPhi = 0;
+    if (e.touches.length === 1) {
+      touchMode = 'rotate';
+      lastTouchX = e.touches[0].clientX;
+      lastTouchY = e.touches[0].clientY;
+      lastPinchDist = 0;
+    } else if (e.touches.length >= 2) {
+      touchMode = 'zoom';
+      const dx = e.touches[1].clientX - e.touches[0].clientX;
+      const dy = e.touches[1].clientY - e.touches[0].clientY;
+      lastPinchDist = Math.hypot(dx, dy);
+    }
+  },
+  { passive: false }
+);
+
+renderer.domElement.addEventListener(
+  'touchmove',
+  e => {
+    e.preventDefault();
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      if (touchMode !== 'rotate') {
+        touchMode = 'rotate';
+        lastTouchX = t.clientX;
+        lastTouchY = t.clientY;
+        return;
+      }
+      const dx = t.clientX - lastTouchX;
+      const dy = t.clientY - lastTouchY;
+      lastTouchX = t.clientX;
+      lastTouchY = t.clientY;
+      const w = Math.max(stage.clientWidth, 320);
+      const h = Math.max(stage.clientHeight, 320);
+      const dTheta = -(dx / w) * Math.PI * 1.55;
+      const dPhi = -(dy / h) * Math.PI * 1.05;
+      applyCameraSphericalDelta(dTheta, dPhi, 1);
+      touchVelTheta = dTheta * 0.65;
+      touchVelPhi = dPhi * 0.65;
+    } else if (e.touches.length >= 2) {
+      const dx = e.touches[1].clientX - e.touches[0].clientX;
+      const dy = e.touches[1].clientY - e.touches[0].clientY;
+      const dist = Math.hypot(dx, dy);
+      if (touchMode !== 'zoom' || !lastPinchDist) {
+        touchMode = 'zoom';
+        lastPinchDist = dist;
+        return;
+      }
+      const scale = lastPinchDist / Math.max(dist, 1);
+      lastPinchDist = dist;
+      applyCameraSphericalDelta(0, 0, scale);
+    }
+  },
+  { passive: false }
+);
+
+function handleTouchEndOrCancel(e) {
+  if (e.touches.length === 0) {
+    touchMode = 'none';
+    lastPinchDist = 0;
+    if (state.ready && state.autoRotate) {
+      controls.autoRotate = true;
+    }
+  } else if (e.touches.length === 1) {
+    touchMode = 'rotate';
+    lastTouchX = e.touches[0].clientX;
+    lastTouchY = e.touches[0].clientY;
+    lastPinchDist = 0;
+  }
+}
+renderer.domElement.addEventListener('touchend', handleTouchEndOrCancel, { passive: true });
+renderer.domElement.addEventListener('touchcancel', handleTouchEndOrCancel, { passive: true });
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    touchMode = 'none';
+    touchVelTheta = 0;
+    touchVelPhi = 0;
+    if (state.ready) {
+      controls.autoRotate = state.autoRotate;
+    }
+  }
 });
 
 // Root Vehicle Group
@@ -2016,6 +2160,15 @@ renderer.setAnimationLoop(time => {
     root.position.y = baseRootY + Math.sin(time * 0.055) * 0.0022;
   } else {
     root.position.y += (baseRootY - root.position.y) * 0.15;
+  }
+
+  // Apply smooth touch rotation inertia after finger release
+  if (touchMode === 'none' && (Math.abs(touchVelTheta) > 0.0001 || Math.abs(touchVelPhi) > 0.0001)) {
+    applyCameraSphericalDelta(touchVelTheta, touchVelPhi, 1);
+    touchVelTheta *= 0.88;
+    touchVelPhi *= 0.88;
+    if (Math.abs(touchVelTheta) <= 0.0001) touchVelTheta = 0;
+    if (Math.abs(touchVelPhi) <= 0.0001) touchVelPhi = 0;
   }
 
   controls.update();
