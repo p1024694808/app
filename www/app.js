@@ -9,6 +9,9 @@ import { hasNativeOnStarHttp, nativeOnStarClient } from './onstarChinaNative.js'
 const stage = document.querySelector('#stage');
 const statusEl = document.querySelector('#status');
 const loadingOverlay = document.querySelector('#loadingOverlay');
+const introOverlay = document.querySelector('#introOverlay');
+const introSub = document.querySelector('#introSub');
+const syncBanner = document.querySelector('#syncBanner');
 const syncDot = document.querySelector('#syncDot');
 const syncMsg = document.querySelector('#syncMsg');
 const syncTime = document.querySelector('#syncTime');
@@ -26,17 +29,57 @@ const gpsDemoCloseBtn = document.querySelector('#gpsDemoCloseBtn');
 const speedHud = document.querySelector('#speedHud');
 const speedHudVal = document.querySelector('#speedHudVal');
 const speedHudMeta = document.querySelector('#speedHudMeta');
-const badgeDriving = document.querySelector('#badgeDriving');
-const badgeDrivingText = document.querySelector('#badgeDrivingText');
 const paintInput = document.querySelector('#paint');
 const actionLogEl = document.querySelector('#actionLog');
+const actionLogCount = document.querySelector('#actionLogCount');
+const clearLogBtn = document.querySelector('#clearLogBtn');
 const diagDoorSummary = document.querySelector('#diagDoorSummary');
 
-// ---------- UI Segmented Fuel Bar ----------
+// ---------- UI Segmented Fuel Bar (Starts empty until real telemetry arrives) ----------
 const barEl = document.querySelector('#bar');
 if (barEl) {
-  barEl.innerHTML = Array.from({ length: 21 }, (_, idx) => `<i class="${idx < 12 ? 'lit' : ''}"></i>`).join('');
+  barEl.innerHTML = Array.from({ length: 21 }, () => '<i></i>').join('');
 }
+
+// ---------- Launch Intro Animation Timing ----------
+const pageBootAt = performance.now();
+const introAnim = {
+  started: false,
+  active: false,
+  done: false,
+  startedAt: 0,
+  duration: 1650,
+  startZ: 4.8,
+  prevZ: 4.8,
+};
+
+function startIntroReveal() {
+  if (introAnim.started) return;
+  introAnim.started = true;
+  if (introSub) introSub.textContent = '3D 车模已就绪 · 正在驶入展厅';
+  if (introOverlay) {
+    introOverlay.classList.add('reveal');
+    setTimeout(() => {
+      if (introOverlay) introOverlay.hidden = true;
+    }, 950);
+  }
+  introAnim.active = true;
+  introAnim.startedAt = performance.now();
+  introAnim.prevZ = introAnim.startZ;
+  root.position.z = introAnim.startZ;
+  controls.autoRotate = false;
+  triggerSignalFlash(2);
+}
+
+// Safety fallback so splash overlay never gets stuck
+setTimeout(() => {
+  if (!introAnim.started && introOverlay) {
+    introOverlay.classList.add('reveal');
+    setTimeout(() => {
+      if (introOverlay) introOverlay.hidden = true;
+    }, 950);
+  }
+}, 6000);
 
 // ---------- App & Vehicle State ----------
 const state = {
@@ -110,17 +153,57 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
 }
 
-function addActionLog(text) {
+// ---------- Persistent Command History Log (Stored in localStorage) ----------
+const ACTION_LOG_STORAGE_KEY = 'buick_onstar_action_log_v1';
+let actionLogs = [];
+try {
+  const savedLogs = JSON.parse(localStorage.getItem(ACTION_LOG_STORAGE_KEY) || '[]');
+  if (Array.isArray(savedLogs)) actionLogs = savedLogs.slice(0, 50);
+} catch (e) {}
+
+function renderActionLogs() {
   if (!actionLogEl) return;
-  const now = new Date();
-  const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-  const item = document.createElement('div');
-  item.className = 'log-item';
-  item.innerHTML = `<span>${text}</span><span class="log-time">${timeStr}</span>`;
-  actionLogEl.prepend(item);
-  while (actionLogEl.children.length > 20) actionLogEl.lastElementChild.remove();
-  if (syncTime) syncTime.textContent = `${timeStr} 同步`;
+  if (actionLogCount) actionLogCount.textContent = `(${actionLogs.length})`;
+  if (actionLogs.length === 0) {
+    actionLogEl.innerHTML = '<div class="log-item"><div class="log-main"><span class="log-tag info">系统</span><span>暂无车控指令记录</span></div><span class="log-time">--</span></div>';
+    return;
+  }
+  const tagMap = { ok: ['成功', 'ok'], err: ['失败', 'err'], info: ['记录', 'info'] };
+  actionLogEl.innerHTML = actionLogs
+    .map(item => {
+      const [label, cls] = tagMap[item.level] || tagMap.info;
+      const safeText = String(item.text || '').replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+      return `<div class="log-item"><div class="log-main"><span class="log-tag ${cls}">${label}</span><span>${safeText}</span></div><span class="log-time">${item.time || ''}</span></div>`;
+    })
+    .join('');
 }
+renderActionLogs();
+
+function addActionLog(text, level = 'info') {
+  const now = new Date();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mi = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  const timeStr = `${mm}-${dd} ${hh}:${mi}:${ss}`;
+  actionLogs.unshift({ text, level, time: timeStr });
+  if (actionLogs.length > 50) actionLogs.length = 50;
+  try {
+    localStorage.setItem(ACTION_LOG_STORAGE_KEY, JSON.stringify(actionLogs));
+  } catch (e) {}
+  renderActionLogs();
+  if (syncTime) syncTime.textContent = `${hh}:${mi}:${ss}`;
+}
+
+clearLogBtn?.addEventListener('click', () => {
+  actionLogs = [];
+  try {
+    localStorage.setItem(ACTION_LOG_STORAGE_KEY, '[]');
+  } catch (e) {}
+  renderActionLogs();
+  showToast('已清空车控指令记录');
+});
 
 // ---------- Three.js Scene & Renderer (Seamless Alpha + Telephoto + 2.5x Supersampling) ----------
 const scene = new THREE.Scene();
@@ -416,10 +499,10 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-// Root Vehicle Group
+// Root Vehicle Group (starts back at z=+4.8 for drive-in intro animation)
 const root = new THREE.Group();
 const baseRootY = 0.665;
-root.position.y = baseRootY;
+root.position.set(0, baseRootY, introAnim.startZ);
 scene.add(root);
 
 // ---------- Seamless Radial Reflection Floor (Zero Hard Edge) ----------
@@ -589,7 +672,7 @@ headlightPool.position.set(0, 0.004, -3.25);
 headlightPool.renderOrder = 3;
 scene.add(headlightPool);
 
-// ---------- 3D Wind-Tunnel Aerodynamic Streamlines & High-Speed Ground Streaks ----------
+// ---------- 3D Natural Air Wind-Tunnel Streamlines & Misty Air Ground Streaks ----------
 const aeroGroup = new THREE.Group();
 aeroGroup.visible = false;
 root.add(aeroGroup);
@@ -597,8 +680,8 @@ root.add(aeroGroup);
 const aeroUniforms = {
   uTime: { value: 0 },
   uIntensity: { value: 0 },
-  uColorCore: { value: new THREE.Color(0xe8fbff) },
-  uColorGlow: { value: new THREE.Color(0x38bdf8) },
+  uColorCore: { value: new THREE.Color(0xffffff) },
+  uColorGlow: { value: new THREE.Color(0xcbd5e1) },
 };
 
 function createAeroStreamMaterial(phaseOffset, freq = 2.4, opacityScale = 1.0) {
@@ -629,22 +712,25 @@ function createAeroStreamMaterial(phaseOffset, freq = 2.4, opacityScale = 1.0) {
       uniform float uOpacityScale;
       varying vec2 vUv;
       void main() {
-        // Taper cleanly at nose & wake tail
-        float env = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.76, 1.0, vUv.x));
-        // Flowing pulses from front (0.0) toward rear (1.0)
-        float flow = fract(vUv.x * uFreq - uTime + uPhase);
-        float pulse = smoothstep(0.18, 0.72, flow) * (1.0 - smoothstep(0.84, 1.0, flow));
-        float core = pow(pulse, 2.2);
-        // Subtle continuous laminar airflow base + bright energy wisps
-        float baseStream = 0.16;
-        vec3 col = mix(uColorGlow, uColorCore, core * 0.85);
-        float alpha = env * (baseStream + pulse * 0.88) * uIntensity * uOpacityScale;
+        // Soft natural wind-tunnel smoke envelope: fade in at front nose, diffuse softly into rear wake
+        float env = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.72, 1.0, vUv.x));
+        // Primary smooth laminar air packet + subtle secondary wispy air shimmer
+        float flow1 = fract(vUv.x * uFreq - uTime + uPhase);
+        float flow2 = fract(vUv.x * (uFreq * 1.7) - uTime * 1.35 + uPhase * 2.1);
+        float wisp1 = smoothstep(0.12, 0.62, flow1) * (1.0 - smoothstep(0.76, 1.0, flow1));
+        float wisp2 = smoothstep(0.25, 0.68, flow2) * (1.0 - smoothstep(0.82, 1.0, flow2));
+        float mist = wisp1 * 0.72 + wisp2 * 0.28;
+        float core = pow(wisp1, 2.0);
+        // Natural translucent air mist (white-silver smoke, never neon blue)
+        float baseAir = 0.09;
+        vec3 col = mix(uColorGlow, uColorCore, core * 0.78);
+        float alpha = env * (baseAir + mist * 0.56) * uIntensity * uOpacityScale;
         gl_FragColor = vec4(col, alpha);
       }
     `,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
     side: THREE.DoubleSide,
   });
 }
@@ -717,10 +803,10 @@ for (let i = 0; i < 18; i++) {
   const xOff = laneSide * (0.55 + ((i * 0.37) % 1.45));
   const zInit = -4.2 + ((i / 18) * 8.4);
   const mat = new THREE.MeshBasicMaterial({
-    color: i % 3 === 0 ? 0xbae6fd : 0x38bdf8,
+    color: i % 3 === 0 ? 0xf8fafc : 0xcbd5e1,
     transparent: true,
     opacity: 0,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
     depthWrite: false,
   });
   const m = new THREE.Mesh(roadStreakBaseGeo, mat);
@@ -1115,14 +1201,19 @@ new MTLLoader().setPath('./assets/').load(
         }
 
         state.ready = true;
-        controls.autoRotate = state.autoRotate;
         loadingOverlay.classList.add('done');
         setTimeout(() => (loadingOverlay.hidden = true), 450);
         syncUIState();
+        // Smooth transition: hold luxury emblem at least 950ms, then fade emblem & drive 3D car into stage
+        const elapsed = performance.now() - pageBootAt;
+        const remain = Math.max(0, 950 - elapsed);
+        setTimeout(() => startIntroReveal(), remain);
       },
       evt => {
         if (evt.total) {
-          statusEl.textContent = `正在加载高清君越 3D 车模 ${Math.round((evt.loaded / evt.total) * 100)}%`;
+          const pct = Math.round((evt.loaded / evt.total) * 100);
+          statusEl.textContent = `正在加载高清君越 3D 车模 ${pct}%`;
+          if (introSub) introSub.textContent = `正在加载 3D 车模 ${pct}%`;
         }
       },
       err => {
@@ -1153,43 +1244,11 @@ function setBanner(text, mode = 'ok') {
 
 function syncUIState() {
   const anyDoorOpen = Object.values(state.doors).some(Boolean);
+  const bound = isBound();
 
-  // Stage badges
-  const badgeLock = document.querySelector('#badgeLock');
-  const badgeLockText = document.querySelector('#badgeLockText');
-  if (badgeLock) {
-    if (badgeLockText) badgeLockText.textContent = state.locked ? '已上锁' : '已解锁';
-    badgeLock.classList.toggle('on', !state.locked);
-  }
-  const setHidden = (sel, show, active = true) => {
-    const el = document.querySelector(sel);
-    if (!el) return;
-    el.hidden = !show;
-    if (active) el.classList.add('on');
-  };
-  setHidden('#badgeEngine', state.engineOn);
-  setHidden('#badgeWindow', state.windowsOpen);
-  setHidden('#badgeSunroof', state.sunroofOpen);
-  setHidden('#badgeTrunk', state.trunkOpen);
-  setHidden('#badgeHorn', state.hornActive, false);
-
-  // Driving & Wind-Tunnel HUD / Badges
+  // Driving & Wind-Tunnel Speed HUD (no click badges over car!)
   const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
   const showSpeedHud = state.driveMode !== 'off' || isDrivingActive;
-  if (badgeDriving) {
-    badgeDriving.hidden = !isDrivingActive;
-    if (badgeDrivingText) {
-      const spd = Math.round(state.currentSpeedKmh);
-      const srcTag = state.driveMode === 'gps'
-        ? 'GPS 实速'
-        : state.driveMode === 'gps_demo'
-          ? 'GPS 模拟'
-          : state.driveMode === 'telemetry'
-            ? '里程感知'
-            : '风洞行驶';
-      badgeDrivingText.textContent = `${srcTag} · ${spd} km/h`;
-    }
-  }
   if (speedHud) {
     speedHud.hidden = !showSpeedHud;
     if (speedHudVal) speedHudVal.textContent = String(Math.round(state.currentSpeedKmh));
@@ -1202,7 +1261,7 @@ function syncUIState() {
       } else if (state.driveMode === 'telemetry') {
         speedHudMeta.textContent = '安吉星里程感知 · Cd 0.26';
       } else {
-        speedHudMeta.textContent = `风洞模拟 · Cd 0.26`;
+        speedHudMeta.textContent = `风洞空气流 · Cd 0.26`;
       }
     }
   }
@@ -1227,54 +1286,54 @@ function syncUIState() {
   const ql = document.querySelector('#quickLockBtn');
   const qll = document.querySelector('#quickLockLabel');
   if (ql && qll) {
-    ql.classList.toggle('active', !state.locked);
-    qll.textContent = state.locked ? '已上锁' : '已解锁';
+    ql.classList.toggle('active', bound && !state.locked);
+    qll.textContent = !bound ? '车锁' : state.locked ? '已上锁' : '已解锁';
   }
   const qw = document.querySelector('#quickWinBtn');
   const qwl = document.querySelector('#quickWinLabel');
   if (qw && qwl) {
-    qw.classList.toggle('active', state.windowsOpen);
-    qwl.textContent = state.windowsOpen ? '窗已开' : '车窗';
+    qw.classList.toggle('active', bound && state.windowsOpen);
+    qwl.textContent = bound && state.windowsOpen ? '窗已开' : '车窗';
   }
   const qs = document.querySelector('#quickSunroofBtn');
   const qsl = document.querySelector('#quickSunroofLabel');
   if (qs && qsl) {
-    qs.classList.toggle('active', state.sunroofOpen);
-    qsl.textContent = state.sunroofOpen ? '天窗开' : '天窗';
+    qs.classList.toggle('active', bound && state.sunroofOpen);
+    qsl.textContent = bound && state.sunroofOpen ? '天窗开' : '天窗';
   }
   const qt = document.querySelector('#quickTrunkBtn');
   const qtl = document.querySelector('#quickTrunkLabel');
   if (qt && qtl) {
-    qt.classList.toggle('active', state.trunkOpen);
-    qtl.textContent = state.trunkOpen ? '尾门已开' : '后备箱';
+    qt.classList.toggle('active', bound && state.trunkOpen);
+    qtl.textContent = bound && state.trunkOpen ? '尾门已开' : '后备箱';
   }
   const qh = document.querySelector('#quickHornBtn');
-  if (qh) qh.classList.toggle('active', state.hornActive);
+  if (qh) qh.classList.toggle('active', bound && state.hornActive);
 
   // iBuick Remote Start Card
   const sc = document.querySelector('#ibuickStartCard');
   const ss = document.querySelector('#ibuickStartSub');
   if (sc && ss) {
-    sc.classList.toggle('active', state.engineOn);
-    ss.textContent = isChinaGateway()
-      ? (state.engineOn ? '车辆引擎运行中 · 点击取消启动' : '点击请求远程启动')
-      : (state.engineOn ? '引擎与空调运行中 · 点击熄火' : '点击启动空调/引擎');
+    sc.classList.toggle('active', bound && state.engineOn);
+    ss.textContent = !bound
+      ? '请先在「我的」绑定安吉星'
+      : (state.engineOn ? '车辆引擎运行中 · 点击取消启动' : '点击发送远程启动指令');
   }
 
-  // OnStar 12 tiles active state
+  // OnStar 12 tiles active state (only highlight real confirmed states when bound)
   const tileStates = {
-    start: state.engineOn,
-    cancelStart: !state.engineOn,
-    unlock: !state.locked,
-    lock: state.locked,
-    openWindows: state.windowsOpen,
-    closeWindows: !state.windowsOpen,
-    openTrunk: state.trunkOpen,
-    closeTrunk: !state.trunkOpen,
-    horn: state.hornActive,
+    start: bound && state.engineOn,
+    cancelStart: false,
+    unlock: bound && !state.locked,
+    lock: bound && state.locked,
+    openWindows: bound && state.windowsOpen,
+    closeWindows: false,
+    openTrunk: bound && state.trunkOpen,
+    closeTrunk: false,
+    horn: bound && state.hornActive,
     stopHorn: false,
     lights: state.lightsOn,
-    sunroof: state.sunroofOpen,
+    sunroof: bound && state.sunroofOpen,
     lf: state.doors.lf,
     rf: state.doors.rf,
     lr: state.doors.lr,
@@ -1290,12 +1349,15 @@ function syncUIState() {
 
   // Diagnostics summary
   if (diagDoorSummary) {
-    const parts = [];
-    parts.push(state.locked ? '车门已上锁' : anyDoorOpen ? '有车门开启' : '车门已解锁');
-    if (state.windowsOpen) parts.push('车窗开启');
-    if (state.trunkOpen) parts.push('后备箱开启');
-    if (state.engineOn) parts.push('引擎运行中');
-    diagDoorSummary.textContent = parts.join(' · ');
+    if (!bound) {
+      diagDoorSummary.textContent = '尚未绑定安吉星车辆';
+    } else {
+      const parts = [];
+      parts.push(state.locked ? '车门已上锁' : anyDoorOpen ? '有车门开启' : '车门已解锁');
+      if (state.engineOn) parts.push('引擎运行中');
+      if (state.hornActive) parts.push('闪灯鸣笛中');
+      diagDoorSummary.textContent = parts.join(' · ');
+    }
   }
 }
 
@@ -1310,7 +1372,7 @@ function setMirrorsFolded(folded) {
   }
 }
 
-function executeAction(action) {
+function executeAction(action, fromRemote = false) {
   if (!state.ready && action !== 'reset') {
     showToast('3D 车模加载中，请稍候…');
     return;
@@ -1318,15 +1380,15 @@ function executeAction(action) {
 
   switch (action) {
     case 'toggleLock':
-      return executeAction(state.locked ? 'unlock' : 'lock');
+      return executeAction(state.locked ? 'unlock' : 'lock', fromRemote);
     case 'toggleWindows':
-      return executeAction(state.windowsOpen ? 'closeWindows' : 'openWindows');
+      return executeAction(state.windowsOpen ? 'closeWindows' : 'openWindows', fromRemote);
     case 'toggleTrunk':
-      return executeAction(state.trunkOpen ? 'closeTrunk' : 'openTrunk');
+      return executeAction(state.trunkOpen ? 'closeTrunk' : 'openTrunk', fromRemote);
     case 'toggleHorn':
-      return executeAction(state.hornActive ? 'stopHorn' : 'horn');
+      return executeAction(state.hornActive ? 'stopHorn' : 'horn', fromRemote);
     case 'toggleStart':
-      return executeAction(state.engineOn ? 'cancelStart' : 'start');
+      return executeAction(state.engineOn ? 'cancelStart' : 'start', fromRemote);
 
     case 'unlock': {
       doorStaggerTimers.forEach(t => clearTimeout(t));
@@ -1347,9 +1409,11 @@ function executeAction(action) {
       );
       triggerSignalFlash(2);
       flyCameraTo('home');
-      setBanner('车门已解锁开启 · 外后视镜展开 · 转向灯双闪确认');
-      showToast('车门已解锁，四门与后视镜已展开');
-      addActionLog('安吉星指令：车门解锁（四门开启+后视镜展开）');
+      setBanner('车门已解锁 · 外后视镜展开 · 转向灯双闪确认');
+      if (!fromRemote) {
+        showToast('车门已解锁');
+        addActionLog('车门解锁（四门开启+后视镜展开）', 'ok');
+      }
       break;
     }
     case 'lock': {
@@ -1360,8 +1424,10 @@ function executeAction(action) {
       setMirrorsFolded(true);
       triggerSignalFlash(1);
       setBanner('车门已上锁 · 四门闭合 · 外后视镜自动折叠');
-      showToast('车门已上锁，四门闭合且后视镜已折叠');
-      addActionLog('安吉星指令：车门上锁（四门闭合+后视镜折叠）');
+      if (!fromRemote) {
+        showToast('车门已上锁');
+        addActionLog('车门上锁（四门闭合+后视镜折叠）', 'ok');
+      }
       break;
     }
     case 'start': {
@@ -1369,40 +1435,41 @@ function executeAction(action) {
       state.lightsOn = true;
       flyCameraTo('front');
       triggerSignalFlash(1);
-      setBanner('远程启动已激活 · 日行灯与贯穿尾灯点亮 · 空调预热中', 'busy');
-      showToast('远程启动成功，车灯与座舱已联动');
-      addActionLog('安吉星指令：远程启动引擎');
+      setBanner('远程启动已确认 · 日行灯与贯穿尾灯点亮 · 空调预热中', 'busy');
+      if (!fromRemote) {
+        showToast('远程启动成功');
+        addActionLog('远程启动引擎', 'ok');
+      }
       break;
     }
     case 'cancelStart': {
       state.engineOn = false;
       state.lightsOn = false;
       setBanner('远程启动已取消 · 引擎熄火待机');
-      showToast('已取消远程启动');
-      addActionLog('安吉星指令：取消远程启动');
+      if (!fromRemote) {
+        showToast('已取消远程启动');
+        addActionLog('取消远程启动', 'ok');
+      }
       break;
     }
     case 'openWindows': {
       state.windowsOpen = true;
       flyCameraTo('side');
-      setBanner('四门车窗已平滑降下（天窗保持独立）');
-      showToast('四门车窗已开启');
-      addActionLog('安吉星指令：车窗开启（仅四门车窗）');
+      setBanner('四门车窗已平滑降下');
+      if (!fromRemote) addActionLog('车窗开启', 'ok');
       break;
     }
     case 'closeWindows': {
       state.windowsOpen = false;
       setBanner('四门车窗已全部关闭');
-      showToast('四门车窗已关闭');
-      addActionLog('安吉星指令：车窗关闭（仅四门车窗）');
+      if (!fromRemote) addActionLog('车窗关闭', 'ok');
       break;
     }
     case 'sunroof': {
       state.sunroofOpen = !state.sunroofOpen;
       flyCameraTo('top');
-      setBanner(state.sunroofOpen ? '全景天窗已翘起并向后滑开（车窗保持独立）' : '全景天窗已平滑关闭');
-      showToast(state.sunroofOpen ? '全景天窗已滑开' : '全景天窗已关闭');
-      addActionLog(state.sunroofOpen ? '车控：全景天窗开启（仅天窗）' : '车控：全景天窗关闭（仅天窗）');
+      setBanner(state.sunroofOpen ? '全景天窗已滑开' : '全景天窗已关闭');
+      if (!fromRemote) addActionLog(state.sunroofOpen ? '全景天窗开启' : '全景天窗关闭', 'ok');
       break;
     }
     case 'openTrunk': {
@@ -1410,16 +1477,14 @@ function executeAction(action) {
       flyCameraTo('rear');
       triggerSignalFlash(2);
       setBanner('后备箱已解锁开启 · 机位已聚焦车尾');
-      showToast('后备箱尾门已开启');
-      addActionLog('安吉星指令：后备箱解锁开启');
+      if (!fromRemote) addActionLog('后备箱解锁开启', 'ok');
       break;
     }
     case 'closeTrunk': {
       state.trunkOpen = false;
       triggerSignalFlash(1);
       setBanner('后备箱已闭合上锁');
-      showToast('后备箱已闭合上锁');
-      addActionLog('安吉星指令：后备箱上锁闭合');
+      if (!fromRemote) addActionLog('后备箱上锁闭合', 'ok');
       break;
     }
     case 'horn': {
@@ -1428,22 +1493,25 @@ function executeAction(action) {
       flyCameraTo('front');
       playCarHorn(2);
       setBanner('闪灯鸣笛寻车中 · 双闪与声波提示激活', 'alert');
-      showToast('已触发闪灯鸣笛寻车');
-      addActionLog('安吉星指令：闪灯鸣笛寻车');
+      if (!fromRemote) {
+        showToast('已触发闪灯鸣笛寻车');
+        addActionLog('闪灯鸣笛寻车', 'ok');
+      }
       break;
     }
     case 'stopHorn': {
       state.hornActive = false;
       setBanner('已取消闪灯鸣笛');
-      showToast('已停止闪灯鸣笛');
-      addActionLog('安吉星指令：取消闪灯鸣笛');
+      if (!fromRemote) {
+        showToast('已停止闪灯鸣笛');
+        addActionLog('取消闪灯鸣笛', 'ok');
+      }
       break;
     }
     case 'lights': {
       state.lightsOn = !state.lightsOn;
-      setBanner(state.lightsOn ? '迎宾日行灯与贯穿尾灯已开启' : '车灯已关闭');
-      showToast(state.lightsOn ? '车灯已开启' : '车灯已关闭');
-      addActionLog(state.lightsOn ? '车控：开启迎宾车灯' : '车控：关闭车灯');
+      setBanner(state.lightsOn ? '展厅迎宾车灯已开启' : '展厅车灯已关闭');
+      showToast(state.lightsOn ? '展厅车灯已开启' : '展厅车灯已关闭');
       break;
     }
     case 'lf':
@@ -1458,9 +1526,7 @@ function executeAction(action) {
       updateDoorTarget(action, next);
       flyCameraTo('side');
       const labels = { lf: '左前门', rf: '右前门', lr: '左后门', rr: '右后门' };
-      setBanner(`${labels[action]}${next ? '已打开' : '已关闭'}`);
-      showToast(`${labels[action]}${next ? '已打开' : '已关闭'}`);
-      addActionLog(`单门演示：${labels[action]}${next ? '打开' : '关闭'}`);
+      showToast(`3D 演示：${labels[action]}${next ? '打开' : '关闭'}`);
       break;
     }
     case 'reset': {
@@ -1472,10 +1538,13 @@ function executeAction(action) {
   syncUIState();
 }
 
-// Bind all data-act buttons (routes through OnStar Relay Gateway: send -> await receipt -> animate 3D model)
+// ---------- OnStar China Direct Only Configuration + Persistent JSON Config & Telemetry ----------
 const GATEWAY_STORAGE_KEY = 'buick_onstar_gateway_cfg_v2';
+const TELEMETRY_STORAGE_KEY = 'buick_onstar_last_telemetry_v1';
+const TRIP_HISTORY_STORAGE_KEY = 'buick_onstar_trip_history_v1';
+
 let gatewayConfig = {
-  mode: 'demo',
+  mode: 'gateway',
   driver: 'onstar_china',
   url: '',
   username: '',
@@ -1487,31 +1556,48 @@ let gatewayConfig = {
 };
 try {
   const saved = JSON.parse(localStorage.getItem(GATEWAY_STORAGE_KEY) || 'null');
-  if (saved && typeof saved === 'object') gatewayConfig = { ...gatewayConfig, ...saved };
+  if (saved && typeof saved === 'object') {
+    gatewayConfig = { ...gatewayConfig, ...saved, mode: 'gateway', driver: 'onstar_china' };
+  }
 } catch (e) {}
 
 function isChinaGateway() {
-  return gatewayConfig.mode === 'gateway' && gatewayConfig.driver === 'onstar_china';
+  return true;
+}
+
+function isBound() {
+  return Boolean(gatewayConfig.username && gatewayConfig.permToken && gatewayConfig.token);
 }
 
 function useNativeChinaDirect() {
-  return isChinaGateway() && hasNativeOnStarHttp() && !(gatewayConfig.url && gatewayConfig.url.trim());
+  return hasNativeOnStarHttp() && !(gatewayConfig.url && gatewayConfig.url.trim());
 }
 
-const modeSwitchBtn = document.querySelector('#modeSwitchBtn');
 const connModeBadge = document.querySelector('#connModeBadge');
+const connPillDot = document.querySelector('#connPillDot');
+const connPillText = document.querySelector('#connPillText');
 const homeConnSub = document.querySelector('#homeConnSub');
-const gatewayFields = document.querySelector('#gatewayFields');
-const gwDriver = document.querySelector('#gwDriver');
 const gwUser = document.querySelector('#gwUser');
 const gwPermToken = document.querySelector('#gwPermToken');
-const gwPass = document.querySelector('#gwPass');
 const gwUrl = document.querySelector('#gwUrl');
 const gwVin = document.querySelector('#gwVin');
 const gwPin = document.querySelector('#gwPin');
 const pasteCredBtn = document.querySelector('#pasteCredBtn');
+const importConfigBtn = document.querySelector('#importConfigBtn');
+const importConfigInput = document.querySelector('#importConfigInput');
+const exportConfigBtn = document.querySelector('#exportConfigBtn');
 const saveGatewayBtn = document.querySelector('#saveGatewayBtn');
+const unbindGatewayBtn = document.querySelector('#unbindGatewayBtn');
 const fetchLocationBtn = document.querySelector('#fetchLocationBtn');
+const tripRefreshBtn = document.querySelector('#tripRefreshBtn');
+
+// Clicking sync banner when unbound jumps straight to 「我的」 login tab
+syncBanner?.addEventListener('click', () => {
+  if (!isBound()) {
+    switchTab('me');
+    showToast('请先在此处填入安吉星凭据并连接');
+  }
+});
 
 const DEFAULT_CLOUD_GATEWAY = 'https://appnew-mv52.onrender.com';
 function getEffectiveGatewayUrl() {
@@ -1520,14 +1606,12 @@ function getEffectiveGatewayUrl() {
   }
   const proto = (window.location && window.location.protocol) || '';
   const host = (window.location && window.location.hostname) || '';
-  // Inside Capacitor iOS App (capacitor:// or file://) default directly to deployed Render HTTPS gateway!
   if (proto === 'capacitor:' || proto === 'file:' || !host) {
     return DEFAULT_CLOUD_GATEWAY;
   }
   if (host === '127.0.0.1' || host === 'localhost' || /^172\.|^192\.168\.|^10\./.test(host)) {
     return `http://${host}:19000`;
   }
-  // When opened directly on Render web host, use same origin!
   if (window.location && window.location.origin && /^https?:\/\//.test(window.location.origin)) {
     return window.location.origin;
   }
@@ -1545,6 +1629,205 @@ function formatIsoTime(ts) {
   return `${mm}-${dd} ${hh}:${mi}`;
 }
 
+// ---------- Real Interactive Amap GCJ-02 Tile Map (Zero External Library, Pinpoint China Accuracy) ----------
+const realMapBox = document.querySelector('#realMapBox');
+const realMapTiles = document.querySelector('#realMapTiles');
+const mapCarMarker = document.querySelector('#mapCarMarker');
+const mapCtrlStack = document.querySelector('#mapCtrlStack');
+const mapEmptyMask = document.querySelector('#mapEmptyMask');
+const mapZoomIn = document.querySelector('#mapZoomIn');
+const mapZoomOut = document.querySelector('#mapZoomOut');
+const mapRecenter = document.querySelector('#mapRecenter');
+
+const mapView = {
+  carLat: null, // GCJ-02 native for Amap tiles
+  carLon: null,
+  centerLat: null,
+  centerLon: null,
+  zoom: 16,
+};
+
+function latLonToWorldPx(lat, lon, zoom) {
+  const scale = 256 * Math.pow(2, zoom);
+  const x = ((lon + 180) / 360) * scale;
+  const sinLat = Math.sin((lat * Math.PI) / 180);
+  const clamped = Math.max(-0.9999, Math.min(0.9999, sinLat));
+  const y = (0.5 - Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) * scale;
+  return { x, y };
+}
+
+function worldPxToLatLon(x, y, zoom) {
+  const scale = 256 * Math.pow(2, zoom);
+  const lon = (x / scale) * 360 - 180;
+  const n = Math.PI - (2 * Math.PI * y) / scale;
+  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return { lat, lon };
+}
+
+function renderAmapView() {
+  if (!realMapBox || !realMapTiles || mapView.carLat == null || mapView.carLon == null) return;
+  if (mapEmptyMask) mapEmptyMask.hidden = true;
+  if (mapCarMarker) mapCarMarker.hidden = false;
+  if (mapCtrlStack) mapCtrlStack.hidden = false;
+  realMapTiles.classList.toggle('dark-filter', state.theme === 'dark');
+
+  const w = realMapBox.clientWidth || 360;
+  const h = realMapBox.clientHeight || 228;
+  const z = mapView.zoom;
+  const maxTile = Math.pow(2, z);
+
+  const centerPx = latLonToWorldPx(mapView.centerLat, mapView.centerLon, z);
+  const topLeftX = centerPx.x - w / 2;
+  const topLeftY = centerPx.y - h / 2;
+
+  const startTx = Math.floor(topLeftX / 256);
+  const endTx = Math.floor((topLeftX + w) / 256);
+  const startTy = Math.floor(topLeftY / 256);
+  const endTy = Math.floor((topLeftY + h) / 256);
+
+  const frag = document.createDocumentFragment();
+  for (let tx = startTx; tx <= endTx; tx++) {
+    for (let ty = startTy; ty <= endTy; ty++) {
+      if (ty < 0 || ty >= maxTile) continue;
+      const wrappedTx = ((tx % maxTile) + maxTile) % maxTile;
+      const hostIdx = ((wrappedTx + ty) & 3) + 1;
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.src = `https://webrd0${hostIdx}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x=${wrappedTx}&y=${ty}&z=${z}`;
+      img.style.left = `${Math.round(tx * 256 - topLeftX)}px`;
+      img.style.top = `${Math.round(ty * 256 - topLeftY)}px`;
+      frag.appendChild(img);
+    }
+  }
+  realMapTiles.innerHTML = '';
+  realMapTiles.appendChild(frag);
+
+  // Position car pin accurately relative to current panned map viewport
+  if (mapCarMarker) {
+    const carPx = latLonToWorldPx(mapView.carLat, mapView.carLon, z);
+    mapCarMarker.style.left = `${Math.round(carPx.x - topLeftX)}px`;
+    mapCarMarker.style.top = `${Math.round(carPx.y - topLeftY)}px`;
+  }
+}
+
+// Interactive map pan (touch + mouse) and zoom controls
+let mapDragStart = null;
+function startMapDrag(x, y) {
+  if (mapView.centerLat == null) return;
+  const c = latLonToWorldPx(mapView.centerLat, mapView.centerLon, mapView.zoom);
+  mapDragStart = { x, y, cx: c.x, cy: c.y };
+}
+function moveMapDrag(x, y) {
+  if (!mapDragStart) return;
+  const next = worldPxToLatLon(mapDragStart.cx - (x - mapDragStart.x), mapDragStart.cy - (y - mapDragStart.y), mapView.zoom);
+  mapView.centerLat = next.lat;
+  mapView.centerLon = next.lon;
+  renderAmapView();
+}
+function endMapDrag() {
+  mapDragStart = null;
+}
+realMapTiles?.addEventListener('mousedown', e => startMapDrag(e.clientX, e.clientY));
+window.addEventListener('mousemove', e => moveMapDrag(e.clientX, e.clientY));
+window.addEventListener('mouseup', endMapDrag);
+realMapTiles?.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    e.preventDefault();
+    startMapDrag(e.touches[0].clientX, e.touches[0].clientY);
+  }
+}, { passive: false });
+realMapTiles?.addEventListener('touchmove', e => {
+  if (e.touches.length === 1 && mapDragStart) {
+    e.preventDefault();
+    moveMapDrag(e.touches[0].clientX, e.touches[0].clientY);
+  }
+}, { passive: false });
+realMapTiles?.addEventListener('touchend', endMapDrag, { passive: true });
+realMapTiles?.addEventListener('touchcancel', endMapDrag, { passive: true });
+
+mapZoomIn?.addEventListener('click', () => {
+  if (mapView.zoom < 18) { mapView.zoom++; renderAmapView(); }
+});
+mapZoomOut?.addEventListener('click', () => {
+  if (mapView.zoom > 11) { mapView.zoom--; renderAmapView(); }
+});
+mapRecenter?.addEventListener('click', () => {
+  if (mapView.carLat != null) {
+    mapView.centerLat = mapView.carLat;
+    mapView.centerLon = mapView.carLon;
+    mapView.zoom = 16;
+    renderAmapView();
+  }
+});
+
+// ---------- Persistent Expandable Trip Report History ----------
+const tripHistoryList = document.querySelector('#tripHistoryList');
+let tripHistory = [];
+try {
+  const savedTrips = JSON.parse(localStorage.getItem(TRIP_HISTORY_STORAGE_KEY) || '[]');
+  if (Array.isArray(savedTrips)) tripHistory = savedTrips.slice(0, 30);
+} catch (e) {}
+
+function saveTripHistory() {
+  try {
+    localStorage.setItem(TRIP_HISTORY_STORAGE_KEY, JSON.stringify(tripHistory.slice(0, 30)));
+  } catch (e) {}
+}
+
+function renderTripHistory() {
+  if (!tripHistoryList) return;
+  if (tripHistory.length === 0) {
+    tripHistoryList.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);text-align:center;padding:8px 0">${
+      isBound()
+        ? '暂无行程记录，点击右上角「同步最新行程」或开启 GPS 行驶后将自动生成报告'
+        : '绑定并同步安吉星车况或使用 GPS 车速行驶后，会自动记录可点击展开的行程明细'
+    }</div>`;
+    return;
+  }
+  tripHistoryList.innerHTML = tripHistory
+    .map((t, idx) => {
+      const distStr = t.distanceKm != null ? `${t.distanceKm} km` : '--';
+      const econStr = t.econL100 != null ? `${t.econL100} L/100km` : (t.maxSpeedKmh != null ? `极速 ${t.maxSpeedKmh} km/h` : '--');
+      const fuelUsed = (t.distanceKm != null && t.econL100 != null)
+        ? `${((t.distanceKm * t.econL100) / 100).toFixed(2)} L`
+        : '--';
+      return `
+        <div class="trip-card-item">
+          <button class="trip-card-summary" type="button" data-trip-toggle="${idx}">
+            <span><strong>${t.time || '近期行程'}</strong> · ${t.source || '安吉星'}</span>
+            <strong>${distStr} · ${econStr} ▾</strong>
+          </button>
+          <div class="trip-card-detail" data-trip-detail="${idx}" ${idx === 0 ? '' : 'hidden'}>
+            <div>行驶里程：<strong style="color:var(--text-primary)">${distStr}</strong></div>
+            <div>油耗/极速：<strong style="color:var(--text-primary)">${econStr}</strong></div>
+            <div>估算耗油：<strong style="color:var(--text-primary)">${fuelUsed}</strong></div>
+            <div>当时总里程：<strong style="color:var(--text-primary)">${t.odometer != null ? Number(t.odometer).toLocaleString() + ' km' : '--'}</strong></div>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  tripHistoryList.querySelectorAll('[data-trip-toggle]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = btn.dataset.tripToggle;
+      const detail = tripHistoryList.querySelector(`[data-trip-detail="${idx}"]`);
+      if (detail) detail.hidden = !detail.hidden;
+    });
+  });
+}
+renderTripHistory();
+
+function recordTripEntry(entry) {
+  if (!entry || entry.distanceKm == null || entry.distanceKm <= 0) return;
+  const sig = `${entry.source}_${entry.distanceKm}_${entry.econL100 || ''}_${entry.odometer || ''}`;
+  if (tripHistory.length > 0 && tripHistory[0].sig === sig) return;
+  tripHistory.unshift({ ...entry, sig });
+  if (tripHistory.length > 30) tripHistory.length = 30;
+  saveTripHistory();
+  renderTripHistory();
+}
+
 function applyVehicleLocation(loc) {
   if (!loc || typeof loc !== 'object') return;
   const gcj = loc.gcj02 || { lat: loc.lat, lon: loc.lon };
@@ -1554,9 +1837,15 @@ function applyVehicleLocation(loc) {
   gatewayConfig.lastLocation = loc;
   localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
 
+  mapView.carLat = Number(gcj.lat);
+  mapView.carLon = Number(gcj.lon);
+  mapView.centerLat = Number(gcj.lat);
+  mapView.centerLon = Number(gcj.lon);
+  renderAmapView();
+
   const label = loc.address
     ? loc.address.split(',').slice(0, 2).join(' · ')
-    : `GCJ-02: ${gcj.lat}, ${gcj.lon}`;
+    : `实车位置 (${gcj.lat}, ${gcj.lon})`;
   const pinEl = document.querySelector('#locPinLabel');
   if (pinEl) pinEl.textContent = label;
   const subEl = document.querySelector('#locStatusSub');
@@ -1567,7 +1856,7 @@ function applyVehicleLocation(loc) {
   const detailEl = document.querySelector('#locCoordDetail');
   if (detailEl) {
     detailEl.style.display = 'block';
-    detailEl.textContent = `火星坐标(GCJ-02): ${gcj.lat}, ${gcj.lon} ｜ GPS(WGS-84): ${wgs.lat}, ${wgs.lon}`;
+    detailEl.textContent = `高德坐标(GCJ-02): ${gcj.lat}, ${gcj.lon} ｜ GPS(WGS-84): ${wgs.lat}, ${wgs.lon}`;
   }
 
   const linksWrap = document.querySelector('#locMapLinks');
@@ -1580,8 +1869,51 @@ function applyVehicleLocation(loc) {
   }
 }
 
-function applyRemoteTelemetry(data) {
+function resetTelemetryDisplayToUnbound() {
+  const setText = (sel, txt) => { const el = document.querySelector(sel); if (el) el.textContent = txt; };
+  const setHtml = (sel, html) => { const el = document.querySelector(sel); if (el) el.innerHTML = html; };
+  setText('#carTitle', '全新一代君越');
+  setText('#carSubtitle', '请前往「我的」绑定安吉星车辆');
+  setText('#meVehicleModel', '未绑定');
+  setText('#odoValue', '--');
+  setText('#fuelPctText', '--');
+  setText('#oilLifeText', '--');
+  setText('#avgEconText', '--');
+  const fb = document.querySelector('#fuelMiniBar'); if (fb) fb.style.width = '0%';
+  const ob = document.querySelector('#oilMiniBar'); if (ob) ob.style.width = '0%';
+  const eb = document.querySelector('#avgEconMiniBar'); if (eb) eb.style.width = '0%';
+  if (barEl) barEl.innerHTML = Array.from({ length: 21 }, () => '<i></i>').join('');
+  setHtml('#fuelCardPct', '--<small>%</small>');
+  setHtml('#fuelCardRange', '--<small>km</small>');
+  setText('#fuelCardAmount', '剩余油量 -- L');
+  setText('#fuelCardEcon', '综合油耗 -- L/100km');
+  setHtml('#tireCompactText', '胎压 kPa<br>左前 -- · 右前 --<br>左后 -- · 右后 --');
+  setText('#homeHealthSub', '未绑定 · 待同步车况');
+  setText('#homeTripSub', '绑定后查看行程记录');
+  setText('#homeLocationSub', '点击获取实车地图定位');
+  setText('#tpmsBadge', '待绑定');
+  for (const sel of ['#tireLfVal', '#tireRfVal', '#tireLrVal', '#tireRrVal']) {
+    const el = document.querySelector(sel);
+    if (el) { el.innerHTML = '-- <small style="font-size:11px;font-weight:500">kPa</small>'; el.style.color = 'var(--text-secondary)'; }
+  }
+  for (const sel of ['#tireLfStatus', '#tireRfStatus', '#tireLrStatus', '#tireRrStatus']) setText(sel, '待同步');
+  setText('#diagOilLife', '--');
+  setText('#diagDataTime', '未同步');
+  setText('#diagLastCmd', '暂无');
+  setText('#lastTripRow', '未绑定车辆');
+  setText('#lifetimeEconRow', '--');
+  setBanner('尚未绑定车辆信息 · 点此前往「我的」登录安吉星', 'alert');
+  if (syncTime) syncTime.textContent = '待登录';
+}
+
+function applyRemoteTelemetry(data, persist = true) {
   if (!data || typeof data !== 'object') return;
+  if (persist) {
+    try {
+      const prev = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || '{}');
+      localStorage.setItem(TELEMETRY_STORAGE_KEY, JSON.stringify({ ...prev, ...data }));
+    } catch (e) {}
+  }
 
   if (data.modelName) {
     const titleEl = document.querySelector('#carTitle');
@@ -1591,7 +1923,7 @@ function applyRemoteTelemetry(data) {
   }
   if (data.vin) {
     const subEl = document.querySelector('#carSubtitle');
-    if (subEl) subEl.textContent = `VIN · ${data.vin.slice(-6)} · 安吉星实车联动`;
+    if (subEl) subEl.textContent = `VIN · ${data.vin.slice(-6)} · 安吉星实车已连接`;
   }
 
   if (data.odometer != null) {
@@ -1599,13 +1931,13 @@ function applyRemoteTelemetry(data) {
     const odoEl = document.querySelector('#odoValue');
     if (odoEl) odoEl.textContent = nextOdo.toLocaleString();
     // Auto-detect vehicle movement when OnStar odometer increases between syncs
-    if (state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode === 'off') {
+    if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode === 'off') {
       const deltaKm = Number((nextOdo - state.lastOdometer).toFixed(1));
       state.driveMode = 'telemetry';
       state.targetSpeedKmh = 68;
       state.telemetryDriveUntil = performance.now() + 15000;
       setBanner(`检测到车辆里程增加 +${deltaKm} km · 已自动开启 3D 行驶风洞动态`, 'busy');
-      addActionLog(`安吉星里程变化 +${deltaKm} km，触发行驶风阻联动`);
+      addActionLog(`安吉星里程变化 +${deltaKm} km，触发行驶风阻联动`, 'info');
     }
     state.lastOdometer = nextOdo;
   }
@@ -1662,7 +1994,7 @@ function applyRemoteTelemetry(data) {
     const eb = document.querySelector('#avgEconMiniBar');
     const fce = document.querySelector('#fuelCardEcon');
     const ler = document.querySelector('#lifetimeEconRow');
-    if (et) et.textContent = `${econ}`;
+    if (et) { et.textContent = `${econ}`; et.style.color = 'var(--success)'; }
     if (eb) eb.style.width = `${Math.max(15, Math.min(100, Math.round((econ / 18) * 100)))}%`;
     if (fce) fce.textContent = `综合油耗 ${econ} L/100km`;
     if (ler) ler.textContent = `${econ} L/100km`;
@@ -1677,6 +2009,15 @@ function applyRemoteTelemetry(data) {
     const hts = document.querySelector('#homeTripSub');
     if (ltr) ltr.textContent = summary;
     if (hts) hts.textContent = `上次行程 ${summary}`;
+    if (data.lastTripDistanceKm != null) {
+      recordTripEntry({
+        time: formatIsoTime(data.dataTime || data.updatedAt) || '最新同步',
+        source: '安吉星快照',
+        distanceKm: data.lastTripDistanceKm,
+        econL100: data.lastTripEcon != null ? data.lastTripEcon : null,
+        odometer: data.odometer != null ? data.odometer : state.lastOdometer,
+      });
+    }
   }
 
   if (data.tirePressure && typeof data.tirePressure === 'object') {
@@ -1749,49 +2090,27 @@ function applyRemoteTelemetry(data) {
   syncUIState();
 }
 
-function syncGatewayDriverFields() {
-  const drv = gwDriver ? gwDriver.value : gatewayConfig.driver || 'onstar_china';
-  const isChina = drv === 'onstar_china';
-  if (gwPermToken) gwPermToken.hidden = !isChina;
-  if (gwPass) gwPass.hidden = isChina;
-  if (gwUser) {
-    gwUser.placeholder = isChina
-      ? '用户 ID / idpUserId（如 IDPCE... 或 LADPA...）'
-      : '安吉星手机号 / 邮箱账号';
-  }
-  if (gwPin) {
-    gwPin.placeholder = isChina
-      ? '服务密码 PIN（6位，控车/定位必填）'
-      : '4~6位安全 PIN 码';
-  }
-  if (gwVin) {
-    gwVin.placeholder = isChina
-      ? '17位车架号 VIN（留空尝试自动识别）'
-      : 'VIN 车架号（选填）';
-  }
-  if (saveGatewayBtn) {
-    saveGatewayBtn.textContent = isChina ? '连接安吉星并同步实车' : '登录并连接中转服务';
-  }
-}
-
 function syncGatewayUI() {
-  const isReal = gatewayConfig.mode === 'gateway';
-  const loggedIn = isReal && Boolean(gatewayConfig.token);
-  const driverLabel = gatewayConfig.driver === 'onstar_china'
-    ? (useNativeChinaDirect() ? 'iPhone本机直连' : '中国区中转')
-    : gatewayConfig.driver;
+  const bound = isBound();
+  const modeText = useNativeChinaDirect() ? 'iPhone本机直连' : '中转直连';
   if (connModeBadge) {
-    connModeBadge.textContent = loggedIn ? `已连接 (${driverLabel})` : isReal ? '待连接安吉星' : '本地 3D 演示';
+    connModeBadge.textContent = bound ? `已连接 (${modeText})` : '未绑定';
+    connModeBadge.style.background = bound ? '' : 'rgba(245,165,36,0.18)';
+    connModeBadge.style.color = bound ? '' : 'var(--warning)';
+  }
+  if (connPillDot) {
+    connPillDot.style.background = bound ? 'var(--success)' : 'var(--warning)';
+    connPillDot.style.boxShadow = bound ? '0 0 6px var(--success)' : '0 0 6px var(--warning)';
+  }
+  if (connPillText) {
+    connPillText.textContent = bound ? '安吉星在线' : '未绑定';
   }
   if (homeConnSub) {
-    homeConnSub.textContent = loggedIn ? `已连 ${driverLabel}` : isReal ? '点击填写凭据连接' : '配置 ha-onstar-china';
+    homeConnSub.textContent = bound ? `已连 ${modeText}` : '未绑定 · 点击配置';
   }
-  if (modeSwitchBtn) {
-    modeSwitchBtn.textContent = isReal ? '切回：本地演示' : '切至：安吉星中转';
-    modeSwitchBtn.classList.toggle('active', isReal);
+  if (unbindGatewayBtn) {
+    unbindGatewayBtn.hidden = !bound;
   }
-  if (gatewayFields) gatewayFields.hidden = !isReal;
-  if (gwDriver) gwDriver.value = gatewayConfig.driver || 'onstar_china';
   if (gwUser) gwUser.value = gatewayConfig.username || '';
   if (gwPermToken) gwPermToken.value = gatewayConfig.permToken || '';
   if (gwUrl) gwUrl.value = gatewayConfig.url || '';
@@ -1800,98 +2119,220 @@ function syncGatewayUI() {
   if (useNativeChinaDirect() && gatewayConfig.username && gatewayConfig.permToken) {
     nativeOnStarClient.configure(gatewayConfig);
   }
-  syncGatewayDriverFields();
-  if (gatewayConfig.lastLocation) applyVehicleLocation(gatewayConfig.lastLocation);
+  if (bound) {
+    setBanner(`安吉星已连接 (${modeText}) · VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''}`);
+    if (gatewayConfig.lastLocation) applyVehicleLocation(gatewayConfig.lastLocation);
+  }
+  renderTripHistory();
   syncUIState();
 }
-syncGatewayUI();
 
-gwDriver?.addEventListener('change', syncGatewayDriverFields);
+// Parse JSON / HAR / plain credential text into form inputs
+function applyCredentialTextToForm(rawText) {
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) return { matched: false };
+  let matched = false;
 
-modeSwitchBtn?.addEventListener('click', () => {
-  gatewayConfig.mode = gatewayConfig.mode === 'gateway' ? 'demo' : 'gateway';
-  localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-  syncGatewayUI();
-  showToast(gatewayConfig.mode === 'gateway' ? '已切至安吉星中转模式，请填入凭据连接' : '已切回本地 3D 演示模式');
-});
+  if (trimmed.startsWith('{') || trimmed.includes('"perm_token"') || trimmed.includes('\\"perm_token\\"') || trimmed.includes('"permToken"')) {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (e) {
+      parsed = null;
+    }
+    if (parsed && typeof parsed === 'object') {
+      const biz = parsed.bizData || parsed.data || parsed;
+      const inner = (biz && typeof biz.data === 'object' && biz.data) ? biz.data : biz;
+      const userVal = inner.username || parsed.username || parsed.idpUserId;
+      const tokenVal = inner.perm_token || inner.permToken || parsed.perm_token || parsed.permToken;
+      const vinVal = inner.vin || parsed.vin;
+      const pinVal = parsed.pin;
+      const urlVal = parsed.url;
+
+      if (userVal && gwUser) { gwUser.value = String(userVal).trim(); matched = true; }
+      if (tokenVal && gwPermToken) { gwPermToken.value = String(tokenVal).trim(); matched = true; }
+      if (vinVal && gwVin) { gwVin.value = String(vinVal).trim().toUpperCase(); matched = true; }
+      if (pinVal && gwPin) { gwPin.value = String(pinVal).trim(); matched = true; }
+      if (urlVal && gwUrl) { gwUrl.value = String(urlVal).trim(); matched = true; }
+    } else {
+      const unescaped = trimmed.replace(/\\"/g, '"');
+      const permMatch = unescaped.match(/"perm_token"\s*:\s*"([^"]+)"/);
+      const userMatch = unescaped.match(/"username"\s*:\s*"([^"]+)"/);
+      const vinMatch = unescaped.match(/"vin"\s*:\s*"([A-HJ-NPR-Z0-9]{17})"/i);
+      if (permMatch && gwPermToken) { gwPermToken.value = permMatch[1].trim(); matched = true; }
+      if (userMatch && gwUser) { gwUser.value = userMatch[1].trim(); matched = true; }
+      if (vinMatch && gwVin) { gwVin.value = vinMatch[1].toUpperCase(); matched = true; }
+    }
+    if (matched) return { matched: true, msg: '已自动识别并填入安吉星配置' };
+  }
+
+  if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(trimmed)) {
+    if (gwVin) gwVin.value = trimmed.toUpperCase();
+    return { matched: true, msg: '已自动识别并填入 17 位 VIN' };
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    if (gwUrl) gwUrl.value = trimmed;
+    return { matched: true, msg: '已自动识别并填入网关地址' };
+  }
+  if (/^(?:LADPA|IDP)[A-Z0-9]+$/i.test(trimmed)) {
+    if (gwUser) gwUser.value = trimmed;
+    return { matched: true, msg: '已自动识别并填入用户 ID (idpUserId)' };
+  }
+  if (trimmed.length >= 64 && !/\s/.test(trimmed)) {
+    if (gwPermToken) gwPermToken.value = trimmed;
+    return { matched: true, msg: '已自动识别并填入 perm_token' };
+  }
+  return { matched: false };
+}
 
 pasteCredBtn?.addEventListener('click', async () => {
   try {
     const text = await navigator.clipboard.readText();
     if (!text || !text.trim()) return showToast('剪贴板为空');
-    const trimmed = text.trim();
-    let matched = false;
-
-    if (trimmed.startsWith('{') || trimmed.includes('"perm_token"') || trimmed.includes('\\"perm_token\\"')) {
-      let parsed = null;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch (e) {
-        parsed = null;
-      }
-      if (parsed && typeof parsed === 'object') {
-        const biz = parsed.bizData || parsed.data || parsed;
-        const inner = (biz && typeof biz.data === 'object' && biz.data) ? biz.data : biz;
-        const userVal = inner.username || parsed.username || parsed.idpUserId;
-        const tokenVal = inner.perm_token || inner.permToken || parsed.perm_token || parsed.permToken;
-        const vinVal = inner.vin || parsed.vin;
-        const pinVal = parsed.pin;
-        const urlVal = parsed.url;
-
-        if (userVal && gwUser) { gwUser.value = String(userVal).trim(); matched = true; }
-        if (tokenVal && gwPermToken) {
-          gwPermToken.value = String(tokenVal).trim();
-          if (gwDriver) { gwDriver.value = 'onstar_china'; syncGatewayDriverFields(); }
-          matched = true;
-        }
-        if (vinVal && gwVin) { gwVin.value = String(vinVal).trim().toUpperCase(); matched = true; }
-        if (pinVal && gwPin) { gwPin.value = String(pinVal).trim(); matched = true; }
-        if (urlVal && gwUrl) { gwUrl.value = String(urlVal).trim(); matched = true; }
-        if (parsed.password && gwPass) { gwPass.value = String(parsed.password); matched = true; }
-        if (parsed.driver && gwDriver && !tokenVal) { gwDriver.value = parsed.driver; syncGatewayDriverFields(); matched = true; }
-      } else {
-        // 兼容 HAR 文件中带转义引号的片段，如 \"perm_token\":\"...\"
-        const unescaped = trimmed.replace(/\\"/g, '"');
-        const permMatch = unescaped.match(/"perm_token"\s*:\s*"([^"]+)"/);
-        const userMatch = unescaped.match(/"username"\s*:\s*"([^"]+)"/);
-        const vinMatch = unescaped.match(/"vin"\s*:\s*"([A-HJ-NPR-Z0-9]{17})"/i);
-        if (permMatch && gwPermToken) {
-          gwPermToken.value = permMatch[1].trim();
-          if (gwDriver) { gwDriver.value = 'onstar_china'; syncGatewayDriverFields(); }
-          matched = true;
-        }
-        if (userMatch && gwUser) { gwUser.value = userMatch[1].trim(); matched = true; }
-        if (vinMatch && gwVin) { gwVin.value = vinMatch[1].toUpperCase(); matched = true; }
-      }
-      if (matched) {
-        showToast('已从剪贴板自动识别并填入安吉星凭据');
-        return;
-      }
-    }
-
-    if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(trimmed)) {
-      if (gwVin) gwVin.value = trimmed.toUpperCase();
-      showToast('已自动识别并填入 17 位 VIN');
-    } else if (/^https?:\/\//i.test(trimmed)) {
-      if (gwUrl) gwUrl.value = trimmed;
-      showToast('已自动识别并填入网关地址');
-    } else if (/^(?:LADPA|IDP)[A-Z0-9]+$/i.test(trimmed)) {
-      if (gwUser) gwUser.value = trimmed;
-      showToast('已自动识别并填入用户 ID (idpUserId)');
-    } else if (trimmed.length >= 64 && !/\s/.test(trimmed)) {
-      if (gwPermToken) gwPermToken.value = trimmed;
-      if (gwDriver) { gwDriver.value = 'onstar_china'; syncGatewayDriverFields(); }
-      showToast('已自动识别并填入 perm_token');
-    } else {
-      showToast('未识别出登录 JSON / perm_token / VIN / 网关链接');
-    }
+    const res = applyCredentialTextToForm(text);
+    showToast(res.matched ? res.msg : '未识别出登录 JSON / perm_token / VIN');
   } catch (e) {
     showToast('当前环境不允许读取剪贴板，请手动粘贴');
   }
 });
 
+// Export configuration file (onstar-config.json) so reinstalls never need re-capturing
+exportConfigBtn?.addEventListener('click', async () => {
+  const cfg = {
+    username: (gwUser?.value || gatewayConfig.username || '').trim(),
+    perm_token: (gwPermToken?.value || gatewayConfig.permToken || '').trim(),
+    vin: (gwVin?.value || gatewayConfig.vin || '').trim().toUpperCase(),
+    pin: (gwPin?.value || gatewayConfig.pin || '').trim(),
+    url: (gwUrl?.value || gatewayConfig.url || '').trim(),
+    exportedAt: new Date().toISOString(),
+  };
+  if (!cfg.username || !cfg.perm_token) {
+    showToast('请先填写用户 ID 和 perm_token 再导出配置');
+    return;
+  }
+  const jsonStr = JSON.stringify(cfg, null, 2);
+  try {
+    const file = new File([jsonStr], 'onstar-config.json', { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        title: '安吉星配置文件 (onstar-config.json)',
+        text: '保存到 iPhone「文件」后，下次重装 App 点「导入配置」即可免抓包直接恢复',
+        files: [file],
+      });
+      addActionLog('已导出配置文件 onstar-config.json', 'info');
+      return;
+    }
+  } catch (e) {
+    // Fallback to download + clipboard below if share cancelled/unsupported
+  }
+  try {
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'onstar-config.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (e) {}
+  try {
+    await navigator.clipboard.writeText(jsonStr);
+    showToast('已导出 onstar-config.json 并同步复制到剪贴板');
+  } catch (e) {
+    showToast('已导出配置文件 onstar-config.json');
+  }
+  addActionLog('已导出配置文件 onstar-config.json', 'info');
+});
+
+// Import configuration file (onstar-config.json) from iPhone Files / PC
+importConfigBtn?.addEventListener('click', () => {
+  importConfigInput?.click();
+});
+importConfigInput?.addEventListener('change', e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const res = applyCredentialTextToForm(String(reader.result || ''));
+    if (!res.matched) {
+      showToast('配置文件格式无效，请选择 onstar-config.json');
+      return;
+    }
+    showToast('已读取配置文件，正在自动连接安吉星…');
+    addActionLog(`从配置文件导入凭据 (${file.name})`, 'info');
+    if ((gwUser?.value || '').trim() && (gwPermToken?.value || '').trim()) {
+      await connectOnStarDirect();
+    }
+  };
+  reader.readAsText(file, 'utf-8');
+  e.target.value = '';
+});
+
+// Unbind vehicle & reset to clean unbound state
+unbindGatewayBtn?.addEventListener('click', () => {
+  gatewayConfig = {
+    mode: 'gateway',
+    driver: 'onstar_china',
+    url: '',
+    username: '',
+    permToken: '',
+    vin: '',
+    token: '',
+    pin: '',
+    lastLocation: null,
+  };
+  localStorage.removeItem(GATEWAY_STORAGE_KEY);
+  localStorage.removeItem(TELEMETRY_STORAGE_KEY);
+  state.lastOdometer = null;
+  mapView.carLat = null;
+  mapView.carLon = null;
+  if (mapEmptyMask) mapEmptyMask.hidden = false;
+  if (mapCarMarker) mapCarMarker.hidden = true;
+  if (mapCtrlStack) mapCtrlStack.hidden = true;
+  syncGatewayUI();
+  resetTelemetryDisplayToUnbound();
+  addActionLog('已解绑安吉星车辆信息', 'info');
+  showToast('已解绑车辆');
+});
+
+// Restore cached real telemetry if bound, or auto-load bundled www/onstar-config.json on fresh install!
+syncGatewayUI();
+if (isBound()) {
+  try {
+    const cachedTel = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || 'null');
+    if (cachedTel && typeof cachedTel === 'object') {
+      applyRemoteTelemetry(cachedTel, false);
+    }
+  } catch (e) {}
+} else {
+  resetTelemetryDisplayToUnbound();
+}
+
+async function autoLoadBundledConfig() {
+  if (gatewayConfig.username && gatewayConfig.permToken) return;
+  try {
+    const resp = await fetch('./onstar-config.json', { cache: 'no-cache' });
+    if (!resp.ok) return;
+    const cfg = await resp.json().catch(() => null);
+    if (!cfg || typeof cfg !== 'object') return;
+    const u = String(cfg.username || cfg.idpUserId || '').trim();
+    const pt = String(cfg.perm_token || cfg.permToken || '').trim();
+    if (!u || !pt) return;
+    if (gwUser) gwUser.value = u;
+    if (gwPermToken) gwPermToken.value = pt;
+    if (gwVin && cfg.vin) gwVin.value = String(cfg.vin).trim().toUpperCase();
+    if (gwPin && cfg.pin) gwPin.value = String(cfg.pin).trim();
+    if (gwUrl && cfg.url) gwUrl.value = String(cfg.url).trim();
+    addActionLog('已自动读取内置配置文件 onstar-config.json', 'info');
+    await connectOnStarDirect();
+  } catch (e) {
+    // No bundled credentials configured; stay cleanly in unbound state
+  }
+}
+
 async function reloginOnStarSession() {
-  if (!isChinaGateway() || !gatewayConfig.username || !gatewayConfig.permToken) {
+  if (!gatewayConfig.username || !gatewayConfig.permToken) {
     return false;
   }
   const base = getEffectiveGatewayUrl();
@@ -1919,7 +2360,7 @@ async function reloginOnStarSession() {
 }
 
 async function pollPendingCommandResult(base, requestId, action) {
-  const maxAttempts = 15; // 额外最多轮询 45 秒
+  const maxAttempts = 15;
   for (let i = 0; i < maxAttempts; i++) {
     await new Promise(resolve => setTimeout(resolve, 3000));
     const resp = await fetch(
@@ -1939,12 +2380,22 @@ async function pollPendingCommandResult(base, requestId, action) {
   return { ok: true, status: 'pending', requestId, message: '指令等待车辆确认超时，请稍后刷新车况查看' };
 }
 
+const ACTION_NAME_CN = {
+  lock: '车门上锁',
+  unlock: '车门解锁',
+  start: '远程启动',
+  cancelStart: '取消启动',
+  horn: '闪灯鸣笛',
+  stopHorn: '取消闪灯鸣笛',
+  location: '获取实时车辆位置',
+  diagnostics: '唤醒车机刷新车况',
+};
+
 let commandBusy = false;
 async function dispatchGatewayCommand(action) {
-  if (gatewayConfig.mode !== 'gateway') return { ok: true, local: true, confirmed: true };
-  if (isChinaGateway() && !gatewayConfig.token && !(gatewayConfig.username && gatewayConfig.permToken)) {
-    setBanner('请先在「我的」中配置并连接中国区安吉星凭据', 'alert');
-    showToast('请先在「我的」中连接安吉星');
+  if (!isBound()) {
+    setBanner('尚未绑定车辆信息 · 请先在「我的」登录安吉星', 'alert');
+    showToast('请先在「我的」绑定安吉星后再操作实车');
     return { ok: false };
   }
   if (commandBusy) {
@@ -1953,10 +2404,11 @@ async function dispatchGatewayCommand(action) {
   }
 
   const base = getEffectiveGatewayUrl();
+  const label = ACTION_NAME_CN[action] || action;
   commandBusy = true;
   const nativeDirect = useNativeChinaDirect();
-  setBanner(nativeDirect ? `本机直连安吉星发送指令 [${action}]，等待车辆真实回执…` : `正在通过安吉星发送指令 [${action}]，等待车辆真实回执…`, 'busy');
-  showToast('已下发安吉星指令，等待车辆响应（约 5~30 秒）…');
+  setBanner(`正在向安吉星下发「${label}」，等待车辆真实回执…`, 'busy');
+  showToast(`正在发送「${label}」，等待实车回执…`);
 
   try {
     if (nativeDirect) {
@@ -1967,17 +2419,18 @@ async function dispatchGatewayCommand(action) {
         localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
       }
       if (data.status === 'pending') {
-        const msg = data.message || '指令等待车辆确认超时，请稍后刷新车况';
+        const msg = data.message || `「${label}」等待车辆确认超时，请稍后刷新车况`;
         setBanner(msg, 'busy');
         showToast(msg);
-        addActionLog(msg);
+        addActionLog(msg, 'info');
         return { ok: true, confirmed: false, data };
       }
       if (data.telemetry) applyRemoteTelemetry(data.telemetry);
       if (data.location) applyVehicleLocation(data.location);
-      setBanner(data.message || `安吉星回执成功：${action}`);
-      showToast(data.message || '指令执行成功');
-      addActionLog(`安吉星直连回执成功：${data.message || action}`);
+      const okMsg = data.message || `安吉星回执成功：「${label}」`;
+      setBanner(okMsg);
+      showToast(okMsg);
+      addActionLog(okMsg, 'ok');
       return { ok: true, confirmed: true, data };
     }
 
@@ -1989,7 +2442,7 @@ async function dispatchGatewayCommand(action) {
           ...(gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {}),
         },
         body: JSON.stringify({
-          driver: gatewayConfig.driver,
+          driver: 'onstar_china',
           vin: gatewayConfig.vin,
           action,
           pin: gatewayConfig.pin,
@@ -2000,9 +2453,8 @@ async function dispatchGatewayCommand(action) {
     };
 
     let { resp, data } = await sendOnce();
-    // 云端网关休眠重启导致 401 时，自动用本地保存的 perm_token 静默续连一次
-    if (resp.status === 401 && isChinaGateway() && gatewayConfig.username && gatewayConfig.permToken) {
-      setBanner('中转网关冷启动重连中，正在自动恢复安吉星会话…', 'busy');
+    if (resp.status === 401 && gatewayConfig.username && gatewayConfig.permToken) {
+      setBanner('网关重连中，正在自动恢复安吉星会话…', 'busy');
       await reloginOnStarSession();
       ({ resp, data } = await sendOnce());
     }
@@ -2011,30 +2463,31 @@ async function dispatchGatewayCommand(action) {
     }
 
     if (resp.status === 202 || data.status === 'pending') {
-      if (data.requestId && isChinaGateway()) {
-        setBanner(data.message || '指令已送达安吉星，继续等待车辆回执…', 'busy');
+      if (data.requestId) {
+        setBanner(data.message || `「${label}」已送达安吉星，继续等待车辆回执…`, 'busy');
         data = await pollPendingCommandResult(base, data.requestId, action);
       }
     }
 
     if (data.status === 'pending') {
-      const msg = data.message || '指令已受理，车辆尚未返回最终确认，请稍后刷新车况';
+      const msg = data.message || `「${label}」已受理，车辆尚未返回最终确认`;
       setBanner(msg, 'busy');
       showToast(msg);
-      addActionLog(msg);
+      addActionLog(msg, 'info');
       return { ok: true, confirmed: false, data };
     }
 
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
     if (data.location) applyVehicleLocation(data.location);
-    setBanner(data.message || `安吉星回执成功：${action}`);
-    showToast(data.message || '指令执行成功');
-    addActionLog(`安吉星回执成功：${data.message || action}`);
+    const okMsg = data.message || `安吉星回执成功：「${label}」`;
+    setBanner(okMsg);
+    showToast(okMsg);
+    addActionLog(okMsg, 'ok');
     return { ok: true, confirmed: true, data };
   } catch (err) {
-    setBanner(`安吉星指令失败：${err.message}`, 'alert');
+    setBanner(`「${label}」执行失败：${err.message}`, 'alert');
     showToast(`执行失败：${err.message}`);
-    addActionLog(`安吉星指令失败：${action} (${err.message})`);
+    addActionLog(`「${label}」失败：${err.message}`, 'err');
     return { ok: false };
   } finally {
     commandBusy = false;
@@ -2042,6 +2495,9 @@ async function dispatchGatewayCommand(action) {
 }
 
 async function syncGatewayTelemetry(live = false) {
+  if (!isBound()) {
+    throw new Error('尚未绑定安吉星车辆，请先在「我的」连接');
+  }
   if (useNativeChinaDirect()) {
     nativeOnStarClient.configure(gatewayConfig);
     const data = await nativeOnStarClient.getTelemetry(live);
@@ -2056,7 +2512,7 @@ async function syncGatewayTelemetry(live = false) {
   const base = getEffectiveGatewayUrl();
   const fetchOnce = async () => {
     const qs = new URLSearchParams({
-      driver: gatewayConfig.driver || 'demo',
+      driver: 'onstar_china',
       vin: gatewayConfig.vin || '',
     });
     if (live) qs.set('live', '1');
@@ -2068,7 +2524,7 @@ async function syncGatewayTelemetry(live = false) {
   };
 
   let { resp, data } = await fetchOnce();
-  if (resp.status === 401 && isChinaGateway() && gatewayConfig.username && gatewayConfig.permToken) {
+  if (resp.status === 401 && gatewayConfig.username && gatewayConfig.permToken) {
     await reloginOnStarSession();
     ({ resp, data } = await fetchOnce());
   }
@@ -2077,28 +2533,22 @@ async function syncGatewayTelemetry(live = false) {
   return data;
 }
 
-saveGatewayBtn?.addEventListener('click', async () => {
-  gatewayConfig.driver = gwDriver ? gwDriver.value : 'onstar_china';
+async function connectOnStarDirect() {
+  gatewayConfig.mode = 'gateway';
+  gatewayConfig.driver = 'onstar_china';
   gatewayConfig.username = (gwUser?.value || '').trim();
   gatewayConfig.permToken = (gwPermToken?.value || '').trim();
   gatewayConfig.url = (gwUrl?.value || '').trim();
   gatewayConfig.vin = (gwVin?.value || '').trim().toUpperCase();
   gatewayConfig.pin = (gwPin?.value || '').trim();
-  const password = gwPass ? gwPass.value : '';
 
-  const isChina = gatewayConfig.driver === 'onstar_china';
-  if (isChina) {
-    if (!gatewayConfig.username || !gatewayConfig.permToken) {
-      showToast('请输入用户 ID (idpUserId) 与抓包获取的 perm_token');
-      return;
-    }
-  } else if (!gatewayConfig.username || !password) {
-    showToast('请输入安吉星账号和密码');
+  if (!gatewayConfig.username || !gatewayConfig.permToken) {
+    showToast('请输入用户 ID (idpUserId) 与抓包获取的 perm_token');
     return;
   }
 
-  // iPhone App 内留空自定义网关时，直接使用原生 CapacitorHttp 本机直连安吉星（走手机国内网络，绕开海外服务器屏蔽）
-  if (isChina && hasNativeOnStarHttp() && !gatewayConfig.url) {
+  // iPhone App 内留空自定义网关时，直接使用原生 CapacitorHttp 本机直连安吉星
+  if (hasNativeOnStarHttp() && !gatewayConfig.url) {
     setBanner('正在通过 iPhone 本机直连安吉星 (api.shanghaionstar.com)…', 'busy');
     try {
       const data = await nativeOnStarClient.login({
@@ -2113,27 +2563,27 @@ saveGatewayBtn?.addEventListener('click', async () => {
       localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
       syncGatewayUI();
       if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-      setBanner(`iPhone 本机直连成功 · VIN ${gatewayConfig.vin || ''} · 实车数据已同步`);
+      setBanner(`安吉星本机直连成功 · VIN ${gatewayConfig.vin || ''} · 实车数据已同步`);
       showToast('安吉星本机直连成功！已同步实车数据');
-      addActionLog(`安吉星 iPhone 本机直连成功 (${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : '已绑定'})`);
+      addActionLog(`安吉星直连登录成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
     } catch (err) {
       setBanner(`直连失败：${err.message}`, 'alert');
       showToast(`直连失败：${err.message}`);
+      addActionLog(`安吉星直连失败：${err.message}`, 'err');
     }
     return;
   }
 
   const base = getEffectiveGatewayUrl();
-  setBanner(`正在连接中转网关 (${base}) 并校验安吉星凭据…`, 'busy');
+  setBanner(`正在连接网关 (${base}) 并校验安吉星凭据…`, 'busy');
   try {
     const resp = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        driver: gatewayConfig.driver,
+        driver: 'onstar_china',
         username: gatewayConfig.username,
-        permToken: isChina ? gatewayConfig.permToken : undefined,
-        password: isChina ? undefined : password,
+        permToken: gatewayConfig.permToken,
         vin: gatewayConfig.vin,
         pin: gatewayConfig.pin,
       }),
@@ -2148,22 +2598,23 @@ saveGatewayBtn?.addEventListener('click', async () => {
     localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
     syncGatewayUI();
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-    setBanner(`安吉星连接成功 · VIN ${gatewayConfig.vin || ''} · 车控将等待实车回执`);
-    showToast(isChina ? '中国区安吉星连接成功！已同步实车数据' : '安吉星中转登录成功！');
-    addActionLog(`安吉星连接成功 (${gatewayConfig.driver}${gatewayConfig.vin ? ` · ${gatewayConfig.vin.slice(-6)}` : ''})`);
+    setBanner(`安吉星连接成功 · VIN ${gatewayConfig.vin || ''} · 实车数据已同步`);
+    showToast('中国区安吉星连接成功！已同步实车数据');
+    addActionLog(`安吉星连接成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
   } catch (err) {
     setBanner(`连接失败：${err.message}`, 'alert');
     showToast(`连接失败：${err.message}`);
+    addActionLog(`安吉星连接失败：${err.message}`, 'err');
   }
-});
+}
+
+saveGatewayBtn?.addEventListener('click', connectOnStarDirect);
+autoLoadBundledConfig();
 
 fetchLocationBtn?.addEventListener('click', async () => {
-  if (gatewayConfig.mode !== 'gateway') {
-    showToast('当前为本地演示模式，请先在「我的」中连接中国区安吉星');
-    return;
-  }
-  if (!isChinaGateway()) {
-    showToast('实车定位需切换至「中国区安吉星直连 (ha-onstar-china)」');
+  if (!isBound()) {
+    showToast('请先在「我的」绑定并连接安吉星');
+    switchTab('me');
     return;
   }
   const res = await dispatchGatewayCommand('location');
@@ -2172,33 +2623,41 @@ fetchLocationBtn?.addEventListener('click', async () => {
   }
 });
 
+tripRefreshBtn?.addEventListener('click', () => refreshTelemetry(false));
+
+// Strict receipt-only remote vehicle controls: 3D car ONLY animates after OnStar confirms success!
 document.querySelectorAll('[data-act]').forEach(btn => {
   btn.addEventListener('click', async () => {
     const rawAct = btn.dataset.act;
     const remoteActions = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
-    if (gatewayConfig.mode === 'gateway' && remoteActions.includes(rawAct)) {
-      let resolvedAct = rawAct;
-      if (isChinaGateway()) {
-        if (rawAct === 'toggleLock') resolvedAct = state.locked ? 'unlock' : 'lock';
-        if (rawAct === 'toggleStart') resolvedAct = state.engineOn ? 'cancelStart' : 'start';
-        if (rawAct === 'toggleHorn') resolvedAct = state.hornActive ? 'stopHorn' : 'horn';
+    if (remoteActions.includes(rawAct)) {
+      if (!isBound()) {
+        setBanner('尚未绑定车辆信息 · 请先前往「我的」连接安吉星', 'alert');
+        showToast('请先在「我的」登录绑定车辆信息');
+        return;
+      }
 
-        const chinaSupported = ['lock', 'unlock', 'start', 'cancelStart', 'horn', 'stopHorn'];
-        if (!chinaSupported.includes(resolvedAct)) {
-          const msg = '安吉星中国区接口暂不支持车窗/天窗/后备箱远程控车（支持：上锁/解锁/远程启动/取消启动/闪灯鸣笛/定位/车况）';
-          setBanner(msg, 'alert');
-          showToast('中国区安吉星暂不支持此指令');
-          addActionLog(msg);
-          return;
-        }
+      let resolvedAct = rawAct;
+      if (rawAct === 'toggleLock') resolvedAct = state.locked ? 'unlock' : 'lock';
+      if (rawAct === 'toggleStart') resolvedAct = state.engineOn ? 'cancelStart' : 'start';
+      if (rawAct === 'toggleHorn') resolvedAct = state.hornActive ? 'stopHorn' : 'horn';
+
+      const chinaSupported = ['lock', 'unlock', 'start', 'cancelStart', 'horn', 'stopHorn'];
+      if (!chinaSupported.includes(resolvedAct)) {
+        const msg = '中国区安吉星暂不支持远程控制车窗/天窗/后备箱（支持：上锁/解锁/远程启动/取消启动/闪灯鸣笛/定位/车况）';
+        setBanner(msg, 'alert');
+        showToast('安吉星暂不支持此指令');
+        addActionLog(`拦截不支持指令：${resolvedAct}`, 'err');
+        return;
       }
 
       const res = await dispatchGatewayCommand(resolvedAct);
       if (!res.ok || !res.confirmed) return;
-      executeAction(resolvedAct);
+      executeAction(resolvedAct, true);
       return;
     }
-    executeAction(rawAct);
+    // Local 3D camera/showcase actions (reset, lights, single-door showcase)
+    executeAction(rawAct, false);
   });
 });
 
@@ -2240,6 +2699,7 @@ if (spinBtn) {
 // ---------- Wind-Tunnel Demo Mode & iPhone Real-Time GPS Speed Linkage ----------
 let gpsWatchId = null;
 let lastGpsFix = null;
+let gpsTripSession = null;
 
 function haversineMeters(lat1, lon1, lat2, lon2) {
   const R = 6371000;
@@ -2254,6 +2714,17 @@ function stopGpsSpeedWatch(silent = false) {
   if (gpsWatchId != null && navigator.geolocation) {
     navigator.geolocation.clearWatch(gpsWatchId);
   }
+  if (gpsTripSession && gpsTripSession.distM >= 100) {
+    const distKm = Number((gpsTripSession.distM / 1000).toFixed(2));
+    recordTripEntry({
+      time: formatIsoTime(new Date().toISOString()),
+      source: 'GPS 实测',
+      distanceKm: distKm,
+      maxSpeedKmh: Math.round(gpsTripSession.maxSpeedKmh),
+      odometer: state.lastOdometer,
+    });
+  }
+  gpsTripSession = null;
   gpsWatchId = null;
   lastGpsFix = null;
   state.gpsWatching = false;
@@ -2274,15 +2745,15 @@ function startGpsSpeedWatch() {
     showToast('当前环境不支持手机 GPS 定位');
     return;
   }
-  // Close doors/trunk/windows cleanly when entering driving visual mode? Keep user controls untouched, just switch driveMode
   state.driveMode = 'gps';
   state.demoSpeedKmh = 0;
   state.targetSpeedKmh = 0;
   state.gpsWatching = true;
   lastGpsFix = null;
+  gpsTripSession = { distM: 0, maxSpeedKmh: 0 };
   setBanner('正在读取手机 GPS 实时车速（行驶时车轮与风阻流线自动联动）…', 'busy');
   showToast('已开启手机 GPS 实时车速联动');
-  addActionLog('车控展厅：开启 iPhone GPS 实时车速联动');
+  addActionLog('开启 iPhone GPS 实时车速联动', 'info');
   syncUIState();
 
   gpsWatchId = navigator.geolocation.watchPosition(
@@ -2293,14 +2764,21 @@ function startGpsSpeedWatch() {
       state.gpsAccuracyM = typeof c.accuracy === 'number' ? c.accuracy : null;
 
       let speedKmh = null;
+      let stepDistM = 0;
+      if (lastGpsFix && typeof c.latitude === 'number' && typeof c.longitude === 'number') {
+        const dtSec = (nowMs - lastGpsFix.time) / 1000;
+        if (dtSec >= 0.8 && (c.accuracy == null || c.accuracy <= 40)) {
+          stepDistM = haversineMeters(lastGpsFix.lat, lastGpsFix.lon, c.latitude, c.longitude);
+          if (stepDistM >= 3 && stepDistM <= 500 && gpsTripSession) {
+            gpsTripSession.distM += stepDistM;
+          }
+          if (typeof c.speed !== 'number' || !Number.isFinite(c.speed) || c.speed < 0) {
+            speedKmh = (stepDistM / dtSec) * 3.6;
+          }
+        }
+      }
       if (typeof c.speed === 'number' && Number.isFinite(c.speed) && c.speed >= 0) {
         speedKmh = c.speed * 3.6;
-      } else if (lastGpsFix && typeof c.latitude === 'number' && typeof c.longitude === 'number') {
-        const dtSec = (nowMs - lastGpsFix.time) / 1000;
-        if (dtSec >= 1.0 && (c.accuracy == null || c.accuracy <= 35)) {
-          const distM = haversineMeters(lastGpsFix.lat, lastGpsFix.lon, c.latitude, c.longitude);
-          speedKmh = (distM / dtSec) * 3.6;
-        }
       }
 
       if (typeof c.latitude === 'number' && typeof c.longitude === 'number') {
@@ -2308,11 +2786,13 @@ function startGpsSpeedWatch() {
       }
 
       if (speedKmh != null && Number.isFinite(speedKmh)) {
-        // Snap GPS stationary noise (< 2.5 km/h) cleanly to 0; cap realistic max at 220 km/h
         const cleanSpeed = speedKmh < 2.5 ? 0 : Math.min(220, speedKmh);
         state.targetSpeedKmh = cleanSpeed;
+        if (gpsTripSession && cleanSpeed > gpsTripSession.maxSpeedKmh) {
+          gpsTripSession.maxSpeedKmh = cleanSpeed;
+        }
         if (cleanSpeed >= 2.5) {
-          setBanner(`GPS 实时行驶中 · ${Math.round(cleanSpeed)} km/h · 风阻流线已激活`, 'busy');
+          setBanner(`GPS 实时行驶中 · ${Math.round(cleanSpeed)} km/h · 空气风阻已激活`, 'busy');
         } else {
           setBanner('GPS 实时车速待命 · 当前 0 km/h（起步后车模自动滚动加速）');
         }
@@ -2436,8 +2916,10 @@ function toggleTheme() {
   keyLight.intensity = isLight ? 1.48 : 1.35;
   reflectionOpacityUniform.value = isLight ? 0.065 : 0.22;
   shadowMat.opacity = isLight ? 0.72 : 0.96;
-  aeroUniforms.uColorCore.value.set(isLight ? 0x0284c7 : 0xe8fbff);
-  aeroUniforms.uColorGlow.value.set(isLight ? 0x2563eb : 0x38bdf8);
+  // Natural white-mist air in dark showroom, soft smoky-silver air in light sky studio
+  aeroUniforms.uColorCore.value.set(isLight ? 0x64748b : 0xffffff);
+  aeroUniforms.uColorGlow.value.set(isLight ? 0x94a3b8 : 0xcbd5e1);
+  if (mapView.carLat != null) renderAmapView();
   showToast(isLight ? '已切换：爱别克浅色天幕棚' : '已切换：暗黑光影展厅');
 }
 document.querySelector('#themeToggle')?.addEventListener('click', toggleTheme);
@@ -2451,32 +2933,29 @@ soundToggle?.addEventListener('click', () => {
   soundToggle.textContent = state.soundEnabled ? '已开启' : '已静音';
 });
 
-// Refresh telemetry (supports both Demo & Real OnStar Gateway; live=true triggers vehicle wake-up diagnostics)
+// Refresh telemetry (OnStar Direct only; live=true triggers vehicle wake-up diagnostics)
 async function refreshTelemetry(live = false) {
-  const btn = document.querySelector('#refreshBtn');
-  btn?.classList.add('spinning');
-  setBanner(live && isChinaGateway() ? '正在唤醒车机上报最新实时车况…' : '正在同步安吉星车况快照…', 'busy');
-  if (gatewayConfig.mode === 'gateway') {
-    try {
-      await syncGatewayTelemetry(live && isChinaGateway());
-      const msg = live && isChinaGateway() ? '车机已上报最新实时车况' : '已同步安吉星最新车况';
-      setBanner(msg);
-      showToast(msg);
-      addActionLog(msg);
-    } catch (err) {
-      setBanner(`实车车况同步失败：${err.message}`, 'alert');
-      showToast(`同步失败：${err.message}`);
-    } finally {
-      btn?.classList.remove('spinning');
-    }
+  if (!isBound()) {
+    setBanner('尚未绑定车辆信息 · 请先前往「我的」连接安吉星', 'alert');
+    showToast('请先在「我的」绑定并连接安吉星');
     return;
   }
-  setTimeout(() => {
+  const btn = document.querySelector('#refreshBtn');
+  btn?.classList.add('spinning');
+  setBanner(live ? '正在唤醒车机上报最新实时车况…' : '正在同步安吉星车况快照…', 'busy');
+  try {
+    await syncGatewayTelemetry(live);
+    const msg = live ? '车机已上报最新实时车况' : '已同步安吉星最新车况与行程';
+    setBanner(msg);
+    showToast(msg);
+    addActionLog(msg, 'ok');
+  } catch (err) {
+    setBanner(`实车车况同步失败：${err.message}`, 'alert');
+    showToast(`同步失败：${err.message}`);
+    addActionLog(`车况同步失败：${err.message}`, 'err');
+  } finally {
     btn?.classList.remove('spinning');
-    setBanner('车况同步成功 · 四轮胎压与电池电压正常');
-    showToast('车况已刷新至最新状态');
-    addActionLog('车况同步：全车传感器检测正常');
-  }, 780);
+  }
 }
 document.querySelector('#refreshBtn')?.addEventListener('click', () => refreshTelemetry(false));
 document.querySelector('#diagRefreshBtn')?.addEventListener('click', () => refreshTelemetry(true));
@@ -2487,6 +2966,9 @@ function switchTab(tabName) {
   document.querySelectorAll('[data-panel]').forEach(p => {
     p.hidden = p.dataset.panel !== tabName;
   });
+  if (tabName === 'location' && mapView.carLat != null) {
+    requestAnimationFrame(renderAmapView);
+  }
 }
 document.querySelectorAll('.nav-btn').forEach(b => {
   b.addEventListener('click', () => switchTab(b.dataset.tab));
@@ -2518,7 +3000,34 @@ renderer.setAnimationLoop(time => {
   const dt = prevAnimTime ? Math.min(0.05, Math.max(0.001, (time - prevAnimTime) / 1000)) : 0.016;
   prevAnimTime = time;
 
-  // 0. Auto-finish telemetry odometer cruise after 15s
+  // 0. Cinematic Drive-In Intro Animation (Logo dissolves as 3D car rolls forward into center stage)
+  let introLightsOn = false;
+  if (introAnim.active) {
+    const rawT = Math.min(1, (time - introAnim.startedAt) / introAnim.duration);
+    // Smooth quintic ease-out deceleration into showroom stop
+    const easeOut = 1 - Math.pow(1 - rawT, 4);
+    const nextZ = introAnim.startZ * (1 - easeOut);
+    const deltaForward = introAnim.prevZ - nextZ; // positive meters moved toward -Z
+    introAnim.prevZ = nextZ;
+    root.position.z = nextZ;
+    if (deltaForward > 0.0001) {
+      const introWheelDelta = deltaForward / WHEEL_RADIUS_M;
+      for (const wp of Object.values(wheelPivots)) {
+        wp.rotation.x -= introWheelDelta;
+      }
+    }
+    introLightsOn = rawT < 0.88;
+    if (rawT >= 1) {
+      introAnim.active = false;
+      introAnim.done = true;
+      root.position.z = 0;
+      if (state.ready && state.autoRotate) {
+        controls.autoRotate = true;
+      }
+    }
+  }
+
+  // 0.5 Auto-finish telemetry odometer cruise after 15s
   if (state.driveMode === 'telemetry' && time >= state.telemetryDriveUntil) {
     state.driveMode = 'off';
     state.targetSpeedKmh = 0;
@@ -2535,16 +3044,6 @@ renderer.setAnimationLoop(time => {
   if (speedHud && !speedHud.hidden && roundedSpd !== lastHudSpeedDisplayed) {
     lastHudSpeedDisplayed = roundedSpd;
     if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
-    if (badgeDriving && !badgeDriving.hidden && badgeDrivingText) {
-      const srcTag = state.driveMode === 'gps'
-        ? 'GPS 实速'
-        : state.driveMode === 'gps_demo'
-          ? 'GPS 模拟'
-          : state.driveMode === 'telemetry'
-            ? '里程感知'
-            : '风洞行驶';
-      badgeDrivingText.textContent = `${srcTag} · ${roundedSpd} km/h`;
-    }
   }
 
   // 1. Auto-stop horn after 5.6 seconds
@@ -2566,7 +3065,7 @@ renderer.setAnimationLoop(time => {
   // 3. Headlights, DRL, Taillights & Signal Blink
   const hornFlash = state.hornActive && ((time - state.hornStartedAt) % 420 < 240);
   const pulseFlash = time < state.signalPulseUntil && ((state.signalPulseUntil - time) % state.signalPulsePeriod > state.signalPulsePeriod * 0.42);
-  const lightsVisible = state.lightsOn || state.engineOn || hornFlash || driving;
+  const lightsVisible = state.lightsOn || state.engineOn || hornFlash || driving || introLightsOn;
 
   if (lightsVisible !== renderedLights) {
     renderedLights = lightsVisible;

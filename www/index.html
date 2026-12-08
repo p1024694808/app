@@ -355,63 +355,84 @@
       user-select: none;
     }
 
-    /* Live 3D State Badges on Stage */
-    .stage-badges {
-      position: absolute;
-      top: 8px;
-      left: 16px;
-      right: 16px;
-      z-index: 3;
+    /* Cinematic Launch Splash Overlay (Logo -> Morphs into 3D Car Driving In) */
+    .intro-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      background: radial-gradient(85% 65% at 50% 42%, #182133 0%, #0b0e16 55%, #05070b 100%);
       display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), transform 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
+    }
+    .intro-overlay.reveal {
+      opacity: 0;
+      transform: scale(1.16);
       pointer-events: none;
     }
-    .state-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 500;
-      background: var(--pill-bg);
-      border: 1px solid var(--border);
-      color: var(--text-primary);
-      backdrop-filter: blur(10px);
+    .intro-emblem-wrap {
+      position: relative;
+      width: 124px;
+      height: 124px;
+      display: grid;
+      place-items: center;
+      animation: introPop 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
-    .state-chip.on {
-      border-color: var(--tile-active-border);
-      background: var(--accent-soft);
-      color: var(--accent);
+    .intro-ring {
+      position: absolute;
+      inset: -10px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      border-top-color: rgba(248, 250, 252, 0.88);
+      border-right-color: rgba(148, 163, 184, 0.45);
+      animation: spin 2.2s linear infinite;
     }
-    .state-chip.warn {
-      border-color: rgba(245, 165, 36, 0.5);
-      background: rgba(245, 165, 36, 0.16);
-      color: var(--warning);
+    .intro-emblem-wrap img {
+      width: 104px;
+      height: 104px;
+      border-radius: 26px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.6), 0 0 36px rgba(255, 255, 255, 0.08);
     }
-    .state-chip.drive {
-      border-color: rgba(56, 189, 248, 0.65);
-      background: rgba(14, 165, 233, 0.22);
-      color: #38bdf8;
+    .intro-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #f8fafc;
+      animation: introFadeUp 0.8s 0.15s ease both;
     }
-    html[data-theme="light"] .state-chip.drive {
-      color: #0284c7;
-      background: rgba(14, 165, 233, 0.14);
+    .intro-sub {
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+      animation: introFadeUp 0.8s 0.28s ease both;
     }
+    @keyframes introPop {
+      from { opacity: 0; transform: scale(0.76); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    @keyframes introFadeUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Live 3D Speed HUD on Stage (No click badges over car) */
     .speed-hud {
       position: absolute;
-      top: 40px;
+      top: 10px;
       right: 16px;
       z-index: 3;
       padding: 7px 12px;
       border-radius: 14px;
       background: var(--pill-bg);
-      border: 1px solid rgba(56, 189, 248, 0.45);
+      border: 1px solid rgba(226, 232, 240, 0.35);
       backdrop-filter: blur(14px);
       text-align: right;
       pointer-events: none;
-      box-shadow: 0 8px 22px rgba(14, 165, 233, 0.18);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25);
     }
     .speed-hud-num {
       font-size: 24px;
@@ -429,12 +450,9 @@
     }
     .speed-hud-meta {
       font-size: 10px;
-      color: #38bdf8;
+      color: var(--text-secondary);
       margin-top: 3px;
       font-weight: 600;
-    }
-    html[data-theme="light"] .speed-hud-meta {
-      color: #0284c7;
     }
     /* [TEMP_GPS_DEMO_START] */
     .gps-demo-bar {
@@ -879,30 +897,50 @@
       background: rgba(34, 211, 122, 0.16);
       color: var(--success);
     }
-    .map-mock {
+    /* Real Interactive Amap GCJ-02 Tile Map */
+    .real-map-box {
       position: relative;
-      height: 168px;
+      height: 228px;
       border-radius: 16px;
       overflow: hidden;
-      background:
-        radial-gradient(circle at 54% 48%, rgba(59, 130, 246, 0.25) 0%, transparent 46%),
-        repeating-linear-gradient(0deg, transparent 0 26px, var(--border) 26px 27px),
-        repeating-linear-gradient(90deg, transparent 0 26px, var(--border) 26px 27px),
-        var(--surface-elevated);
+      background: var(--surface-elevated);
       border: 1px solid var(--border);
-      display: grid;
-      place-items: center;
       margin-bottom: 12px;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
     }
-    .map-pin {
+    .real-map-tiles {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      cursor: grab;
+    }
+    .real-map-tiles:active { cursor: grabbing; }
+    .real-map-tiles.dark-filter img {
+      filter: invert(90%) hue-rotate(180deg) brightness(92%) contrast(92%);
+    }
+    .real-map-tiles img {
+      position: absolute;
+      width: 256px;
+      height: 256px;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+    .map-car-marker {
+      position: absolute;
+      z-index: 4;
+      transform: translate(-50%, -100%);
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 4px;
+      pointer-events: none;
     }
     .map-pin-dot {
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       border-radius: 50%;
       background: var(--accent);
       border: 3px solid #ffffff;
@@ -911,29 +949,126 @@
     .map-pin-label {
       padding: 4px 10px;
       border-radius: 999px;
-      background: var(--surface-solid);
-      border: 1px solid var(--border-strong);
+      background: rgba(15, 20, 30, 0.88);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.18);
       font-size: 11px;
       font-weight: 600;
+      max-width: 230px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+    }
+    .map-ctrl-stack {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      z-index: 5;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .map-ctrl-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: rgba(15, 20, 30, 0.82);
+      color: #f8fafc;
+      font-size: 15px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      backdrop-filter: blur(10px);
+    }
+    .map-empty-mask {
+      position: absolute;
+      inset: 0;
+      z-index: 6;
+      background:
+        radial-gradient(circle at 54% 48%, rgba(148, 163, 184, 0.16) 0%, transparent 50%),
+        repeating-linear-gradient(0deg, transparent 0 26px, var(--border) 26px 27px),
+        repeating-linear-gradient(90deg, transparent 0 26px, var(--border) 26px 27px),
+        var(--surface-elevated);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: var(--text-secondary);
+      font-size: 12px;
+      text-align: center;
+      padding: 16px;
+    }
+    .trip-card-item {
+      border-radius: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .trip-card-summary {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--text-primary);
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .trip-card-detail {
+      padding: 0 12px 10px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
     }
     .log-list {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      max-height: 220px;
+      max-height: 260px;
       overflow-y: auto;
     }
     .log-item {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
+      gap: 8px;
       font-size: 12px;
       padding: 8px 10px;
       border-radius: 10px;
       background: var(--surface-elevated);
       border: 1px solid var(--border);
     }
-    .log-time { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .log-main {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+      line-height: 1.4;
+    }
+    .log-tag {
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .log-tag.ok { background: rgba(34, 211, 122, 0.16); color: var(--success); }
+    .log-tag.err { background: rgba(240, 82, 82, 0.18); color: var(--danger); }
+    .log-tag.info { background: var(--accent-soft); color: var(--accent); }
+    .log-time { color: var(--text-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 
     /* Bottom Navigation */
     .bottom-nav {
@@ -1020,24 +1155,30 @@
   </style>
 </head>
 <body>
+  <!-- Cinematic Launch Splash Overlay: Logo morphs smoothly into 3D car driving in -->
+  <div class="intro-overlay" id="introOverlay">
+    <div class="intro-emblem-wrap">
+      <div class="intro-ring"></div>
+      <img src="./icon.svg" alt="全新一代君越">
+    </div>
+    <div class="intro-title">全新一代君越</div>
+    <div class="intro-sub" id="introSub">正在唤醒 3D 智能展厅…</div>
+  </div>
+
   <div class="app-shell">
     <!-- Top Bar -->
     <header class="topbar">
       <div class="brand-left">
         <div class="buick-badge" title="BUICK 别克">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <path d="M5.5 7.5L8.3 5.5V15.5L5.5 17.5V7.5Z" fill="#ef4444"/>
-            <path d="M10.6 5.5L13.4 3.5V15.5L10.6 17.5V5.5Z" fill="#94a3b8"/>
-            <path d="M15.7 7.5L18.5 5.5V15.5L15.7 17.5V7.5Z" fill="#3b82f6"/>
-          </svg>
+          <img src="./icon.svg" alt="BUICK" style="width:24px;height:24px;border-radius:6px;display:block">
         </div>
         <div class="car-title-wrap">
           <div class="car-title-row">
-            <span class="car-title" id="carTitle">全新一代君越 · 霹雳火</span>
-            <span class="bt-pill"><span class="bt-dot"></span>OnStar</span>
+            <span class="car-title" id="carTitle">全新一代君越</span>
+            <span class="bt-pill" id="connPill"><span class="bt-dot" id="connPillDot" style="background:var(--warning);box-shadow:0 0 6px var(--warning)"></span><span id="connPillText">未绑定</span></span>
           </div>
           <div class="car-subtitle">
-            <span id="carSubtitle">艾维亚 · 3D 车控联动</span>
+            <span id="carSubtitle">请前往「我的」绑定安吉星车辆</span>
           </div>
         </div>
       </div>
@@ -1058,24 +1199,24 @@
       </div>
     </header>
 
-    <!-- Telemetry Hero Strip -->
+    <!-- Telemetry Hero Strip (Starts clean with -- until bound to real OnStar vehicle) -->
     <section class="telemetry-strip">
       <div class="odo-block">
         <div>
-          <span class="odo-num" id="odoValue">27,508</span><span class="odo-unit">km 总里程</span>
+          <span class="odo-num" id="odoValue">--</span><span class="odo-unit">km 总里程</span>
         </div>
         <div class="mini-bars">
           <div class="mini-metric">
-            <div class="mini-metric-label"><span>油量</span><strong id="fuelPctText">58%</strong></div>
-            <div class="mini-track"><div class="mini-fill fuel" id="fuelMiniBar" style="width:58%"></div></div>
+            <div class="mini-metric-label"><span>油量</span><strong id="fuelPctText">--</strong></div>
+            <div class="mini-track"><div class="mini-fill fuel" id="fuelMiniBar" style="width:0%"></div></div>
           </div>
           <div class="mini-metric">
-            <div class="mini-metric-label"><span>机油</span><strong id="oilLifeText">56%</strong></div>
-            <div class="mini-track"><div class="mini-fill" id="oilMiniBar" style="width:56%"></div></div>
+            <div class="mini-metric-label"><span>机油</span><strong id="oilLifeText">--</strong></div>
+            <div class="mini-track"><div class="mini-fill" id="oilMiniBar" style="width:0%"></div></div>
           </div>
           <div class="mini-metric">
-            <div class="mini-metric-label"><span>油耗</span><strong id="avgEconText" style="color:var(--success)">12.6</strong></div>
-            <div class="mini-track"><div class="mini-fill" id="avgEconMiniBar" style="width:68%"></div></div>
+            <div class="mini-metric-label"><span>油耗</span><strong id="avgEconText" style="color:var(--text-secondary)">--</strong></div>
+            <div class="mini-track"><div class="mini-fill" id="avgEconMiniBar" style="width:0%"></div></div>
           </div>
         </div>
       </div>
@@ -1083,32 +1224,23 @@
         <button class="status-link-pill" data-jump="health">查看车况 ›</button>
         <div class="tire-compact" id="tireCompactText">
           胎压 kPa<br>
-          左前 236 · 右前 236<br>
-          左后 236 · 右后 240
+          左前 -- · 右前 --<br>
+          左后 -- · 右后 --
         </div>
       </div>
     </section>
 
     <!-- Live Sync Status Banner -->
-    <div class="sync-banner" id="syncBanner">
+    <div class="sync-banner" id="syncBanner" style="cursor:pointer">
       <div class="sync-banner-left">
-        <span class="sync-dot" id="syncDot"></span>
-        <span class="sync-msg" id="syncMsg">车辆已上锁 · 车窗/后备箱已闭合 · 3D 联动就绪</span>
+        <span class="sync-dot alert" id="syncDot"></span>
+        <span class="sync-msg" id="syncMsg">尚未绑定车辆信息 · 点此前往「我的」登录安吉星</span>
       </div>
-      <span class="sync-time" id="syncTime">刚刚更新</span>
+      <span class="sync-time" id="syncTime">待登录</span>
     </div>
 
     <!-- Full-Bleed Seamless 3D Studio Stage -->
     <div class="stage-wrap">
-      <div class="stage-badges" id="stageBadges">
-        <span class="state-chip" id="badgeLock"><span class="chip-dot"></span><span id="badgeLockText">已上锁</span></span>
-        <span class="state-chip on" id="badgeEngine" hidden><span class="chip-dot"></span>远程启动中</span>
-        <span class="state-chip on" id="badgeWindow" hidden><span class="chip-dot"></span>车窗已开启</span>
-        <span class="state-chip on" id="badgeSunroof" hidden><span class="chip-dot"></span>天窗已开启</span>
-        <span class="state-chip on" id="badgeTrunk" hidden><span class="chip-dot"></span>后备箱已开</span>
-        <span class="state-chip warn" id="badgeHorn" hidden><span class="chip-dot"></span>闪灯鸣笛中</span>
-        <span class="state-chip drive" id="badgeDriving" hidden><span class="chip-dot"></span><span id="badgeDrivingText">行驶中</span></span>
-      </div>
       <div class="speed-hud" id="speedHud" hidden>
         <div class="speed-hud-num"><span id="speedHudVal">0</span><small>km/h</small></div>
         <div class="speed-hud-meta" id="speedHudMeta">风洞气动 · Cd 0.26</div>
@@ -1219,17 +1351,17 @@
           <div class="fuel-header">
             <div>
               <div class="section-sub">剩余油量</div>
-              <div class="fuel-val" id="fuelCardPct">58<small>%</small></div>
+              <div class="fuel-val" id="fuelCardPct">--<small>%</small></div>
             </div>
             <div style="text-align:right">
               <div class="section-sub">预计续航</div>
-              <div class="fuel-val" id="fuelCardRange">291<small>km</small></div>
+              <div class="fuel-val" id="fuelCardRange">--<small>km</small></div>
             </div>
           </div>
           <div class="seg-bar" id="bar"></div>
           <div class="fuel-foot">
-            <span id="fuelCardAmount">剩余油量 35.24 L</span>
-            <span id="fuelCardEcon">综合油耗 12.6 L/100km</span>
+            <span id="fuelCardAmount">剩余油量 -- L</span>
+            <span id="fuelCardEcon">综合油耗 -- L/100km</span>
           </div>
         </div>
 
@@ -1239,7 +1371,7 @@
             <div class="ibuick-card-left">
               <div>
                 <div class="ibuick-card-title">远程启动</div>
-                <div class="ibuick-card-sub" id="ibuickStartSub">点击启动空调/引擎</div>
+                <div class="ibuick-card-sub" id="ibuickStartSub">绑定安吉星后可远程启动</div>
               </div>
             </div>
             <span class="power-ring">
@@ -1259,7 +1391,7 @@
               </span>
               <div>
                 <div class="ibuick-card-title">位置服务</div>
-                <div class="ibuick-card-sub" id="homeLocationSub">点击获取实车 GPS 定位</div>
+                <div class="ibuick-card-sub" id="homeLocationSub">点击获取实车地图定位</div>
               </div>
             </div>
           </div>
@@ -1273,7 +1405,7 @@
               </span>
               <div>
                 <div class="ibuick-card-title">车辆状态</div>
-                <div class="ibuick-card-sub" id="homeHealthSub">油量 58% · 机油 56%</div>
+                <div class="ibuick-card-sub" id="homeHealthSub">未绑定 · 待同步车况</div>
               </div>
             </div>
           </div>
@@ -1288,7 +1420,7 @@
               </span>
               <div>
                 <div class="ibuick-card-title">安吉星直连</div>
-                <div class="ibuick-card-sub" id="homeConnSub">配置 ha-onstar-china</div>
+                <div class="ibuick-card-sub" id="homeConnSub">未绑定 · 点击配置</div>
               </div>
             </div>
           </div>
@@ -1302,7 +1434,7 @@
               </span>
               <div>
                 <div class="ibuick-card-title">安吉星全车控</div>
-                <div class="ibuick-card-sub">锁车/启动/鸣笛 3D 联动</div>
+                <div class="ibuick-card-sub">收到实车回执再联动 3D</div>
               </div>
             </div>
           </div>
@@ -1316,7 +1448,7 @@
               </span>
               <div>
                 <div class="ibuick-card-title">行车报告</div>
-                <div class="ibuick-card-sub" id="homeTripSub">上次行程待同步</div>
+                <div class="ibuick-card-sub" id="homeTripSub">绑定后查看行程记录</div>
               </div>
             </div>
           </div>
@@ -1429,18 +1561,18 @@
         </div>
       </section>
 
-      <!-- TAB 3: 车况 (Diagnostics) -->
+      <!-- TAB 3: 车况 (Diagnostics — No Fake Defaults) -->
       <section data-panel="health" hidden>
         <div class="section-card">
           <div class="section-head">
             <span class="section-title">四轮胎压监测 (TPMS)</span>
-            <span class="badge-ok" id="tpmsBadge">全部正常</span>
+            <span class="badge-ok" id="tpmsBadge">待绑定</span>
           </div>
           <div class="tire-diagram">
-            <div class="tire-card"><div><div class="section-sub">左前轮</div><strong id="tireLfStatus">正常</strong></div><div class="tire-kpa" id="tireLfVal">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
-            <div class="tire-card"><div><div class="section-sub">右前轮</div><strong id="tireRfStatus">正常</strong></div><div class="tire-kpa" id="tireRfVal">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
-            <div class="tire-card"><div><div class="section-sub">左后轮</div><strong id="tireLrStatus">正常</strong></div><div class="tire-kpa" id="tireLrVal">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
-            <div class="tire-card"><div><div class="section-sub">右后轮</div><strong id="tireRrStatus">正常</strong></div><div class="tire-kpa" id="tireRrVal">240 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">左前轮</div><strong id="tireLfStatus">待同步</strong></div><div class="tire-kpa" id="tireLfVal" style="color:var(--text-secondary)">-- <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">右前轮</div><strong id="tireRfStatus">待同步</strong></div><div class="tire-kpa" id="tireRfVal" style="color:var(--text-secondary)">-- <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">左后轮</div><strong id="tireLrStatus">待同步</strong></div><div class="tire-kpa" id="tireLrVal" style="color:var(--text-secondary)">-- <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">右后轮</div><strong id="tireRrStatus">待同步</strong></div><div class="tire-kpa" id="tireRrVal" style="color:var(--text-secondary)">-- <small style="font-size:11px;font-weight:500">kPa</small></div></div>
           </div>
         </div>
         <div class="section-card">
@@ -1449,25 +1581,35 @@
             <button class="mini-pill-btn" id="diagRefreshBtn">唤醒车机刷新</button>
           </div>
           <div class="diag-list">
-            <div class="diag-row"><span>机油剩余寿命</span><strong id="diagOilLife">56%</strong></div>
-            <div class="diag-row"><span>车况上报时间</span><strong id="diagDataTime">等待同步</strong></div>
+            <div class="diag-row"><span>机油剩余寿命</span><strong id="diagOilLife">--</strong></div>
+            <div class="diag-row"><span>车况上报时间</span><strong id="diagDataTime">未同步</strong></div>
             <div class="diag-row"><span>最近远程指令结果</span><strong id="diagLastCmd">暂无</strong></div>
-            <div class="diag-row"><span>当前门锁 / 车窗 / 后备箱</span><strong id="diagDoorSummary">全车已闭合上锁</strong></div>
+            <div class="diag-row"><span>当前车辆连接状态</span><strong id="diagDoorSummary">尚未绑定安吉星</strong></div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 4: 位置 (Location & Trip Report) -->
+      <!-- TAB 4: 位置 (Real Interactive Amap GCJ-02 Map & Expandable Trip Reports) -->
       <section data-panel="location" hidden>
         <div class="section-card">
           <div class="section-head">
-            <span class="section-title">车辆定位与寻车</span>
-            <span class="section-sub" id="locStatusSub">点击下方唤醒车机定位</span>
+            <span class="section-title">实时车辆地图定位</span>
+            <span class="section-sub" id="locStatusSub">未获取位置</span>
           </div>
-          <div class="map-mock">
-            <div class="map-pin">
-              <div class="map-pin-label" id="locPinLabel">尚未获取实车位置</div>
+          <div class="real-map-box" id="realMapBox">
+            <div class="real-map-tiles dark-filter" id="realMapTiles"></div>
+            <div class="map-car-marker" id="mapCarMarker" hidden>
+              <div class="map-pin-label" id="locPinLabel">我的爱车</div>
               <div class="map-pin-dot"></div>
+            </div>
+            <div class="map-ctrl-stack" id="mapCtrlStack" hidden>
+              <button class="map-ctrl-btn" id="mapZoomIn" type="button" title="放大">+</button>
+              <button class="map-ctrl-btn" id="mapZoomOut" type="button" title="缩小">−</button>
+              <button class="map-ctrl-btn" id="mapRecenter" type="button" title="回到车辆位置">⌖</button>
+            </div>
+            <div class="map-empty-mask" id="mapEmptyMask">
+              <strong style="color:var(--text-primary)">尚未获取实车地图位置</strong>
+              <span>绑定安吉星后点击下方「获取实时车辆位置」，即可在高德底图上精准显示车辆所在位置</span>
             </div>
           </div>
           <div id="locCoordDetail" style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.5;display:none"></div>
@@ -1477,70 +1619,66 @@
           </div>
           <div id="locMapLinks" style="display:none;grid-template-columns:1fr 1fr;gap:8px">
             <a class="chip-btn" id="openAmapLink" href="#" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">高德地图导航</a>
-            <a class="chip-btn" id="openAppleMapLink" href="#" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">Apple 地图查看</a>
+            <a class="chip-btn" id="openAppleMapLink" href="#" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">Apple 地图导航</a>
           </div>
         </div>
         <div class="section-card">
           <div class="section-head">
             <span class="section-title">近期行车报告</span>
-            <span class="section-sub">来自安吉星诊断快照</span>
+            <button class="mini-pill-btn" id="tripRefreshBtn" type="button">同步最新行程</button>
           </div>
-          <div class="diag-list">
-            <div class="diag-row"><span>上次行程里程与油耗</span><strong id="lastTripRow">待连接同步</strong></div>
-            <div class="diag-row"><span>全生命周期综合油耗</span><strong id="lifetimeEconRow">12.6 L/100km</strong></div>
+          <div class="diag-list" style="margin-bottom:10px">
+            <div class="diag-row"><span>最近一次行程</span><strong id="lastTripRow">未绑定车辆</strong></div>
+            <div class="diag-row"><span>全生命周期综合油耗</span><strong id="lifetimeEconRow">--</strong></div>
+          </div>
+          <div class="diag-list" id="tripHistoryList">
+            <div style="font-size:11.5px;color:var(--text-muted);text-align:center;padding:8px 0">绑定并同步安吉星车况或使用 GPS 车速行驶后，会自动记录可点击展开的行程明细</div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 5: 我的 (ha-onstar-china Login, Help Guide & Action Log) -->
+      <!-- TAB 5: 我的 (OnStar China Direct Only + Persistent JSON Config File + Command History Log) -->
       <section data-panel="me" hidden>
         <div class="section-card">
           <div class="section-head">
-            <span class="section-title">安吉星账号与车控连接</span>
-            <span class="badge-ok" id="connModeBadge">本地 3D 演示</span>
+            <span class="section-title">安吉星直连配置</span>
+            <span class="badge-ok" id="connModeBadge" style="background:rgba(245,165,36,0.18);color:var(--warning)">未绑定</span>
           </div>
           <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.55;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border)">
-            已内置开源 <strong>ha-onstar-china</strong> 中国区安吉星协议：在 iPhone App 内<strong>默认本机直连安吉星</strong>（走手机国内网络，无需中转服务器），支持自动续期、PIN 校验、锁车/解锁/远程启动/取消启动/闪灯鸣笛/定位/实车车况。
+            已内置开源 <strong>ha-onstar-china</strong> 安吉星中国区直连协议（iPhone App 内默认本机直连，走手机国内网络）。支持<strong>配置文件持久化</strong>：导出一次 <code>onstar-config.json</code> 到手机「文件」，以后重新安装直接导入或写入内置配置文件即可免抓包恢复。
           </div>
-          <div class="diag-list" style="gap:8px">
-            <div class="diag-row">
-              <span>控制模式</span>
-              <button class="mini-pill-btn" id="modeSwitchBtn">切至：安吉星中转</button>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
+              <button class="mini-pill-btn" id="pasteCredBtn" type="button" title="从剪贴板识别登录 JSON / perm_token / VIN">粘贴导入</button>
+              <button class="mini-pill-btn" id="importConfigBtn" type="button" title="从手机文件选择 onstar-config.json">导入配置</button>
+              <button class="mini-pill-btn" id="exportConfigBtn" type="button" title="导出 onstar-config.json 留作下次安装直读">导出配置</button>
+              <input id="importConfigInput" type="file" accept=".json,application/json,text/plain" hidden>
             </div>
-            <div id="gatewayFields" hidden style="display:flex;flex-direction:column;gap:8px;padding-top:4px">
-              <div style="display:flex;gap:6px">
-                <select id="gwDriver" style="flex:1;padding:9px 10px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-                  <option value="onstar_china">中国区安吉星直连（内置 ha-onstar-china 协议）</option>
-                  <option value="demo">中转闭环测试（模拟发指令→等回执→动车模）</option>
-                  <option value="onstarjs">开源 OnStarJS（仅支持北美 GM 安吉星）</option>
-                </select>
-                <button class="mini-pill-btn" id="pasteCredBtn" type="button" title="从剪贴板自动识别登录 JSON / perm_token / VIN">粘贴导入</button>
+            <input id="gwUser" type="text" placeholder="用户 ID / idpUserId（如 IDPCE... 或 LADPA...）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+            <textarea id="gwPermToken" rows="3" placeholder="perm_token（安吉星微信小程序抓包获取；也可直接复制登录 JSON 点「粘贴导入」）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical"></textarea>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <input id="gwPin" type="password" maxlength="12" placeholder="服务密码 PIN（6位，控车必填）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+              <input id="gwVin" type="text" maxlength="17" placeholder="17位车架号 VIN（留空自动识别）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+            </div>
+            <details style="font-size:11.5px;color:var(--text-secondary)">
+              <summary style="cursor:pointer;padding:4px 0;color:var(--accent)">如何抓包获取 perm_token / 配置文件免重填说明</summary>
+              <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border);line-height:1.55">
+                <input id="gwUrl" type="url" placeholder="可选自定义网关地址（iPhone App 内留空即本机直连安吉星）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
+                <div><strong>1. 首次获取凭据</strong>：抓包微信「安吉星」小程序重新登录，搜 <code>oauth</code> 找到登录响应 JSON，复制整段点「<strong>粘贴导入</strong>」即可自动填入 <code>username</code> 与 <code>perm_token</code>。</div>
+                <div><strong>2. 下次重装免抓包（双保险）</strong>：点「<strong>导出配置</strong>」保存 <code>onstar-config.json</code> 到手机「文件」，下次安装 App 后点「<strong>导入配置</strong>」1 秒恢复；也可直接将配置写入源码 <code>www/onstar-config.json</code> 打包进 IPA，安装打开自动直读连接。</div>
+                <div><strong>3. 防掉线提示</strong>：抓完凭据后<strong>不要再在微信小程序里重新登录</strong>（官方安吉星 App 正常使用不影响），<code>perm_token</code> 即可长期自动续期。</div>
               </div>
-              <input id="gwUser" type="text" placeholder="用户 ID / idpUserId（如 IDPCE... 或 LADPA...）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-              <textarea id="gwPermToken" rows="3" placeholder="perm_token（安吉星微信小程序抓包获取，约 256 位长串；也可直接复制登录 JSON 点右上角「粘贴导入」）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical"></textarea>
-              <input id="gwPass" type="password" placeholder="安吉星登录密码" hidden style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                <input id="gwPin" type="password" maxlength="12" placeholder="服务密码 PIN（6位，控车必填）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-                <input id="gwVin" type="text" maxlength="17" placeholder="17位车架号 VIN（留空尝试自动识别）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-              </div>
-              <details style="font-size:11.5px;color:var(--text-secondary)">
-                <summary style="cursor:pointer;padding:4px 0;color:var(--accent)">如何抓包获取 perm_token 与高级网关设置？点此查看</summary>
-                <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border);line-height:1.55">
-                  <input id="gwUrl" type="url" placeholder="可选自定义网关地址（iPhone App 内留空即本机直连安吉星）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
-                  <div><strong>1. 为什么不能直接输手机号+密码？</strong>：安吉星登录绑定微信 <code>wx.login</code> code，需从微信「安吉星」小程序抓包一次取出 <code>perm_token</code>，之后本网关会自动续期 <code>access_token</code>。</div>
-                  <div><strong>2. 三步获取凭据（只需一次）</strong>：用 Stream / Thor / Reqable / Charles 抓 HTTPS → 打开微信「安吉星」小程序退出并重新登录 → 在抓包记录搜 <code>perm_token</code>（接口 <code>oauth/wechatRegisterAndLogIn</code> 或 <code>oauth/token</code>）→ 复制整个 JSON 响应，点上方「<strong>粘贴导入</strong>」即可自动填入 <code>username</code> 与 <code>perm_token</code>。</div>
-                  <div><strong>3. 服务密码 PIN</strong>：平时在安吉星 App 远程启动/锁车时输入的 6 位服务密码（仅查车况可留空，车控与定位必填）。</div>
-                  <div><strong>4. 防掉线提示</strong>：安吉星单点在线，抓完凭据后<strong>不要再在微信小程序里重新登录</strong>（安吉星 App 正常使用不影响），<code>perm_token</code> 即可长期有效。</div>
-                </div>
-              </details>
-              <button class="chip-btn active" id="saveGatewayBtn" style="width:100%;padding:11px">连接安吉星并同步实车</button>
+            </details>
+            <div style="display:flex;gap:8px">
+              <button class="chip-btn active" id="saveGatewayBtn" style="flex:1;padding:11px">连接安吉星并同步实车</button>
+              <button class="chip-btn" id="unbindGatewayBtn" type="button" hidden style="padding:11px 14px">解绑</button>
             </div>
           </div>
         </div>
         <div class="section-card">
           <div class="section-head">
-            <span class="section-title">车辆设置与权限</span>
-            <span class="badge-ok">蓝牙钥匙在线</span>
+            <span class="section-title">车辆设置与外观</span>
+            <span class="badge-ok" id="meStatusBadge">3D 展厅</span>
           </div>
           <div class="diag-list">
             <div class="diag-row">
@@ -1551,16 +1689,16 @@
               <span>展厅主题风格</span>
               <button class="mini-pill-btn" id="themeToggle2">切换 暗黑 / 浅色天幕</button>
             </div>
-            <div class="diag-row"><span>绑定车型</span><strong id="meVehicleModel">全新一代君越 艾维亚</strong></div>
+            <div class="diag-row"><span>绑定车型</span><strong id="meVehicleModel">未绑定</strong></div>
           </div>
         </div>
         <div class="section-card">
           <div class="section-head">
-            <span class="section-title">车控联动指令记录</span>
-            <span class="section-sub">实时记录</span>
+            <span class="section-title">车控联动指令记录 <span id="actionLogCount" class="section-sub">(0)</span></span>
+            <button class="mini-pill-btn" id="clearLogBtn" type="button">清空记录</button>
           </div>
           <div class="log-list" id="actionLog">
-            <div class="log-item"><span>3D 智能展厅初始化完成</span><span class="log-time">刚刚</span></div>
+            <div class="log-item"><div class="log-main"><span class="log-tag info">系统</span><span>3D 智能展厅初始化完成</span></div><span class="log-time">刚刚</span></div>
           </div>
         </div>
       </section>

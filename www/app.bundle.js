@@ -23964,6 +23964,9 @@ void main() {
   var stage = document.querySelector("#stage");
   var statusEl = document.querySelector("#status");
   var loadingOverlay = document.querySelector("#loadingOverlay");
+  var introOverlay = document.querySelector("#introOverlay");
+  var introSub = document.querySelector("#introSub");
+  var syncBanner = document.querySelector("#syncBanner");
   var syncDot = document.querySelector("#syncDot");
   var syncMsg = document.querySelector("#syncMsg");
   var syncTime = document.querySelector("#syncTime");
@@ -23979,15 +23982,50 @@ void main() {
   var speedHud = document.querySelector("#speedHud");
   var speedHudVal = document.querySelector("#speedHudVal");
   var speedHudMeta = document.querySelector("#speedHudMeta");
-  var badgeDriving = document.querySelector("#badgeDriving");
-  var badgeDrivingText = document.querySelector("#badgeDrivingText");
   var paintInput = document.querySelector("#paint");
   var actionLogEl = document.querySelector("#actionLog");
+  var actionLogCount = document.querySelector("#actionLogCount");
+  var clearLogBtn = document.querySelector("#clearLogBtn");
   var diagDoorSummary = document.querySelector("#diagDoorSummary");
   var barEl = document.querySelector("#bar");
   if (barEl) {
-    barEl.innerHTML = Array.from({ length: 21 }, (_, idx) => `<i class="${idx < 12 ? "lit" : ""}"></i>`).join("");
+    barEl.innerHTML = Array.from({ length: 21 }, () => "<i></i>").join("");
   }
+  var pageBootAt = performance.now();
+  var introAnim = {
+    started: false,
+    active: false,
+    done: false,
+    startedAt: 0,
+    duration: 1650,
+    startZ: 4.8,
+    prevZ: 4.8
+  };
+  function startIntroReveal() {
+    if (introAnim.started) return;
+    introAnim.started = true;
+    if (introSub) introSub.textContent = "3D \u8F66\u6A21\u5DF2\u5C31\u7EEA \xB7 \u6B63\u5728\u9A76\u5165\u5C55\u5385";
+    if (introOverlay) {
+      introOverlay.classList.add("reveal");
+      setTimeout(() => {
+        if (introOverlay) introOverlay.hidden = true;
+      }, 950);
+    }
+    introAnim.active = true;
+    introAnim.startedAt = performance.now();
+    introAnim.prevZ = introAnim.startZ;
+    root.position.z = introAnim.startZ;
+    controls.autoRotate = false;
+    triggerSignalFlash(2);
+  }
+  setTimeout(() => {
+    if (!introAnim.started && introOverlay) {
+      introOverlay.classList.add("reveal");
+      setTimeout(() => {
+        if (introOverlay) introOverlay.hidden = true;
+      }, 950);
+    }
+  }, 6e3);
   var state = {
     ready: false,
     theme: "dark",
@@ -24055,17 +24093,54 @@ void main() {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2200);
   }
-  function addActionLog(text) {
-    if (!actionLogEl) return;
-    const now = /* @__PURE__ */ new Date();
-    const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
-    const item = document.createElement("div");
-    item.className = "log-item";
-    item.innerHTML = `<span>${text}</span><span class="log-time">${timeStr}</span>`;
-    actionLogEl.prepend(item);
-    while (actionLogEl.children.length > 20) actionLogEl.lastElementChild.remove();
-    if (syncTime) syncTime.textContent = `${timeStr} \u540C\u6B65`;
+  var ACTION_LOG_STORAGE_KEY = "buick_onstar_action_log_v1";
+  var actionLogs = [];
+  try {
+    const savedLogs = JSON.parse(localStorage.getItem(ACTION_LOG_STORAGE_KEY) || "[]");
+    if (Array.isArray(savedLogs)) actionLogs = savedLogs.slice(0, 50);
+  } catch (e) {
   }
+  function renderActionLogs() {
+    if (!actionLogEl) return;
+    if (actionLogCount) actionLogCount.textContent = `(${actionLogs.length})`;
+    if (actionLogs.length === 0) {
+      actionLogEl.innerHTML = '<div class="log-item"><div class="log-main"><span class="log-tag info">\u7CFB\u7EDF</span><span>\u6682\u65E0\u8F66\u63A7\u6307\u4EE4\u8BB0\u5F55</span></div><span class="log-time">--</span></div>';
+      return;
+    }
+    const tagMap = { ok: ["\u6210\u529F", "ok"], err: ["\u5931\u8D25", "err"], info: ["\u8BB0\u5F55", "info"] };
+    actionLogEl.innerHTML = actionLogs.map((item) => {
+      const [label, cls] = tagMap[item.level] || tagMap.info;
+      const safeText = String(item.text || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]);
+      return `<div class="log-item"><div class="log-main"><span class="log-tag ${cls}">${label}</span><span>${safeText}</span></div><span class="log-time">${item.time || ""}</span></div>`;
+    }).join("");
+  }
+  renderActionLogs();
+  function addActionLog(text, level = "info") {
+    const now = /* @__PURE__ */ new Date();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    const hh = String(now.getHours()).padStart(2, "0");
+    const mi = String(now.getMinutes()).padStart(2, "0");
+    const ss = String(now.getSeconds()).padStart(2, "0");
+    const timeStr = `${mm}-${dd} ${hh}:${mi}:${ss}`;
+    actionLogs.unshift({ text, level, time: timeStr });
+    if (actionLogs.length > 50) actionLogs.length = 50;
+    try {
+      localStorage.setItem(ACTION_LOG_STORAGE_KEY, JSON.stringify(actionLogs));
+    } catch (e) {
+    }
+    renderActionLogs();
+    if (syncTime) syncTime.textContent = `${hh}:${mi}:${ss}`;
+  }
+  clearLogBtn?.addEventListener("click", () => {
+    actionLogs = [];
+    try {
+      localStorage.setItem(ACTION_LOG_STORAGE_KEY, "[]");
+    } catch (e) {
+    }
+    renderActionLogs();
+    showToast("\u5DF2\u6E05\u7A7A\u8F66\u63A7\u6307\u4EE4\u8BB0\u5F55");
+  });
   var scene = new Scene();
   var camera = new PerspectiveCamera(26, 1, 0.1, 120);
   var cameraViews = {
@@ -24324,7 +24399,7 @@ void main() {
   });
   var root = new Group();
   var baseRootY = 0.665;
-  root.position.y = baseRootY;
+  root.position.set(0, baseRootY, introAnim.startZ);
   scene.add(root);
   var reflectionSize = 1024;
   var reflectionOpacityUniform = { value: 0.2 };
@@ -24481,8 +24556,8 @@ void main() {
   var aeroUniforms = {
     uTime: { value: 0 },
     uIntensity: { value: 0 },
-    uColorCore: { value: new Color(15268863) },
-    uColorGlow: { value: new Color(3718648) }
+    uColorCore: { value: new Color(16777215) },
+    uColorGlow: { value: new Color(13358561) }
   };
   function createAeroStreamMaterial(phaseOffset, freq = 2.4, opacityScale = 1) {
     return new ShaderMaterial({
@@ -24512,22 +24587,25 @@ void main() {
       uniform float uOpacityScale;
       varying vec2 vUv;
       void main() {
-        // Taper cleanly at nose & wake tail
-        float env = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.76, 1.0, vUv.x));
-        // Flowing pulses from front (0.0) toward rear (1.0)
-        float flow = fract(vUv.x * uFreq - uTime + uPhase);
-        float pulse = smoothstep(0.18, 0.72, flow) * (1.0 - smoothstep(0.84, 1.0, flow));
-        float core = pow(pulse, 2.2);
-        // Subtle continuous laminar airflow base + bright energy wisps
-        float baseStream = 0.16;
-        vec3 col = mix(uColorGlow, uColorCore, core * 0.85);
-        float alpha = env * (baseStream + pulse * 0.88) * uIntensity * uOpacityScale;
+        // Soft natural wind-tunnel smoke envelope: fade in at front nose, diffuse softly into rear wake
+        float env = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.72, 1.0, vUv.x));
+        // Primary smooth laminar air packet + subtle secondary wispy air shimmer
+        float flow1 = fract(vUv.x * uFreq - uTime + uPhase);
+        float flow2 = fract(vUv.x * (uFreq * 1.7) - uTime * 1.35 + uPhase * 2.1);
+        float wisp1 = smoothstep(0.12, 0.62, flow1) * (1.0 - smoothstep(0.76, 1.0, flow1));
+        float wisp2 = smoothstep(0.25, 0.68, flow2) * (1.0 - smoothstep(0.82, 1.0, flow2));
+        float mist = wisp1 * 0.72 + wisp2 * 0.28;
+        float core = pow(wisp1, 2.0);
+        // Natural translucent air mist (white-silver smoke, never neon blue)
+        float baseAir = 0.09;
+        vec3 col = mix(uColorGlow, uColorCore, core * 0.78);
+        float alpha = env * (baseAir + mist * 0.56) * uIntensity * uOpacityScale;
         gl_FragColor = vec4(col, alpha);
       }
     `,
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
+      blending: NormalBlending,
       side: DoubleSide
     });
   }
@@ -24650,10 +24728,10 @@ void main() {
     const xOff = laneSide * (0.55 + i * 0.37 % 1.45);
     const zInit = -4.2 + i / 18 * 8.4;
     const mat = new MeshBasicMaterial({
-      color: i % 3 === 0 ? 12248829 : 3718648,
+      color: i % 3 === 0 ? 16317180 : 13358561,
       transparent: true,
       opacity: 0,
-      blending: AdditiveBlending,
+      blending: NormalBlending,
       depthWrite: false
     });
     const m = new Mesh(roadStreakBaseGeo, mat);
@@ -24995,14 +25073,18 @@ void main() {
             }
           }
           state.ready = true;
-          controls.autoRotate = state.autoRotate;
           loadingOverlay.classList.add("done");
           setTimeout(() => loadingOverlay.hidden = true, 450);
           syncUIState();
+          const elapsed = performance.now() - pageBootAt;
+          const remain = Math.max(0, 950 - elapsed);
+          setTimeout(() => startIntroReveal(), remain);
         },
         (evt) => {
           if (evt.total) {
-            statusEl.textContent = `\u6B63\u5728\u52A0\u8F7D\u9AD8\u6E05\u541B\u8D8A 3D \u8F66\u6A21 ${Math.round(evt.loaded / evt.total * 100)}%`;
+            const pct = Math.round(evt.loaded / evt.total * 100);
+            statusEl.textContent = `\u6B63\u5728\u52A0\u8F7D\u9AD8\u6E05\u541B\u8D8A 3D \u8F66\u6A21 ${pct}%`;
+            if (introSub) introSub.textContent = `\u6B63\u5728\u52A0\u8F7D 3D \u8F66\u6A21 ${pct}%`;
           }
         },
         (err) => {
@@ -25029,33 +25111,9 @@ void main() {
   }
   function syncUIState() {
     const anyDoorOpen = Object.values(state.doors).some(Boolean);
-    const badgeLock = document.querySelector("#badgeLock");
-    const badgeLockText = document.querySelector("#badgeLockText");
-    if (badgeLock) {
-      if (badgeLockText) badgeLockText.textContent = state.locked ? "\u5DF2\u4E0A\u9501" : "\u5DF2\u89E3\u9501";
-      badgeLock.classList.toggle("on", !state.locked);
-    }
-    const setHidden = (sel, show, active = true) => {
-      const el = document.querySelector(sel);
-      if (!el) return;
-      el.hidden = !show;
-      if (active) el.classList.add("on");
-    };
-    setHidden("#badgeEngine", state.engineOn);
-    setHidden("#badgeWindow", state.windowsOpen);
-    setHidden("#badgeSunroof", state.sunroofOpen);
-    setHidden("#badgeTrunk", state.trunkOpen);
-    setHidden("#badgeHorn", state.hornActive, false);
+    const bound = isBound();
     const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
     const showSpeedHud = state.driveMode !== "off" || isDrivingActive;
-    if (badgeDriving) {
-      badgeDriving.hidden = !isDrivingActive;
-      if (badgeDrivingText) {
-        const spd = Math.round(state.currentSpeedKmh);
-        const srcTag = state.driveMode === "gps" ? "GPS \u5B9E\u901F" : state.driveMode === "gps_demo" ? "GPS \u6A21\u62DF" : state.driveMode === "telemetry" ? "\u91CC\u7A0B\u611F\u77E5" : "\u98CE\u6D1E\u884C\u9A76";
-        badgeDrivingText.textContent = `${srcTag} \xB7 ${spd} km/h`;
-      }
-    }
     if (speedHud) {
       speedHud.hidden = !showSpeedHud;
       if (speedHudVal) speedHudVal.textContent = String(Math.round(state.currentSpeedKmh));
@@ -25068,7 +25126,7 @@ void main() {
         } else if (state.driveMode === "telemetry") {
           speedHudMeta.textContent = "\u5B89\u5409\u661F\u91CC\u7A0B\u611F\u77E5 \xB7 Cd 0.26";
         } else {
-          speedHudMeta.textContent = `\u98CE\u6D1E\u6A21\u62DF \xB7 Cd 0.26`;
+          speedHudMeta.textContent = `\u98CE\u6D1E\u7A7A\u6C14\u6D41 \xB7 Cd 0.26`;
         }
       }
     }
@@ -25089,48 +25147,48 @@ void main() {
     const ql = document.querySelector("#quickLockBtn");
     const qll = document.querySelector("#quickLockLabel");
     if (ql && qll) {
-      ql.classList.toggle("active", !state.locked);
-      qll.textContent = state.locked ? "\u5DF2\u4E0A\u9501" : "\u5DF2\u89E3\u9501";
+      ql.classList.toggle("active", bound && !state.locked);
+      qll.textContent = !bound ? "\u8F66\u9501" : state.locked ? "\u5DF2\u4E0A\u9501" : "\u5DF2\u89E3\u9501";
     }
     const qw = document.querySelector("#quickWinBtn");
     const qwl = document.querySelector("#quickWinLabel");
     if (qw && qwl) {
-      qw.classList.toggle("active", state.windowsOpen);
-      qwl.textContent = state.windowsOpen ? "\u7A97\u5DF2\u5F00" : "\u8F66\u7A97";
+      qw.classList.toggle("active", bound && state.windowsOpen);
+      qwl.textContent = bound && state.windowsOpen ? "\u7A97\u5DF2\u5F00" : "\u8F66\u7A97";
     }
     const qs = document.querySelector("#quickSunroofBtn");
     const qsl = document.querySelector("#quickSunroofLabel");
     if (qs && qsl) {
-      qs.classList.toggle("active", state.sunroofOpen);
-      qsl.textContent = state.sunroofOpen ? "\u5929\u7A97\u5F00" : "\u5929\u7A97";
+      qs.classList.toggle("active", bound && state.sunroofOpen);
+      qsl.textContent = bound && state.sunroofOpen ? "\u5929\u7A97\u5F00" : "\u5929\u7A97";
     }
     const qt = document.querySelector("#quickTrunkBtn");
     const qtl = document.querySelector("#quickTrunkLabel");
     if (qt && qtl) {
-      qt.classList.toggle("active", state.trunkOpen);
-      qtl.textContent = state.trunkOpen ? "\u5C3E\u95E8\u5DF2\u5F00" : "\u540E\u5907\u7BB1";
+      qt.classList.toggle("active", bound && state.trunkOpen);
+      qtl.textContent = bound && state.trunkOpen ? "\u5C3E\u95E8\u5DF2\u5F00" : "\u540E\u5907\u7BB1";
     }
     const qh = document.querySelector("#quickHornBtn");
-    if (qh) qh.classList.toggle("active", state.hornActive);
+    if (qh) qh.classList.toggle("active", bound && state.hornActive);
     const sc = document.querySelector("#ibuickStartCard");
     const ss = document.querySelector("#ibuickStartSub");
     if (sc && ss) {
-      sc.classList.toggle("active", state.engineOn);
-      ss.textContent = isChinaGateway() ? state.engineOn ? "\u8F66\u8F86\u5F15\u64CE\u8FD0\u884C\u4E2D \xB7 \u70B9\u51FB\u53D6\u6D88\u542F\u52A8" : "\u70B9\u51FB\u8BF7\u6C42\u8FDC\u7A0B\u542F\u52A8" : state.engineOn ? "\u5F15\u64CE\u4E0E\u7A7A\u8C03\u8FD0\u884C\u4E2D \xB7 \u70B9\u51FB\u7184\u706B" : "\u70B9\u51FB\u542F\u52A8\u7A7A\u8C03/\u5F15\u64CE";
+      sc.classList.toggle("active", bound && state.engineOn);
+      ss.textContent = !bound ? "\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5B89\u5409\u661F" : state.engineOn ? "\u8F66\u8F86\u5F15\u64CE\u8FD0\u884C\u4E2D \xB7 \u70B9\u51FB\u53D6\u6D88\u542F\u52A8" : "\u70B9\u51FB\u53D1\u9001\u8FDC\u7A0B\u542F\u52A8\u6307\u4EE4";
     }
     const tileStates = {
-      start: state.engineOn,
-      cancelStart: !state.engineOn,
-      unlock: !state.locked,
-      lock: state.locked,
-      openWindows: state.windowsOpen,
-      closeWindows: !state.windowsOpen,
-      openTrunk: state.trunkOpen,
-      closeTrunk: !state.trunkOpen,
-      horn: state.hornActive,
+      start: bound && state.engineOn,
+      cancelStart: false,
+      unlock: bound && !state.locked,
+      lock: bound && state.locked,
+      openWindows: bound && state.windowsOpen,
+      closeWindows: false,
+      openTrunk: bound && state.trunkOpen,
+      closeTrunk: false,
+      horn: bound && state.hornActive,
       stopHorn: false,
       lights: state.lightsOn,
-      sunroof: state.sunroofOpen,
+      sunroof: bound && state.sunroofOpen,
       lf: state.doors.lf,
       rf: state.doors.rf,
       lr: state.doors.lr,
@@ -25144,12 +25202,15 @@ void main() {
       });
     }
     if (diagDoorSummary) {
-      const parts = [];
-      parts.push(state.locked ? "\u8F66\u95E8\u5DF2\u4E0A\u9501" : anyDoorOpen ? "\u6709\u8F66\u95E8\u5F00\u542F" : "\u8F66\u95E8\u5DF2\u89E3\u9501");
-      if (state.windowsOpen) parts.push("\u8F66\u7A97\u5F00\u542F");
-      if (state.trunkOpen) parts.push("\u540E\u5907\u7BB1\u5F00\u542F");
-      if (state.engineOn) parts.push("\u5F15\u64CE\u8FD0\u884C\u4E2D");
-      diagDoorSummary.textContent = parts.join(" \xB7 ");
+      if (!bound) {
+        diagDoorSummary.textContent = "\u5C1A\u672A\u7ED1\u5B9A\u5B89\u5409\u661F\u8F66\u8F86";
+      } else {
+        const parts = [];
+        parts.push(state.locked ? "\u8F66\u95E8\u5DF2\u4E0A\u9501" : anyDoorOpen ? "\u6709\u8F66\u95E8\u5F00\u542F" : "\u8F66\u95E8\u5DF2\u89E3\u9501");
+        if (state.engineOn) parts.push("\u5F15\u64CE\u8FD0\u884C\u4E2D");
+        if (state.hornActive) parts.push("\u95EA\u706F\u9E23\u7B1B\u4E2D");
+        diagDoorSummary.textContent = parts.join(" \xB7 ");
+      }
     }
   }
   function updateDoorTarget(k, open) {
@@ -25161,22 +25222,22 @@ void main() {
       m.target = folded ? m.foldAngle : 0;
     }
   }
-  function executeAction(action) {
+  function executeAction(action, fromRemote = false) {
     if (!state.ready && action !== "reset") {
       showToast("3D \u8F66\u6A21\u52A0\u8F7D\u4E2D\uFF0C\u8BF7\u7A0D\u5019\u2026");
       return;
     }
     switch (action) {
       case "toggleLock":
-        return executeAction(state.locked ? "unlock" : "lock");
+        return executeAction(state.locked ? "unlock" : "lock", fromRemote);
       case "toggleWindows":
-        return executeAction(state.windowsOpen ? "closeWindows" : "openWindows");
+        return executeAction(state.windowsOpen ? "closeWindows" : "openWindows", fromRemote);
       case "toggleTrunk":
-        return executeAction(state.trunkOpen ? "closeTrunk" : "openTrunk");
+        return executeAction(state.trunkOpen ? "closeTrunk" : "openTrunk", fromRemote);
       case "toggleHorn":
-        return executeAction(state.hornActive ? "stopHorn" : "horn");
+        return executeAction(state.hornActive ? "stopHorn" : "horn", fromRemote);
       case "toggleStart":
-        return executeAction(state.engineOn ? "cancelStart" : "start");
+        return executeAction(state.engineOn ? "cancelStart" : "start", fromRemote);
       case "unlock": {
         doorStaggerTimers.forEach((t) => clearTimeout(t));
         doorStaggerTimers = [];
@@ -25195,9 +25256,11 @@ void main() {
         );
         triggerSignalFlash(2);
         flyCameraTo("home");
-        setBanner("\u8F66\u95E8\u5DF2\u89E3\u9501\u5F00\u542F \xB7 \u5916\u540E\u89C6\u955C\u5C55\u5F00 \xB7 \u8F6C\u5411\u706F\u53CC\u95EA\u786E\u8BA4");
-        showToast("\u8F66\u95E8\u5DF2\u89E3\u9501\uFF0C\u56DB\u95E8\u4E0E\u540E\u89C6\u955C\u5DF2\u5C55\u5F00");
-        addActionLog("\u5B89\u5409\u661F\u6307\u4EE4\uFF1A\u8F66\u95E8\u89E3\u9501\uFF08\u56DB\u95E8\u5F00\u542F+\u540E\u89C6\u955C\u5C55\u5F00\uFF09");
+        setBanner("\u8F66\u95E8\u5DF2\u89E3\u9501 \xB7 \u5916\u540E\u89C6\u955C\u5C55\u5F00 \xB7 \u8F6C\u5411\u706F\u53CC\u95EA\u786E\u8BA4");
+        if (!fromRemote) {
+          showToast("\u8F66\u95E8\u5DF2\u89E3\u9501");
+          addActionLog("\u8F66\u95E8\u89E3\u9501\uFF08\u56DB\u95E8\u5F00\u542F+\u540E\u89C6\u955C\u5C55\u5F00\uFF09", "ok");
+        }
         break;
       }
       case "lock": {
@@ -25208,8 +25271,10 @@ void main() {
         setMirrorsFolded(true);
         triggerSignalFlash(1);
         setBanner("\u8F66\u95E8\u5DF2\u4E0A\u9501 \xB7 \u56DB\u95E8\u95ED\u5408 \xB7 \u5916\u540E\u89C6\u955C\u81EA\u52A8\u6298\u53E0");
-        showToast("\u8F66\u95E8\u5DF2\u4E0A\u9501\uFF0C\u56DB\u95E8\u95ED\u5408\u4E14\u540E\u89C6\u955C\u5DF2\u6298\u53E0");
-        addActionLog("\u5B89\u5409\u661F\u6307\u4EE4\uFF1A\u8F66\u95E8\u4E0A\u9501\uFF08\u56DB\u95E8\u95ED\u5408+\u540E\u89C6\u955C\u6298\u53E0\uFF09");
+        if (!fromRemote) {
+          showToast("\u8F66\u95E8\u5DF2\u4E0A\u9501");
+          addActionLog("\u8F66\u95E8\u4E0A\u9501\uFF08\u56DB\u95E8\u95ED\u5408+\u540E\u89C6\u955C\u6298\u53E0\uFF09", "ok");
+        }
         break;
       }
       case "start": {
@@ -25217,40 +25282,41 @@ void main() {
         state.lightsOn = true;
         flyCameraTo("front");
         triggerSignalFlash(1);
-        setBanner("\u8FDC\u7A0B\u542F\u52A8\u5DF2\u6FC0\u6D3B \xB7 \u65E5\u884C\u706F\u4E0E\u8D2F\u7A7F\u5C3E\u706F\u70B9\u4EAE \xB7 \u7A7A\u8C03\u9884\u70ED\u4E2D", "busy");
-        showToast("\u8FDC\u7A0B\u542F\u52A8\u6210\u529F\uFF0C\u8F66\u706F\u4E0E\u5EA7\u8231\u5DF2\u8054\u52A8");
-        addActionLog("\u5B89\u5409\u661F\u6307\u4EE4\uFF1A\u8FDC\u7A0B\u542F\u52A8\u5F15\u64CE");
+        setBanner("\u8FDC\u7A0B\u542F\u52A8\u5DF2\u786E\u8BA4 \xB7 \u65E5\u884C\u706F\u4E0E\u8D2F\u7A7F\u5C3E\u706F\u70B9\u4EAE \xB7 \u7A7A\u8C03\u9884\u70ED\u4E2D", "busy");
+        if (!fromRemote) {
+          showToast("\u8FDC\u7A0B\u542F\u52A8\u6210\u529F");
+          addActionLog("\u8FDC\u7A0B\u542F\u52A8\u5F15\u64CE", "ok");
+        }
         break;
       }
       case "cancelStart": {
         state.engineOn = false;
         state.lightsOn = false;
         setBanner("\u8FDC\u7A0B\u542F\u52A8\u5DF2\u53D6\u6D88 \xB7 \u5F15\u64CE\u7184\u706B\u5F85\u673A");
-        showToast("\u5DF2\u53D6\u6D88\u8FDC\u7A0B\u542F\u52A8");
-        addActionLog("\u5B89\u5409\u661F\u6307\u4EE4\uFF1A\u53D6\u6D88\u8FDC\u7A0B\u542F\u52A8");
+        if (!fromRemote) {
+          showToast("\u5DF2\u53D6\u6D88\u8FDC\u7A0B\u542F\u52A8");
+          addActionLog("\u53D6\u6D88\u8FDC\u7A0B\u542F\u52A8", "ok");
+        }
         break;
       }
       case "openWindows": {
         state.windowsOpen = true;
         flyCameraTo("side");
-        setBanner("\u56DB\u95E8\u8F66\u7A97\u5DF2\u5E73\u6ED1\u964D\u4E0B\uFF08\u5929\u7A97\u4FDD\u6301\u72EC\u7ACB\uFF09");
-        showToast("\u56DB\u95E8\u8F66\u7A97\u5DF2\u5F00\u542F");
-        addActionLog("\u5B89\u5409\u661F\u6307\u4EE4\uFF1A\u8F66\u7A97\u5F00\u542F\uFF08\u4EC5\u56DB\u95E8\u8F66\u7A97\uFF09");
+        setBanner("\u56DB\u95E8\u8F66\u7A97\u5DF2\u5E73\u6ED1\u964D\u4E0B");
+        if (!fromRemote) addActionLog("\u8F66\u7A97\u5F00\u542F", "ok");
         break;
       }
       case "closeWindows": {
         state.windowsOpen = false;
         setBanner("\u56DB\u95E8\u8F66\u7A97\u5DF2\u5168\u90E8\u5173\u95ED");
-        showToast("\u56DB\u95E8\u8F66\u7A97\u5DF2\u5173\u95ED");
-        addActionLog("\u5B89\u5409\u661F\u6307\u4EE4\uFF1A\u8F66\u7A97\u5173\u95ED\uFF08\u4EC5\u56DB\u95E8\u8F66\u7A97\uFF09");
+        if (!fromRemote) addActionLog("\u8F66\u7A97\u5173\u95ED", "ok");
         break;
       }
       case "sunroof": {
         state.sunroofOpen = !state.sunroofOpen;
         flyCameraTo("top");
-        setBanner(state.sunroofOpen ? "\u5168\u666F\u5929\u7A97\u5DF2\u7FD8\u8D77\u5E76\u5411\u540E\u6ED1\u5F00\uFF08\u8F66\u7A97\u4FDD\u6301\u72EC\u7ACB\uFF09" : "\u5168\u666F\u5929\u7A97\u5DF2\u5E73\u6ED1\u5173\u95ED");
-        showToast(state.sunroofOpen ? "\u5168\u666F\u5929\u7A97\u5DF2\u6ED1\u5F00" : "\u5168\u666F\u5929\u7A97\u5DF2\u5173\u95ED");
-        addActionLog(state.sunroofOpen ? "\u8F66\u63A7\uFF1A\u5168\u666F\u5929\u7A97\u5F00\u542F\uFF08\u4EC5\u5929\u7A97\uFF09" : "\u8F66\u63A7\uFF1A\u5168\u666F\u5929\u7A97\u5173\u95ED\uFF08\u4EC5\u5929\u7A97\uFF09");
+        setBanner(state.sunroofOpen ? "\u5168\u666F\u5929\u7A97\u5DF2\u6ED1\u5F00" : "\u5168\u666F\u5929\u7A97\u5DF2\u5173\u95ED");
+        if (!fromRemote) addActionLog(state.sunroofOpen ? "\u5168\u666F\u5929\u7A97\u5F00\u542F" : "\u5168\u666F\u5929\u7A97\u5173\u95ED", "ok");
         break;
       }
       case "openTrunk": {
@@ -25258,16 +25324,14 @@ void main() {
         flyCameraTo("rear");
         triggerSignalFlash(2);
         setBanner("\u540E\u5907\u7BB1\u5DF2\u89E3\u9501\u5F00\u542F \xB7 \u673A\u4F4D\u5DF2\u805A\u7126\u8F66\u5C3E");
-        showToast("\u540E\u5907\u7BB1\u5C3E\u95E8\u5DF2\u5F00\u542F");
-        addActionLog("\u5B89\u5409\u661F\u6307\u4EE4\uFF1A\u540E\u5907\u7BB1\u89E3\u9501\u5F00\u542F");
+        if (!fromRemote) addActionLog("\u540E\u5907\u7BB1\u89E3\u9501\u5F00\u542F", "ok");
         break;
       }
       case "closeTrunk": {
         state.trunkOpen = false;
         triggerSignalFlash(1);
         setBanner("\u540E\u5907\u7BB1\u5DF2\u95ED\u5408\u4E0A\u9501");
-        showToast("\u540E\u5907\u7BB1\u5DF2\u95ED\u5408\u4E0A\u9501");
-        addActionLog("\u5B89\u5409\u661F\u6307\u4EE4\uFF1A\u540E\u5907\u7BB1\u4E0A\u9501\u95ED\u5408");
+        if (!fromRemote) addActionLog("\u540E\u5907\u7BB1\u4E0A\u9501\u95ED\u5408", "ok");
         break;
       }
       case "horn": {
@@ -25276,22 +25340,25 @@ void main() {
         flyCameraTo("front");
         playCarHorn(2);
         setBanner("\u95EA\u706F\u9E23\u7B1B\u5BFB\u8F66\u4E2D \xB7 \u53CC\u95EA\u4E0E\u58F0\u6CE2\u63D0\u793A\u6FC0\u6D3B", "alert");
-        showToast("\u5DF2\u89E6\u53D1\u95EA\u706F\u9E23\u7B1B\u5BFB\u8F66");
-        addActionLog("\u5B89\u5409\u661F\u6307\u4EE4\uFF1A\u95EA\u706F\u9E23\u7B1B\u5BFB\u8F66");
+        if (!fromRemote) {
+          showToast("\u5DF2\u89E6\u53D1\u95EA\u706F\u9E23\u7B1B\u5BFB\u8F66");
+          addActionLog("\u95EA\u706F\u9E23\u7B1B\u5BFB\u8F66", "ok");
+        }
         break;
       }
       case "stopHorn": {
         state.hornActive = false;
         setBanner("\u5DF2\u53D6\u6D88\u95EA\u706F\u9E23\u7B1B");
-        showToast("\u5DF2\u505C\u6B62\u95EA\u706F\u9E23\u7B1B");
-        addActionLog("\u5B89\u5409\u661F\u6307\u4EE4\uFF1A\u53D6\u6D88\u95EA\u706F\u9E23\u7B1B");
+        if (!fromRemote) {
+          showToast("\u5DF2\u505C\u6B62\u95EA\u706F\u9E23\u7B1B");
+          addActionLog("\u53D6\u6D88\u95EA\u706F\u9E23\u7B1B", "ok");
+        }
         break;
       }
       case "lights": {
         state.lightsOn = !state.lightsOn;
-        setBanner(state.lightsOn ? "\u8FCE\u5BBE\u65E5\u884C\u706F\u4E0E\u8D2F\u7A7F\u5C3E\u706F\u5DF2\u5F00\u542F" : "\u8F66\u706F\u5DF2\u5173\u95ED");
-        showToast(state.lightsOn ? "\u8F66\u706F\u5DF2\u5F00\u542F" : "\u8F66\u706F\u5DF2\u5173\u95ED");
-        addActionLog(state.lightsOn ? "\u8F66\u63A7\uFF1A\u5F00\u542F\u8FCE\u5BBE\u8F66\u706F" : "\u8F66\u63A7\uFF1A\u5173\u95ED\u8F66\u706F");
+        setBanner(state.lightsOn ? "\u5C55\u5385\u8FCE\u5BBE\u8F66\u706F\u5DF2\u5F00\u542F" : "\u5C55\u5385\u8F66\u706F\u5DF2\u5173\u95ED");
+        showToast(state.lightsOn ? "\u5C55\u5385\u8F66\u706F\u5DF2\u5F00\u542F" : "\u5C55\u5385\u8F66\u706F\u5DF2\u5173\u95ED");
         break;
       }
       case "lf":
@@ -25306,9 +25373,7 @@ void main() {
         updateDoorTarget(action, next);
         flyCameraTo("side");
         const labels = { lf: "\u5DE6\u524D\u95E8", rf: "\u53F3\u524D\u95E8", lr: "\u5DE6\u540E\u95E8", rr: "\u53F3\u540E\u95E8" };
-        setBanner(`${labels[action]}${next ? "\u5DF2\u6253\u5F00" : "\u5DF2\u5173\u95ED"}`);
-        showToast(`${labels[action]}${next ? "\u5DF2\u6253\u5F00" : "\u5DF2\u5173\u95ED"}`);
-        addActionLog(`\u5355\u95E8\u6F14\u793A\uFF1A${labels[action]}${next ? "\u6253\u5F00" : "\u5173\u95ED"}`);
+        showToast(`3D \u6F14\u793A\uFF1A${labels[action]}${next ? "\u6253\u5F00" : "\u5173\u95ED"}`);
         break;
       }
       case "reset": {
@@ -25320,8 +25385,10 @@ void main() {
     syncUIState();
   }
   var GATEWAY_STORAGE_KEY = "buick_onstar_gateway_cfg_v2";
+  var TELEMETRY_STORAGE_KEY = "buick_onstar_last_telemetry_v1";
+  var TRIP_HISTORY_STORAGE_KEY = "buick_onstar_trip_history_v1";
   var gatewayConfig = {
-    mode: "demo",
+    mode: "gateway",
     driver: "onstar_china",
     url: "",
     username: "",
@@ -25333,29 +25400,40 @@ void main() {
   };
   try {
     const saved = JSON.parse(localStorage.getItem(GATEWAY_STORAGE_KEY) || "null");
-    if (saved && typeof saved === "object") gatewayConfig = { ...gatewayConfig, ...saved };
+    if (saved && typeof saved === "object") {
+      gatewayConfig = { ...gatewayConfig, ...saved, mode: "gateway", driver: "onstar_china" };
+    }
   } catch (e) {
   }
-  function isChinaGateway() {
-    return gatewayConfig.mode === "gateway" && gatewayConfig.driver === "onstar_china";
+  function isBound() {
+    return Boolean(gatewayConfig.username && gatewayConfig.permToken && gatewayConfig.token);
   }
   function useNativeChinaDirect() {
-    return isChinaGateway() && hasNativeOnStarHttp() && !(gatewayConfig.url && gatewayConfig.url.trim());
+    return hasNativeOnStarHttp() && !(gatewayConfig.url && gatewayConfig.url.trim());
   }
-  var modeSwitchBtn = document.querySelector("#modeSwitchBtn");
   var connModeBadge = document.querySelector("#connModeBadge");
+  var connPillDot = document.querySelector("#connPillDot");
+  var connPillText = document.querySelector("#connPillText");
   var homeConnSub = document.querySelector("#homeConnSub");
-  var gatewayFields = document.querySelector("#gatewayFields");
-  var gwDriver = document.querySelector("#gwDriver");
   var gwUser = document.querySelector("#gwUser");
   var gwPermToken = document.querySelector("#gwPermToken");
-  var gwPass = document.querySelector("#gwPass");
   var gwUrl = document.querySelector("#gwUrl");
   var gwVin = document.querySelector("#gwVin");
   var gwPin = document.querySelector("#gwPin");
   var pasteCredBtn = document.querySelector("#pasteCredBtn");
+  var importConfigBtn = document.querySelector("#importConfigBtn");
+  var importConfigInput = document.querySelector("#importConfigInput");
+  var exportConfigBtn = document.querySelector("#exportConfigBtn");
   var saveGatewayBtn = document.querySelector("#saveGatewayBtn");
+  var unbindGatewayBtn = document.querySelector("#unbindGatewayBtn");
   var fetchLocationBtn = document.querySelector("#fetchLocationBtn");
+  var tripRefreshBtn = document.querySelector("#tripRefreshBtn");
+  syncBanner?.addEventListener("click", () => {
+    if (!isBound()) {
+      switchTab("me");
+      showToast("\u8BF7\u5148\u5728\u6B64\u5904\u586B\u5165\u5B89\u5409\u661F\u51ED\u636E\u5E76\u8FDE\u63A5");
+    }
+  });
   var DEFAULT_CLOUD_GATEWAY = "https://appnew-mv52.onrender.com";
   function getEffectiveGatewayUrl() {
     if (gatewayConfig.url && gatewayConfig.url.trim()) {
@@ -25384,6 +25462,185 @@ void main() {
     const mi = String(d.getMinutes()).padStart(2, "0");
     return `${mm}-${dd} ${hh}:${mi}`;
   }
+  var realMapBox = document.querySelector("#realMapBox");
+  var realMapTiles = document.querySelector("#realMapTiles");
+  var mapCarMarker = document.querySelector("#mapCarMarker");
+  var mapCtrlStack = document.querySelector("#mapCtrlStack");
+  var mapEmptyMask = document.querySelector("#mapEmptyMask");
+  var mapZoomIn = document.querySelector("#mapZoomIn");
+  var mapZoomOut = document.querySelector("#mapZoomOut");
+  var mapRecenter = document.querySelector("#mapRecenter");
+  var mapView = {
+    carLat: null,
+    // GCJ-02 native for Amap tiles
+    carLon: null,
+    centerLat: null,
+    centerLon: null,
+    zoom: 16
+  };
+  function latLonToWorldPx(lat, lon, zoom) {
+    const scale = 256 * Math.pow(2, zoom);
+    const x = (lon + 180) / 360 * scale;
+    const sinLat = Math.sin(lat * Math.PI / 180);
+    const clamped = Math.max(-0.9999, Math.min(0.9999, sinLat));
+    const y = (0.5 - Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) * scale;
+    return { x, y };
+  }
+  function worldPxToLatLon(x, y, zoom) {
+    const scale = 256 * Math.pow(2, zoom);
+    const lon = x / scale * 360 - 180;
+    const n = Math.PI - 2 * Math.PI * y / scale;
+    const lat = 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return { lat, lon };
+  }
+  function renderAmapView() {
+    if (!realMapBox || !realMapTiles || mapView.carLat == null || mapView.carLon == null) return;
+    if (mapEmptyMask) mapEmptyMask.hidden = true;
+    if (mapCarMarker) mapCarMarker.hidden = false;
+    if (mapCtrlStack) mapCtrlStack.hidden = false;
+    realMapTiles.classList.toggle("dark-filter", state.theme === "dark");
+    const w = realMapBox.clientWidth || 360;
+    const h = realMapBox.clientHeight || 228;
+    const z = mapView.zoom;
+    const maxTile = Math.pow(2, z);
+    const centerPx = latLonToWorldPx(mapView.centerLat, mapView.centerLon, z);
+    const topLeftX = centerPx.x - w / 2;
+    const topLeftY = centerPx.y - h / 2;
+    const startTx = Math.floor(topLeftX / 256);
+    const endTx = Math.floor((topLeftX + w) / 256);
+    const startTy = Math.floor(topLeftY / 256);
+    const endTy = Math.floor((topLeftY + h) / 256);
+    const frag = document.createDocumentFragment();
+    for (let tx = startTx; tx <= endTx; tx++) {
+      for (let ty = startTy; ty <= endTy; ty++) {
+        if (ty < 0 || ty >= maxTile) continue;
+        const wrappedTx = (tx % maxTile + maxTile) % maxTile;
+        const hostIdx = (wrappedTx + ty & 3) + 1;
+        const img = document.createElement("img");
+        img.alt = "";
+        img.decoding = "async";
+        img.src = `https://webrd0${hostIdx}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x=${wrappedTx}&y=${ty}&z=${z}`;
+        img.style.left = `${Math.round(tx * 256 - topLeftX)}px`;
+        img.style.top = `${Math.round(ty * 256 - topLeftY)}px`;
+        frag.appendChild(img);
+      }
+    }
+    realMapTiles.innerHTML = "";
+    realMapTiles.appendChild(frag);
+    if (mapCarMarker) {
+      const carPx = latLonToWorldPx(mapView.carLat, mapView.carLon, z);
+      mapCarMarker.style.left = `${Math.round(carPx.x - topLeftX)}px`;
+      mapCarMarker.style.top = `${Math.round(carPx.y - topLeftY)}px`;
+    }
+  }
+  var mapDragStart = null;
+  function startMapDrag(x, y) {
+    if (mapView.centerLat == null) return;
+    const c = latLonToWorldPx(mapView.centerLat, mapView.centerLon, mapView.zoom);
+    mapDragStart = { x, y, cx: c.x, cy: c.y };
+  }
+  function moveMapDrag(x, y) {
+    if (!mapDragStart) return;
+    const next = worldPxToLatLon(mapDragStart.cx - (x - mapDragStart.x), mapDragStart.cy - (y - mapDragStart.y), mapView.zoom);
+    mapView.centerLat = next.lat;
+    mapView.centerLon = next.lon;
+    renderAmapView();
+  }
+  function endMapDrag() {
+    mapDragStart = null;
+  }
+  realMapTiles?.addEventListener("mousedown", (e) => startMapDrag(e.clientX, e.clientY));
+  window.addEventListener("mousemove", (e) => moveMapDrag(e.clientX, e.clientY));
+  window.addEventListener("mouseup", endMapDrag);
+  realMapTiles?.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 1) {
+      e.preventDefault();
+      startMapDrag(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  }, { passive: false });
+  realMapTiles?.addEventListener("touchmove", (e) => {
+    if (e.touches.length === 1 && mapDragStart) {
+      e.preventDefault();
+      moveMapDrag(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  }, { passive: false });
+  realMapTiles?.addEventListener("touchend", endMapDrag, { passive: true });
+  realMapTiles?.addEventListener("touchcancel", endMapDrag, { passive: true });
+  mapZoomIn?.addEventListener("click", () => {
+    if (mapView.zoom < 18) {
+      mapView.zoom++;
+      renderAmapView();
+    }
+  });
+  mapZoomOut?.addEventListener("click", () => {
+    if (mapView.zoom > 11) {
+      mapView.zoom--;
+      renderAmapView();
+    }
+  });
+  mapRecenter?.addEventListener("click", () => {
+    if (mapView.carLat != null) {
+      mapView.centerLat = mapView.carLat;
+      mapView.centerLon = mapView.carLon;
+      mapView.zoom = 16;
+      renderAmapView();
+    }
+  });
+  var tripHistoryList = document.querySelector("#tripHistoryList");
+  var tripHistory = [];
+  try {
+    const savedTrips = JSON.parse(localStorage.getItem(TRIP_HISTORY_STORAGE_KEY) || "[]");
+    if (Array.isArray(savedTrips)) tripHistory = savedTrips.slice(0, 30);
+  } catch (e) {
+  }
+  function saveTripHistory() {
+    try {
+      localStorage.setItem(TRIP_HISTORY_STORAGE_KEY, JSON.stringify(tripHistory.slice(0, 30)));
+    } catch (e) {
+    }
+  }
+  function renderTripHistory() {
+    if (!tripHistoryList) return;
+    if (tripHistory.length === 0) {
+      tripHistoryList.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);text-align:center;padding:8px 0">${isBound() ? "\u6682\u65E0\u884C\u7A0B\u8BB0\u5F55\uFF0C\u70B9\u51FB\u53F3\u4E0A\u89D2\u300C\u540C\u6B65\u6700\u65B0\u884C\u7A0B\u300D\u6216\u5F00\u542F GPS \u884C\u9A76\u540E\u5C06\u81EA\u52A8\u751F\u6210\u62A5\u544A" : "\u7ED1\u5B9A\u5E76\u540C\u6B65\u5B89\u5409\u661F\u8F66\u51B5\u6216\u4F7F\u7528 GPS \u8F66\u901F\u884C\u9A76\u540E\uFF0C\u4F1A\u81EA\u52A8\u8BB0\u5F55\u53EF\u70B9\u51FB\u5C55\u5F00\u7684\u884C\u7A0B\u660E\u7EC6"}</div>`;
+      return;
+    }
+    tripHistoryList.innerHTML = tripHistory.map((t, idx) => {
+      const distStr = t.distanceKm != null ? `${t.distanceKm} km` : "--";
+      const econStr = t.econL100 != null ? `${t.econL100} L/100km` : t.maxSpeedKmh != null ? `\u6781\u901F ${t.maxSpeedKmh} km/h` : "--";
+      const fuelUsed = t.distanceKm != null && t.econL100 != null ? `${(t.distanceKm * t.econL100 / 100).toFixed(2)} L` : "--";
+      return `
+        <div class="trip-card-item">
+          <button class="trip-card-summary" type="button" data-trip-toggle="${idx}">
+            <span><strong>${t.time || "\u8FD1\u671F\u884C\u7A0B"}</strong> \xB7 ${t.source || "\u5B89\u5409\u661F"}</span>
+            <strong>${distStr} \xB7 ${econStr} \u25BE</strong>
+          </button>
+          <div class="trip-card-detail" data-trip-detail="${idx}" ${idx === 0 ? "" : "hidden"}>
+            <div>\u884C\u9A76\u91CC\u7A0B\uFF1A<strong style="color:var(--text-primary)">${distStr}</strong></div>
+            <div>\u6CB9\u8017/\u6781\u901F\uFF1A<strong style="color:var(--text-primary)">${econStr}</strong></div>
+            <div>\u4F30\u7B97\u8017\u6CB9\uFF1A<strong style="color:var(--text-primary)">${fuelUsed}</strong></div>
+            <div>\u5F53\u65F6\u603B\u91CC\u7A0B\uFF1A<strong style="color:var(--text-primary)">${t.odometer != null ? Number(t.odometer).toLocaleString() + " km" : "--"}</strong></div>
+          </div>
+        </div>`;
+    }).join("");
+    tripHistoryList.querySelectorAll("[data-trip-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = btn.dataset.tripToggle;
+        const detail = tripHistoryList.querySelector(`[data-trip-detail="${idx}"]`);
+        if (detail) detail.hidden = !detail.hidden;
+      });
+    });
+  }
+  renderTripHistory();
+  function recordTripEntry(entry) {
+    if (!entry || entry.distanceKm == null || entry.distanceKm <= 0) return;
+    const sig = `${entry.source}_${entry.distanceKm}_${entry.econL100 || ""}_${entry.odometer || ""}`;
+    if (tripHistory.length > 0 && tripHistory[0].sig === sig) return;
+    tripHistory.unshift({ ...entry, sig });
+    if (tripHistory.length > 30) tripHistory.length = 30;
+    saveTripHistory();
+    renderTripHistory();
+  }
   function applyVehicleLocation(loc) {
     if (!loc || typeof loc !== "object") return;
     const gcj = loc.gcj02 || { lat: loc.lat, lon: loc.lon };
@@ -25391,7 +25648,12 @@ void main() {
     if (gcj.lat == null || gcj.lon == null) return;
     gatewayConfig.lastLocation = loc;
     localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-    const label = loc.address ? loc.address.split(",").slice(0, 2).join(" \xB7 ") : `GCJ-02: ${gcj.lat}, ${gcj.lon}`;
+    mapView.carLat = Number(gcj.lat);
+    mapView.carLon = Number(gcj.lon);
+    mapView.centerLat = Number(gcj.lat);
+    mapView.centerLon = Number(gcj.lon);
+    renderAmapView();
+    const label = loc.address ? loc.address.split(",").slice(0, 2).join(" \xB7 ") : `\u5B9E\u8F66\u4F4D\u7F6E (${gcj.lat}, ${gcj.lon})`;
     const pinEl = document.querySelector("#locPinLabel");
     if (pinEl) pinEl.textContent = label;
     const subEl = document.querySelector("#locStatusSub");
@@ -25401,7 +25663,7 @@ void main() {
     const detailEl = document.querySelector("#locCoordDetail");
     if (detailEl) {
       detailEl.style.display = "block";
-      detailEl.textContent = `\u706B\u661F\u5750\u6807(GCJ-02): ${gcj.lat}, ${gcj.lon} \uFF5C GPS(WGS-84): ${wgs.lat}, ${wgs.lon}`;
+      detailEl.textContent = `\u9AD8\u5FB7\u5750\u6807(GCJ-02): ${gcj.lat}, ${gcj.lon} \uFF5C GPS(WGS-84): ${wgs.lat}, ${wgs.lon}`;
     }
     const linksWrap = document.querySelector("#locMapLinks");
     const amapLink = document.querySelector("#openAmapLink");
@@ -25412,8 +25674,63 @@ void main() {
       appleLink.href = `https://maps.apple.com/?ll=${gcj.lat},${gcj.lon}&q=${encodeURIComponent("\u6211\u7684\u7231\u8F66")}`;
     }
   }
-  function applyRemoteTelemetry(data) {
+  function resetTelemetryDisplayToUnbound() {
+    const setText = (sel, txt) => {
+      const el = document.querySelector(sel);
+      if (el) el.textContent = txt;
+    };
+    const setHtml = (sel, html) => {
+      const el = document.querySelector(sel);
+      if (el) el.innerHTML = html;
+    };
+    setText("#carTitle", "\u5168\u65B0\u4E00\u4EE3\u541B\u8D8A");
+    setText("#carSubtitle", "\u8BF7\u524D\u5F80\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5B89\u5409\u661F\u8F66\u8F86");
+    setText("#meVehicleModel", "\u672A\u7ED1\u5B9A");
+    setText("#odoValue", "--");
+    setText("#fuelPctText", "--");
+    setText("#oilLifeText", "--");
+    setText("#avgEconText", "--");
+    const fb = document.querySelector("#fuelMiniBar");
+    if (fb) fb.style.width = "0%";
+    const ob = document.querySelector("#oilMiniBar");
+    if (ob) ob.style.width = "0%";
+    const eb = document.querySelector("#avgEconMiniBar");
+    if (eb) eb.style.width = "0%";
+    if (barEl) barEl.innerHTML = Array.from({ length: 21 }, () => "<i></i>").join("");
+    setHtml("#fuelCardPct", "--<small>%</small>");
+    setHtml("#fuelCardRange", "--<small>km</small>");
+    setText("#fuelCardAmount", "\u5269\u4F59\u6CB9\u91CF -- L");
+    setText("#fuelCardEcon", "\u7EFC\u5408\u6CB9\u8017 -- L/100km");
+    setHtml("#tireCompactText", "\u80CE\u538B kPa<br>\u5DE6\u524D -- \xB7 \u53F3\u524D --<br>\u5DE6\u540E -- \xB7 \u53F3\u540E --");
+    setText("#homeHealthSub", "\u672A\u7ED1\u5B9A \xB7 \u5F85\u540C\u6B65\u8F66\u51B5");
+    setText("#homeTripSub", "\u7ED1\u5B9A\u540E\u67E5\u770B\u884C\u7A0B\u8BB0\u5F55");
+    setText("#homeLocationSub", "\u70B9\u51FB\u83B7\u53D6\u5B9E\u8F66\u5730\u56FE\u5B9A\u4F4D");
+    setText("#tpmsBadge", "\u5F85\u7ED1\u5B9A");
+    for (const sel of ["#tireLfVal", "#tireRfVal", "#tireLrVal", "#tireRrVal"]) {
+      const el = document.querySelector(sel);
+      if (el) {
+        el.innerHTML = '-- <small style="font-size:11px;font-weight:500">kPa</small>';
+        el.style.color = "var(--text-secondary)";
+      }
+    }
+    for (const sel of ["#tireLfStatus", "#tireRfStatus", "#tireLrStatus", "#tireRrStatus"]) setText(sel, "\u5F85\u540C\u6B65");
+    setText("#diagOilLife", "--");
+    setText("#diagDataTime", "\u672A\u540C\u6B65");
+    setText("#diagLastCmd", "\u6682\u65E0");
+    setText("#lastTripRow", "\u672A\u7ED1\u5B9A\u8F66\u8F86");
+    setText("#lifetimeEconRow", "--");
+    setBanner("\u5C1A\u672A\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F \xB7 \u70B9\u6B64\u524D\u5F80\u300C\u6211\u7684\u300D\u767B\u5F55\u5B89\u5409\u661F", "alert");
+    if (syncTime) syncTime.textContent = "\u5F85\u767B\u5F55";
+  }
+  function applyRemoteTelemetry(data, persist = true) {
     if (!data || typeof data !== "object") return;
+    if (persist) {
+      try {
+        const prev = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || "{}");
+        localStorage.setItem(TELEMETRY_STORAGE_KEY, JSON.stringify({ ...prev, ...data }));
+      } catch (e) {
+      }
+    }
     if (data.modelName) {
       const titleEl = document.querySelector("#carTitle");
       const meModelEl = document.querySelector("#meVehicleModel");
@@ -25422,19 +25739,19 @@ void main() {
     }
     if (data.vin) {
       const subEl = document.querySelector("#carSubtitle");
-      if (subEl) subEl.textContent = `VIN \xB7 ${data.vin.slice(-6)} \xB7 \u5B89\u5409\u661F\u5B9E\u8F66\u8054\u52A8`;
+      if (subEl) subEl.textContent = `VIN \xB7 ${data.vin.slice(-6)} \xB7 \u5B89\u5409\u661F\u5B9E\u8F66\u5DF2\u8FDE\u63A5`;
     }
     if (data.odometer != null) {
       const nextOdo = Number(data.odometer);
       const odoEl = document.querySelector("#odoValue");
       if (odoEl) odoEl.textContent = nextOdo.toLocaleString();
-      if (state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode === "off") {
+      if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode === "off") {
         const deltaKm = Number((nextOdo - state.lastOdometer).toFixed(1));
         state.driveMode = "telemetry";
         state.targetSpeedKmh = 68;
         state.telemetryDriveUntil = performance.now() + 15e3;
         setBanner(`\u68C0\u6D4B\u5230\u8F66\u8F86\u91CC\u7A0B\u589E\u52A0 +${deltaKm} km \xB7 \u5DF2\u81EA\u52A8\u5F00\u542F 3D \u884C\u9A76\u98CE\u6D1E\u52A8\u6001`, "busy");
-        addActionLog(`\u5B89\u5409\u661F\u91CC\u7A0B\u53D8\u5316 +${deltaKm} km\uFF0C\u89E6\u53D1\u884C\u9A76\u98CE\u963B\u8054\u52A8`);
+        addActionLog(`\u5B89\u5409\u661F\u91CC\u7A0B\u53D8\u5316 +${deltaKm} km\uFF0C\u89E6\u53D1\u884C\u9A76\u98CE\u963B\u8054\u52A8`, "info");
       }
       state.lastOdometer = nextOdo;
     }
@@ -25485,7 +25802,10 @@ void main() {
       const eb = document.querySelector("#avgEconMiniBar");
       const fce = document.querySelector("#fuelCardEcon");
       const ler = document.querySelector("#lifetimeEconRow");
-      if (et) et.textContent = `${econ}`;
+      if (et) {
+        et.textContent = `${econ}`;
+        et.style.color = "var(--success)";
+      }
       if (eb) eb.style.width = `${Math.max(15, Math.min(100, Math.round(econ / 18 * 100)))}%`;
       if (fce) fce.textContent = `\u7EFC\u5408\u6CB9\u8017 ${econ} L/100km`;
       if (ler) ler.textContent = `${econ} L/100km`;
@@ -25499,6 +25819,15 @@ void main() {
       const hts = document.querySelector("#homeTripSub");
       if (ltr) ltr.textContent = summary;
       if (hts) hts.textContent = `\u4E0A\u6B21\u884C\u7A0B ${summary}`;
+      if (data.lastTripDistanceKm != null) {
+        recordTripEntry({
+          time: formatIsoTime(data.dataTime || data.updatedAt) || "\u6700\u65B0\u540C\u6B65",
+          source: "\u5B89\u5409\u661F\u5FEB\u7167",
+          distanceKm: data.lastTripDistanceKm,
+          econL100: data.lastTripEcon != null ? data.lastTripEcon : null,
+          odometer: data.odometer != null ? data.odometer : state.lastOdometer
+        });
+      }
     }
     if (data.tirePressure && typeof data.tirePressure === "object") {
       const tp = data.tirePressure;
@@ -25565,40 +25894,27 @@ void main() {
     }
     syncUIState();
   }
-  function syncGatewayDriverFields() {
-    const drv = gwDriver ? gwDriver.value : gatewayConfig.driver || "onstar_china";
-    const isChina = drv === "onstar_china";
-    if (gwPermToken) gwPermToken.hidden = !isChina;
-    if (gwPass) gwPass.hidden = isChina;
-    if (gwUser) {
-      gwUser.placeholder = isChina ? "\u7528\u6237 ID / idpUserId\uFF08\u5982 IDPCE... \u6216 LADPA...\uFF09" : "\u5B89\u5409\u661F\u624B\u673A\u53F7 / \u90AE\u7BB1\u8D26\u53F7";
-    }
-    if (gwPin) {
-      gwPin.placeholder = isChina ? "\u670D\u52A1\u5BC6\u7801 PIN\uFF086\u4F4D\uFF0C\u63A7\u8F66/\u5B9A\u4F4D\u5FC5\u586B\uFF09" : "4~6\u4F4D\u5B89\u5168 PIN \u7801";
-    }
-    if (gwVin) {
-      gwVin.placeholder = isChina ? "17\u4F4D\u8F66\u67B6\u53F7 VIN\uFF08\u7559\u7A7A\u5C1D\u8BD5\u81EA\u52A8\u8BC6\u522B\uFF09" : "VIN \u8F66\u67B6\u53F7\uFF08\u9009\u586B\uFF09";
-    }
-    if (saveGatewayBtn) {
-      saveGatewayBtn.textContent = isChina ? "\u8FDE\u63A5\u5B89\u5409\u661F\u5E76\u540C\u6B65\u5B9E\u8F66" : "\u767B\u5F55\u5E76\u8FDE\u63A5\u4E2D\u8F6C\u670D\u52A1";
-    }
-  }
   function syncGatewayUI() {
-    const isReal = gatewayConfig.mode === "gateway";
-    const loggedIn = isReal && Boolean(gatewayConfig.token);
-    const driverLabel = gatewayConfig.driver === "onstar_china" ? useNativeChinaDirect() ? "iPhone\u672C\u673A\u76F4\u8FDE" : "\u4E2D\u56FD\u533A\u4E2D\u8F6C" : gatewayConfig.driver;
+    const bound = isBound();
+    const modeText = useNativeChinaDirect() ? "iPhone\u672C\u673A\u76F4\u8FDE" : "\u4E2D\u8F6C\u76F4\u8FDE";
     if (connModeBadge) {
-      connModeBadge.textContent = loggedIn ? `\u5DF2\u8FDE\u63A5 (${driverLabel})` : isReal ? "\u5F85\u8FDE\u63A5\u5B89\u5409\u661F" : "\u672C\u5730 3D \u6F14\u793A";
+      connModeBadge.textContent = bound ? `\u5DF2\u8FDE\u63A5 (${modeText})` : "\u672A\u7ED1\u5B9A";
+      connModeBadge.style.background = bound ? "" : "rgba(245,165,36,0.18)";
+      connModeBadge.style.color = bound ? "" : "var(--warning)";
+    }
+    if (connPillDot) {
+      connPillDot.style.background = bound ? "var(--success)" : "var(--warning)";
+      connPillDot.style.boxShadow = bound ? "0 0 6px var(--success)" : "0 0 6px var(--warning)";
+    }
+    if (connPillText) {
+      connPillText.textContent = bound ? "\u5B89\u5409\u661F\u5728\u7EBF" : "\u672A\u7ED1\u5B9A";
     }
     if (homeConnSub) {
-      homeConnSub.textContent = loggedIn ? `\u5DF2\u8FDE ${driverLabel}` : isReal ? "\u70B9\u51FB\u586B\u5199\u51ED\u636E\u8FDE\u63A5" : "\u914D\u7F6E ha-onstar-china";
+      homeConnSub.textContent = bound ? `\u5DF2\u8FDE ${modeText}` : "\u672A\u7ED1\u5B9A \xB7 \u70B9\u51FB\u914D\u7F6E";
     }
-    if (modeSwitchBtn) {
-      modeSwitchBtn.textContent = isReal ? "\u5207\u56DE\uFF1A\u672C\u5730\u6F14\u793A" : "\u5207\u81F3\uFF1A\u5B89\u5409\u661F\u4E2D\u8F6C";
-      modeSwitchBtn.classList.toggle("active", isReal);
+    if (unbindGatewayBtn) {
+      unbindGatewayBtn.hidden = !bound;
     }
-    if (gatewayFields) gatewayFields.hidden = !isReal;
-    if (gwDriver) gwDriver.value = gatewayConfig.driver || "onstar_china";
     if (gwUser) gwUser.value = gatewayConfig.username || "";
     if (gwPermToken) gwPermToken.value = gatewayConfig.permToken || "";
     if (gwUrl) gwUrl.value = gatewayConfig.url || "";
@@ -25607,124 +25923,228 @@ void main() {
     if (useNativeChinaDirect() && gatewayConfig.username && gatewayConfig.permToken) {
       nativeOnStarClient.configure(gatewayConfig);
     }
-    syncGatewayDriverFields();
-    if (gatewayConfig.lastLocation) applyVehicleLocation(gatewayConfig.lastLocation);
+    if (bound) {
+      setBanner(`\u5B89\u5409\u661F\u5DF2\u8FDE\u63A5 (${modeText}) \xB7 VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""}`);
+      if (gatewayConfig.lastLocation) applyVehicleLocation(gatewayConfig.lastLocation);
+    }
+    renderTripHistory();
     syncUIState();
   }
-  syncGatewayUI();
-  gwDriver?.addEventListener("change", syncGatewayDriverFields);
-  modeSwitchBtn?.addEventListener("click", () => {
-    gatewayConfig.mode = gatewayConfig.mode === "gateway" ? "demo" : "gateway";
-    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-    syncGatewayUI();
-    showToast(gatewayConfig.mode === "gateway" ? "\u5DF2\u5207\u81F3\u5B89\u5409\u661F\u4E2D\u8F6C\u6A21\u5F0F\uFF0C\u8BF7\u586B\u5165\u51ED\u636E\u8FDE\u63A5" : "\u5DF2\u5207\u56DE\u672C\u5730 3D \u6F14\u793A\u6A21\u5F0F");
-  });
+  function applyCredentialTextToForm(rawText) {
+    const trimmed = String(rawText || "").trim();
+    if (!trimmed) return { matched: false };
+    let matched = false;
+    if (trimmed.startsWith("{") || trimmed.includes('"perm_token"') || trimmed.includes('\\"perm_token\\"') || trimmed.includes('"permToken"')) {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (e) {
+        parsed = null;
+      }
+      if (parsed && typeof parsed === "object") {
+        const biz = parsed.bizData || parsed.data || parsed;
+        const inner = biz && typeof biz.data === "object" && biz.data ? biz.data : biz;
+        const userVal = inner.username || parsed.username || parsed.idpUserId;
+        const tokenVal = inner.perm_token || inner.permToken || parsed.perm_token || parsed.permToken;
+        const vinVal = inner.vin || parsed.vin;
+        const pinVal = parsed.pin;
+        const urlVal = parsed.url;
+        if (userVal && gwUser) {
+          gwUser.value = String(userVal).trim();
+          matched = true;
+        }
+        if (tokenVal && gwPermToken) {
+          gwPermToken.value = String(tokenVal).trim();
+          matched = true;
+        }
+        if (vinVal && gwVin) {
+          gwVin.value = String(vinVal).trim().toUpperCase();
+          matched = true;
+        }
+        if (pinVal && gwPin) {
+          gwPin.value = String(pinVal).trim();
+          matched = true;
+        }
+        if (urlVal && gwUrl) {
+          gwUrl.value = String(urlVal).trim();
+          matched = true;
+        }
+      } else {
+        const unescaped = trimmed.replace(/\\"/g, '"');
+        const permMatch = unescaped.match(/"perm_token"\s*:\s*"([^"]+)"/);
+        const userMatch = unescaped.match(/"username"\s*:\s*"([^"]+)"/);
+        const vinMatch = unescaped.match(/"vin"\s*:\s*"([A-HJ-NPR-Z0-9]{17})"/i);
+        if (permMatch && gwPermToken) {
+          gwPermToken.value = permMatch[1].trim();
+          matched = true;
+        }
+        if (userMatch && gwUser) {
+          gwUser.value = userMatch[1].trim();
+          matched = true;
+        }
+        if (vinMatch && gwVin) {
+          gwVin.value = vinMatch[1].toUpperCase();
+          matched = true;
+        }
+      }
+      if (matched) return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165\u5B89\u5409\u661F\u914D\u7F6E" };
+    }
+    if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(trimmed)) {
+      if (gwVin) gwVin.value = trimmed.toUpperCase();
+      return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165 17 \u4F4D VIN" };
+    }
+    if (/^https?:\/\//i.test(trimmed)) {
+      if (gwUrl) gwUrl.value = trimmed;
+      return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165\u7F51\u5173\u5730\u5740" };
+    }
+    if (/^(?:LADPA|IDP)[A-Z0-9]+$/i.test(trimmed)) {
+      if (gwUser) gwUser.value = trimmed;
+      return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165\u7528\u6237 ID (idpUserId)" };
+    }
+    if (trimmed.length >= 64 && !/\s/.test(trimmed)) {
+      if (gwPermToken) gwPermToken.value = trimmed;
+      return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165 perm_token" };
+    }
+    return { matched: false };
+  }
   pasteCredBtn?.addEventListener("click", async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (!text || !text.trim()) return showToast("\u526A\u8D34\u677F\u4E3A\u7A7A");
-      const trimmed = text.trim();
-      let matched = false;
-      if (trimmed.startsWith("{") || trimmed.includes('"perm_token"') || trimmed.includes('\\"perm_token\\"')) {
-        let parsed = null;
-        try {
-          parsed = JSON.parse(trimmed);
-        } catch (e) {
-          parsed = null;
-        }
-        if (parsed && typeof parsed === "object") {
-          const biz = parsed.bizData || parsed.data || parsed;
-          const inner = biz && typeof biz.data === "object" && biz.data ? biz.data : biz;
-          const userVal = inner.username || parsed.username || parsed.idpUserId;
-          const tokenVal = inner.perm_token || inner.permToken || parsed.perm_token || parsed.permToken;
-          const vinVal = inner.vin || parsed.vin;
-          const pinVal = parsed.pin;
-          const urlVal = parsed.url;
-          if (userVal && gwUser) {
-            gwUser.value = String(userVal).trim();
-            matched = true;
-          }
-          if (tokenVal && gwPermToken) {
-            gwPermToken.value = String(tokenVal).trim();
-            if (gwDriver) {
-              gwDriver.value = "onstar_china";
-              syncGatewayDriverFields();
-            }
-            matched = true;
-          }
-          if (vinVal && gwVin) {
-            gwVin.value = String(vinVal).trim().toUpperCase();
-            matched = true;
-          }
-          if (pinVal && gwPin) {
-            gwPin.value = String(pinVal).trim();
-            matched = true;
-          }
-          if (urlVal && gwUrl) {
-            gwUrl.value = String(urlVal).trim();
-            matched = true;
-          }
-          if (parsed.password && gwPass) {
-            gwPass.value = String(parsed.password);
-            matched = true;
-          }
-          if (parsed.driver && gwDriver && !tokenVal) {
-            gwDriver.value = parsed.driver;
-            syncGatewayDriverFields();
-            matched = true;
-          }
-        } else {
-          const unescaped = trimmed.replace(/\\"/g, '"');
-          const permMatch = unescaped.match(/"perm_token"\s*:\s*"([^"]+)"/);
-          const userMatch = unescaped.match(/"username"\s*:\s*"([^"]+)"/);
-          const vinMatch = unescaped.match(/"vin"\s*:\s*"([A-HJ-NPR-Z0-9]{17})"/i);
-          if (permMatch && gwPermToken) {
-            gwPermToken.value = permMatch[1].trim();
-            if (gwDriver) {
-              gwDriver.value = "onstar_china";
-              syncGatewayDriverFields();
-            }
-            matched = true;
-          }
-          if (userMatch && gwUser) {
-            gwUser.value = userMatch[1].trim();
-            matched = true;
-          }
-          if (vinMatch && gwVin) {
-            gwVin.value = vinMatch[1].toUpperCase();
-            matched = true;
-          }
-        }
-        if (matched) {
-          showToast("\u5DF2\u4ECE\u526A\u8D34\u677F\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165\u5B89\u5409\u661F\u51ED\u636E");
-          return;
-        }
-      }
-      if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(trimmed)) {
-        if (gwVin) gwVin.value = trimmed.toUpperCase();
-        showToast("\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165 17 \u4F4D VIN");
-      } else if (/^https?:\/\//i.test(trimmed)) {
-        if (gwUrl) gwUrl.value = trimmed;
-        showToast("\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165\u7F51\u5173\u5730\u5740");
-      } else if (/^(?:LADPA|IDP)[A-Z0-9]+$/i.test(trimmed)) {
-        if (gwUser) gwUser.value = trimmed;
-        showToast("\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165\u7528\u6237 ID (idpUserId)");
-      } else if (trimmed.length >= 64 && !/\s/.test(trimmed)) {
-        if (gwPermToken) gwPermToken.value = trimmed;
-        if (gwDriver) {
-          gwDriver.value = "onstar_china";
-          syncGatewayDriverFields();
-        }
-        showToast("\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165 perm_token");
-      } else {
-        showToast("\u672A\u8BC6\u522B\u51FA\u767B\u5F55 JSON / perm_token / VIN / \u7F51\u5173\u94FE\u63A5");
-      }
+      const res = applyCredentialTextToForm(text);
+      showToast(res.matched ? res.msg : "\u672A\u8BC6\u522B\u51FA\u767B\u5F55 JSON / perm_token / VIN");
     } catch (e) {
       showToast("\u5F53\u524D\u73AF\u5883\u4E0D\u5141\u8BB8\u8BFB\u53D6\u526A\u8D34\u677F\uFF0C\u8BF7\u624B\u52A8\u7C98\u8D34");
     }
   });
+  exportConfigBtn?.addEventListener("click", async () => {
+    const cfg = {
+      username: (gwUser?.value || gatewayConfig.username || "").trim(),
+      perm_token: (gwPermToken?.value || gatewayConfig.permToken || "").trim(),
+      vin: (gwVin?.value || gatewayConfig.vin || "").trim().toUpperCase(),
+      pin: (gwPin?.value || gatewayConfig.pin || "").trim(),
+      url: (gwUrl?.value || gatewayConfig.url || "").trim(),
+      exportedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (!cfg.username || !cfg.perm_token) {
+      showToast("\u8BF7\u5148\u586B\u5199\u7528\u6237 ID \u548C perm_token \u518D\u5BFC\u51FA\u914D\u7F6E");
+      return;
+    }
+    const jsonStr = JSON.stringify(cfg, null, 2);
+    try {
+      const file = new File([jsonStr], "onstar-config.json", { type: "application/json" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: "\u5B89\u5409\u661F\u914D\u7F6E\u6587\u4EF6 (onstar-config.json)",
+          text: "\u4FDD\u5B58\u5230 iPhone\u300C\u6587\u4EF6\u300D\u540E\uFF0C\u4E0B\u6B21\u91CD\u88C5 App \u70B9\u300C\u5BFC\u5165\u914D\u7F6E\u300D\u5373\u53EF\u514D\u6293\u5305\u76F4\u63A5\u6062\u590D",
+          files: [file]
+        });
+        addActionLog("\u5DF2\u5BFC\u51FA\u914D\u7F6E\u6587\u4EF6 onstar-config.json", "info");
+        return;
+      }
+    } catch (e) {
+    }
+    try {
+      const blob = new Blob([jsonStr], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "onstar-config.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    } catch (e) {
+    }
+    try {
+      await navigator.clipboard.writeText(jsonStr);
+      showToast("\u5DF2\u5BFC\u51FA onstar-config.json \u5E76\u540C\u6B65\u590D\u5236\u5230\u526A\u8D34\u677F");
+    } catch (e) {
+      showToast("\u5DF2\u5BFC\u51FA\u914D\u7F6E\u6587\u4EF6 onstar-config.json");
+    }
+    addActionLog("\u5DF2\u5BFC\u51FA\u914D\u7F6E\u6587\u4EF6 onstar-config.json", "info");
+  });
+  importConfigBtn?.addEventListener("click", () => {
+    importConfigInput?.click();
+  });
+  importConfigInput?.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const res = applyCredentialTextToForm(String(reader.result || ""));
+      if (!res.matched) {
+        showToast("\u914D\u7F6E\u6587\u4EF6\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u9009\u62E9 onstar-config.json");
+        return;
+      }
+      showToast("\u5DF2\u8BFB\u53D6\u914D\u7F6E\u6587\u4EF6\uFF0C\u6B63\u5728\u81EA\u52A8\u8FDE\u63A5\u5B89\u5409\u661F\u2026");
+      addActionLog(`\u4ECE\u914D\u7F6E\u6587\u4EF6\u5BFC\u5165\u51ED\u636E (${file.name})`, "info");
+      if ((gwUser?.value || "").trim() && (gwPermToken?.value || "").trim()) {
+        await connectOnStarDirect();
+      }
+    };
+    reader.readAsText(file, "utf-8");
+    e.target.value = "";
+  });
+  unbindGatewayBtn?.addEventListener("click", () => {
+    gatewayConfig = {
+      mode: "gateway",
+      driver: "onstar_china",
+      url: "",
+      username: "",
+      permToken: "",
+      vin: "",
+      token: "",
+      pin: "",
+      lastLocation: null
+    };
+    localStorage.removeItem(GATEWAY_STORAGE_KEY);
+    localStorage.removeItem(TELEMETRY_STORAGE_KEY);
+    state.lastOdometer = null;
+    mapView.carLat = null;
+    mapView.carLon = null;
+    if (mapEmptyMask) mapEmptyMask.hidden = false;
+    if (mapCarMarker) mapCarMarker.hidden = true;
+    if (mapCtrlStack) mapCtrlStack.hidden = true;
+    syncGatewayUI();
+    resetTelemetryDisplayToUnbound();
+    addActionLog("\u5DF2\u89E3\u7ED1\u5B89\u5409\u661F\u8F66\u8F86\u4FE1\u606F", "info");
+    showToast("\u5DF2\u89E3\u7ED1\u8F66\u8F86");
+  });
+  syncGatewayUI();
+  if (isBound()) {
+    try {
+      const cachedTel = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || "null");
+      if (cachedTel && typeof cachedTel === "object") {
+        applyRemoteTelemetry(cachedTel, false);
+      }
+    } catch (e) {
+    }
+  } else {
+    resetTelemetryDisplayToUnbound();
+  }
+  async function autoLoadBundledConfig() {
+    if (gatewayConfig.username && gatewayConfig.permToken) return;
+    try {
+      const resp = await fetch("./onstar-config.json", { cache: "no-cache" });
+      if (!resp.ok) return;
+      const cfg = await resp.json().catch(() => null);
+      if (!cfg || typeof cfg !== "object") return;
+      const u = String(cfg.username || cfg.idpUserId || "").trim();
+      const pt = String(cfg.perm_token || cfg.permToken || "").trim();
+      if (!u || !pt) return;
+      if (gwUser) gwUser.value = u;
+      if (gwPermToken) gwPermToken.value = pt;
+      if (gwVin && cfg.vin) gwVin.value = String(cfg.vin).trim().toUpperCase();
+      if (gwPin && cfg.pin) gwPin.value = String(cfg.pin).trim();
+      if (gwUrl && cfg.url) gwUrl.value = String(cfg.url).trim();
+      addActionLog("\u5DF2\u81EA\u52A8\u8BFB\u53D6\u5185\u7F6E\u914D\u7F6E\u6587\u4EF6 onstar-config.json", "info");
+      await connectOnStarDirect();
+    } catch (e) {
+    }
+  }
   async function reloginOnStarSession() {
-    if (!isChinaGateway() || !gatewayConfig.username || !gatewayConfig.permToken) {
+    if (!gatewayConfig.username || !gatewayConfig.permToken) {
       return false;
     }
     const base = getEffectiveGatewayUrl();
@@ -25770,12 +26190,21 @@ void main() {
     }
     return { ok: true, status: "pending", requestId, message: "\u6307\u4EE4\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u8F66\u51B5\u67E5\u770B" };
   }
+  var ACTION_NAME_CN = {
+    lock: "\u8F66\u95E8\u4E0A\u9501",
+    unlock: "\u8F66\u95E8\u89E3\u9501",
+    start: "\u8FDC\u7A0B\u542F\u52A8",
+    cancelStart: "\u53D6\u6D88\u542F\u52A8",
+    horn: "\u95EA\u706F\u9E23\u7B1B",
+    stopHorn: "\u53D6\u6D88\u95EA\u706F\u9E23\u7B1B",
+    location: "\u83B7\u53D6\u5B9E\u65F6\u8F66\u8F86\u4F4D\u7F6E",
+    diagnostics: "\u5524\u9192\u8F66\u673A\u5237\u65B0\u8F66\u51B5"
+  };
   var commandBusy = false;
   async function dispatchGatewayCommand(action) {
-    if (gatewayConfig.mode !== "gateway") return { ok: true, local: true, confirmed: true };
-    if (isChinaGateway() && !gatewayConfig.token && !(gatewayConfig.username && gatewayConfig.permToken)) {
-      setBanner("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u4E2D\u914D\u7F6E\u5E76\u8FDE\u63A5\u4E2D\u56FD\u533A\u5B89\u5409\u661F\u51ED\u636E", "alert");
-      showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u4E2D\u8FDE\u63A5\u5B89\u5409\u661F");
+    if (!isBound()) {
+      setBanner("\u5C1A\u672A\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F \xB7 \u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u767B\u5F55\u5B89\u5409\u661F", "alert");
+      showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5B89\u5409\u661F\u540E\u518D\u64CD\u4F5C\u5B9E\u8F66");
       return { ok: false };
     }
     if (commandBusy) {
@@ -25783,10 +26212,11 @@ void main() {
       return { ok: false };
     }
     const base = getEffectiveGatewayUrl();
+    const label = ACTION_NAME_CN[action] || action;
     commandBusy = true;
     const nativeDirect = useNativeChinaDirect();
-    setBanner(nativeDirect ? `\u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F\u53D1\u9001\u6307\u4EE4 [${action}]\uFF0C\u7B49\u5F85\u8F66\u8F86\u771F\u5B9E\u56DE\u6267\u2026` : `\u6B63\u5728\u901A\u8FC7\u5B89\u5409\u661F\u53D1\u9001\u6307\u4EE4 [${action}]\uFF0C\u7B49\u5F85\u8F66\u8F86\u771F\u5B9E\u56DE\u6267\u2026`, "busy");
-    showToast("\u5DF2\u4E0B\u53D1\u5B89\u5409\u661F\u6307\u4EE4\uFF0C\u7B49\u5F85\u8F66\u8F86\u54CD\u5E94\uFF08\u7EA6 5~30 \u79D2\uFF09\u2026");
+    setBanner(`\u6B63\u5728\u5411\u5B89\u5409\u661F\u4E0B\u53D1\u300C${label}\u300D\uFF0C\u7B49\u5F85\u8F66\u8F86\u771F\u5B9E\u56DE\u6267\u2026`, "busy");
+    showToast(`\u6B63\u5728\u53D1\u9001\u300C${label}\u300D\uFF0C\u7B49\u5F85\u5B9E\u8F66\u56DE\u6267\u2026`);
     try {
       if (nativeDirect) {
         nativeOnStarClient.configure(gatewayConfig);
@@ -25796,17 +26226,18 @@ void main() {
           localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
         }
         if (data2.status === "pending") {
-          const msg = data2.message || "\u6307\u4EE4\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u8F66\u51B5";
+          const msg = data2.message || `\u300C${label}\u300D\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u8F66\u51B5`;
           setBanner(msg, "busy");
           showToast(msg);
-          addActionLog(msg);
+          addActionLog(msg, "info");
           return { ok: true, confirmed: false, data: data2 };
         }
         if (data2.telemetry) applyRemoteTelemetry(data2.telemetry);
         if (data2.location) applyVehicleLocation(data2.location);
-        setBanner(data2.message || `\u5B89\u5409\u661F\u56DE\u6267\u6210\u529F\uFF1A${action}`);
-        showToast(data2.message || "\u6307\u4EE4\u6267\u884C\u6210\u529F");
-        addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u56DE\u6267\u6210\u529F\uFF1A${data2.message || action}`);
+        const okMsg2 = data2.message || `\u5B89\u5409\u661F\u56DE\u6267\u6210\u529F\uFF1A\u300C${label}\u300D`;
+        setBanner(okMsg2);
+        showToast(okMsg2);
+        addActionLog(okMsg2, "ok");
         return { ok: true, confirmed: true, data: data2 };
       }
       const sendOnce = async () => {
@@ -25817,7 +26248,7 @@ void main() {
             ...gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {}
           },
           body: JSON.stringify({
-            driver: gatewayConfig.driver,
+            driver: "onstar_china",
             vin: gatewayConfig.vin,
             action,
             pin: gatewayConfig.pin
@@ -25827,8 +26258,8 @@ void main() {
         return { resp: resp2, data: data2 };
       };
       let { resp, data } = await sendOnce();
-      if (resp.status === 401 && isChinaGateway() && gatewayConfig.username && gatewayConfig.permToken) {
-        setBanner("\u4E2D\u8F6C\u7F51\u5173\u51B7\u542F\u52A8\u91CD\u8FDE\u4E2D\uFF0C\u6B63\u5728\u81EA\u52A8\u6062\u590D\u5B89\u5409\u661F\u4F1A\u8BDD\u2026", "busy");
+      if (resp.status === 401 && gatewayConfig.username && gatewayConfig.permToken) {
+        setBanner("\u7F51\u5173\u91CD\u8FDE\u4E2D\uFF0C\u6B63\u5728\u81EA\u52A8\u6062\u590D\u5B89\u5409\u661F\u4F1A\u8BDD\u2026", "busy");
         await reloginOnStarSession();
         ({ resp, data } = await sendOnce());
       }
@@ -25836,34 +26267,38 @@ void main() {
         throw new Error(data.message || `HTTP ${resp.status}`);
       }
       if (resp.status === 202 || data.status === "pending") {
-        if (data.requestId && isChinaGateway()) {
-          setBanner(data.message || "\u6307\u4EE4\u5DF2\u9001\u8FBE\u5B89\u5409\u661F\uFF0C\u7EE7\u7EED\u7B49\u5F85\u8F66\u8F86\u56DE\u6267\u2026", "busy");
+        if (data.requestId) {
+          setBanner(data.message || `\u300C${label}\u300D\u5DF2\u9001\u8FBE\u5B89\u5409\u661F\uFF0C\u7EE7\u7EED\u7B49\u5F85\u8F66\u8F86\u56DE\u6267\u2026`, "busy");
           data = await pollPendingCommandResult(base, data.requestId, action);
         }
       }
       if (data.status === "pending") {
-        const msg = data.message || "\u6307\u4EE4\u5DF2\u53D7\u7406\uFF0C\u8F66\u8F86\u5C1A\u672A\u8FD4\u56DE\u6700\u7EC8\u786E\u8BA4\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u8F66\u51B5";
+        const msg = data.message || `\u300C${label}\u300D\u5DF2\u53D7\u7406\uFF0C\u8F66\u8F86\u5C1A\u672A\u8FD4\u56DE\u6700\u7EC8\u786E\u8BA4`;
         setBanner(msg, "busy");
         showToast(msg);
-        addActionLog(msg);
+        addActionLog(msg, "info");
         return { ok: true, confirmed: false, data };
       }
       if (data.telemetry) applyRemoteTelemetry(data.telemetry);
       if (data.location) applyVehicleLocation(data.location);
-      setBanner(data.message || `\u5B89\u5409\u661F\u56DE\u6267\u6210\u529F\uFF1A${action}`);
-      showToast(data.message || "\u6307\u4EE4\u6267\u884C\u6210\u529F");
-      addActionLog(`\u5B89\u5409\u661F\u56DE\u6267\u6210\u529F\uFF1A${data.message || action}`);
+      const okMsg = data.message || `\u5B89\u5409\u661F\u56DE\u6267\u6210\u529F\uFF1A\u300C${label}\u300D`;
+      setBanner(okMsg);
+      showToast(okMsg);
+      addActionLog(okMsg, "ok");
       return { ok: true, confirmed: true, data };
     } catch (err) {
-      setBanner(`\u5B89\u5409\u661F\u6307\u4EE4\u5931\u8D25\uFF1A${err.message}`, "alert");
+      setBanner(`\u300C${label}\u300D\u6267\u884C\u5931\u8D25\uFF1A${err.message}`, "alert");
       showToast(`\u6267\u884C\u5931\u8D25\uFF1A${err.message}`);
-      addActionLog(`\u5B89\u5409\u661F\u6307\u4EE4\u5931\u8D25\uFF1A${action} (${err.message})`);
+      addActionLog(`\u300C${label}\u300D\u5931\u8D25\uFF1A${err.message}`, "err");
       return { ok: false };
     } finally {
       commandBusy = false;
     }
   }
   async function syncGatewayTelemetry(live = false) {
+    if (!isBound()) {
+      throw new Error("\u5C1A\u672A\u7ED1\u5B9A\u5B89\u5409\u661F\u8F66\u8F86\uFF0C\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u8FDE\u63A5");
+    }
     if (useNativeChinaDirect()) {
       nativeOnStarClient.configure(gatewayConfig);
       const data2 = await nativeOnStarClient.getTelemetry(live);
@@ -25877,7 +26312,7 @@ void main() {
     const base = getEffectiveGatewayUrl();
     const fetchOnce = async () => {
       const qs = new URLSearchParams({
-        driver: gatewayConfig.driver || "demo",
+        driver: "onstar_china",
         vin: gatewayConfig.vin || ""
       });
       if (live) qs.set("live", "1");
@@ -25888,7 +26323,7 @@ void main() {
       return { resp: resp2, data: data2 };
     };
     let { resp, data } = await fetchOnce();
-    if (resp.status === 401 && isChinaGateway() && gatewayConfig.username && gatewayConfig.permToken) {
+    if (resp.status === 401 && gatewayConfig.username && gatewayConfig.permToken) {
       await reloginOnStarSession();
       ({ resp, data } = await fetchOnce());
     }
@@ -25896,25 +26331,19 @@ void main() {
     applyRemoteTelemetry(data);
     return data;
   }
-  saveGatewayBtn?.addEventListener("click", async () => {
-    gatewayConfig.driver = gwDriver ? gwDriver.value : "onstar_china";
+  async function connectOnStarDirect() {
+    gatewayConfig.mode = "gateway";
+    gatewayConfig.driver = "onstar_china";
     gatewayConfig.username = (gwUser?.value || "").trim();
     gatewayConfig.permToken = (gwPermToken?.value || "").trim();
     gatewayConfig.url = (gwUrl?.value || "").trim();
     gatewayConfig.vin = (gwVin?.value || "").trim().toUpperCase();
     gatewayConfig.pin = (gwPin?.value || "").trim();
-    const password = gwPass ? gwPass.value : "";
-    const isChina = gatewayConfig.driver === "onstar_china";
-    if (isChina) {
-      if (!gatewayConfig.username || !gatewayConfig.permToken) {
-        showToast("\u8BF7\u8F93\u5165\u7528\u6237 ID (idpUserId) \u4E0E\u6293\u5305\u83B7\u53D6\u7684 perm_token");
-        return;
-      }
-    } else if (!gatewayConfig.username || !password) {
-      showToast("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u8D26\u53F7\u548C\u5BC6\u7801");
+    if (!gatewayConfig.username || !gatewayConfig.permToken) {
+      showToast("\u8BF7\u8F93\u5165\u7528\u6237 ID (idpUserId) \u4E0E\u6293\u5305\u83B7\u53D6\u7684 perm_token");
       return;
     }
-    if (isChina && hasNativeOnStarHttp() && !gatewayConfig.url) {
+    if (hasNativeOnStarHttp() && !gatewayConfig.url) {
       setBanner("\u6B63\u5728\u901A\u8FC7 iPhone \u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F (api.shanghaionstar.com)\u2026", "busy");
       try {
         const data = await nativeOnStarClient.login({
@@ -25929,26 +26358,26 @@ void main() {
         localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
         syncGatewayUI();
         if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-        setBanner(`iPhone \u672C\u673A\u76F4\u8FDE\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5B9E\u8F66\u6570\u636E\u5DF2\u540C\u6B65`);
+        setBanner(`\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5B9E\u8F66\u6570\u636E\u5DF2\u540C\u6B65`);
         showToast("\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E");
-        addActionLog(`\u5B89\u5409\u661F iPhone \u672C\u673A\u76F4\u8FDE\u6210\u529F (${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : "\u5DF2\u7ED1\u5B9A"})`);
+        addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u767B\u5F55\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
       } catch (err) {
         setBanner(`\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`, "alert");
         showToast(`\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`);
+        addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`, "err");
       }
       return;
     }
     const base = getEffectiveGatewayUrl();
-    setBanner(`\u6B63\u5728\u8FDE\u63A5\u4E2D\u8F6C\u7F51\u5173 (${base}) \u5E76\u6821\u9A8C\u5B89\u5409\u661F\u51ED\u636E\u2026`, "busy");
+    setBanner(`\u6B63\u5728\u8FDE\u63A5\u7F51\u5173 (${base}) \u5E76\u6821\u9A8C\u5B89\u5409\u661F\u51ED\u636E\u2026`, "busy");
     try {
       const resp = await fetch(`${base}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          driver: gatewayConfig.driver,
+          driver: "onstar_china",
           username: gatewayConfig.username,
-          permToken: isChina ? gatewayConfig.permToken : void 0,
-          password: isChina ? void 0 : password,
+          permToken: gatewayConfig.permToken,
           vin: gatewayConfig.vin,
           pin: gatewayConfig.pin
         })
@@ -25963,21 +26392,21 @@ void main() {
       localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
       syncGatewayUI();
       if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-      setBanner(`\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u8F66\u63A7\u5C06\u7B49\u5F85\u5B9E\u8F66\u56DE\u6267`);
-      showToast(isChina ? "\u4E2D\u56FD\u533A\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E" : "\u5B89\u5409\u661F\u4E2D\u8F6C\u767B\u5F55\u6210\u529F\uFF01");
-      addActionLog(`\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F (${gatewayConfig.driver}${gatewayConfig.vin ? ` \xB7 ${gatewayConfig.vin.slice(-6)}` : ""})`);
+      setBanner(`\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5B9E\u8F66\u6570\u636E\u5DF2\u540C\u6B65`);
+      showToast("\u4E2D\u56FD\u533A\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E");
+      addActionLog(`\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
     } catch (err) {
       setBanner(`\u8FDE\u63A5\u5931\u8D25\uFF1A${err.message}`, "alert");
       showToast(`\u8FDE\u63A5\u5931\u8D25\uFF1A${err.message}`);
+      addActionLog(`\u5B89\u5409\u661F\u8FDE\u63A5\u5931\u8D25\uFF1A${err.message}`, "err");
     }
-  });
+  }
+  saveGatewayBtn?.addEventListener("click", connectOnStarDirect);
+  autoLoadBundledConfig();
   fetchLocationBtn?.addEventListener("click", async () => {
-    if (gatewayConfig.mode !== "gateway") {
-      showToast("\u5F53\u524D\u4E3A\u672C\u5730\u6F14\u793A\u6A21\u5F0F\uFF0C\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u4E2D\u8FDE\u63A5\u4E2D\u56FD\u533A\u5B89\u5409\u661F");
-      return;
-    }
-    if (!isChinaGateway()) {
-      showToast("\u5B9E\u8F66\u5B9A\u4F4D\u9700\u5207\u6362\u81F3\u300C\u4E2D\u56FD\u533A\u5B89\u5409\u661F\u76F4\u8FDE (ha-onstar-china)\u300D");
+    if (!isBound()) {
+      showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5E76\u8FDE\u63A5\u5B89\u5409\u661F");
+      switchTab("me");
       return;
     }
     const res = await dispatchGatewayCommand("location");
@@ -25985,31 +26414,35 @@ void main() {
       applyVehicleLocation(res.data.location);
     }
   });
+  tripRefreshBtn?.addEventListener("click", () => refreshTelemetry(false));
   document.querySelectorAll("[data-act]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const rawAct = btn.dataset.act;
       const remoteActions = ["lock", "unlock", "toggleLock", "start", "cancelStart", "toggleStart", "openWindows", "closeWindows", "toggleWindows", "sunroof", "openTrunk", "closeTrunk", "toggleTrunk", "horn", "stopHorn", "toggleHorn"];
-      if (gatewayConfig.mode === "gateway" && remoteActions.includes(rawAct)) {
+      if (remoteActions.includes(rawAct)) {
+        if (!isBound()) {
+          setBanner("\u5C1A\u672A\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F \xB7 \u8BF7\u5148\u524D\u5F80\u300C\u6211\u7684\u300D\u8FDE\u63A5\u5B89\u5409\u661F", "alert");
+          showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u767B\u5F55\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F");
+          return;
+        }
         let resolvedAct = rawAct;
-        if (isChinaGateway()) {
-          if (rawAct === "toggleLock") resolvedAct = state.locked ? "unlock" : "lock";
-          if (rawAct === "toggleStart") resolvedAct = state.engineOn ? "cancelStart" : "start";
-          if (rawAct === "toggleHorn") resolvedAct = state.hornActive ? "stopHorn" : "horn";
-          const chinaSupported = ["lock", "unlock", "start", "cancelStart", "horn", "stopHorn"];
-          if (!chinaSupported.includes(resolvedAct)) {
-            const msg = "\u5B89\u5409\u661F\u4E2D\u56FD\u533A\u63A5\u53E3\u6682\u4E0D\u652F\u6301\u8F66\u7A97/\u5929\u7A97/\u540E\u5907\u7BB1\u8FDC\u7A0B\u63A7\u8F66\uFF08\u652F\u6301\uFF1A\u4E0A\u9501/\u89E3\u9501/\u8FDC\u7A0B\u542F\u52A8/\u53D6\u6D88\u542F\u52A8/\u95EA\u706F\u9E23\u7B1B/\u5B9A\u4F4D/\u8F66\u51B5\uFF09";
-            setBanner(msg, "alert");
-            showToast("\u4E2D\u56FD\u533A\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u6B64\u6307\u4EE4");
-            addActionLog(msg);
-            return;
-          }
+        if (rawAct === "toggleLock") resolvedAct = state.locked ? "unlock" : "lock";
+        if (rawAct === "toggleStart") resolvedAct = state.engineOn ? "cancelStart" : "start";
+        if (rawAct === "toggleHorn") resolvedAct = state.hornActive ? "stopHorn" : "horn";
+        const chinaSupported = ["lock", "unlock", "start", "cancelStart", "horn", "stopHorn"];
+        if (!chinaSupported.includes(resolvedAct)) {
+          const msg = "\u4E2D\u56FD\u533A\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u8FDC\u7A0B\u63A7\u5236\u8F66\u7A97/\u5929\u7A97/\u540E\u5907\u7BB1\uFF08\u652F\u6301\uFF1A\u4E0A\u9501/\u89E3\u9501/\u8FDC\u7A0B\u542F\u52A8/\u53D6\u6D88\u542F\u52A8/\u95EA\u706F\u9E23\u7B1B/\u5B9A\u4F4D/\u8F66\u51B5\uFF09";
+          setBanner(msg, "alert");
+          showToast("\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u6B64\u6307\u4EE4");
+          addActionLog(`\u62E6\u622A\u4E0D\u652F\u6301\u6307\u4EE4\uFF1A${resolvedAct}`, "err");
+          return;
         }
         const res = await dispatchGatewayCommand(resolvedAct);
         if (!res.ok || !res.confirmed) return;
-        executeAction(resolvedAct);
+        executeAction(resolvedAct, true);
         return;
       }
-      executeAction(rawAct);
+      executeAction(rawAct, false);
     });
   });
   document.querySelectorAll("[data-view]").forEach((btn) => {
@@ -26043,6 +26476,7 @@ void main() {
   }
   var gpsWatchId = null;
   var lastGpsFix = null;
+  var gpsTripSession = null;
   function haversineMeters(lat1, lon1, lat2, lon2) {
     const R = 6371e3;
     const toRad = (d) => d * Math.PI / 180;
@@ -26055,6 +26489,17 @@ void main() {
     if (gpsWatchId != null && navigator.geolocation) {
       navigator.geolocation.clearWatch(gpsWatchId);
     }
+    if (gpsTripSession && gpsTripSession.distM >= 100) {
+      const distKm = Number((gpsTripSession.distM / 1e3).toFixed(2));
+      recordTripEntry({
+        time: formatIsoTime((/* @__PURE__ */ new Date()).toISOString()),
+        source: "GPS \u5B9E\u6D4B",
+        distanceKm: distKm,
+        maxSpeedKmh: Math.round(gpsTripSession.maxSpeedKmh),
+        odometer: state.lastOdometer
+      });
+    }
+    gpsTripSession = null;
     gpsWatchId = null;
     lastGpsFix = null;
     state.gpsWatching = false;
@@ -26079,9 +26524,10 @@ void main() {
     state.targetSpeedKmh = 0;
     state.gpsWatching = true;
     lastGpsFix = null;
+    gpsTripSession = { distM: 0, maxSpeedKmh: 0 };
     setBanner("\u6B63\u5728\u8BFB\u53D6\u624B\u673A GPS \u5B9E\u65F6\u8F66\u901F\uFF08\u884C\u9A76\u65F6\u8F66\u8F6E\u4E0E\u98CE\u963B\u6D41\u7EBF\u81EA\u52A8\u8054\u52A8\uFF09\u2026", "busy");
     showToast("\u5DF2\u5F00\u542F\u624B\u673A GPS \u5B9E\u65F6\u8F66\u901F\u8054\u52A8");
-    addActionLog("\u8F66\u63A7\u5C55\u5385\uFF1A\u5F00\u542F iPhone GPS \u5B9E\u65F6\u8F66\u901F\u8054\u52A8");
+    addActionLog("\u5F00\u542F iPhone GPS \u5B9E\u65F6\u8F66\u901F\u8054\u52A8", "info");
     syncUIState();
     gpsWatchId = navigator.geolocation.watchPosition(
       (pos) => {
@@ -26090,14 +26536,21 @@ void main() {
         const nowMs = pos.timestamp || Date.now();
         state.gpsAccuracyM = typeof c.accuracy === "number" ? c.accuracy : null;
         let speedKmh = null;
+        let stepDistM = 0;
+        if (lastGpsFix && typeof c.latitude === "number" && typeof c.longitude === "number") {
+          const dtSec = (nowMs - lastGpsFix.time) / 1e3;
+          if (dtSec >= 0.8 && (c.accuracy == null || c.accuracy <= 40)) {
+            stepDistM = haversineMeters(lastGpsFix.lat, lastGpsFix.lon, c.latitude, c.longitude);
+            if (stepDistM >= 3 && stepDistM <= 500 && gpsTripSession) {
+              gpsTripSession.distM += stepDistM;
+            }
+            if (typeof c.speed !== "number" || !Number.isFinite(c.speed) || c.speed < 0) {
+              speedKmh = stepDistM / dtSec * 3.6;
+            }
+          }
+        }
         if (typeof c.speed === "number" && Number.isFinite(c.speed) && c.speed >= 0) {
           speedKmh = c.speed * 3.6;
-        } else if (lastGpsFix && typeof c.latitude === "number" && typeof c.longitude === "number") {
-          const dtSec = (nowMs - lastGpsFix.time) / 1e3;
-          if (dtSec >= 1 && (c.accuracy == null || c.accuracy <= 35)) {
-            const distM = haversineMeters(lastGpsFix.lat, lastGpsFix.lon, c.latitude, c.longitude);
-            speedKmh = distM / dtSec * 3.6;
-          }
         }
         if (typeof c.latitude === "number" && typeof c.longitude === "number") {
           lastGpsFix = { lat: c.latitude, lon: c.longitude, time: nowMs };
@@ -26105,8 +26558,11 @@ void main() {
         if (speedKmh != null && Number.isFinite(speedKmh)) {
           const cleanSpeed = speedKmh < 2.5 ? 0 : Math.min(220, speedKmh);
           state.targetSpeedKmh = cleanSpeed;
+          if (gpsTripSession && cleanSpeed > gpsTripSession.maxSpeedKmh) {
+            gpsTripSession.maxSpeedKmh = cleanSpeed;
+          }
           if (cleanSpeed >= 2.5) {
-            setBanner(`GPS \u5B9E\u65F6\u884C\u9A76\u4E2D \xB7 ${Math.round(cleanSpeed)} km/h \xB7 \u98CE\u963B\u6D41\u7EBF\u5DF2\u6FC0\u6D3B`, "busy");
+            setBanner(`GPS \u5B9E\u65F6\u884C\u9A76\u4E2D \xB7 ${Math.round(cleanSpeed)} km/h \xB7 \u7A7A\u6C14\u98CE\u963B\u5DF2\u6FC0\u6D3B`, "busy");
           } else {
             setBanner("GPS \u5B9E\u65F6\u8F66\u901F\u5F85\u547D \xB7 \u5F53\u524D 0 km/h\uFF08\u8D77\u6B65\u540E\u8F66\u6A21\u81EA\u52A8\u6EDA\u52A8\u52A0\u901F\uFF09");
           }
@@ -26217,8 +26673,9 @@ void main() {
     keyLight.intensity = isLight ? 1.48 : 1.35;
     reflectionOpacityUniform.value = isLight ? 0.065 : 0.22;
     shadowMat.opacity = isLight ? 0.72 : 0.96;
-    aeroUniforms.uColorCore.value.set(isLight ? 165063 : 15268863);
-    aeroUniforms.uColorGlow.value.set(isLight ? 2450411 : 3718648);
+    aeroUniforms.uColorCore.value.set(isLight ? 6583435 : 16777215);
+    aeroUniforms.uColorGlow.value.set(isLight ? 9741240 : 13358561);
+    if (mapView.carLat != null) renderAmapView();
     showToast(isLight ? "\u5DF2\u5207\u6362\uFF1A\u7231\u522B\u514B\u6D45\u8272\u5929\u5E55\u68DA" : "\u5DF2\u5207\u6362\uFF1A\u6697\u9ED1\u5149\u5F71\u5C55\u5385");
   }
   document.querySelector("#themeToggle")?.addEventListener("click", toggleTheme);
@@ -26230,30 +26687,27 @@ void main() {
     soundToggle.textContent = state.soundEnabled ? "\u5DF2\u5F00\u542F" : "\u5DF2\u9759\u97F3";
   });
   async function refreshTelemetry(live = false) {
-    const btn = document.querySelector("#refreshBtn");
-    btn?.classList.add("spinning");
-    setBanner(live && isChinaGateway() ? "\u6B63\u5728\u5524\u9192\u8F66\u673A\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5\u2026" : "\u6B63\u5728\u540C\u6B65\u5B89\u5409\u661F\u8F66\u51B5\u5FEB\u7167\u2026", "busy");
-    if (gatewayConfig.mode === "gateway") {
-      try {
-        await syncGatewayTelemetry(live && isChinaGateway());
-        const msg = live && isChinaGateway() ? "\u8F66\u673A\u5DF2\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5" : "\u5DF2\u540C\u6B65\u5B89\u5409\u661F\u6700\u65B0\u8F66\u51B5";
-        setBanner(msg);
-        showToast(msg);
-        addActionLog(msg);
-      } catch (err) {
-        setBanner(`\u5B9E\u8F66\u8F66\u51B5\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`, "alert");
-        showToast(`\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`);
-      } finally {
-        btn?.classList.remove("spinning");
-      }
+    if (!isBound()) {
+      setBanner("\u5C1A\u672A\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F \xB7 \u8BF7\u5148\u524D\u5F80\u300C\u6211\u7684\u300D\u8FDE\u63A5\u5B89\u5409\u661F", "alert");
+      showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5E76\u8FDE\u63A5\u5B89\u5409\u661F");
       return;
     }
-    setTimeout(() => {
+    const btn = document.querySelector("#refreshBtn");
+    btn?.classList.add("spinning");
+    setBanner(live ? "\u6B63\u5728\u5524\u9192\u8F66\u673A\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5\u2026" : "\u6B63\u5728\u540C\u6B65\u5B89\u5409\u661F\u8F66\u51B5\u5FEB\u7167\u2026", "busy");
+    try {
+      await syncGatewayTelemetry(live);
+      const msg = live ? "\u8F66\u673A\u5DF2\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5" : "\u5DF2\u540C\u6B65\u5B89\u5409\u661F\u6700\u65B0\u8F66\u51B5\u4E0E\u884C\u7A0B";
+      setBanner(msg);
+      showToast(msg);
+      addActionLog(msg, "ok");
+    } catch (err) {
+      setBanner(`\u5B9E\u8F66\u8F66\u51B5\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`, "alert");
+      showToast(`\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`);
+      addActionLog(`\u8F66\u51B5\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`, "err");
+    } finally {
       btn?.classList.remove("spinning");
-      setBanner("\u8F66\u51B5\u540C\u6B65\u6210\u529F \xB7 \u56DB\u8F6E\u80CE\u538B\u4E0E\u7535\u6C60\u7535\u538B\u6B63\u5E38");
-      showToast("\u8F66\u51B5\u5DF2\u5237\u65B0\u81F3\u6700\u65B0\u72B6\u6001");
-      addActionLog("\u8F66\u51B5\u540C\u6B65\uFF1A\u5168\u8F66\u4F20\u611F\u5668\u68C0\u6D4B\u6B63\u5E38");
-    }, 780);
+    }
   }
   document.querySelector("#refreshBtn")?.addEventListener("click", () => refreshTelemetry(false));
   document.querySelector("#diagRefreshBtn")?.addEventListener("click", () => refreshTelemetry(true));
@@ -26262,6 +26716,9 @@ void main() {
     document.querySelectorAll("[data-panel]").forEach((p) => {
       p.hidden = p.dataset.panel !== tabName;
     });
+    if (tabName === "location" && mapView.carLat != null) {
+      requestAnimationFrame(renderAmapView);
+    }
   }
   document.querySelectorAll(".nav-btn").forEach((b) => {
     b.addEventListener("click", () => switchTab(b.dataset.tab));
@@ -26288,6 +26745,30 @@ void main() {
   renderer.setAnimationLoop((time) => {
     const dt = prevAnimTime ? Math.min(0.05, Math.max(1e-3, (time - prevAnimTime) / 1e3)) : 0.016;
     prevAnimTime = time;
+    let introLightsOn = false;
+    if (introAnim.active) {
+      const rawT = Math.min(1, (time - introAnim.startedAt) / introAnim.duration);
+      const easeOut = 1 - Math.pow(1 - rawT, 4);
+      const nextZ = introAnim.startZ * (1 - easeOut);
+      const deltaForward = introAnim.prevZ - nextZ;
+      introAnim.prevZ = nextZ;
+      root.position.z = nextZ;
+      if (deltaForward > 1e-4) {
+        const introWheelDelta = deltaForward / WHEEL_RADIUS_M;
+        for (const wp of Object.values(wheelPivots)) {
+          wp.rotation.x -= introWheelDelta;
+        }
+      }
+      introLightsOn = rawT < 0.88;
+      if (rawT >= 1) {
+        introAnim.active = false;
+        introAnim.done = true;
+        root.position.z = 0;
+        if (state.ready && state.autoRotate) {
+          controls.autoRotate = true;
+        }
+      }
+    }
     if (state.driveMode === "telemetry" && time >= state.telemetryDriveUntil) {
       state.driveMode = "off";
       state.targetSpeedKmh = 0;
@@ -26302,10 +26783,6 @@ void main() {
     if (speedHud && !speedHud.hidden && roundedSpd !== lastHudSpeedDisplayed) {
       lastHudSpeedDisplayed = roundedSpd;
       if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
-      if (badgeDriving && !badgeDriving.hidden && badgeDrivingText) {
-        const srcTag = state.driveMode === "gps" ? "GPS \u5B9E\u901F" : state.driveMode === "gps_demo" ? "GPS \u6A21\u62DF" : state.driveMode === "telemetry" ? "\u91CC\u7A0B\u611F\u77E5" : "\u98CE\u6D1E\u884C\u9A76";
-        badgeDrivingText.textContent = `${srcTag} \xB7 ${roundedSpd} km/h`;
-      }
     }
     if (state.hornActive && time - state.hornStartedAt >= 5600) {
       state.hornActive = false;
@@ -26321,7 +26798,7 @@ void main() {
     }
     const hornFlash = state.hornActive && (time - state.hornStartedAt) % 420 < 240;
     const pulseFlash = time < state.signalPulseUntil && (state.signalPulseUntil - time) % state.signalPulsePeriod > state.signalPulsePeriod * 0.42;
-    const lightsVisible = state.lightsOn || state.engineOn || hornFlash || driving;
+    const lightsVisible = state.lightsOn || state.engineOn || hornFlash || driving || introLightsOn;
     if (lightsVisible !== renderedLights) {
       renderedLights = lightsVisible;
       frontDRLGroup.visible = lightsVisible;

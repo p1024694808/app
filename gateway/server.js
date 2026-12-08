@@ -18,6 +18,7 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.obj': 'text/plain; charset=utf-8',
   '.mtl': 'text/plain; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 const drivers = {
