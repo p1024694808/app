@@ -1,0 +1,1472 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="君越车控">
+  <meta name="theme-color" content="#0b0d12">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <title>全新一代君越 · 安吉星 &amp; 爱别克 3D 车控</title>
+  <style>
+    :root {
+      --bg-page: radial-gradient(120% 80% at 50% 0%, #1c2233 0%, #10131c 48%, #0a0c11 100%);
+      --bg-solid: #0b0d12;
+      --stage-glow: radial-gradient(68% 54% at 50% 56%, rgba(92, 138, 224, 0.22) 0%, rgba(35, 48, 76, 0.08) 54%, transparent 78%);
+      --surface: rgba(24, 28, 38, 0.78);
+      --surface-solid: #181c26;
+      --surface-elevated: rgba(33, 39, 53, 0.86);
+      --surface-hover: rgba(45, 54, 74, 0.92);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text-primary: #f4f7fb;
+      --text-secondary: #98a4b8;
+      --text-muted: #6c778b;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.18);
+      --accent-glow: rgba(59, 130, 246, 0.38);
+      --success: #22d37a;
+      --warning: #f5a524;
+      --danger: #f05252;
+      --pill-bg: rgba(20, 25, 36, 0.72);
+      --nav-bg: rgba(14, 17, 24, 0.88);
+      --tile-bg: linear-gradient(180deg, rgba(31, 37, 50, 0.92) 0%, rgba(22, 26, 36, 0.94) 100%);
+      --tile-active-bg: linear-gradient(180deg, rgba(37, 99, 235, 0.34) 0%, rgba(29, 78, 216, 0.22) 100%);
+      --tile-active-border: rgba(96, 165, 250, 0.65);
+      --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.32);
+      --bar-off: rgba(255, 255, 255, 0.1);
+    }
+
+    html[data-theme="light"] {
+      --bg-page: linear-gradient(180deg, #cfe0f8 0%, #e4eefc 24%, #eef3fb 52%, #f4f6fa 100%);
+      --bg-solid: #f4f6fa;
+      --stage-glow: radial-gradient(66% 52% at 50% 60%, rgba(255, 255, 255, 0.88) 0%, rgba(220, 233, 252, 0.35) 56%, transparent 78%);
+      --surface: rgba(255, 255, 255, 0.84);
+      --surface-solid: #ffffff;
+      --surface-elevated: rgba(255, 255, 255, 0.95);
+      --surface-hover: #ffffff;
+      --border: rgba(30, 64, 128, 0.08);
+      --border-strong: rgba(30, 64, 128, 0.14);
+      --text-primary: #141c2c;
+      --text-secondary: #5c687e;
+      --text-muted: #8b96aa;
+      --accent: #1d6bf3;
+      --accent-soft: rgba(29, 107, 243, 0.12);
+      --accent-glow: rgba(29, 107, 243, 0.28);
+      --success: #16a34a;
+      --warning: #d97706;
+      --danger: #dc2626;
+      --pill-bg: rgba(255, 255, 255, 0.78);
+      --nav-bg: rgba(255, 255, 255, 0.92);
+      --tile-bg: linear-gradient(180deg, rgba(242, 247, 255, 0.92) 0%, rgba(255, 255, 255, 0.96) 100%);
+      --tile-active-bg: linear-gradient(180deg, #dbeafe 0%, #eff6ff 100%);
+      --tile-active-border: rgba(29, 107, 243, 0.55);
+      --shadow-card: 0 8px 22px rgba(27, 56, 112, 0.08);
+      --bar-off: rgba(20, 38, 74, 0.1);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg-solid);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      position: relative;
+      max-width: 480px;
+      min-height: 100vh;
+      margin: 0 auto;
+      background: var(--bg-page);
+      padding-bottom: calc(88px + env(safe-area-inset-bottom));
+      overflow-x: hidden;
+      box-shadow: 0 0 60px rgba(0, 0, 0, 0.35);
+      transition: background 0.35s ease;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: relative;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: calc(14px + env(safe-area-inset-top)) 16px 8px;
+      gap: 10px;
+    }
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .buick-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--pill-bg);
+      border: 1px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      backdrop-filter: blur(12px);
+    }
+    .car-title-wrap { min-width: 0; }
+    .car-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .car-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bt-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      background: var(--accent-soft);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    .bt-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 6px var(--success);
+    }
+    .car-subtitle {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 1px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+    .weather-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      backdrop-filter: blur(12px);
+    }
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--pill-bg);
+      color: var(--text-primary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: transform 0.16s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+    .icon-btn:active { transform: scale(0.92); }
+    .icon-btn.spinning svg { animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Live Telemetry Banner */
+    .telemetry-strip {
+      position: relative;
+      z-index: 4;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding: 6px 18px 2px;
+      gap: 12px;
+    }
+    .odo-block .odo-num {
+      font-size: 32px;
+      font-weight: 600;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+    .odo-block .odo-unit {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-left: 4px;
+    }
+    .mini-bars {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-top: 8px;
+    }
+    .mini-metric {
+      min-width: 74px;
+    }
+    .mini-metric-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .mini-track {
+      height: 4px;
+      border-radius: 999px;
+      background: var(--bar-off);
+      overflow: hidden;
+    }
+    .mini-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #2563eb, #38bdf8);
+    }
+    .mini-fill.fuel { background: linear-gradient(90deg, #16a34a, #4ade80); }
+    .telemetry-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    .status-link-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--pill-bg);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+    }
+    .tire-compact {
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      text-align: right;
+      line-height: 1.55;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Sync status toast bar */
+    .sync-banner {
+      position: relative;
+      z-index: 4;
+      margin: 6px 16px 0;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: var(--pill-bg);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      backdrop-filter: blur(14px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .sync-banner-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .sync-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      flex-shrink: 0;
+    }
+    .sync-dot.busy { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+    .sync-dot.alert { background: var(--warning); animation: pulse 0.7s ease-in-out infinite; }
+    @keyframes pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
+    .sync-msg {
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sync-time {
+      font-size: 11px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    /* Full-bleed Seamless 3D Stage */
+    .stage-wrap {
+      position: relative;
+      width: 100%;
+      height: 345px;
+      margin-top: -6px;
+      overflow: visible;
+    }
+    .stage-wrap::before {
+      content: "";
+      position: absolute;
+      inset: -12px 0 -8px;
+      background: var(--stage-glow);
+      pointer-events: none;
+      z-index: 0;
+    }
+    #stage {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    #stage:active { cursor: grabbing; }
+    #stage canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Live 3D State Badges on Stage */
+    .stage-badges {
+      position: absolute;
+      top: 8px;
+      left: 16px;
+      right: 16px;
+      z-index: 3;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .state-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--pill-bg);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      backdrop-filter: blur(10px);
+    }
+    .state-chip.on {
+      border-color: var(--tile-active-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .state-chip.warn {
+      border-color: rgba(245, 165, 36, 0.5);
+      background: rgba(245, 165, 36, 0.16);
+      color: var(--warning);
+    }
+
+    .stage-toolbar {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 6px;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .stage-toolbar > * { pointer-events: auto; }
+    .paint-swatches {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+    }
+    .swatch {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      cursor: pointer;
+      padding: 0;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .swatch.active {
+      transform: scale(1.18);
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+    .swatch-picker {
+      width: 18px;
+      height: 18px;
+      border: none;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+      border-radius: 50%;
+      overflow: hidden;
+    }
+    .view-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .mini-pill-btn {
+      padding: 5px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--pill-bg);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: all 0.16s ease;
+    }
+    .mini-pill-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    #loadingOverlay {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+    #loadingOverlay.done { opacity: 0; }
+    .loader-ring {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 2.5px solid var(--border-strong);
+      border-top-color: var(--accent);
+      animation: spin 0.8s linear infinite;
+    }
+    .loader-text {
+      font-size: 12px;
+      color: var(--text-secondary);
+      background: var(--pill-bg);
+      padding: 4px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+
+    /* Main Content Sections */
+    .content {
+      position: relative;
+      z-index: 3;
+      padding: 4px 16px 16px;
+    }
+    .section-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 15px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(18px);
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .section-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    /* iBuick Quick 4 Round Buttons */
+    .quick-round-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin: 2px 0 14px;
+    }
+    .round-ctl {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      color: var(--text-primary);
+    }
+    .round-circle {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+      display: grid;
+      place-items: center;
+      color: var(--text-primary);
+      transition: transform 0.16s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .round-ctl:active .round-circle { transform: scale(0.92); }
+    .round-ctl.active .round-circle {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 8px 20px var(--accent-glow);
+    }
+    .round-label {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+    .round-ctl.active .round-label { color: var(--accent); font-weight: 600; }
+
+    /* Segmented Fuel Bar (Reference Video) */
+    .fuel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+    }
+    .fuel-val {
+      font-size: 26px;
+      font-weight: 600;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+    }
+    .fuel-val small { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin-left: 2px; }
+    .seg-bar {
+      display: flex;
+      gap: 4px;
+      margin: 12px 0 10px;
+    }
+    .seg-bar i {
+      flex: 1;
+      height: 7px;
+      border-radius: 3px;
+      background: var(--bar-off);
+    }
+    .seg-bar i.lit {
+      background: linear-gradient(180deg, #4ade80, #22c55e);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.35);
+    }
+    .fuel-foot {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* iBuick 2-Column Service Grid */
+    .ibuick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .ibuick-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(14px);
+      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+    .ibuick-card:active { transform: scale(0.97); }
+    .ibuick-card.active {
+      border-color: var(--tile-active-border);
+      background: var(--tile-active-bg);
+    }
+    .ibuick-card-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .ibuick-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .ibuick-card-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .ibuick-card-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 118px;
+    }
+    .power-ring {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1.5px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      color: var(--text-primary);
+      flex-shrink: 0;
+      transition: all 0.2s ease;
+    }
+    .ibuick-card.active .power-ring {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 0 16px var(--accent-glow);
+    }
+
+    /* OnStar 10-Tile Control Grid (Screenshot 2) */
+    .onstar-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 9px;
+    }
+    .onstar-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 15px 4px 13px;
+      border-radius: 16px;
+      background: var(--tile-bg);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .onstar-tile:active { transform: scale(0.94); }
+    .onstar-tile.active {
+      background: var(--tile-active-bg);
+      border-color: var(--tile-active-border);
+      box-shadow: 0 6px 18px var(--accent-glow);
+    }
+    .onstar-tile.active svg { color: var(--accent); }
+    .onstar-tile span {
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.2;
+      text-align: center;
+    }
+
+    /* Fine-grained 3D Showcase Controls */
+    .chip-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .chip-btn {
+      padding: 10px 6px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .chip-btn:active { transform: scale(0.95); }
+    .chip-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    /* Diagnostics / Location / Profile Tabs */
+    .tire-diagram {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .tire-card {
+      padding: 12px;
+      border-radius: 14px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .tire-kpa {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--success);
+      font-variant-numeric: tabular-nums;
+    }
+    .diag-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .diag-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .badge-ok {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(34, 211, 122, 0.16);
+      color: var(--success);
+    }
+    .map-mock {
+      position: relative;
+      height: 168px;
+      border-radius: 16px;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 54% 48%, rgba(59, 130, 246, 0.25) 0%, transparent 46%),
+        repeating-linear-gradient(0deg, transparent 0 26px, var(--border) 26px 27px),
+        repeating-linear-gradient(90deg, transparent 0 26px, var(--border) 26px 27px),
+        var(--surface-elevated);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      margin-bottom: 12px;
+    }
+    .map-pin {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .map-pin-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 8px var(--accent-soft), 0 6px 16px rgba(0, 0, 0, 0.35);
+    }
+    .map-pin-label {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border-strong);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .log-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+    }
+    .log-time { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+    /* Bottom Navigation */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(100%, 480px);
+      background: var(--nav-bg);
+      border-top: 1px solid var(--border);
+      backdrop-filter: blur(20px);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      padding: 8px 8px calc(10px + env(safe-area-inset-bottom));
+      z-index: 20;
+    }
+    .nav-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+      padding: 4px 0;
+      transition: color 0.16s ease;
+    }
+    .nav-btn.active { color: var(--accent); font-weight: 600; }
+    .onstar-nav-badge {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+    .nav-btn.active .onstar-nav-badge {
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      box-shadow: 0 3px 10px var(--accent-glow);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: calc(94px + env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translate(-50%, 12px);
+      z-index: 30;
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: rgba(15, 20, 30, 0.92);
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 500;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      white-space: nowrap;
+      max-width: 90vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+    .chip-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+
+    [hidden] { display: none !important; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand-left">
+        <div class="buick-badge" title="BUICK 别克">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M5.5 7.5L8.3 5.5V15.5L5.5 17.5V7.5Z" fill="#ef4444"/>
+            <path d="M10.6 5.5L13.4 3.5V15.5L10.6 17.5V5.5Z" fill="#94a3b8"/>
+            <path d="M15.7 7.5L18.5 5.5V15.5L15.7 17.5V7.5Z" fill="#3b82f6"/>
+          </svg>
+        </div>
+        <div class="car-title-wrap">
+          <div class="car-title-row">
+            <span class="car-title">全新一代君越 · 霹雳火</span>
+            <span class="bt-pill"><span class="bt-dot"></span>OnStar</span>
+          </div>
+          <div class="car-subtitle">
+            <span>艾维亚 · 3D 车控联动</span>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span class="weather-chip">🌧 6°</span>
+        <button class="icon-btn" id="themeToggle" title="切换暗黑展厅 / 天幕浅色">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="refreshBtn" title="刷新车况">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <polyline points="21 3 21 9 15 9"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Telemetry Hero Strip -->
+    <section class="telemetry-strip">
+      <div class="odo-block">
+        <div>
+          <span class="odo-num" id="odoValue">27,508</span><span class="odo-unit">km 总里程</span>
+        </div>
+        <div class="mini-bars">
+          <div class="mini-metric">
+            <div class="mini-metric-label"><span>油量</span><strong id="fuelPctText">58%</strong></div>
+            <div class="mini-track"><div class="mini-fill fuel" id="fuelMiniBar" style="width:58%"></div></div>
+          </div>
+          <div class="mini-metric">
+            <div class="mini-metric-label"><span>机油</span><strong>56%</strong></div>
+            <div class="mini-track"><div class="mini-fill" style="width:56%"></div></div>
+          </div>
+          <div class="mini-metric">
+            <div class="mini-metric-label"><span>油耗</span><strong style="color:var(--success)">12.6</strong></div>
+            <div class="mini-track"><div class="mini-fill" style="width:68%"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="telemetry-right">
+        <button class="status-link-pill" data-jump="health">查看车况 ›</button>
+        <div class="tire-compact">
+          胎压 kPa<br>
+          左前 236 · 右前 236<br>
+          左后 236 · 右后 240
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Sync Status Banner -->
+    <div class="sync-banner" id="syncBanner">
+      <div class="sync-banner-left">
+        <span class="sync-dot" id="syncDot"></span>
+        <span class="sync-msg" id="syncMsg">车辆已上锁 · 车窗/后备箱已闭合 · 3D 联动就绪</span>
+      </div>
+      <span class="sync-time" id="syncTime">刚刚更新</span>
+    </div>
+
+    <!-- Full-Bleed Seamless 3D Studio Stage -->
+    <div class="stage-wrap">
+      <div class="stage-badges" id="stageBadges">
+        <span class="state-chip" id="badgeLock"><span class="chip-dot"></span><span id="badgeLockText">已上锁</span></span>
+        <span class="state-chip on" id="badgeEngine" hidden><span class="chip-dot"></span>远程启动中</span>
+        <span class="state-chip on" id="badgeWindow" hidden><span class="chip-dot"></span>车窗已开启</span>
+        <span class="state-chip on" id="badgeSunroof" hidden><span class="chip-dot"></span>天窗已开启</span>
+        <span class="state-chip on" id="badgeTrunk" hidden><span class="chip-dot"></span>后备箱已开</span>
+        <span class="state-chip warn" id="badgeHorn" hidden><span class="chip-dot"></span>闪灯鸣笛中</span>
+      </div>
+      <div id="stage"></div>
+      <div id="loadingOverlay">
+        <div class="loader-ring"></div>
+        <div class="loader-text" id="status">正在加载高清君越 3D 车模…</div>
+      </div>
+      <div class="stage-toolbar">
+        <div class="paint-swatches" title="原厂车漆">
+          <button class="swatch active" data-paint="#05070b" style="background:#05070b" title="曜石黑"></button>
+          <button class="swatch" data-paint="#d8dde6" style="background:#e5e9f0" title="珍珠白"></button>
+          <button class="swatch" data-paint="#0f2340" style="background:#1c3556" title="帝王蓝"></button>
+          <button class="swatch" data-paint="#5a6370" style="background:#7d8694" title="冰川银"></button>
+          <button class="swatch" data-paint="#3e0c16" style="background:#5a1824" title="紫檀红"></button>
+          <input class="swatch-picker" id="paint" type="color" value="#05070b" title="自定义车漆">
+        </div>
+        <div class="view-pills">
+          <button class="mini-pill-btn active" id="spinBtn">旋转</button>
+          <button class="mini-pill-btn" data-act="reset">复位</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Tab Panels -->
+    <main class="content">
+      <!-- TAB 1: 爱车 (iBuick + Video Dashboard) -->
+      <section data-panel="home">
+        <!-- iBuick 5 Round Quick Controls -->
+        <div class="quick-round-row" style="grid-template-columns:repeat(5,1fr);gap:6px">
+          <button class="round-ctl" data-act="toggleLock" id="quickLockBtn">
+            <span class="round-circle" style="width:50px;height:50px">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="11" width="16" height="10" rx="2.5"/>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+              </svg>
+            </span>
+            <span class="round-label" id="quickLockLabel">已上锁</span>
+          </button>
+          <button class="round-ctl" data-act="toggleWindows" id="quickWinBtn">
+            <span class="round-circle" style="width:50px;height:50px">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 18h14a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-7.5L5 12.5V17a1 1 0 0 0 1 1Z"/>
+                <path d="M10 14h6"/>
+              </svg>
+            </span>
+            <span class="round-label" id="quickWinLabel">车窗</span>
+          </button>
+          <button class="round-ctl" data-act="sunroof" id="quickSunroofBtn">
+            <span class="round-circle" style="width:50px;height:50px">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="9" width="18" height="9" rx="3"/>
+                <path d="M7 9l3-3.5h4L17 9"/>
+              </svg>
+            </span>
+            <span class="round-label" id="quickSunroofLabel">天窗</span>
+          </button>
+          <button class="round-ctl" data-act="toggleTrunk" id="quickTrunkBtn">
+            <span class="round-circle" style="width:50px;height:50px">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 14h15l2-4-4-3h-5L8 10H3z"/>
+                <circle cx="7" cy="17" r="2"/>
+                <circle cx="17" cy="17" r="2"/>
+                <path d="M17 5l2-2m-2 0h2v2"/>
+              </svg>
+            </span>
+            <span class="round-label" id="quickTrunkLabel">后备箱</span>
+          </button>
+          <button class="round-ctl" data-act="toggleHorn" id="quickHornBtn">
+            <span class="round-circle" style="width:50px;height:50px">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11 5L6 9H3v6h3l5 4V5z"/>
+                <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+                <path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+              </svg>
+            </span>
+            <span class="round-label" id="quickHornLabel">寻车</span>
+          </button>
+        </div>
+
+        <!-- Reference Video Segmented Fuel Card -->
+        <div class="section-card">
+          <div class="fuel-header">
+            <div>
+              <div class="section-sub">剩余油量</div>
+              <div class="fuel-val">58<small>%</small></div>
+            </div>
+            <div style="text-align:right">
+              <div class="section-sub">预计续航</div>
+              <div class="fuel-val">291<small>km</small></div>
+            </div>
+          </div>
+          <div class="seg-bar" id="bar"></div>
+          <div class="fuel-foot">
+            <span>剩余油量 35.24 L</span>
+            <span>综合油耗 12.6 L/100km</span>
+          </div>
+        </div>
+
+        <!-- iBuick 6 Feature Cards -->
+        <div class="ibuick-grid">
+          <div class="ibuick-card" data-act="toggleStart" id="ibuickStartCard">
+            <div class="ibuick-card-left">
+              <div>
+                <div class="ibuick-card-title">远程启动</div>
+                <div class="ibuick-card-sub" id="ibuickStartSub">点击启动空调/引擎</div>
+              </div>
+            </div>
+            <span class="power-ring">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                <path d="M12 3v8"/>
+                <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+              </svg>
+            </span>
+          </div>
+          <div class="ibuick-card" data-jump="location">
+            <div class="ibuick-card-left">
+              <span class="ibuick-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/>
+                  <circle cx="12" cy="11" r="2.2"/>
+                </svg>
+              </span>
+              <div>
+                <div class="ibuick-card-title">位置服务</div>
+                <div class="ibuick-card-sub">山北街道江海西路…</div>
+              </div>
+            </div>
+          </div>
+          <div class="ibuick-card" data-jump="health">
+            <div class="ibuick-card-left">
+              <span class="ibuick-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M5 19V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/>
+                  <path d="M9 14h6M9 10h3"/>
+                </svg>
+              </span>
+              <div>
+                <div class="ibuick-card-title">车辆状态</div>
+                <div class="ibuick-card-sub">油量 58% · 机油 56%</div>
+              </div>
+            </div>
+          </div>
+          <div class="ibuick-card" data-jump="me">
+            <div class="ibuick-card-left">
+              <span class="ibuick-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 3l7 4v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V7l7-4z"/>
+                  <circle cx="12" cy="11" r="1.5"/>
+                  <path d="M12 12.5V15"/>
+                </svg>
+              </span>
+              <div>
+                <div class="ibuick-card-title">车辆权限管理</div>
+                <div class="ibuick-card-sub">蓝牙数字钥匙已开启</div>
+              </div>
+            </div>
+          </div>
+          <div class="ibuick-card" data-jump="onstar">
+            <div class="ibuick-card-left">
+              <span class="ibuick-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="M9.5 9.5a2.5 2.5 0 1 1 5 0v3a2.5 2.5 0 1 1-5 0v-3z"/>
+                </svg>
+              </span>
+              <div>
+                <div class="ibuick-card-title">安吉星全车控</div>
+                <div class="ibuick-card-sub">10 项远程指令联动</div>
+              </div>
+            </div>
+          </div>
+          <div class="ibuick-card" data-jump="location">
+            <div class="ibuick-card-left">
+              <span class="ibuick-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="M12 7v5l3 2"/>
+                </svg>
+              </span>
+              <div>
+                <div class="ibuick-card-title">行车报告</div>
+                <div class="ibuick-card-sub">本月行程 428 km</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 安吉星 (Full 10-Button OnStar Controls + 3D Door/Light Showcase) -->
+      <section data-panel="onstar" hidden>
+        <div class="section-card">
+          <div class="section-head">
+            <span class="section-title">安吉星远程车控 · 3D 实时联动</span>
+            <span class="section-sub">点击指令直接驱动车模</span>
+          </div>
+          <div class="onstar-grid">
+            <button class="onstar-tile" data-act="start">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M12 3v8"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+              </svg>
+              <span>远程启动</span>
+            </button>
+            <button class="onstar-tile" data-act="stopHorn">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M11 5L6 9H3v6h3l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>
+              </svg>
+              <span>取消闪灯鸣笛</span>
+            </button>
+            <button class="onstar-tile" data-act="unlock">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 7.5-1.8"/>
+              </svg>
+              <span>车门解锁</span>
+            </button>
+            <button class="onstar-tile" data-act="cancelStart">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M12 3v7"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="4" y1="20" x2="20" y2="4"/>
+              </svg>
+              <span>取消启动</span>
+            </button>
+
+            <button class="onstar-tile" data-act="closeWindows">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M5 18h14V6h-7.5L5 12.5V18z"/><line x1="4" y1="20" x2="20" y2="4"/>
+              </svg>
+              <span>车窗关闭</span>
+            </button>
+            <button class="onstar-tile" data-act="openWindows">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M5 18h14V6h-7.5L5 12.5V18z"/><path d="M9 14h6"/>
+              </svg>
+              <span>车窗开启</span>
+            </button>
+            <button class="onstar-tile" data-act="closeTrunk">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M4 15h14l2-4-5-3H9L4 15z"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/><path d="M16 4v4m0 0l-2-2m2 2l2-2"/>
+              </svg>
+              <span>后备箱上锁</span>
+            </button>
+            <button class="onstar-tile" data-act="openTrunk">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M4 15h14l2-4-5-3H9L4 15z"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/><path d="M16 8V4m0 0l-2 2m2-2l2 2"/>
+              </svg>
+              <span>后备箱解锁</span>
+            </button>
+
+            <button class="onstar-tile active" data-act="lock">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+              </svg>
+              <span>车门上锁</span>
+            </button>
+            <button class="onstar-tile" data-act="horn">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+              </svg>
+              <span>闪灯鸣笛</span>
+            </button>
+            <button class="onstar-tile" data-act="lights">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>
+              </svg>
+              <span>迎宾车灯</span>
+            </button>
+            <button class="onstar-tile" data-act="sunroof">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <rect x="3" y="8" width="18" height="10" rx="3"/><path d="M7 8l3-3h4l3 3"/>
+              </svg>
+              <span>全景天窗</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Per-Door & 3D Showcase Controls -->
+        <div class="section-card">
+          <div class="section-head">
+            <span class="section-title">车门单独演示 &amp; 机位视角</span>
+            <span class="section-sub">支持独立开合单门</span>
+          </div>
+          <div class="chip-grid" style="margin-bottom:8px">
+            <button class="chip-btn" data-act="lf">左前门</button>
+            <button class="chip-btn" data-act="rf">右前门</button>
+            <button class="chip-btn" data-act="lr">左后门</button>
+            <button class="chip-btn" data-act="rr">右后门</button>
+          </div>
+          <div class="chip-grid">
+            <button class="chip-btn" data-view="front">前 3/4</button>
+            <button class="chip-btn" data-view="side">正侧视</button>
+            <button class="chip-btn" data-view="rear">车尾 3/4</button>
+            <button class="chip-btn" data-view="top">俯视天窗</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: 车况 (Diagnostics) -->
+      <section data-panel="health" hidden>
+        <div class="section-card">
+          <div class="section-head">
+            <span class="section-title">四轮胎压监测 (TPMS)</span>
+            <span class="badge-ok">全部正常</span>
+          </div>
+          <div class="tire-diagram">
+            <div class="tire-card"><div><div class="section-sub">左前轮</div><strong>正常</strong></div><div class="tire-kpa">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">右前轮</div><strong>正常</strong></div><div class="tire-kpa">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">左后轮</div><strong>正常</strong></div><div class="tire-kpa">236 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">右后轮</div><strong>正常</strong></div><div class="tire-kpa">240 <small style="font-size:11px;font-weight:500">kPa</small></div></div>
+          </div>
+        </div>
+        <div class="section-card">
+          <div class="section-head">
+            <span class="section-title">安吉星全车体检</span>
+            <button class="mini-pill-btn" id="diagRefreshBtn">重新检测</button>
+          </div>
+          <div class="diag-list">
+            <div class="diag-row"><span>发动机与变速箱系统</span><span class="badge-ok">正常</span></div>
+            <div class="diag-row"><span>机油剩余寿命</span><strong>56%</strong></div>
+            <div class="diag-row"><span>蓄电池电压</span><strong>12.6 V</strong></div>
+            <div class="diag-row"><span>当前门锁 / 车窗 / 后备箱</span><strong id="diagDoorSummary">全车已闭合上锁</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: 位置 (Location & Trip Report) -->
+      <section data-panel="location" hidden>
+        <div class="section-card">
+          <div class="section-head">
+            <span class="section-title">车辆定位与寻车</span>
+            <span class="section-sub">距你约 85 m</span>
+          </div>
+          <div class="map-mock">
+            <div class="map-pin">
+              <div class="map-pin-label">全新一代君越 · 山北街道江海西路</div>
+              <div class="map-pin-dot"></div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <button class="chip-btn active" data-act="horn">闪灯鸣笛寻车</button>
+            <button class="chip-btn" data-jump="onstar">返回车控台</button>
+          </div>
+        </div>
+        <div class="section-card">
+          <div class="section-head">
+            <span class="section-title">近期行车报告</span>
+            <span class="section-sub">近 7 天</span>
+          </div>
+          <div class="diag-list">
+            <div class="diag-row"><span>今日 · 通勤往返</span><strong>24.6 km · 11.8 L/100km</strong></div>
+            <div class="diag-row"><span>昨日 · 高速巡航</span><strong>86.2 km · 7.4 L/100km</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: 我的 (Simplified OnStar Login, Help Guide & Action Log) -->
+      <section data-panel="me" hidden>
+        <div class="section-card">
+          <div class="section-head">
+            <span class="section-title">安吉星账号与车控连接</span>
+            <span class="badge-ok" id="connModeBadge">本地 3D 演示</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.55;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border)">
+            受 iOS 沙盒限制，无法直接读取本机已登录的安吉星 App 登录态；请在下方直接登录中转服务（会自动探测本机/局域网网关，无需手动填复杂参数）。
+          </div>
+          <div class="diag-list" style="gap:8px">
+            <div class="diag-row">
+              <span>控制模式</span>
+              <button class="mini-pill-btn" id="modeSwitchBtn">切至：安吉星中转</button>
+            </div>
+            <div id="gatewayFields" hidden style="display:flex;flex-direction:column;gap:8px;padding-top:4px">
+              <div style="display:flex;gap:6px">
+                <select id="gwDriver" style="flex:1;padding:9px 10px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+                  <option value="demo">中转闭环测试（立即体验：发指令→等回执→动车模）</option>
+                  <option value="onstarjs">开源 OnStarJS（仅支持北美 GM 安吉星）</option>
+                  <option value="onstar_china">中国区安吉星自定义上游网关</option>
+                </select>
+                <button class="mini-pill-btn" id="pasteCredBtn" type="button" title="从剪贴板自动识别 VIN / 网关 / Token">粘贴导入</button>
+              </div>
+              <input id="gwUser" type="text" placeholder="安吉星手机号 / 邮箱账号" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+              <input id="gwPass" type="password" placeholder="安吉星登录密码" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <input id="gwPin" type="password" maxlength="6" placeholder="4位安全PIN码" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+                <input id="gwVin" type="text" maxlength="17" placeholder="VIN 车架号（选填）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+              </div>
+              <details style="font-size:11.5px;color:var(--text-secondary)">
+                <summary style="cursor:pointer;padding:4px 0;color:var(--accent)">高级设置 / 不知道怎么获取？点这里查看指引</summary>
+                <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border);line-height:1.55">
+                  <input id="gwUrl" type="url" placeholder="中转网关地址（留空自动探测 :19000）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
+                  <div><strong>1. VIN 车架号（17位）</strong>：打开爱别克/安吉星 App →「我的车辆」，或看前挡风玻璃左下角；演示模式可留空自动生成。</div>
+                  <div><strong>2. 安全 PIN 码</strong>：即平时在安吉星 App 点远程启动/锁车时输入的 4 位车控密码。</div>
+                  <div><strong>3. 中转网关地址</strong>：电脑运行 <code>node gateway/server.js</code> 后会自动监听 <code>19000</code> 端口，同 Wi-Fi 下留空会自动探测。</div>
+                  <div><strong>4. 一键粘贴</strong>：把 <code>{"url":"...","vin":"...","pin":"..."}</code> 复制到剪贴板，点右上角「粘贴导入」即可自动填好。</div>
+                </div>
+              </details>
+              <button class="chip-btn active" id="saveGatewayBtn" style="width:100%;padding:11px">登录并连接中转服务</button>
+            </div>
+          </div>
+        </div>
+        <div class="section-card">
+          <div class="section-head">
+            <span class="section-title">车辆设置与权限</span>
+            <span class="badge-ok">蓝牙钥匙在线</span>
+          </div>
+          <div class="diag-list">
+            <div class="diag-row">
+              <span>鸣笛模拟音效</span>
+              <button class="mini-pill-btn active" id="soundToggle">已开启</button>
+            </div>
+            <div class="diag-row">
+              <span>展厅主题风格</span>
+              <button class="mini-pill-btn" id="themeToggle2">切换 暗黑 / 浅色天幕</button>
+            </div>
+            <div class="diag-row"><span>绑定车型</span><strong>全新一代君越 艾维亚</strong></div>
+          </div>
+        </div>
+        <div class="section-card">
+          <div class="section-head">
+            <span class="section-title">车控联动指令记录</span>
+            <span class="section-sub">实时记录</span>
+          </div>
+          <div class="log-list" id="actionLog">
+            <div class="log-item"><span>3D 智能展厅初始化完成</span><span class="log-time">刚刚</span></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="home">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 13l2-5h10l2 5M4 13h16v5H4z"/><circle cx="7.5" cy="18" r="1.5"/><circle cx="16.5" cy="18" r="1.5"/>
+        </svg>
+        <span>爱车</span>
+      </button>
+      <button class="nav-btn" data-tab="onstar">
+        <span class="onstar-nav-badge">On</span>
+        <span>安吉星</span>
+      </button>
+      <button class="nav-btn" data-tab="health">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21a9 9 0 1 0-9-9"/><path d="M12 12l4-4"/><circle cx="12" cy="12" r="1.5"/>
+        </svg>
+        <span>车况</span>
+      </button>
+      <button class="nav-btn" data-tab="location">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>
+        </svg>
+        <span>位置</span>
+      </button>
+      <button class="nav-btn" data-tab="me">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/>
+        </svg>
+        <span>我的</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

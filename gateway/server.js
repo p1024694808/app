@@ -1,0 +1,125 @@
+const http = require('http');
+const crypto = require('crypto');
+const demoDriver = require('./drivers/demoDriver');
+const onstarjsDriver = require('./drivers/onstarjsDriver');
+const onstarChinaDriver = require('./drivers/onstarChinaDriver');
+
+const PORT = Number(process.env.PORT || 19000);
+const drivers = {
+  demo: demoDriver,
+  onstarjs: onstarjsDriver,
+  onstar_china: onstarChinaDriver,
+};
+const sessions = new Map();
+
+function sendJson(res, status, body) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+  });
+  res.end(JSON.stringify(body));
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', chunk => {
+      raw += chunk;
+      if (raw.length > 1e6) reject(new Error('Body too large'));
+    });
+    req.on('end', () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (e) {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function getSession(req) {
+  const auth = req.headers.authorization || '';
+  const token = auth.replace(/^Bearer\s+/i, '').trim();
+  return token ? sessions.get(token) : null;
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+    });
+    return res.end();
+  }
+
+  const parsed = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
+  const pathname = parsed.pathname;
+
+  try {
+    if (req.method === 'GET' && pathname === '/api/health') {
+      return sendJson(res, 200, { ok: true, service: 'buick-onstar-relay-gateway', drivers: Object.keys(drivers) });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/login') {
+      const body = await readBody(req);
+      const driverName = drivers[body.driver] ? body.driver : 'demo';
+      const driver = drivers[driverName];
+      const loginRes = await driver.login(body);
+      const token = crypto.randomBytes(24).toString('hex');
+      sessions.set(token, {
+        driverName,
+        username: body.username,
+        vin: loginRes.vin || body.vin,
+        pin: body.pin || '',
+        upstreamToken: loginRes.upstreamToken || '',
+        createdAt: Date.now(),
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        token,
+        driver: driverName,
+        vin: loginRes.vin || body.vin,
+        telemetry: loginRes.telemetry || {},
+      });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/vehicle/telemetry') {
+      const session = getSession(req);
+      const driverName = session ? session.driverName : 'demo';
+      const vin = parsed.searchParams.get('vin') || (session && session.vin) || 'LSGKE54H0NW000001';
+      const telemetry = await drivers[driverName].getTelemetry({
+        vin,
+        upstreamToken: session && session.upstreamToken,
+      });
+      return sendJson(res, 200, telemetry);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/vehicle/command') {
+      const body = await readBody(req);
+      const session = getSession(req);
+      const driverName = (body.driver && drivers[body.driver]) ? body.driver : (session ? session.driverName : 'demo');
+      const vin = body.vin || (session && session.vin) || 'LSGKE54H0NW000001';
+      const pin = body.pin || (session && session.pin) || '';
+      const result = await drivers[driverName].sendCommand({
+        vin,
+        action: body.action,
+        pin,
+        upstreamToken: session && session.upstreamToken,
+      });
+      return sendJson(res, 200, result);
+    }
+
+    return sendJson(res, 404, { ok: false, message: 'Not Found' });
+  } catch (err) {
+    return sendJson(res, 400, { ok: false, message: err.message || 'Gateway error' });
+  }
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[OnStar Relay Gateway] Listening on http://0.0.0.0:${PORT}`);
+  console.log('Drivers available: demo | onstarjs (North America) | onstar_china (Custom UPSTREAM_BASE_URL)');
+});

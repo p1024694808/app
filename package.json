@@ -1,0 +1,17 @@
+{
+  "name": "buick-3d-ios",
+  "version": "1.0.0",
+  "private": true,
+  "description": "全新一代君越 3D 智能车控 iOS App (Capacitor + Three.js + OnStar Relay Gateway)",
+  "scripts": {
+    "cap:sync": "npx cap sync ios",
+    "gateway": "node gateway/server.js"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/ios": "^6.1.2"
+  }
+}

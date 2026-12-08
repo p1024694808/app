@@ -1,0 +1,100 @@
+name: Build Unsigned iOS IPA (For WanNengQian / Sideload)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-14
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Capacitor dependencies
+        run: npm install
+
+      - name: Generate and sync Capacitor iOS project
+        run: |
+          npx cap add ios
+          npx cap sync ios
+          if [ -f ios/App/Podfile ] && [ ! -d ios/App/App.xcworkspace ]; then
+            cd ios/App && pod install
+          fi
+
+      - name: Configure Info.plist (ATS for LAN/HTTP Gateway + Status Bar)
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 君越3D车控" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 君越3D车控" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool false" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :UIViewControllerBasedStatusBarAppearance false" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST"
+
+      - name: Generate 1024x1024 iOS App Icon from icon.svg
+        run: |
+          ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          qlmanage -t -s 1024 -o /tmp www/icon.svg || true
+          if [ -f /tmp/icon.svg.png ]; then
+            cp /tmp/icon.svg.png "$ICON_DIR/AppIcon-512@2x.png"
+          fi
+
+      - name: Build unsigned Release .app with Xcode
+        run: |
+          if [ -d ios/App/App.xcworkspace ]; then
+            xcodebuild \
+              -workspace ios/App/App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_STYLE=Manual \
+              DEVELOPMENT_TEAM="" \
+              AD_HOC_CODE_SIGNING_ALLOWED=NO \
+              build
+          else
+            xcodebuild \
+              -project ios/App/App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_STYLE=Manual \
+              DEVELOPMENT_TEAM="" \
+              AD_HOC_CODE_SIGNING_ALLOWED=NO \
+              build
+          fi
+
+      - name: Package unsigned .ipa for WanNengQian / ESign / TrollStore
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 2 -name '*.app' | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: Release .app bundle not found!"
+            exit 1
+          fi
+          mkdir -p dist/Payload
+          cp -R "$APP_PATH" dist/Payload/
+          cd dist
+          zip -qry Buick3DControl-unsigned.ipa Payload
+          ls -lh Buick3DControl-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Buick3DControl-unsigned-ipa
+          path: dist/Buick3DControl-unsigned.ipa
+          retention-days: 30

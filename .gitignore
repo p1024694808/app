@@ -1,0 +1,6 @@
+node_modules/
+ios/
+dist/
+*.ipa
+.DS_Store
+gateway/.env

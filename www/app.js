@@ -1,0 +1,1523 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+
+// ---------- DOM References ----------
+const stage = document.querySelector('#stage');
+const statusEl = document.querySelector('#status');
+const loadingOverlay = document.querySelector('#loadingOverlay');
+const syncDot = document.querySelector('#syncDot');
+const syncMsg = document.querySelector('#syncMsg');
+const syncTime = document.querySelector('#syncTime');
+const toastEl = document.querySelector('#toast');
+const spinBtn = document.querySelector('#spinBtn');
+const paintInput = document.querySelector('#paint');
+const actionLogEl = document.querySelector('#actionLog');
+const diagDoorSummary = document.querySelector('#diagDoorSummary');
+
+// ---------- UI Segmented Fuel Bar ----------
+const barEl = document.querySelector('#bar');
+if (barEl) {
+  barEl.innerHTML = Array.from({ length: 21 }, (_, idx) => `<i class="${idx < 12 ? 'lit' : ''}"></i>`).join('');
+}
+
+// ---------- App & Vehicle State ----------
+const state = {
+  ready: false,
+  theme: 'dark',
+  soundEnabled: true,
+  autoRotate: true,
+  locked: true,
+  engineOn: false,
+  lightsOn: false,
+  windowsOpen: false,
+  sunroofOpen: false,
+  trunkOpen: false,
+  hornActive: false,
+  hornStartedAt: 0,
+  signalPulseUntil: 0,
+  signalPulsePeriod: 360,
+  doors: { lf: false, rf: false, lr: false, rr: false },
+};
+
+// ---------- Audio Feedback (Optional Dual-Tone Horn) ----------
+let audioCtx = null;
+function playCarHorn(beeps = 2) {
+  if (!state.soundEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!audioCtx) audioCtx = new AudioCtx();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    for (let i = 0; i < beeps; i++) {
+      const t0 = now + i * 0.38;
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.045, t0 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+      gain.connect(audioCtx.destination);
+      [415, 515].forEach(freq => {
+        const osc = audioCtx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, t0);
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1100, t0);
+        osc.connect(filter);
+        filter.connect(gain);
+        osc.start(t0);
+        osc.stop(t0 + 0.26);
+      });
+    }
+  } catch (e) {
+    // Ignore autoplay restriction silently
+  }
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+function addActionLog(text) {
+  if (!actionLogEl) return;
+  const now = new Date();
+  const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+  const item = document.createElement('div');
+  item.className = 'log-item';
+  item.innerHTML = `<span>${text}</span><span class="log-time">${timeStr}</span>`;
+  actionLogEl.prepend(item);
+  while (actionLogEl.children.length > 20) actionLogEl.lastElementChild.remove();
+  if (syncTime) syncTime.textContent = `${timeStr} 同步`;
+}
+
+// ---------- Three.js Scene & Renderer (Seamless Alpha + Telephoto + 2.5x Supersampling) ----------
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 120);
+const cameraViews = {
+  home: { pos: new THREE.Vector3(-5.55, 1.82, -6.25), target: new THREE.Vector3(0, 0.56, 0.06) },
+  front: { pos: new THREE.Vector3(-4.45, 1.55, -6.65), target: new THREE.Vector3(0, 0.55, -0.22) },
+  side: { pos: new THREE.Vector3(-8.45, 1.65, -0.05), target: new THREE.Vector3(0, 0.58, 0.18) },
+  rear: { pos: new THREE.Vector3(4.95, 1.98, 6.45), target: new THREE.Vector3(0, 0.62, 0.42) },
+  top: { pos: new THREE.Vector3(-3.35, 5.15, -3.55), target: new THREE.Vector3(0, 0.62, 0.25) },
+};
+camera.position.copy(cameraViews.home.pos);
+
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  alpha: true,
+  powerPreference: 'high-performance',
+});
+renderer.setClearColor(0x000000, 0);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.96;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.append(renderer.domElement);
+
+// ---------- High-Contrast Automotive Photography Studio Softbox HDRI ----------
+function createSoftboxTexture(coreHex, edgeHex) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 128);
+  grad.addColorStop(0, coreHex);
+  grad.addColorStop(0.55, edgeHex);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const softboxTexCool = createSoftboxTexture('#ffffff', 'rgba(205, 228, 255, 0.65)');
+const softboxTexWarm = createSoftboxTexture('#fff8ef', 'rgba(255, 232, 206, 0.55)');
+
+function buildAutomotiveStudioEnv(theme) {
+  const envScene = new THREE.Scene();
+  const isLight = theme === 'light';
+  // Keep studio surround dark (negative fill flags) even in light theme so black lacquer stays ink-black & crisp!
+  envScene.background = new THREE.Color(isLight ? 0x161c28 : 0x030407);
+
+  const addRibbon = (w, h, color, intensity, pos, rot, tex) => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+      map: tex || null,
+      transparent: Boolean(tex),
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.set(...pos);
+    mesh.rotation.set(...rot);
+    envScene.add(mesh);
+  };
+
+  // Razor-sharp elongated overhead twin softbox blades (defines the hood, roof & shoulder line!)
+  addRibbon(15, 1.05, 0xffffff, isLight ? 5.2 : 5.6, [0, 5.8, -1.5], [Math.PI / 2, 0, 0], softboxTexCool);
+  addRibbon(15, 0.95, 0xe8f3ff, isLight ? 4.2 : 4.4, [0, 5.7, 2.1], [Math.PI / 2, 0, 0], softboxTexCool);
+
+  // Narrow crisp horizon shoulder reflections on both flanks (sculpts body creases!)
+  addRibbon(13, 0.72, 0xd8ecff, isLight ? 3.6 : 4.0, [-6.6, 2.15, 0], [0, Math.PI / 2, 0], softboxTexCool);
+  addRibbon(13, 0.72, 0xfff0dc, isLight ? 3.1 : 3.2, [6.6, 2.05, 0], [0, -Math.PI / 2, 0], softboxTexWarm);
+
+  // Subtle low rim accent for chrome grille, emblem & machined wheel spokes
+  addRibbon(7.2, 0.85, 0xf2f7ff, isLight ? 3.0 : 3.2, [0, 1.75, -7.8], [0, 0, 0], softboxTexCool);
+  addRibbon(7.2, 0.85, 0xdceaff, isLight ? 2.6 : 2.8, [0, 1.95, 7.8], [0, Math.PI, 0], softboxTexCool);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envTex = pmrem.fromScene(envScene, 0.018).texture;
+  pmrem.dispose();
+  return envTex;
+}
+
+const envTextures = {
+  dark: buildAutomotiveStudioEnv('dark'),
+  light: buildAutomotiveStudioEnv('light'),
+};
+scene.environment = envTextures.dark;
+scene.environmentIntensity = 1.0;
+
+// Sculpted Studio Lighting (controlled low diffuse so dark paint never washes out!)
+const hemiLight = new THREE.HemisphereLight(0xdceaff, 0x0c1018, 0.28);
+scene.add(hemiLight);
+
+const keyLight = new THREE.DirectionalLight(0xfff8f0, 1.35);
+keyLight.position.set(-4.5, 8.2, -5.2);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.near = 1;
+keyLight.shadow.camera.far = 22;
+keyLight.shadow.camera.left = -3.4;
+keyLight.shadow.camera.right = 3.4;
+keyLight.shadow.camera.top = 3.4;
+keyLight.shadow.camera.bottom = -3.4;
+keyLight.shadow.bias = -0.0005;
+keyLight.shadow.normalBias = 0.025;
+scene.add(keyLight);
+
+const rimLight = new THREE.DirectionalLight(0xaad0ff, 0.95);
+rimLight.position.set(4.8, 3.8, 5.6);
+scene.add(rimLight);
+
+const fillLight = new THREE.DirectionalLight(0xd0e3ff, 0.24);
+fillLight.position.set(5.0, 2.0, -3.5);
+scene.add(fillLight);
+
+// Cabin Interior Ambient Glow (lights up on remote start / door open)
+const cabinLight = new THREE.PointLight(0x7cc4ff, 0, 2.5, 2);
+cabinLight.position.set(0, 0.92, 0.05);
+scene.add(cabinLight);
+
+// OrbitControls + Smooth Camera Tween
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(cameraViews.home.target);
+controls.enableDamping = true;
+controls.dampingFactor = 0.065;
+controls.enablePan = false;
+controls.minDistance = 4.2;
+controls.maxDistance = 12.5;
+controls.minPolarAngle = 0.22;
+controls.maxPolarAngle = Math.PI * 0.482;
+controls.autoRotateSpeed = 0.68;
+
+let cameraTween = null;
+function flyCameraTo(viewName) {
+  const preset = cameraViews[viewName];
+  if (!preset) return;
+  cameraTween = {
+    startPos: camera.position.clone(),
+    endPos: preset.pos.clone(),
+    startTarget: controls.target.clone(),
+    endTarget: preset.target.clone(),
+    startTime: performance.now(),
+    duration: 720,
+  };
+}
+controls.addEventListener('start', () => {
+  cameraTween = null;
+});
+
+// Root Vehicle Group
+const root = new THREE.Group();
+const baseRootY = 0.665;
+root.position.y = baseRootY;
+scene.add(root);
+
+// ---------- Seamless Radial Reflection Floor (Zero Hard Edge) ----------
+const reflectionSize = 1024;
+const reflectionOpacityUniform = { value: 0.2 };
+const reflectionShader = {
+  uniforms: THREE.UniformsUtils.merge([
+    Reflector.ReflectorShader.uniforms,
+    { uOpacity: reflectionOpacityUniform },
+  ]),
+  vertexShader: `
+    varying vec2 vGroundPos;
+    ${Reflector.ReflectorShader.vertexShader.replace(
+      /void main\s*\(\s*\)\s*\{/,
+      '$&\n vGroundPos = position.xy;'
+    )}
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uOpacity;
+    varying vec4 vUv;
+    varying vec2 vGroundPos;
+    void main() {
+      vec2 uv = vUv.xy / vUv.w;
+      vec2 blur = vec2(2.6 / ${reflectionSize}.0, 3.8 / ${reflectionSize}.0);
+      vec3 col = texture2D(tDiffuse, uv).rgb * 0.36;
+      col += texture2D(tDiffuse, uv + vec2(blur.x, 0.0)).rgb * 0.16;
+      col += texture2D(tDiffuse, uv - vec2(blur.x, 0.0)).rgb * 0.16;
+      col += texture2D(tDiffuse, uv + vec2(0.0, blur.y)).rgb * 0.16;
+      col += texture2D(tDiffuse, uv - vec2(0.0, blur.y)).rgb * 0.16;
+      float dist = length(vGroundPos * vec2(1.15, 0.72));
+      float fade = 1.0 - smoothstep(1.6, 4.4, dist);
+      float lum = dot(col, vec3(0.299, 0.587, 0.114));
+      float alpha = fade * uOpacity * smoothstep(0.02, 0.22, lum);
+      gl_FragColor = vec4(col, alpha);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `,
+};
+const floorReflector = new Reflector(new THREE.CircleGeometry(6.5, 64), {
+  textureWidth: reflectionSize,
+  textureHeight: reflectionSize,
+  shader: reflectionShader,
+});
+floorReflector.rotation.x = -Math.PI / 2;
+floorReflector.position.y = -0.008;
+floorReflector.material.transparent = true;
+floorReflector.material.depthWrite = false;
+floorReflector.renderOrder = 1;
+scene.add(floorReflector);
+
+// ---------- Multi-Layer Physically Grounded Contact Shadow ----------
+function createGroundedShadowTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+
+  // 1. Soft studio ambient penumbra
+  const outer = ctx.createRadialGradient(256, 256, 30, 256, 256, 245);
+  outer.addColorStop(0, 'rgba(4, 7, 14, 0.72)');
+  outer.addColorStop(0.55, 'rgba(6, 10, 18, 0.34)');
+  outer.addColorStop(0.82, 'rgba(6, 10, 18, 0.08)');
+  outer.addColorStop(1, 'rgba(6, 10, 18, 0)');
+  ctx.fillStyle = outer;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // 2. Crisp under-chassis core shadow
+  ctx.save();
+  ctx.translate(256, 258);
+  ctx.scale(0.62, 1.0);
+  const core = ctx.createRadialGradient(0, 0, 20, 0, 0, 210);
+  core.addColorStop(0, 'rgba(0, 0, 0, 0.88)');
+  core.addColorStop(0.7, 'rgba(0, 0, 0, 0.62)');
+  core.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(0, 0, 210, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 3. Four tight tire contact patches aligned to wheel footprints
+  // Plane width 3.2 (x: -1.6..1.6), height 6.0 (z: -3.0..3.0)
+  // Wheels at x = ±0.78, z = -1.32 (front) and +1.46 (rear)
+  const wheelCoords = [
+    [-0.78, -1.32],
+    [0.78, -1.32],
+    [-0.78, 1.46],
+    [0.78, 1.46],
+  ];
+  for (const [wx, wz] of wheelCoords) {
+    const px = ((wx + 1.6) / 3.2) * 512;
+    const py = ((wz + 3.0) / 6.0) * 512;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(0.55, 1.15);
+    const wg = ctx.createRadialGradient(0, 0, 4, 0, 0, 42);
+    wg.addColorStop(0, 'rgba(0, 0, 0, 0.96)');
+    wg.addColorStop(0.55, 'rgba(0, 0, 0, 0.58)');
+    wg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = wg;
+    ctx.beginPath();
+    ctx.arc(0, 0, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+const shadowMat = new THREE.MeshBasicMaterial({
+  map: createGroundedShadowTexture(),
+  transparent: true,
+  opacity: 0.95,
+  depthWrite: false,
+});
+const contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 6.0), shadowMat);
+contactShadow.rotation.x = -Math.PI / 2;
+contactShadow.position.y = -0.002;
+contactShadow.renderOrder = 2;
+scene.add(contactShadow);
+
+// ---------- 3D Sound Wave Ripples (闪灯鸣笛) ----------
+const hornRippleGroup = new THREE.Group();
+hornRippleGroup.position.y = 0.008;
+scene.add(hornRippleGroup);
+const hornRings = [];
+for (let i = 0; i < 3; i++) {
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x4da3ff,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.24, 64), mat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.visible = false;
+  hornRippleGroup.add(ring);
+  hornRings.push({ mesh: ring, mat, phaseOffset: i / 3 });
+}
+
+// ---------- Headlight Ground Glow Pools ----------
+const headlightGlowCanvas = document.createElement('canvas');
+headlightGlowCanvas.width = headlightGlowCanvas.height = 128;
+const hctx = headlightGlowCanvas.getContext('2d');
+const hgrad = hctx.createRadialGradient(64, 110, 4, 64, 64, 64);
+hgrad.addColorStop(0, 'rgba(215, 236, 255, 0.72)');
+hgrad.addColorStop(0.45, 'rgba(130, 188, 255, 0.28)');
+hgrad.addColorStop(1, 'rgba(130, 188, 255, 0)');
+hctx.fillStyle = hgrad;
+hctx.fillRect(0, 0, 128, 128);
+const headlightPoolMat = new THREE.MeshBasicMaterial({
+  map: new THREE.CanvasTexture(headlightGlowCanvas),
+  transparent: true,
+  opacity: 0,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+});
+const headlightPool = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.8), headlightPoolMat);
+headlightPool.rotation.x = -Math.PI / 2;
+headlightPool.position.set(0, 0.004, -3.25);
+headlightPool.renderOrder = 3;
+scene.add(headlightPool);
+
+// ---------- Realistic 2-Layer Automotive Clearcoat Lacquer ----------
+const paint = new THREE.MeshPhysicalMaterial({
+  color: 0x05070b,
+  metalness: 0.18,
+  roughness: 0.22,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.024,
+  ior: 1.56,
+  reflectivity: 1.0,
+  envMapIntensity: 1.5,
+  side: THREE.DoubleSide,
+});
+
+const frontDRLGroup = new THREE.Group();
+frontDRLGroup.visible = false;
+root.add(frontDRLGroup);
+
+const rearFenderTailGroup = new THREE.Group();
+rearFenderTailGroup.visible = false;
+root.add(rearFenderTailGroup);
+
+const trunkPivot = new THREE.Group();
+trunkPivot.position.set(0, 0.37, 2.02);
+root.add(trunkPivot);
+
+const rearTrunkTailGroup = new THREE.Group();
+rearTrunkTailGroup.visible = false;
+trunkPivot.add(rearTrunkTailGroup);
+
+const stripMaterial = new THREE.MeshBasicMaterial({ color: 0xf4faff, toneMapped: false });
+const haloMaterial = new THREE.MeshBasicMaterial({
+  color: 0x7ac2ff,
+  transparent: true,
+  opacity: 0.24,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+
+// Front LED daytime running light blades
+const lensEdge = [
+  [0.43, 0.036, -2.206],
+  [0.50, 0.048, -2.171],
+  [0.57, 0.066, -2.114],
+  [0.64, 0.081, -2.003],
+  [0.72, 0.093, -1.910],
+  [0.79, 0.105, -1.791],
+];
+for (const side of [-1, 1]) {
+  const path = new THREE.CatmullRomCurve3(lensEdge.map(([x, y, z]) => new THREE.Vector3(side * x, y + 0.004, z - 0.009)));
+  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, 24, 0.011, 8), stripMaterial));
+  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, 24, 0.025, 8), haloMaterial));
+}
+
+// Split rear贯穿尾灯: outer fender tips stay on body, center bar lifts with trunk!
+const rearStripMat = new THREE.MeshBasicMaterial({ color: 0xff3630, toneMapped: false });
+const rearHaloMat = new THREE.MeshBasicMaterial({
+  color: 0xff2b26,
+  transparent: true,
+  opacity: 0.28,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+for (const side of [-1, 1]) {
+  const tipPath = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(side * 0.78, 0.223, 2.313),
+    new THREE.Vector3(side * 0.72, 0.223, 2.340),
+    new THREE.Vector3(side * 0.655, 0.223, 2.362),
+  ]);
+  rearFenderTailGroup.add(new THREE.Mesh(new THREE.TubeGeometry(tipPath, 12, 0.008, 6), rearStripMat));
+  rearFenderTailGroup.add(new THREE.Mesh(new THREE.TubeGeometry(tipPath, 12, 0.018, 6), rearHaloMat));
+}
+const rearCenterPts = [
+  [-0.64, 2.365],
+  [-0.52, 2.388],
+  [-0.28, 2.418],
+  [0, 2.431],
+  [0.28, 2.418],
+  [0.52, 2.388],
+  [0.64, 2.365],
+];
+const rearCenterPath = new THREE.CatmullRomCurve3(
+  rearCenterPts.map(([x, z]) => new THREE.Vector3(x, 0.223 - trunkPivot.position.y, z - trunkPivot.position.z))
+);
+rearTrunkTailGroup.add(new THREE.Mesh(new THREE.TubeGeometry(rearCenterPath, 36, 0.0085, 6), rearStripMat));
+rearTrunkTailGroup.add(new THREE.Mesh(new THREE.TubeGeometry(rearCenterPath, 36, 0.019, 6), rearHaloMat));
+
+// Amber turn-signal / hazard pulse indicators
+const signalMat = new THREE.MeshBasicMaterial({
+  color: 0xffa619,
+  transparent: true,
+  opacity: 0,
+  toneMapped: false,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+const signalGroup = new THREE.Group();
+root.add(signalGroup);
+for (const side of [-1, 1]) {
+  const frontSig = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), signalMat);
+  frontSig.scale.set(1.5, 0.5, 0.8);
+  frontSig.position.set(side * 0.74, 0.095, -1.90);
+  signalGroup.add(frontSig);
+
+  const rearSig = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), signalMat);
+  rearSig.scale.set(1.5, 0.45, 0.7);
+  rearSig.position.set(side * 0.74, 0.215, 2.33);
+  signalGroup.add(rearSig);
+}
+
+// ---------- Exact Mechanical Rigging Definitions ----------
+const doorDefs = {
+  lf: { x: -0.77, z: -0.85, sign: -1, ids: [41, 44, 45, 69, 72, 85, 108, 132, 144], windowId: 144, mirrorIds: [67, 145, 12, 40], mirrorPivot: [-0.80, 0.27, -0.70] },
+  rf: { x: 0.77, z: -0.85, sign: 1, ids: [28, 29, 30, 61, 62, 79, 100, 125, 152], windowId: 152, mirrorIds: [58, 153, 9, 27], mirrorPivot: [0.80, 0.27, -0.70] },
+  lr: { x: -0.77, z: 0.29, sign: -1, ids: [48, 49, 74, 75, 90, 114, 136, 143, 47], windowId: 143 },
+  rr: { x: 0.77, z: 0.29, sign: 1, ids: [34, 35, 64, 65, 80, 102, 128, 151, 33], windowId: 151 },
+};
+const trunkIds = new Set([15, 16, 17, 50, 51, 53, 77, 78, 91, 137, 142]);
+const sunroofIds = new Set([150, 36]);
+const clearLensIds = new Set([142, 149]);
+const mirrorLensIds = new Set([145, 153]);
+
+const doors = {};
+const mirrors = {};
+const windows = [];
+const sunroofPivot = new THREE.Group();
+const sunroofBasePos = new THREE.Vector3(0, 0.66, -0.02);
+sunroofPivot.position.copy(sunroofBasePos);
+root.add(sunroofPivot);
+let sunroofProgress = 0;
+let doorStaggerTimers = [];
+
+for (const [k, d] of Object.entries(doorDefs)) {
+  const p = new THREE.Group();
+  p.position.set(d.x, 0, d.z);
+  root.add(p);
+  doors[k] = { p, target: 0, sign: d.sign };
+  if (d.mirrorPivot) {
+    const mp = new THREE.Group();
+    mp.position.set(d.mirrorPivot[0] - d.x, d.mirrorPivot[1], d.mirrorPivot[2] - d.z);
+    p.add(mp);
+    // Start folded because vehicle boots in locked state
+    const foldAngle = d.sign < 0 ? 0.88 : -0.88;
+    mp.rotation.y = foldAngle;
+    mirrors[k] = { p: mp, target: foldAngle, foldAngle };
+  }
+}
+
+const lamps = [];
+const mirrorSignalMats = [];
+
+function mapMaterial(material, mesh, id) {
+  if (material.name === 'mesh_8_57_nr.0') {
+    return paint;
+  }
+
+  if (material.name === 'glass') {
+    if (clearLensIds.has(id)) {
+      return new THREE.MeshPhysicalMaterial({
+        name: 'clear_lens',
+        color: 0xffffff,
+        roughness: 0.03,
+        metalness: 0.05,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        envMapIntensity: 1.85,
+        side: THREE.DoubleSide,
+      });
+    }
+    if (mirrorLensIds.has(id)) {
+      const m = new THREE.MeshPhysicalMaterial({
+        name: 'mirror_signal_lens',
+        color: 0xffe4b8,
+        emissive: 0xff9d00,
+        emissiveIntensity: 0,
+        roughness: 0.08,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+      mirrorSignalMats.push(m);
+      return m;
+    }
+    return new THREE.MeshPhysicalMaterial({
+      name: 'tinted_glass',
+      color: 0x04080d,
+      roughness: 0.03,
+      metalness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.015,
+      ior: 1.52,
+      reflectivity: 1.0,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+      envMapIntensity: 1.85,
+      side: THREE.DoubleSide,
+    });
+  }
+
+  const isWheelMesh = /^mesh_7_22_nr/.test(mesh.name);
+  const mapped = material.name === 'mesh_6_8_nr.0'
+    ? new THREE.MeshPhysicalMaterial({
+        name: material.name,
+        color: 0xdce2ec,
+        map: material.map || null,
+        roughness: 0.14,
+        metalness: 0.36,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        envMapIntensity: 1.15,
+        side: THREE.DoubleSide,
+      })
+    : new THREE.MeshStandardMaterial({
+        name: material.name,
+        color: material.map ? 0xffffff : material.color,
+        map: material.map || null,
+        roughness: 0.48,
+        metalness: 0.14,
+        side: THREE.DoubleSide,
+      });
+
+  if (mapped.map) {
+    mapped.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    mapped.map.colorSpace = THREE.SRGBColorSpace;
+    mapped.map.generateMipmaps = true;
+    mapped.map.minFilter = THREE.LinearMipmapLinearFilter;
+    mapped.map.needsUpdate = true;
+  }
+
+  if (material.name === 'mesh_7_22_nr.2') {
+    // Deep matte rubber tires & brake rotor atlas (never metallic plastic!)
+    mapped.color.set(0x8c929a);
+    mapped.metalness = 0.08;
+    mapped.roughness = 0.82;
+    mapped.envMapIntensity = 0.32;
+  } else if (material.name === 'mesh_7_21_nr.0') {
+    if (isWheelMesh) {
+      // CNC machined multi-spoke silver-gunmetal alloy wheels
+      mapped.color.set(0xb2bac6);
+      mapped.metalness = 0.86;
+      mapped.roughness = 0.19;
+      mapped.envMapIntensity = 1.45;
+    } else {
+      // Satin piano black grille, window trim, pillars, lower splitter
+      mapped.color.set(0xa6aeb9);
+      mapped.metalness = 0.28;
+      mapped.roughness = 0.26;
+      mapped.envMapIntensity = 0.95;
+    }
+  } else if (material.name.startsWith('mesh_11_') || material.name === 'mesh_9_81_nr.0') {
+    // Rich matte-satin cabin leather & trim
+    mapped.color.set(0xc8cdd6);
+    mapped.metalness = 0.04;
+    mapped.roughness = 0.76;
+    mapped.envMapIntensity = 0.4;
+  } else if (material.name === 'zeekr.0' || material.name === 'zeekr.1') {
+    // License plate crisp matte enamel
+    mapped.color.set(0xdde2ea);
+    mapped.metalness = 0.1;
+    mapped.roughness = 0.42;
+    mapped.envMapIntensity = 0.65;
+  } else if (material.name === 'mesh_6_11_nr.1') {
+    mesh.geometry.computeBoundingBox();
+    const front = mesh.geometry.boundingBox.max.z < 0;
+    mapped.roughness = 0.18;
+    mapped.metalness = 0.12;
+    mapped.emissive.set(front ? 0xe4f1ff : 0xff261b);
+    mapped.emissiveMap = material.map;
+    mapped.emissiveIntensity = 0;
+    lamps.push({ material: mapped, intensity: front ? 7.8 : 5.0, front });
+  }
+
+  return mapped;
+}
+
+// ---------- Load 3D Buick Model ----------
+new MTLLoader().setPath('./assets/').load(
+  '1.mtl',
+  mtl => {
+    mtl.preload();
+    new OBJLoader().setMaterials(mtl).setPath('./assets/').load(
+      '1.obj',
+      obj => {
+        const meshes = [];
+        obj.traverse(o => {
+          if (o.isMesh) meshes.push(o);
+        });
+
+        for (const mesh of meshes) {
+          const match = mesh.name.match(/^mesh_\d+_(\d+)_nr/);
+          const id = match ? Number(match[1]) : -1;
+          const isGlass = Array.isArray(mesh.material)
+            ? mesh.material.some(m => m.name === 'glass')
+            : mesh.material && mesh.material.name === 'glass';
+          mesh.material = Array.isArray(mesh.material)
+            ? mesh.material.map(mat => mapMaterial(mat, mesh, id))
+            : mapMaterial(mesh.material, mesh, id);
+          mesh.castShadow = !isGlass;
+          mesh.receiveShadow = !isGlass;
+
+          // 1. Check trunk lid
+          if (trunkIds.has(id)) {
+            trunkPivot.add(mesh);
+            mesh.position.sub(trunkPivot.position);
+            continue;
+          }
+
+          // 2. Check panoramic sunroof
+          if (sunroofIds.has(id)) {
+            sunroofPivot.add(mesh);
+            mesh.position.sub(sunroofPivot.position);
+            continue;
+          }
+
+          // 3. Check side mirrors (child of front doors)
+          let attached = false;
+          for (const [k, def] of Object.entries(doorDefs)) {
+            if (def.mirrorIds && def.mirrorIds.includes(id)) {
+              const mp = mirrors[k].p;
+              mp.add(mesh);
+              mesh.position.set(-def.mirrorPivot[0], -def.mirrorPivot[1], -def.mirrorPivot[2]);
+              attached = true;
+              break;
+            }
+          }
+          if (attached) continue;
+
+          // 4. Check 4 doors & door windows
+          for (const [k, def] of Object.entries(doorDefs)) {
+            if (def.ids.includes(id)) {
+              doors[k].p.add(mesh);
+              mesh.position.sub(doors[k].p.position);
+              if (def.windowId === id) {
+                windows.push({
+                  mesh,
+                  sign: def.sign,
+                  basePos: mesh.position.clone(),
+                  currentDrop: 0,
+                });
+              }
+              attached = true;
+              break;
+            }
+          }
+          if (!attached) {
+            root.add(mesh);
+          }
+        }
+
+        state.ready = true;
+        controls.autoRotate = state.autoRotate;
+        loadingOverlay.classList.add('done');
+        setTimeout(() => (loadingOverlay.hidden = true), 450);
+        syncUIState();
+      },
+      evt => {
+        if (evt.total) {
+          statusEl.textContent = `正在加载高清君越 3D 车模 ${Math.round((evt.loaded / evt.total) * 100)}%`;
+        }
+      },
+      err => {
+        statusEl.textContent = '模型加载失败，请通过本地服务打开页面';
+        console.error(err);
+      }
+    );
+  },
+  undefined,
+  err => {
+    statusEl.textContent = '材质加载失败';
+    console.error(err);
+  }
+);
+
+// ---------- Vehicle Control Actions (Real-Time 3D Linkage) ----------
+function triggerSignalFlash(pulses = 2) {
+  state.signalPulsePeriod = 340;
+  state.signalPulseUntil = performance.now() + pulses * 340;
+}
+
+function setBanner(text, mode = 'ok') {
+  if (syncMsg) syncMsg.textContent = text;
+  if (syncDot) {
+    syncDot.className = 'sync-dot' + (mode === 'busy' ? ' busy' : mode === 'alert' ? ' alert' : '');
+  }
+}
+
+function syncUIState() {
+  const anyDoorOpen = Object.values(state.doors).some(Boolean);
+
+  // Stage badges
+  const badgeLock = document.querySelector('#badgeLock');
+  const badgeLockText = document.querySelector('#badgeLockText');
+  if (badgeLock) {
+    if (badgeLockText) badgeLockText.textContent = state.locked ? '已上锁' : '已解锁';
+    badgeLock.classList.toggle('on', !state.locked);
+  }
+  const setHidden = (sel, show, active = true) => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    el.hidden = !show;
+    if (active) el.classList.add('on');
+  };
+  setHidden('#badgeEngine', state.engineOn);
+  setHidden('#badgeWindow', state.windowsOpen);
+  setHidden('#badgeSunroof', state.sunroofOpen);
+  setHidden('#badgeTrunk', state.trunkOpen);
+  setHidden('#badgeHorn', state.hornActive, false);
+
+  // Quick round buttons (iBuick)
+  const ql = document.querySelector('#quickLockBtn');
+  const qll = document.querySelector('#quickLockLabel');
+  if (ql && qll) {
+    ql.classList.toggle('active', !state.locked);
+    qll.textContent = state.locked ? '已上锁' : '已解锁';
+  }
+  const qw = document.querySelector('#quickWinBtn');
+  const qwl = document.querySelector('#quickWinLabel');
+  if (qw && qwl) {
+    qw.classList.toggle('active', state.windowsOpen);
+    qwl.textContent = state.windowsOpen ? '窗已开' : '车窗';
+  }
+  const qs = document.querySelector('#quickSunroofBtn');
+  const qsl = document.querySelector('#quickSunroofLabel');
+  if (qs && qsl) {
+    qs.classList.toggle('active', state.sunroofOpen);
+    qsl.textContent = state.sunroofOpen ? '天窗开' : '天窗';
+  }
+  const qt = document.querySelector('#quickTrunkBtn');
+  const qtl = document.querySelector('#quickTrunkLabel');
+  if (qt && qtl) {
+    qt.classList.toggle('active', state.trunkOpen);
+    qtl.textContent = state.trunkOpen ? '尾门已开' : '后备箱';
+  }
+  const qh = document.querySelector('#quickHornBtn');
+  if (qh) qh.classList.toggle('active', state.hornActive);
+
+  // iBuick Remote Start Card
+  const sc = document.querySelector('#ibuickStartCard');
+  const ss = document.querySelector('#ibuickStartSub');
+  if (sc && ss) {
+    sc.classList.toggle('active', state.engineOn);
+    ss.textContent = state.engineOn ? '引擎与空调运行中 · 点击熄火' : '点击启动空调/引擎';
+  }
+
+  // OnStar 12 tiles active state
+  const tileStates = {
+    start: state.engineOn,
+    cancelStart: !state.engineOn,
+    unlock: !state.locked,
+    lock: state.locked,
+    openWindows: state.windowsOpen,
+    closeWindows: !state.windowsOpen,
+    openTrunk: state.trunkOpen,
+    closeTrunk: !state.trunkOpen,
+    horn: state.hornActive,
+    stopHorn: false,
+    lights: state.lightsOn,
+    sunroof: state.sunroofOpen,
+    lf: state.doors.lf,
+    rf: state.doors.rf,
+    lr: state.doors.lr,
+    rr: state.doors.rr,
+  };
+  for (const [act, on] of Object.entries(tileStates)) {
+    document.querySelectorAll(`[data-act="${act}"]`).forEach(el => {
+      if (el.classList.contains('onstar-tile') || el.classList.contains('chip-btn')) {
+        el.classList.toggle('active', Boolean(on));
+      }
+    });
+  }
+
+  // Diagnostics summary
+  if (diagDoorSummary) {
+    const parts = [];
+    parts.push(state.locked ? '车门已上锁' : anyDoorOpen ? '有车门开启' : '车门已解锁');
+    if (state.windowsOpen) parts.push('车窗开启');
+    if (state.trunkOpen) parts.push('后备箱开启');
+    if (state.engineOn) parts.push('引擎运行中');
+    diagDoorSummary.textContent = parts.join(' · ');
+  }
+}
+
+function updateDoorTarget(k, open) {
+  state.doors[k] = open;
+  if (doors[k]) doors[k].target = open ? doors[k].sign * 1.0 : 0;
+}
+
+function setMirrorsFolded(folded) {
+  for (const m of Object.values(mirrors)) {
+    m.target = folded ? m.foldAngle : 0;
+  }
+}
+
+function executeAction(action) {
+  if (!state.ready && action !== 'reset') {
+    showToast('3D 车模加载中，请稍候…');
+    return;
+  }
+
+  switch (action) {
+    case 'toggleLock':
+      return executeAction(state.locked ? 'unlock' : 'lock');
+    case 'toggleWindows':
+      return executeAction(state.windowsOpen ? 'closeWindows' : 'openWindows');
+    case 'toggleTrunk':
+      return executeAction(state.trunkOpen ? 'closeTrunk' : 'openTrunk');
+    case 'toggleHorn':
+      return executeAction(state.hornActive ? 'stopHorn' : 'horn');
+    case 'toggleStart':
+      return executeAction(state.engineOn ? 'cancelStart' : 'start');
+
+    case 'unlock': {
+      doorStaggerTimers.forEach(t => clearTimeout(t));
+      doorStaggerTimers = [];
+      state.locked = false;
+      setMirrorsFolded(false);
+      // Staggered cinematic door opening on unlock: front doors swing open, rear doors follow
+      updateDoorTarget('lf', true);
+      updateDoorTarget('rf', true);
+      doorStaggerTimers.push(
+        setTimeout(() => {
+          if (!state.locked) {
+            updateDoorTarget('lr', true);
+            updateDoorTarget('rr', true);
+            syncUIState();
+          }
+        }, 160)
+      );
+      triggerSignalFlash(2);
+      flyCameraTo('home');
+      setBanner('车门已解锁开启 · 外后视镜展开 · 转向灯双闪确认');
+      showToast('车门已解锁，四门与后视镜已展开');
+      addActionLog('安吉星指令：车门解锁（四门开启+后视镜展开）');
+      break;
+    }
+    case 'lock': {
+      doorStaggerTimers.forEach(t => clearTimeout(t));
+      doorStaggerTimers = [];
+      state.locked = true;
+      Object.keys(doors).forEach(k => updateDoorTarget(k, false));
+      setMirrorsFolded(true);
+      triggerSignalFlash(1);
+      setBanner('车门已上锁 · 四门闭合 · 外后视镜自动折叠');
+      showToast('车门已上锁，四门闭合且后视镜已折叠');
+      addActionLog('安吉星指令：车门上锁（四门闭合+后视镜折叠）');
+      break;
+    }
+    case 'start': {
+      state.engineOn = true;
+      state.lightsOn = true;
+      flyCameraTo('front');
+      triggerSignalFlash(1);
+      setBanner('远程启动已激活 · 日行灯与贯穿尾灯点亮 · 空调预热中', 'busy');
+      showToast('远程启动成功，车灯与座舱已联动');
+      addActionLog('安吉星指令：远程启动引擎');
+      break;
+    }
+    case 'cancelStart': {
+      state.engineOn = false;
+      state.lightsOn = false;
+      setBanner('远程启动已取消 · 引擎熄火待机');
+      showToast('已取消远程启动');
+      addActionLog('安吉星指令：取消远程启动');
+      break;
+    }
+    case 'openWindows': {
+      state.windowsOpen = true;
+      flyCameraTo('side');
+      setBanner('四门车窗已平滑降下（天窗保持独立）');
+      showToast('四门车窗已开启');
+      addActionLog('安吉星指令：车窗开启（仅四门车窗）');
+      break;
+    }
+    case 'closeWindows': {
+      state.windowsOpen = false;
+      setBanner('四门车窗已全部关闭');
+      showToast('四门车窗已关闭');
+      addActionLog('安吉星指令：车窗关闭（仅四门车窗）');
+      break;
+    }
+    case 'sunroof': {
+      state.sunroofOpen = !state.sunroofOpen;
+      flyCameraTo('top');
+      setBanner(state.sunroofOpen ? '全景天窗已翘起并向后滑开（车窗保持独立）' : '全景天窗已平滑关闭');
+      showToast(state.sunroofOpen ? '全景天窗已滑开' : '全景天窗已关闭');
+      addActionLog(state.sunroofOpen ? '车控：全景天窗开启（仅天窗）' : '车控：全景天窗关闭（仅天窗）');
+      break;
+    }
+    case 'openTrunk': {
+      state.trunkOpen = true;
+      flyCameraTo('rear');
+      triggerSignalFlash(2);
+      setBanner('后备箱已解锁开启 · 机位已聚焦车尾');
+      showToast('后备箱尾门已开启');
+      addActionLog('安吉星指令：后备箱解锁开启');
+      break;
+    }
+    case 'closeTrunk': {
+      state.trunkOpen = false;
+      triggerSignalFlash(1);
+      setBanner('后备箱已闭合上锁');
+      showToast('后备箱已闭合上锁');
+      addActionLog('安吉星指令：后备箱上锁闭合');
+      break;
+    }
+    case 'horn': {
+      state.hornActive = true;
+      state.hornStartedAt = performance.now();
+      flyCameraTo('front');
+      playCarHorn(2);
+      setBanner('闪灯鸣笛寻车中 · 双闪与声波提示激活', 'alert');
+      showToast('已触发闪灯鸣笛寻车');
+      addActionLog('安吉星指令：闪灯鸣笛寻车');
+      break;
+    }
+    case 'stopHorn': {
+      state.hornActive = false;
+      setBanner('已取消闪灯鸣笛');
+      showToast('已停止闪灯鸣笛');
+      addActionLog('安吉星指令：取消闪灯鸣笛');
+      break;
+    }
+    case 'lights': {
+      state.lightsOn = !state.lightsOn;
+      setBanner(state.lightsOn ? '迎宾日行灯与贯穿尾灯已开启' : '车灯已关闭');
+      showToast(state.lightsOn ? '车灯已开启' : '车灯已关闭');
+      addActionLog(state.lightsOn ? '车控：开启迎宾车灯' : '车控：关闭车灯');
+      break;
+    }
+    case 'lf':
+    case 'rf':
+    case 'lr':
+    case 'rr': {
+      const next = !state.doors[action];
+      if (next && state.locked) {
+        state.locked = false;
+        setMirrorsFolded(false);
+      }
+      updateDoorTarget(action, next);
+      flyCameraTo('side');
+      const labels = { lf: '左前门', rf: '右前门', lr: '左后门', rr: '右后门' };
+      setBanner(`${labels[action]}${next ? '已打开' : '已关闭'}`);
+      showToast(`${labels[action]}${next ? '已打开' : '已关闭'}`);
+      addActionLog(`单门演示：${labels[action]}${next ? '打开' : '关闭'}`);
+      break;
+    }
+    case 'reset': {
+      flyCameraTo('home');
+      showToast('视角已复位');
+      break;
+    }
+  }
+  syncUIState();
+}
+
+// Bind all data-act buttons (routes through OnStar Relay Gateway: send -> await receipt -> animate 3D model)
+const GATEWAY_STORAGE_KEY = 'buick_onstar_gateway_cfg_v2';
+let gatewayConfig = { mode: 'demo', driver: 'demo', url: '', username: '', vin: '', token: '', pin: '' };
+try {
+  const saved = JSON.parse(localStorage.getItem(GATEWAY_STORAGE_KEY) || 'null');
+  if (saved && typeof saved === 'object') gatewayConfig = { ...gatewayConfig, ...saved };
+} catch (e) {}
+
+const modeSwitchBtn = document.querySelector('#modeSwitchBtn');
+const connModeBadge = document.querySelector('#connModeBadge');
+const gatewayFields = document.querySelector('#gatewayFields');
+const gwDriver = document.querySelector('#gwDriver');
+const gwUser = document.querySelector('#gwUser');
+const gwPass = document.querySelector('#gwPass');
+const gwUrl = document.querySelector('#gwUrl');
+const gwVin = document.querySelector('#gwVin');
+const gwPin = document.querySelector('#gwPin');
+const pasteCredBtn = document.querySelector('#pasteCredBtn');
+const saveGatewayBtn = document.querySelector('#saveGatewayBtn');
+
+function getEffectiveGatewayUrl() {
+  if (gatewayConfig.url && gatewayConfig.url.trim()) {
+    return gatewayConfig.url.trim().replace(/\/+$/, '');
+  }
+  const host = (window.location && window.location.hostname && !['localhost', ''].includes(window.location.hostname))
+    ? window.location.hostname
+    : '127.0.0.1';
+  return `http://${host}:19000`;
+}
+
+function applyRemoteTelemetry(data) {
+  if (!data || typeof data !== 'object') return;
+  if (data.odometer != null) {
+    const odoEl = document.querySelector('#odoValue');
+    if (odoEl) odoEl.textContent = Number(data.odometer).toLocaleString();
+  }
+  if (data.fuelPct != null) {
+    const fp = document.querySelector('#fuelPctText');
+    const fb = document.querySelector('#fuelMiniBar');
+    if (fp) fp.textContent = `${data.fuelPct}%`;
+    if (fb) fb.style.width = `${Math.max(0, Math.min(100, Number(data.fuelPct)))}%`;
+  }
+  if (typeof data.locked === 'boolean') {
+    state.locked = data.locked;
+    setMirrorsFolded(data.locked);
+    if (data.locked) Object.keys(doors).forEach(k => updateDoorTarget(k, false));
+  }
+  if (typeof data.windowsOpen === 'boolean') state.windowsOpen = data.windowsOpen;
+  if (typeof data.sunroofOpen === 'boolean') state.sunroofOpen = data.sunroofOpen;
+  if (typeof data.trunkOpen === 'boolean') state.trunkOpen = data.trunkOpen;
+  if (typeof data.engineOn === 'boolean') {
+    state.engineOn = data.engineOn;
+    state.lightsOn = data.engineOn;
+  }
+  syncUIState();
+}
+
+function syncGatewayUI() {
+  const isReal = gatewayConfig.mode === 'gateway';
+  const loggedIn = isReal && Boolean(gatewayConfig.token);
+  if (connModeBadge) {
+    connModeBadge.textContent = loggedIn ? `已登录中转 (${gatewayConfig.driver})` : isReal ? '待登录中转' : '本地 3D 演示';
+  }
+  if (modeSwitchBtn) {
+    modeSwitchBtn.textContent = isReal ? '切回：本地演示' : '切至：安吉星中转';
+    modeSwitchBtn.classList.toggle('active', isReal);
+  }
+  if (gatewayFields) gatewayFields.hidden = !isReal;
+  if (gwDriver) gwDriver.value = gatewayConfig.driver || 'demo';
+  if (gwUser) gwUser.value = gatewayConfig.username || '';
+  if (gwUrl) gwUrl.value = gatewayConfig.url || '';
+  if (gwVin) gwVin.value = gatewayConfig.vin || '';
+  if (gwPin) gwPin.value = gatewayConfig.pin || '';
+}
+syncGatewayUI();
+
+modeSwitchBtn?.addEventListener('click', () => {
+  gatewayConfig.mode = gatewayConfig.mode === 'gateway' ? 'demo' : 'gateway';
+  localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+  syncGatewayUI();
+  showToast(gatewayConfig.mode === 'gateway' ? '已切至中转模式，请登录账号（支持自动探测网关）' : '已切回本地 3D 演示模式');
+});
+
+pasteCredBtn?.addEventListener('click', async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text || !text.trim()) return showToast('剪贴板为空');
+    const trimmed = text.trim();
+    if (trimmed.startsWith('{')) {
+      const parsed = JSON.parse(trimmed);
+      if (parsed.url && gwUrl) gwUrl.value = parsed.url;
+      if (parsed.vin && gwVin) gwVin.value = parsed.vin;
+      if (parsed.pin && gwPin) gwPin.value = parsed.pin;
+      if (parsed.username && gwUser) gwUser.value = parsed.username;
+      if (parsed.password && gwPass) gwPass.value = parsed.password;
+      if (parsed.driver && gwDriver) gwDriver.value = parsed.driver;
+      showToast('已从剪贴板自动填入配置');
+    } else if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(trimmed)) {
+      if (gwVin) gwVin.value = trimmed.toUpperCase();
+      showToast('已自动识别并填入 17 位 VIN');
+    } else if (/^https?:\/\//i.test(trimmed)) {
+      if (gwUrl) gwUrl.value = trimmed;
+      showToast('已自动识别并填入网关地址');
+    } else {
+      showToast('未识别出 JSON / VIN / 网关链接');
+    }
+  } catch (e) {
+    showToast('当前环境不允许读取剪贴板，请手动粘贴');
+  }
+});
+
+let commandBusy = false;
+async function dispatchGatewayCommand(action) {
+  if (gatewayConfig.mode !== 'gateway') return { ok: true, local: true };
+  if (commandBusy) {
+    showToast('上一条安吉星指令正在执行中，请稍候…');
+    return { ok: false };
+  }
+  const base = getEffectiveGatewayUrl();
+  commandBusy = true;
+  setBanner(`正在通过中转网关发送指令 [${action}]，等待车辆回执…`, 'busy');
+  showToast('已下发指令，等待安吉星回执…');
+  try {
+    const resp = await fetch(`${base}/api/vehicle/command`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {}),
+      },
+      body: JSON.stringify({
+        driver: gatewayConfig.driver,
+        vin: gatewayConfig.vin,
+        action,
+        pin: gatewayConfig.pin,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data.ok === false) {
+      throw new Error(data.message || `HTTP ${resp.status}`);
+    }
+    if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+    addActionLog(`安吉星回执成功：${data.message || action}`);
+    return { ok: true, data };
+  } catch (err) {
+    setBanner(`中转执行失败：${err.message}`, 'alert');
+    showToast(`指令未执行：${err.message}`);
+    addActionLog(`中转指令失败：${action} (${err.message})`);
+    return { ok: false };
+  } finally {
+    commandBusy = false;
+  }
+}
+
+async function syncGatewayTelemetry() {
+  const base = getEffectiveGatewayUrl();
+  const resp = await fetch(`${base}/api/vehicle/telemetry?vin=${encodeURIComponent(gatewayConfig.vin || '')}`, {
+    headers: gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {},
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
+  applyRemoteTelemetry(data);
+  return data;
+}
+
+saveGatewayBtn?.addEventListener('click', async () => {
+  gatewayConfig.driver = gwDriver ? gwDriver.value : 'demo';
+  gatewayConfig.username = (gwUser?.value || '').trim();
+  gatewayConfig.url = (gwUrl?.value || '').trim();
+  gatewayConfig.vin = (gwVin?.value || '').trim().toUpperCase();
+  gatewayConfig.pin = (gwPin?.value || '').trim();
+  const password = gwPass ? gwPass.value : '';
+
+  if (!gatewayConfig.username || !password) {
+    showToast('请输入安吉星账号和密码');
+    return;
+  }
+
+  const base = getEffectiveGatewayUrl();
+  setBanner(`正在连接中转网关 (${base}) 登录…`, 'busy');
+  try {
+    const resp = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        driver: gatewayConfig.driver,
+        username: gatewayConfig.username,
+        password,
+        vin: gatewayConfig.vin,
+        pin: gatewayConfig.pin,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.message || `HTTP ${resp.status}`);
+    }
+    gatewayConfig.token = data.token || '';
+    if (data.vin) gatewayConfig.vin = data.vin;
+    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    syncGatewayUI();
+    if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+    setBanner(`登录成功 · 已连接 ${base} · 车控将等待回执后联动 3D 车模`);
+    showToast('安吉星中转登录成功！');
+    addActionLog(`安吉星中转登录成功 (${gatewayConfig.driver})`);
+  } catch (err) {
+    setBanner(`登录失败：${err.message}`, 'alert');
+    showToast(`登录失败：${err.message}`);
+  }
+});
+
+document.querySelectorAll('[data-act]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const act = btn.dataset.act;
+    const remoteActions = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
+    if (gatewayConfig.mode === 'gateway' && remoteActions.includes(act)) {
+      const res = await dispatchGatewayCommand(act);
+      if (!res.ok) return;
+    }
+    executeAction(act);
+  });
+});
+
+// Camera preset view buttons
+document.querySelectorAll('[data-view]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    flyCameraTo(btn.dataset.view);
+    showToast(`已切换至${btn.textContent}视角`);
+  });
+});
+
+// Paint swatches & color picker
+function applyPaintColor(hex) {
+  paint.color.set(hex);
+  if (paintInput) paintInput.value = hex;
+  document.querySelectorAll('.swatch').forEach(s => {
+    s.classList.toggle('active', s.dataset.paint.toLowerCase() === hex.toLowerCase());
+  });
+}
+document.querySelectorAll('.swatch').forEach(s => {
+  s.addEventListener('click', () => {
+    applyPaintColor(s.dataset.paint);
+    showToast(`车漆已切换：${s.title}`);
+  });
+});
+if (paintInput) {
+  paintInput.addEventListener('input', e => applyPaintColor(e.target.value));
+}
+
+// Auto-rotate toggle
+if (spinBtn) {
+  spinBtn.addEventListener('click', () => {
+    state.autoRotate = !state.autoRotate;
+    controls.autoRotate = state.autoRotate;
+    spinBtn.classList.toggle('active', state.autoRotate);
+  });
+}
+
+// Theme switch: Dark Showroom (Video) <-> Light Sky (iOS OnStar / iBuick)
+function toggleTheme() {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  const isLight = state.theme === 'light';
+  document.documentElement.setAttribute('data-theme', state.theme);
+  scene.environment = envTextures[state.theme];
+  scene.environmentIntensity = isLight ? 1.05 : 1.0;
+  renderer.toneMappingExposure = isLight ? 1.0 : 0.96;
+  hemiLight.intensity = isLight ? 0.42 : 0.28;
+  keyLight.intensity = isLight ? 1.48 : 1.35;
+  reflectionOpacityUniform.value = isLight ? 0.065 : 0.22;
+  shadowMat.opacity = isLight ? 0.72 : 0.96;
+  showToast(isLight ? '已切换：爱别克浅色天幕棚' : '已切换：暗黑光影展厅');
+}
+document.querySelector('#themeToggle')?.addEventListener('click', toggleTheme);
+document.querySelector('#themeToggle2')?.addEventListener('click', toggleTheme);
+
+// Sound toggle
+const soundToggle = document.querySelector('#soundToggle');
+soundToggle?.addEventListener('click', () => {
+  state.soundEnabled = !state.soundEnabled;
+  soundToggle.classList.toggle('active', state.soundEnabled);
+  soundToggle.textContent = state.soundEnabled ? '已开启' : '已静音';
+});
+
+// Refresh telemetry (supports both Demo & Real OnStar Gateway)
+async function refreshTelemetry() {
+  const btn = document.querySelector('#refreshBtn');
+  btn?.classList.add('spinning');
+  setBanner('正在同步安吉星实时车况…', 'busy');
+  if (gatewayConfig.mode === 'gateway') {
+    try {
+      await syncGatewayTelemetry();
+      setBanner('已从真实车控网关同步最新车况');
+      showToast('实车车况同步成功');
+      addActionLog('实车车况同步成功');
+    } catch (err) {
+      setBanner(`实车车况同步失败：${err.message}`, 'alert');
+      showToast(`同步失败：${err.message}`);
+    } finally {
+      btn?.classList.remove('spinning');
+    }
+    return;
+  }
+  setTimeout(() => {
+    btn?.classList.remove('spinning');
+    setBanner('车况同步成功 · 四轮胎压与电池电压正常');
+    showToast('车况已刷新至最新状态');
+    addActionLog('车况同步：全车传感器检测正常');
+  }, 780);
+}
+document.querySelector('#refreshBtn')?.addEventListener('click', refreshTelemetry);
+document.querySelector('#diagRefreshBtn')?.addEventListener('click', refreshTelemetry);
+
+// Tab Navigation
+function switchTab(tabName) {
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+  document.querySelectorAll('[data-panel]').forEach(p => {
+    p.hidden = p.dataset.panel !== tabName;
+  });
+}
+document.querySelectorAll('.nav-btn').forEach(b => {
+  b.addEventListener('click', () => switchTab(b.dataset.tab));
+});
+document.querySelectorAll('[data-jump]').forEach(el => {
+  el.addEventListener('click', () => switchTab(el.dataset.jump));
+});
+
+// ---------- Responsive Resize (Telephoto Lens + 2.5x~3x Supersampling) ----------
+function resize() {
+  const width = stage.clientWidth;
+  const height = stage.clientHeight;
+  if (!width || !height) return;
+  camera.aspect = width / height;
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(13)) * Math.max(1, 1.26 / camera.aspect)));
+  camera.updateProjectionMatrix();
+  const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 2.5), 3.0);
+  if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
+  renderer.setSize(width, height, false);
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+// ---------- Main Animation Loop ----------
+let renderedLights = false;
+renderer.setAnimationLoop(time => {
+  // 1. Auto-stop horn after 5.6 seconds
+  if (state.hornActive && time - state.hornStartedAt >= 5600) {
+    state.hornActive = false;
+    setBanner('闪灯鸣笛寻车已结束');
+    syncUIState();
+  }
+
+  // 2. Smooth camera tweening
+  if (cameraTween) {
+    const t = Math.min(1, (time - cameraTween.startTime) / cameraTween.duration);
+    const ease = 1 - Math.pow(1 - t, 3);
+    camera.position.lerpVectors(cameraTween.startPos, cameraTween.endPos, ease);
+    controls.target.lerpVectors(cameraTween.startTarget, cameraTween.endTarget, ease);
+    if (t >= 1) cameraTween = null;
+  }
+
+  // 3. Headlights, DRL, Taillights & Signal Blink
+  const hornFlash = state.hornActive && ((time - state.hornStartedAt) % 420 < 240);
+  const pulseFlash = time < state.signalPulseUntil && ((state.signalPulseUntil - time) % state.signalPulsePeriod > state.signalPulsePeriod * 0.42);
+  const lightsVisible = state.lightsOn || state.engineOn || hornFlash;
+
+  if (lightsVisible !== renderedLights) {
+    renderedLights = lightsVisible;
+    frontDRLGroup.visible = lightsVisible;
+    rearFenderTailGroup.visible = lightsVisible;
+    rearTrunkTailGroup.visible = lightsVisible;
+    for (const lamp of lamps) {
+      lamp.material.emissiveIntensity = lightsVisible ? lamp.intensity : 0;
+    }
+  }
+  // Smooth ground headlight pool glow
+  const targetPoolOpacity = lightsVisible ? (state.theme === 'dark' ? 0.72 : 0.24) : 0;
+  headlightPoolMat.opacity += (targetPoolOpacity - headlightPoolMat.opacity) * 0.14;
+
+  // Turn signal / hazard amber glow
+  const signalOn = hornFlash || pulseFlash;
+  const targetSigOpacity = signalOn ? 0.92 : 0;
+  signalMat.opacity += (targetSigOpacity - signalMat.opacity) * 0.35;
+  for (const m of mirrorSignalMats) {
+    m.emissiveIntensity = signalOn ? 4.5 : 0;
+  }
+
+  // 4. Horn 3D Sound Wave Ripples
+  for (const r of hornRings) {
+    if (state.hornActive) {
+      const p = (((time - state.hornStartedAt) / 1450) + r.phaseOffset) % 1;
+      const s = 0.8 + p * 2.4;
+      r.mesh.visible = true;
+      r.mesh.scale.set(s, s, 1);
+      r.mat.opacity = (1 - p) * (1 - p) * (state.theme === 'dark' ? 0.58 : 0.42);
+    } else {
+      r.mesh.visible = false;
+    }
+  }
+
+  // 5. Mechanical Animations: Doors, Mirrors, Windows, Sunroof, Trunk
+  for (const d of Object.values(doors)) {
+    d.p.rotation.y += (d.target - d.p.rotation.y) * 0.11;
+  }
+  for (const m of Object.values(mirrors)) {
+    m.p.rotation.y += (m.target - m.p.rotation.y) * 0.13;
+  }
+  const targetTrunkAngle = state.trunkOpen ? -1.04 : 0;
+  trunkPivot.rotation.x += (targetTrunkAngle - trunkPivot.rotation.x) * 0.095;
+
+  // 2-Stage Panoramic Sunroof Animation: Stage 1 lift & tilt up -> Stage 2 slide smoothly back over rear glass
+  const targetSunroof = state.sunroofOpen ? 1 : 0;
+  sunroofProgress += (targetSunroof - sunroofProgress) * 0.075;
+  const liftPhase = Math.min(1, sunroofProgress / 0.35);
+  const slidePhase = Math.max(0, (sunroofProgress - 0.3) / 0.7);
+  const easeLift = 1 - Math.pow(1 - liftPhase, 2);
+  const easeSlide = slidePhase * slidePhase * (3 - 2 * slidePhase);
+  // Tilt up cleanly then slide backward 0.38m above rear fixed glass
+  sunroofPivot.rotation.x = easeLift * 0.095 - easeSlide * 0.035;
+  sunroofPivot.position.y = sunroofBasePos.y + easeLift * 0.038;
+  sunroofPivot.position.z = sunroofBasePos.z + easeSlide * 0.38;
+
+  const targetWinDrop = state.windowsOpen ? 1 : 0;
+  for (const w of windows) {
+    w.currentDrop += (targetWinDrop - w.currentDrop) * 0.095;
+    w.mesh.position.y = w.basePos.y - w.currentDrop * 0.31;
+    w.mesh.position.x = w.basePos.x + w.sign * w.currentDrop * 0.05;
+  }
+
+  // 6. Remote Start Engine Idle Micro-Vibration & Cabin Ambient Light
+  const anyDoorOpen = Object.values(state.doors).some(Boolean);
+  const targetCabin = state.engineOn ? 2.4 + Math.sin(time * 0.004) * 0.45 : anyDoorOpen ? 1.8 : 0;
+  cabinLight.intensity += (targetCabin - cabinLight.intensity) * 0.08;
+  if (state.engineOn) {
+    root.position.y = baseRootY + Math.sin(time * 0.055) * 0.0022;
+  } else {
+    root.position.y += (baseRootY - root.position.y) * 0.15;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+});
+
+syncUIState();

@@ -1,0 +1,59 @@
+# 全新一代君越 3D 车控 iOS App（未签名 `.ipa` 自动打包 + 安吉星信号中转指南）
+
+> **工程目录**：`C:\Users\asus\Desktop\buick-3d-ios\`  
+> **适用对象**：拥有 **万能签 / 轻松签 / 巨魔（TrollStore）** 的 iPhone 用户，在 Windows 电脑上通过 GitHub Actions 免费云端 macOS 一键编译未签名 `.ipa`。
+
+---
+
+## 一、如何用 GitHub Actions 云端自动出未签名 `.ipa`（给万能签用）
+
+Windows 本机没有 macOS + Xcode 无法编译 iOS ARM64 可执行程序；本工程已内置 `.github/workflows/build-ios-ipa.yml`，只需 3 步就能免费在云端 macOS 编出真 `.ipa`：
+
+1. 在 GitHub 新建一个仓库（**私有仓库 Private 也可以**，如 `buick-3d-ios`）。
+2. 在 `C:\Users\asus\Desktop\buick-3d-ios\` 目录打开终端，推送代码：
+   ```bash
+   git init
+   git add .
+   git commit -m "init buick 3d ios app"
+   git branch -M main
+   git remote add origin https://github.com/<你的用户名>/buick-3d-ios.git
+   git push -u origin main
+   ```
+3. 打开 GitHub 仓库网页 → 点击顶部 **Actions** → 选中 **Build Unsigned iOS IPA**（推送后已自动触发，也可手动点 `Run workflow`）→ 等约 4 分钟编译完成后，在页面下方 **Artifacts** 中下载 **`Buick3DControl-unsigned-ipa`**，解压得到 **`Buick3DControl-unsigned.ipa`**。
+4. 把 `Buick3DControl-unsigned.ipa` 直接导入你的 **万能签** 签名安装到 iPhone 即可！
+
+---
+
+## 二、关于「本机安吉星自动获取」与「信号中转控车」说明
+
+### 1. 为什么无法直接自动读取本机已登录的安吉星 App？
+- 苹果 iOS 强制开启 **App 沙盒与 Keychain 隔离机制**，第三方自签 App（含万能签）在系统层面**无权读取**已安装的官方安吉星 / 爱别克 App 的本地登录 Cookie、Token 或 Keychain 数据。
+- 因此我们在「我的 → 安吉星账号与车控连接」里把配置做到了最简：
+  - **自动探测局域网网关**：留空网关地址时自动探测同局域网 `:19000` 端口；
+  - **一键粘贴导入**：复制 VIN 或 JSON 配置后点「粘贴导入」自动识别填入；
+  - **内置获取指引**：每项参数点开“不知道怎么获取？”都有明确位置提示。
+
+### 2. 开源安吉星项目对照与 3 种中转驱动
+- 本工程的 `gateway/` 目录已内置零依赖 Node.js 信号中转服务（监听 `19000` 端口），App 在中转模式下严格遵循 **「下发指令 → 等待中转服务返回成功回执 → 同步车况并驱动 3D 车模动画」** 闭环：
+  1. **`demo`（中转闭环测试，内置即用）**：模拟真实车联网 900ms 延迟与状态回执，立刻验证「登录 → 发指令 → 等回执 → 3D 车模联动」全链路。
+  2. **`onstarjs`（开源 `samrum/OnStarJS` / `onstarjs2`）**：已按开源库接口封装好 `gateway/drivers/onstarjsDriver.js`（需在 `gateway/` 执行 `npm install onstarjs2`）。**注意**：开源 `OnStarJS` / `onstar2mqtt` 仅支持**北美 GM 安吉星账号**。
+  3. **`onstar_china`（中国区安吉星自定义上游）**：上汽通用中国区安吉星（`api.shanghaionstar.com`）与北美架构完全独立且未开放个人公开 API。如果你自行搭建了合法的上游接口（或第三方 OBD 车联网网关），只需设置环境变量启动即可：
+     ```powershell
+     $env:UPSTREAM_BASE_URL="https://你的上游车控服务地址"
+     $env:UPSTREAM_API_KEY="你的密钥"
+     node C:\Users\asus\Desktop\buick-3d-ios\gateway\server.js
+     ```
+
+---
+
+## 三、本机立即启动信号中转测试
+
+```powershell
+cd C:\Users\asus\Desktop\buick-3d-ios
+node gateway/server.js
+```
+
+启动后打开 `http://127.0.0.1:18999/`（或手机同 Wi-Fi 打开 `http://172.16.20.195:18999/`）：
+1. 切到底部 **「我的」** → 点 **「切至：安吉星中转」**；
+2. 选 `中转闭环测试`，输入任意演示账号密码点 **「登录并连接中转服务」**；
+3. 回到 **「爱车」或「安吉星」** 点击任意车控按钮，即可体验真实「下发指令 → 等待安吉星回执 → 收到成功后再驱动 3D 车模」的完整联动！

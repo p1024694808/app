@@ -1,0 +1,15 @@
+{
+  "appId": "com.buick.lacrosse3d",
+  "appName": "君越3D车控",
+  "webDir": "www",
+  "server": {
+    "iosScheme": "capacitor",
+    "allowNavigation": ["*"]
+  },
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false,
+    "scrollEnabled": true,
+    "backgroundColor": "#0b0d12"
+  }
+}
