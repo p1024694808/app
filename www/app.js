@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { hasNativeOnStarHttp, nativeOnStarClient } from './onstarChinaNative.js';
 
 // ---------- DOM References ----------
 const stage = document.querySelector('#stage');
@@ -1104,6 +1105,10 @@ function isChinaGateway() {
   return gatewayConfig.mode === 'gateway' && gatewayConfig.driver === 'onstar_china';
 }
 
+function useNativeChinaDirect() {
+  return isChinaGateway() && hasNativeOnStarHttp() && !(gatewayConfig.url && gatewayConfig.url.trim());
+}
+
 const modeSwitchBtn = document.querySelector('#modeSwitchBtn');
 const connModeBadge = document.querySelector('#connModeBadge');
 const homeConnSub = document.querySelector('#homeConnSub');
@@ -1351,7 +1356,7 @@ function syncGatewayDriverFields() {
   if (gwPass) gwPass.hidden = isChina;
   if (gwUser) {
     gwUser.placeholder = isChina
-      ? '用户 ID / idpUserId（如 LADPA017243106）'
+      ? '用户 ID / idpUserId（如 IDPCE... 或 LADPA...）'
       : '安吉星手机号 / 邮箱账号';
   }
   if (gwPin) {
@@ -1372,7 +1377,9 @@ function syncGatewayDriverFields() {
 function syncGatewayUI() {
   const isReal = gatewayConfig.mode === 'gateway';
   const loggedIn = isReal && Boolean(gatewayConfig.token);
-  const driverLabel = gatewayConfig.driver === 'onstar_china' ? '中国区直连' : gatewayConfig.driver;
+  const driverLabel = gatewayConfig.driver === 'onstar_china'
+    ? (useNativeChinaDirect() ? 'iPhone本机直连' : '中国区中转')
+    : gatewayConfig.driver;
   if (connModeBadge) {
     connModeBadge.textContent = loggedIn ? `已连接 (${driverLabel})` : isReal ? '待连接安吉星' : '本地 3D 演示';
   }
@@ -1390,6 +1397,9 @@ function syncGatewayUI() {
   if (gwUrl) gwUrl.value = gatewayConfig.url || '';
   if (gwVin) gwVin.value = gatewayConfig.vin || '';
   if (gwPin) gwPin.value = gatewayConfig.pin || '';
+  if (useNativeChinaDirect() && gatewayConfig.username && gatewayConfig.permToken) {
+    nativeOnStarClient.configure(gatewayConfig);
+  }
   syncGatewayDriverFields();
   if (gatewayConfig.lastLocation) applyVehicleLocation(gatewayConfig.lastLocation);
   syncUIState();
@@ -1465,7 +1475,7 @@ pasteCredBtn?.addEventListener('click', async () => {
     } else if (/^https?:\/\//i.test(trimmed)) {
       if (gwUrl) gwUrl.value = trimmed;
       showToast('已自动识别并填入网关地址');
-    } else if (/^LADPA\w+$/i.test(trimmed)) {
+    } else if (/^(?:LADPA|IDP)[A-Z0-9]+$/i.test(trimmed)) {
       if (gwUser) gwUser.value = trimmed;
       showToast('已自动识别并填入用户 ID (idpUserId)');
     } else if (trimmed.length >= 64 && !/\s/.test(trimmed)) {
@@ -1544,28 +1554,51 @@ async function dispatchGatewayCommand(action) {
 
   const base = getEffectiveGatewayUrl();
   commandBusy = true;
-  setBanner(`正在通过安吉星发送指令 [${action}]，等待车辆真实回执…`, 'busy');
+  const nativeDirect = useNativeChinaDirect();
+  setBanner(nativeDirect ? `本机直连安吉星发送指令 [${action}]，等待车辆真实回执…` : `正在通过安吉星发送指令 [${action}]，等待车辆真实回执…`, 'busy');
   showToast('已下发安吉星指令，等待车辆响应（约 5~30 秒）…');
 
-  const sendOnce = async () => {
-    const resp = await fetch(`${base}/api/vehicle/command`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {}),
-      },
-      body: JSON.stringify({
-        driver: gatewayConfig.driver,
-        vin: gatewayConfig.vin,
-        action,
-        pin: gatewayConfig.pin,
-      }),
-    });
-    const data = await resp.json().catch(() => ({}));
-    return { resp, data };
-  };
-
   try {
+    if (nativeDirect) {
+      nativeOnStarClient.configure(gatewayConfig);
+      const data = await nativeOnStarClient.sendCommand(action);
+      if (nativeOnStarClient.permToken && nativeOnStarClient.permToken !== gatewayConfig.permToken) {
+        gatewayConfig.permToken = nativeOnStarClient.permToken;
+        localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+      }
+      if (data.status === 'pending') {
+        const msg = data.message || '指令等待车辆确认超时，请稍后刷新车况';
+        setBanner(msg, 'busy');
+        showToast(msg);
+        addActionLog(msg);
+        return { ok: true, confirmed: false, data };
+      }
+      if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+      if (data.location) applyVehicleLocation(data.location);
+      setBanner(data.message || `安吉星回执成功：${action}`);
+      showToast(data.message || '指令执行成功');
+      addActionLog(`安吉星直连回执成功：${data.message || action}`);
+      return { ok: true, confirmed: true, data };
+    }
+
+    const sendOnce = async () => {
+      const resp = await fetch(`${base}/api/vehicle/command`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {}),
+        },
+        body: JSON.stringify({
+          driver: gatewayConfig.driver,
+          vin: gatewayConfig.vin,
+          action,
+          pin: gatewayConfig.pin,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      return { resp, data };
+    };
+
     let { resp, data } = await sendOnce();
     // 云端网关休眠重启导致 401 时，自动用本地保存的 perm_token 静默续连一次
     if (resp.status === 401 && isChinaGateway() && gatewayConfig.username && gatewayConfig.permToken) {
@@ -1609,6 +1642,17 @@ async function dispatchGatewayCommand(action) {
 }
 
 async function syncGatewayTelemetry(live = false) {
+  if (useNativeChinaDirect()) {
+    nativeOnStarClient.configure(gatewayConfig);
+    const data = await nativeOnStarClient.getTelemetry(live);
+    if (nativeOnStarClient.permToken && nativeOnStarClient.permToken !== gatewayConfig.permToken) {
+      gatewayConfig.permToken = nativeOnStarClient.permToken;
+      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    }
+    applyRemoteTelemetry(data);
+    return data;
+  }
+
   const base = getEffectiveGatewayUrl();
   const fetchOnce = async () => {
     const qs = new URLSearchParams({
@@ -1653,6 +1697,32 @@ saveGatewayBtn?.addEventListener('click', async () => {
     return;
   }
 
+  // iPhone App 内留空自定义网关时，直接使用原生 CapacitorHttp 本机直连安吉星（走手机国内网络，绕开海外服务器屏蔽）
+  if (isChina && hasNativeOnStarHttp() && !gatewayConfig.url) {
+    setBanner('正在通过 iPhone 本机直连安吉星 (api.shanghaionstar.com)…', 'busy');
+    try {
+      const data = await nativeOnStarClient.login({
+        username: gatewayConfig.username,
+        permToken: gatewayConfig.permToken,
+        vin: gatewayConfig.vin,
+        pin: gatewayConfig.pin,
+      });
+      gatewayConfig.token = data.token || 'native-direct';
+      if (data.vin) gatewayConfig.vin = data.vin;
+      if (data.permToken) gatewayConfig.permToken = data.permToken;
+      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+      syncGatewayUI();
+      if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+      setBanner(`iPhone 本机直连成功 · VIN ${gatewayConfig.vin || ''} · 实车数据已同步`);
+      showToast('安吉星本机直连成功！已同步实车数据');
+      addActionLog(`安吉星 iPhone 本机直连成功 (${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : '已绑定'})`);
+    } catch (err) {
+      setBanner(`直连失败：${err.message}`, 'alert');
+      showToast(`直连失败：${err.message}`);
+    }
+    return;
+  }
+
   const base = getEffectiveGatewayUrl();
   setBanner(`正在连接中转网关 (${base}) 并校验安吉星凭据…`, 'busy');
   try {
@@ -1678,7 +1748,7 @@ saveGatewayBtn?.addEventListener('click', async () => {
     localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
     syncGatewayUI();
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-    setBanner(`安吉星直连成功 · VIN ${gatewayConfig.vin || ''} · 车控将等待实车回执`);
+    setBanner(`安吉星连接成功 · VIN ${gatewayConfig.vin || ''} · 车控将等待实车回执`);
     showToast(isChina ? '中国区安吉星连接成功！已同步实车数据' : '安吉星中转登录成功！');
     addActionLog(`安吉星连接成功 (${gatewayConfig.driver}${gatewayConfig.vin ? ` · ${gatewayConfig.vin.slice(-6)}` : ''})`);
   } catch (err) {

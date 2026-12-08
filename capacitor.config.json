@@ -11,5 +11,10 @@
     "allowsLinkPreview": false,
     "scrollEnabled": true,
     "backgroundColor": "#0b0d12"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": false
+    }
   }
 }

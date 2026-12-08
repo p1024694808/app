@@ -1373,7 +1373,7 @@
             <span class="badge-ok" id="connModeBadge">本地 3D 演示</span>
           </div>
           <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.55;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border)">
-            已内置开源 <strong>ha-onstar-china</strong> 中国区安吉星协议（支持自动续期令牌、服务密码 PIN 校验、锁车/解锁/远程启动/取消启动/闪灯鸣笛/定位/实车车况）。抓一次微信小程序登录凭据即可长期自动刷新。
+            已内置开源 <strong>ha-onstar-china</strong> 中国区安吉星协议：在 iPhone App 内<strong>默认本机直连安吉星</strong>（走手机国内网络，无需中转服务器），支持自动续期、PIN 校验、锁车/解锁/远程启动/取消启动/闪灯鸣笛/定位/实车车况。
           </div>
           <div class="diag-list" style="gap:8px">
             <div class="diag-row">
@@ -1389,7 +1389,7 @@
                 </select>
                 <button class="mini-pill-btn" id="pasteCredBtn" type="button" title="从剪贴板自动识别登录 JSON / perm_token / VIN">粘贴导入</button>
               </div>
-              <input id="gwUser" type="text" placeholder="用户 ID / idpUserId（如 LADPA017243106）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+              <input id="gwUser" type="text" placeholder="用户 ID / idpUserId（如 IDPCE... 或 LADPA...）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
               <textarea id="gwPermToken" rows="3" placeholder="perm_token（安吉星微信小程序抓包获取，约 256 位长串；也可直接复制登录 JSON 点右上角「粘贴导入」）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical"></textarea>
               <input id="gwPass" type="password" placeholder="安吉星登录密码" hidden style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
@@ -1399,7 +1399,7 @@
               <details style="font-size:11.5px;color:var(--text-secondary)">
                 <summary style="cursor:pointer;padding:4px 0;color:var(--accent)">如何抓包获取 perm_token 与高级网关设置？点此查看</summary>
                 <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border);line-height:1.55">
-                  <input id="gwUrl" type="url" placeholder="中转网关地址（留空默认连云端 Render 或本机 :19000）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
+                  <input id="gwUrl" type="url" placeholder="可选自定义网关地址（iPhone App 内留空即本机直连安吉星）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
                   <div><strong>1. 为什么不能直接输手机号+密码？</strong>：安吉星登录绑定微信 <code>wx.login</code> code，需从微信「安吉星」小程序抓包一次取出 <code>perm_token</code>，之后本网关会自动续期 <code>access_token</code>。</div>
                   <div><strong>2. 三步获取凭据（只需一次）</strong>：用 Stream / Thor / Reqable / Charles 抓 HTTPS → 打开微信「安吉星」小程序退出并重新登录 → 在抓包记录搜 <code>perm_token</code>（接口 <code>oauth/wechatRegisterAndLogIn</code> 或 <code>oauth/token</code>）→ 复制整个 JSON 响应，点上方「<strong>粘贴导入</strong>」即可自动填入 <code>username</code> 与 <code>perm_token</code>。</div>
                   <div><strong>3. 服务密码 PIN</strong>：平时在安吉星 App 远程启动/锁车时输入的 6 位服务密码（仅查车况可留空，车控与定位必填）。</div>

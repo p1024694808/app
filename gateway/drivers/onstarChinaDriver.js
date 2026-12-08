@@ -215,7 +215,11 @@ function rawRequest(urlStr, { method = 'GET', headers = {}, body = null, timeout
     });
     req.on('error', err => {
       if (err instanceof OnStarError) return reject(err);
-      reject(new OnStarError(`网络请求失败: ${err.message}`, 'NETWORK_ERROR', 502));
+      const subDetails = Array.isArray(err && err.errors)
+        ? err.errors.map(e => (e && (e.message || e.code)) || String(e)).filter(Boolean).join('; ')
+        : '';
+      const detail = (err && err.message) || subDetails || (err && err.code) || '连接被安吉星拒绝（海外云端机房 IP 常被屏蔽，请使用 iPhone 本机直连或国内网络网关）';
+      reject(new OnStarError(`网络请求失败: ${detail}`, 'NETWORK_ERROR', 502));
     });
 
     if (payload !== null) {
