@@ -20617,7 +20617,7 @@ void main() {
       const vertex2 = new Vector3();
       const normal = new Vector3();
       const uv = new Vector2();
-      let P = new Vector3();
+      let P2 = new Vector3();
       const vertices = [];
       const normals = [];
       const uvs = [];
@@ -20636,7 +20636,7 @@ void main() {
         generateIndices();
       }
       function generateSegment(i) {
-        P = path.getPointAt(i / tubularSegments, P);
+        P2 = path.getPointAt(i / tubularSegments, P2);
         const N = frames.normals[i];
         const B = frames.binormals[i];
         for (let j = 0; j <= radialSegments; j++) {
@@ -20648,9 +20648,9 @@ void main() {
           normal.z = cos * N.z + sin * B.z;
           normal.normalize();
           normals.push(normal.x, normal.y, normal.z);
-          vertex2.x = P.x + radius * normal.x;
-          vertex2.y = P.y + radius * normal.y;
-          vertex2.z = P.z + radius * normal.z;
+          vertex2.x = P2.x + radius * normal.x;
+          vertex2.y = P2.y + radius * normal.y;
+          vertex2.z = P2.z + radius * normal.z;
           vertices.push(vertex2.x, vertex2.y, vertex2.z);
         }
       }
@@ -28911,8 +28911,316 @@ void main() {
   };
   var nativeOnStarClient = new NativeOnStarChinaClient();
 
+  // www/ed25519Verify.js
+  var MASK64 = 0xffffffffffffffffn;
+  var SHA512_IV = [
+    0x6a09e667f3bcc908n,
+    0xbb67ae8584caa73bn,
+    0x3c6ef372fe94f82bn,
+    0xa54ff53a5f1d36f1n,
+    0x510e527fade682d1n,
+    0x9b05688c2b3e6c1fn,
+    0x1f83d9abfb41bd6bn,
+    0x5be0cd19137e2179n
+  ];
+  var SHA512_K = [
+    0x428a2f98d728ae22n,
+    0x7137449123ef65cdn,
+    0xb5c0fbcfec4d3b2fn,
+    0xe9b5dba58189dbbcn,
+    0x3956c25bf348b538n,
+    0x59f111f1b605d019n,
+    0x923f82a4af194f9bn,
+    0xab1c5ed5da6d8118n,
+    0xd807aa98a3030242n,
+    0x12835b0145706fben,
+    0x243185be4ee4b28cn,
+    0x550c7dc3d5ffb4e2n,
+    0x72be5d74f27b896fn,
+    0x80deb1fe3b1696b1n,
+    0x9bdc06a725c71235n,
+    0xc19bf174cf692694n,
+    0xe49b69c19ef14ad2n,
+    0xefbe4786384f25e3n,
+    0x0fc19dc68b8cd5b5n,
+    0x240ca1cc77ac9c65n,
+    0x2de92c6f592b0275n,
+    0x4a7484aa6ea6e483n,
+    0x5cb0a9dcbd41fbd4n,
+    0x76f988da831153b5n,
+    0x983e5152ee66dfabn,
+    0xa831c66d2db43210n,
+    0xb00327c898fb213fn,
+    0xbf597fc7beef0ee4n,
+    0xc6e00bf33da88fc2n,
+    0xd5a79147930aa725n,
+    0x06ca6351e003826fn,
+    0x142929670a0e6e70n,
+    0x27b70a8546d22ffcn,
+    0x2e1b21385c26c926n,
+    0x4d2c6dfc5ac42aedn,
+    0x53380d139d95b3dfn,
+    0x650a73548baf63den,
+    0x766a0abb3c77b2a8n,
+    0x81c2c92e47edaee6n,
+    0x92722c851482353bn,
+    0xa2bfe8a14cf10364n,
+    0xa81a664bbc423001n,
+    0xc24b8b70d0f89791n,
+    0xc76c51a30654be30n,
+    0xd192e819d6ef5218n,
+    0xd69906245565a910n,
+    0xf40e35855771202an,
+    0x106aa07032bbd1b8n,
+    0x19a4c116b8d2d0c8n,
+    0x1e376c085141ab53n,
+    0x2748774cdf8eeb99n,
+    0x34b0bcb5e19b48a8n,
+    0x391c0cb3c5c95a63n,
+    0x4ed8aa4ae3418acbn,
+    0x5b9cca4f7763e373n,
+    0x682e6ff3d6b2b8a3n,
+    0x748f82ee5defb2fcn,
+    0x78a5636f43172f60n,
+    0x84c87814a1f0ab72n,
+    0x8cc702081a6439ecn,
+    0x90befffa23631e28n,
+    0xa4506cebde82bde9n,
+    0xbef9a3f7b2c67915n,
+    0xc67178f2e372532bn,
+    0xca273eceea26619cn,
+    0xd186b8c721c0c207n,
+    0xeada7dd6cde0eb1en,
+    0xf57d4f7fee6ed178n,
+    0x06f067aa72176fban,
+    0x0a637dc5a2c898a6n,
+    0x113f9804bef90daen,
+    0x1b710b35131c471bn,
+    0x28db77f523047d84n,
+    0x32caab7b40c72493n,
+    0x3c9ebe0a15c9bebcn,
+    0x431d67c49c100d4cn,
+    0x4cc5d4becb3e42b6n,
+    0x597f299cfc657e2an,
+    0x5fcb6fab3ad6faecn,
+    0x6c44198c4a475817n
+  ];
+  function rotr64(x, n) {
+    return (x >> BigInt(n) | x << BigInt(64 - n)) & MASK64;
+  }
+  function sha512(data) {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    const bitLen = BigInt(bytes.length) * 8n;
+    const padLen = (112 - (bytes.length + 1) % 128 + 128) % 128;
+    const totalLen = bytes.length + 1 + padLen + 16;
+    const buf = new Uint8Array(totalLen);
+    buf.set(bytes, 0);
+    buf[bytes.length] = 128;
+    const view = new DataView(buf.buffer);
+    view.setBigUint64(totalLen - 16, 0n, false);
+    view.setBigUint64(totalLen - 8, bitLen, false);
+    let [h0, h1, h2, h3, h4, h5, h6, h7] = SHA512_IV;
+    const W = new Array(80);
+    for (let off = 0; off < totalLen; off += 128) {
+      for (let i = 0; i < 16; i++) {
+        W[i] = view.getBigUint64(off + i * 8, false);
+      }
+      for (let i = 16; i < 80; i++) {
+        const s0 = rotr64(W[i - 15], 1) ^ rotr64(W[i - 15], 8) ^ W[i - 15] >> 7n;
+        const s1 = rotr64(W[i - 2], 19) ^ rotr64(W[i - 2], 61) ^ W[i - 2] >> 6n;
+        W[i] = W[i - 16] + s0 + W[i - 7] + s1 & MASK64;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 80; i++) {
+        const S1 = rotr64(e, 14) ^ rotr64(e, 18) ^ rotr64(e, 41);
+        const ch = e & f ^ ~e & MASK64 & g;
+        const temp1 = h + S1 + ch + SHA512_K[i] + W[i] & MASK64;
+        const S0 = rotr64(a, 28) ^ rotr64(a, 34) ^ rotr64(a, 39);
+        const maj = a & b ^ a & c ^ b & c;
+        const temp2 = S0 + maj & MASK64;
+        h = g;
+        g = f;
+        f = e;
+        e = d + temp1 & MASK64;
+        d = c;
+        c = b;
+        b = a;
+        a = temp1 + temp2 & MASK64;
+      }
+      h0 = h0 + a & MASK64;
+      h1 = h1 + b & MASK64;
+      h2 = h2 + c & MASK64;
+      h3 = h3 + d & MASK64;
+      h4 = h4 + e & MASK64;
+      h5 = h5 + f & MASK64;
+      h6 = h6 + g & MASK64;
+      h7 = h7 + h & MASK64;
+    }
+    const out = new Uint8Array(64);
+    const outView = new DataView(out.buffer);
+    const hs = [h0, h1, h2, h3, h4, h5, h6, h7];
+    for (let i = 0; i < 8; i++) outView.setBigUint64(i * 8, hs[i], false);
+    return out;
+  }
+  var P = (1n << 255n) - 19n;
+  var L = (1n << 252n) + 27742317777372353535851937790883648493n;
+  var D = 37095705934669439343138083508754565189542113879843219016388785533085940283555n;
+  var SQRT_M1 = 19681161376707505956807079304988542015446066515923890162744021073123829784752n;
+  var BX = 15112221349535400772501151409588531511454012693041857206046113283949847762202n;
+  var BY = 46316835694926478169428394003475163141307993866256225615783033603165251855960n;
+  function mod(a, m = P) {
+    const r = a % m;
+    return r >= 0n ? r : r + m;
+  }
+  function modPow(base, exp, m = P) {
+    let result = 1n;
+    let b = mod(base, m);
+    let e = exp;
+    while (e > 0n) {
+      if (e & 1n) result = result * b % m;
+      b = b * b % m;
+      e >>= 1n;
+    }
+    return result;
+  }
+  function bytesToLeBigInt(bytes) {
+    let res = 0n;
+    for (let i = bytes.length - 1; i >= 0; i--) {
+      res = res << 8n | BigInt(bytes[i]);
+    }
+    return res;
+  }
+  var ZERO_PT = [0n, 1n, 1n, 0n];
+  var BASE_PT = [BX, BY, 1n, mod(BX * BY)];
+  function pointAdd(p1, p2) {
+    const [X1, Y1, Z1, T1] = p1;
+    const [X2, Y2, Z2, T2] = p2;
+    const A = mod((Y1 - X1) * (Y2 - X2));
+    const B = mod((Y1 + X1) * (Y2 + X2));
+    const C = mod(2n * T1 * T2 * D);
+    const E = mod(2n * Z1 * Z2);
+    const F = mod(B - A);
+    const G = mod(E - C);
+    const H = mod(E + C);
+    const I = mod(B + A);
+    return [mod(F * G), mod(H * I), mod(G * H), mod(F * I)];
+  }
+  function pointDouble(p1) {
+    const [X1, Y1, Z1] = p1;
+    const A = mod(X1 * X1);
+    const B = mod(Y1 * Y1);
+    const C = mod(2n * Z1 * Z1);
+    const H = mod(A + B);
+    const xpy = X1 + Y1;
+    const E = mod(H - xpy * xpy);
+    const G = mod(A - B);
+    const F = mod(C + G);
+    return [mod(E * F), mod(G * H), mod(F * G), mod(E * H)];
+  }
+  function scalarMul(pt, scalar) {
+    let q = ZERO_PT;
+    let p = pt;
+    let n = scalar;
+    while (n > 0n) {
+      if (n & 1n) q = pointAdd(q, p);
+      p = pointDouble(p);
+      n >>= 1n;
+    }
+    return q;
+  }
+  function pointEqual(p1, p2) {
+    const [X1, Y1, Z1] = p1;
+    const [X2, Y2, Z2] = p2;
+    return mod(X1 * Z2 - X2 * Z1) === 0n && mod(Y1 * Z2 - Y2 * Z1) === 0n;
+  }
+  function decodePoint(bytes) {
+    if (!(bytes instanceof Uint8Array) || bytes.length !== 32) return null;
+    const copy = new Uint8Array(bytes);
+    const sign = copy[31] >> 7 & 1;
+    copy[31] &= 127;
+    const y = bytesToLeBigInt(copy);
+    if (y >= P) return null;
+    const y2 = mod(y * y);
+    const u = mod(y2 - 1n);
+    const v = mod(D * y2 + 1n);
+    const v3 = mod(v * v * v);
+    const v7 = mod(v3 * v3 * v);
+    let x = mod(u * v3 * modPow(mod(u * v7), P - 5n >> 3n));
+    const vx2 = mod(v * x * x);
+    if (vx2 === mod(-u)) {
+      x = mod(x * SQRT_M1);
+    } else if (vx2 !== u) {
+      return null;
+    }
+    if (x === 0n && sign === 1) return null;
+    if (Number(x & 1n) !== sign) x = mod(-x);
+    return [x, y, 1n, mod(x * y)];
+  }
+  function hexToBytes(hex) {
+    const clean = String(hex || "").trim().toLowerCase();
+    if (clean.length % 2 !== 0 || !/^[0-9a-f]+$/.test(clean)) return null;
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+  function base64UrlToBytes(str) {
+    try {
+      const clean = String(str || "").trim().replace(/-/g, "+").replace(/_/g, "/");
+      const pad = clean.length % 4 === 0 ? "" : "=".repeat(4 - clean.length % 4);
+      const b64 = clean + pad;
+      if (typeof atob === "function") {
+        const bin = atob(b64);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      }
+      if (typeof Buffer !== "undefined") {
+        return new Uint8Array(Buffer.from(b64, "base64"));
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  function utf8ToBytes(str) {
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(String(str));
+    }
+    const s = unescape(encodeURIComponent(String(str)));
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+  function verifyEd25519(sigBytes, msgBytes, pubBytes) {
+    try {
+      if (!(sigBytes instanceof Uint8Array) || sigBytes.length !== 64) return false;
+      if (!(pubBytes instanceof Uint8Array) || pubBytes.length !== 32) return false;
+      const msg = msgBytes instanceof Uint8Array ? msgBytes : utf8ToBytes(msgBytes);
+      const rBytes = sigBytes.subarray(0, 32);
+      const sBytes = sigBytes.subarray(32, 64);
+      const s = bytesToLeBigInt(sBytes);
+      if (s >= L) return false;
+      const A = decodePoint(pubBytes);
+      const R = decodePoint(rBytes);
+      if (!A || !R) return false;
+      const combined = new Uint8Array(64 + msg.length);
+      combined.set(rBytes, 0);
+      combined.set(pubBytes, 32);
+      combined.set(msg, 64);
+      const k = mod(bytesToLeBigInt(sha512(combined)), L);
+      const left = scalarMul(BASE_PT, s);
+      const right = pointAdd(R, scalarMul(A, k));
+      return pointEqual(left, right);
+    } catch {
+      return false;
+    }
+  }
+
   // www/license.js
   var LICENSE_SERVER_URL = "http://47.97.90.134:65535";
+  var RECEIPT_PUBLIC_KEY_HEX = "46c7381941cc9f63c93be9d3eef18f581605f49f76cd74e742c08d0614daa583";
   var SERIAL_REGEX = /^B3D2\.[A-Za-z0-9_-]{50}\.[A-Za-z0-9_-]{86}$/;
   var STORAGE_CODE_KEY = "buick_activation_code_v2";
   var STORAGE_DEVICE_KEY = "buick_license_device_id_v1";
@@ -29034,6 +29342,26 @@ void main() {
     const code = String(err.code || "");
     return code.startsWith("LICENSE_");
   }
+  function generateNonce() {
+    try {
+      if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      }
+    } catch {
+    }
+    return `${Date.now().toString(16)}${Math.random().toString(16).slice(2).padEnd(16, "0")}`.slice(0, 32);
+  }
+  function extractSerialCodeId(code) {
+    const parts = String(code || "").split(".");
+    if (parts.length !== 3 || parts[0] !== "B3D2") return "";
+    const payload = base64UrlToBytes(parts[1]);
+    if (!payload || payload.length !== 37) return "";
+    let hex = "";
+    for (let i = 4; i < 20; i++) hex += payload[i].toString(16).padStart(2, "0");
+    return hex;
+  }
   function makeLicenseError(message, code = "LICENSE_REQUIRED", extra = {}) {
     const err = new Error(message || "\u5E94\u7528\u5C1A\u672A\u6FC0\u6D3B\uFF0C\u8BF7\u5148\u8F93\u5165\u6709\u6548\u6388\u6743\u5E8F\u5217\u7801");
     err.code = code;
@@ -29043,6 +29371,7 @@ void main() {
   }
   function createAppLicense(options = {}) {
     const serverBase = String(options._testServerUrl || LICENSE_SERVER_URL).replace(/\/+$/, "");
+    const receiptPubBytes = hexToBytes(options._testReceiptPublicKeyHex || RECEIPT_PUBLIC_KEY_HEX);
     const storage = getStorage(options.storage);
     const httpPost = options.httpPost || defaultHttpPostJson;
     const getVin = typeof options.getVin === "function" ? options.getVin : () => "";
@@ -29130,29 +29459,73 @@ void main() {
       notify();
       throw makeLicenseError(msg, code, { httpStatus: status });
     }
+    function verifySignedReceiptOrThrow(data, expectedCode, expectedNonce) {
+      const fail = (detail) => {
+        clearLease();
+        lastState = "invalid";
+        lastErrorMsg = `\u6388\u6743\u56DE\u6267\u9A8C\u7B7E\u5931\u8D25\uFF08${detail}\uFF09\uFF0C\u7591\u4F3C\u5B58\u5728\u6293\u5305\u4F2A\u9020\u54CD\u5E94\uFF0C\u5DF2\u62D2\u7EDD\u653E\u884C`;
+        notify();
+        throw makeLicenseError(lastErrorMsg, "LICENSE_RECEIPT_INVALID");
+      };
+      if (!receiptPubBytes || receiptPubBytes.length !== 32) fail("\u516C\u94A5\u672A\u914D\u7F6E");
+      if (!data || data.receiptVer !== "B3R1" || typeof data.receiptSig !== "string") {
+        fail("\u7F3A\u5C11\u670D\u52A1\u7AEF Ed25519 \u56DE\u6267\u7B7E\u540D");
+      }
+      if (String(data.receiptNonce || "") !== String(expectedNonce || "")) {
+        fail("\u968F\u673A\u6311\u6218 Nonce \u4E0D\u5339\u914D");
+      }
+      if (String(data.receiptDeviceId || "") !== String(deviceId)) {
+        fail("\u8BBE\u5907\u56DE\u6267\u4E0D\u5339\u914D");
+      }
+      const expectedId = extractSerialCodeId(expectedCode);
+      if (!expectedId || String(data.id || "") !== expectedId) {
+        fail("\u5E8F\u5217\u7801 ID \u56DE\u6267\u4E0D\u5339\u914D");
+      }
+      const sigBytes = base64UrlToBytes(data.receiptSig);
+      if (!sigBytes || sigBytes.length !== 64) {
+        fail("\u56DE\u6267\u7B7E\u540D\u683C\u5F0F\u9519\u8BEF");
+      }
+      const canonical = [
+        "B3R1",
+        String(data.id || ""),
+        String(deviceId),
+        String(data.boundVin || ""),
+        String(data.expiresAt || 0),
+        String(data.remainingMs || 0),
+        String(data.checkedAt || 0),
+        String(expectedNonce || "")
+      ].join("|");
+      if (!verifyEd25519(sigBytes, utf8ToBytes(canonical), receiptPubBytes)) {
+        fail("Ed25519 \u7B7E\u540D\u9A8C\u8BC1\u4E0D\u901A\u8FC7");
+      }
+    }
     async function activate(rawCode) {
       const code = normalizeSerialCode(rawCode);
       if (!isValidSerialFormat(code)) {
         throw makeLicenseError("\u5E8F\u5217\u7801\u683C\u5F0F\u4E0D\u6B63\u786E\uFF0C\u5E94\u4E3A B3D2.xxx.xxx \u683C\u5F0F", "LICENSE_INVALID");
       }
       const vin = String(getVin() || "").trim().toUpperCase();
+      const nonce = generateNonce();
       const { status, data } = await httpPost(
         `${serverBase}/api/license/activate`,
         {
           "X-App-License": code,
           "X-Device-Id": deviceId,
+          "X-License-Nonce": nonce,
           ...vin ? { "X-Vehicle-Vin": vin } : {}
         },
         {
           code,
           deviceId,
           vin,
+          nonce,
           deviceName: getDeviceName()
         }
       );
       if (status < 200 || status >= 300 || !data || data.ok !== true) {
         handleServerFailure(status, data);
       }
+      verifySignedReceiptOrThrow(data, code, nonce);
       storedCode = code;
       try {
         storage.setItem(STORAGE_CODE_KEY, code);
@@ -29188,23 +29561,27 @@ void main() {
       }
       inflightPromise = (async () => {
         try {
+          const nonce = generateNonce();
           const { status, data } = await httpPost(
             `${serverBase}/api/license/status`,
             {
               "X-App-License": storedCode,
               "X-Device-Id": deviceId,
+              "X-License-Nonce": nonce,
               ...vin ? { "X-Vehicle-Vin": vin } : {}
             },
             {
               code: storedCode,
               deviceId,
               vin,
+              nonce,
               deviceName: getDeviceName()
             }
           );
           if (status < 200 || status >= 300 || !data || data.ok !== true) {
             handleServerFailure(status, data);
           }
+          verifySignedReceiptOrThrow(data, storedCode, nonce);
           applyVerifiedInfo(data, vin);
           return getSummary();
         } catch (err) {

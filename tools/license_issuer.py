@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import struct
 import sys
 import tkinter as tk
@@ -114,11 +115,35 @@ def admin_http(server_url: str, admin_secret: str, method: str, api_path: str, p
         raise RuntimeError(f"连接授权服务器失败：{e}")
 
 
+def resolve_portable_data_dir() -> Path:
+    override = os.environ.get("BUICK_ISSUER_DATA_DIR", "").strip()
+    if override:
+        base_dir = Path(override)
+    elif getattr(sys, "frozen", False):
+        base_dir = Path(sys.executable).resolve().parent / "data"
+    else:
+        base_dir = Path(__file__).resolve().parent / "data"
+    base_dir.mkdir(parents=True, exist_ok=True)
+
+    # Auto-migrate from legacy %LOCALAPPDATA%\BuickLicenseIssuer if portable dir has no key yet
+    legacy_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "BuickLicenseIssuer"
+    if legacy_dir.exists():
+        for fname in ("issuer-key.pem", "admin-config.json"):
+            dst = base_dir / fname
+            src = legacy_dir / fname
+            if not dst.exists() and src.exists():
+                try:
+                    shutil.copy2(src, dst)
+                except Exception:
+                    pass
+    return base_dir
+
+
 class IssuerApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.private_key = None
-        self.app_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "BuickLicenseIssuer"
+        self.app_dir = resolve_portable_data_dir()
         self.key_path = self.app_dir / "issuer-key.pem"
         self.cfg_path = self.app_dir / "admin-config.json"
 
@@ -127,7 +152,7 @@ class IssuerApp:
         self.locked_vin = tk.StringVar(value="")
         self.code = tk.StringVar(value="")
         self.last_code_id = tk.StringVar(value="")
-        self.status = tk.StringVar(value="签名密钥尚未解锁（私钥加密保存在本机，永不外传）")
+        self.status = tk.StringVar(value=f"绿色便携模式 · 私钥目录：{self.app_dir}（整夹拷贝即可换电脑使用）")
 
         self.server_url = tk.StringVar(value=DEFAULT_SERVER_URL)
         self.admin_secret = tk.StringVar(value="")

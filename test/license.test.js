@@ -66,6 +66,53 @@ print(json.dumps({"publicKey": pub, "serials": out}))
   return JSON.parse(stdout.trim());
 }
 
+async function importEsmBundle(relPath) {
+  const { buildSync } = require('esbuild');
+  const out = buildSync({
+    entryPoints: [path.join(REPO_ROOT, relPath)],
+    bundle: true,
+    format: 'esm',
+    write: false,
+  });
+  const code = out.outputFiles[0].text;
+  return import(`data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`);
+}
+
+test('0. Pure-JS Ed25519 verifier matches RFC 8032 test vectors & Node OpenSSL crypto.sign', async () => {
+  const ed = await importEsmBundle('www/ed25519Verify.js');
+
+  // RFC 8032 Section 7.1 TEST 1 (empty message)
+  const pub1 = ed.hexToBytes('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a');
+  const sig1 = ed.hexToBytes(
+    'e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155' +
+    '5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b'
+  );
+  assert.equal(ed.verifyEd25519(sig1, new Uint8Array(0), pub1), true);
+
+  // RFC 8032 Section 7.1 TEST 2 (1-byte message 0x72)
+  const pub2 = ed.hexToBytes('3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c');
+  const sig2 = ed.hexToBytes(
+    '92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da' +
+    '085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00'
+  );
+  assert.equal(ed.verifyEd25519(sig2, new Uint8Array([0x72]), pub2), true);
+
+  // Tamper 1 bit of message -> false
+  assert.equal(ed.verifyEd25519(sig2, new Uint8Array([0x73]), pub2), false);
+
+  // 10 random keys & messages signed by Node OpenSSL Ed25519 -> pure-JS verifier must accept all & reject tampered
+  for (let i = 0; i < 10; i++) {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+    const rawPub = new Uint8Array(publicKey.export({ type: 'spki', format: 'der' }).subarray(12));
+    const msg = Buffer.from(`B3R1|test-${i}|${crypto.randomBytes(16).toString('hex')}`, 'utf8');
+    const sig = new Uint8Array(crypto.sign(null, msg, privateKey));
+    assert.equal(ed.verifyEd25519(sig, new Uint8Array(msg), rawPub), true);
+    const badSig = new Uint8Array(sig);
+    badSig[63] ^= 1;
+    assert.equal(ed.verifyEd25519(badSig, new Uint8Array(msg), rawPub), false);
+  }
+});
+
 test('1. Cross-language Python B3D2 Ed25519 issuance -> Node verification & tamper rejection', () => {
   const issued = issueFromPython([
     { days: 30, maxDevices: 1, lockedVin: '' },
@@ -226,12 +273,16 @@ test('3. Remote admin operations: pre-revoke, revoke, unrevoke, extend, unbind',
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('4. Live HTTP server + www/license.js client hardcoded URL, lease & gateNativeRequests', async () => {
+test('4. Live HTTP server + www/license.js signed Ed25519 receipt, anti-MITM spoofing & gateNativeRequests', async () => {
   const issued = issueFromPython([{ days: 30, maxDevices: 1, lockedVin: '' }]);
   const [serial] = issued.serials;
   const dataDir = makeTempDir();
   const adminSecret = 'TestAdminSecret_2026_SuperStrong!';
   const port = 29188 + Math.floor(Math.random() * 500);
+
+  const receiptKp = crypto.generateKeyPairSync('ed25519');
+  const receiptPrivB64 = receiptKp.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+  const receiptPubHex = receiptKp.publicKey.export({ type: 'spki', format: 'der' }).subarray(12).toString('hex');
 
   const proc = spawn(process.execPath, [path.join(REPO_ROOT, 'license-server', 'server.js')], {
     env: {
@@ -241,6 +292,7 @@ test('4. Live HTTP server + www/license.js client hardcoded URL, lease & gateNat
       LICENSE_PUBLIC_KEY: issued.publicKey,
       LICENSE_DATA_DIR: dataDir,
       LICENSE_ADMIN_SECRET: adminSecret,
+      RECEIPT_PRIVATE_KEY: receiptPrivB64,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -257,7 +309,7 @@ test('4. Live HTTP server + www/license.js client hardcoded URL, lease & gateNat
     for (let i = 0; i < 30; i++) {
       try {
         const r = await httpJson(`${baseUrl}/api/health`, 'GET');
-        if (r.status === 200 && r.data && r.data.ok && r.data.ready) {
+        if (r.status === 200 && r.data && r.data.ok && r.data.ready && r.data.receiptSigned) {
           healthy = true;
           break;
         }
@@ -268,15 +320,72 @@ test('4. Live HTTP server + www/license.js client hardcoded URL, lease & gateNat
     }
     assert.equal(healthy, true, `License HTTP server failed to start. stdout=${srvStdout} stderr=${srvStderr}`);
 
-    // Import ESM www/license.js via data URL (repo package.json is CommonJS)
-    const licSrc = fs.readFileSync(path.join(REPO_ROOT, 'www', 'license.js'), 'utf8');
-    const licMod = await import(`data:text/javascript;base64,${Buffer.from(licSrc, 'utf8').toString('base64')}`);
+    // Import bundled ESM www/license.js (includes ed25519Verify.js)
+    const licMod = await importEsmBundle('www/license.js');
     assert.equal(licMod.LICENSE_SERVER_URL, 'http://47.97.90.134:65535', 'Production URL must be hardcoded to CentOS server');
+    assert.match(licMod.RECEIPT_PUBLIC_KEY_HEX, /^[0-9a-f]{64}$/);
 
+    // Test MITM / Stream Mock Rejection:
+    // (a) Unsigned fake {"ok": true}
+    const mitmUnsigned = licMod.createAppLicense({
+      _testServerUrl: baseUrl,
+      _testReceiptPublicKeyHex: receiptPubHex,
+      httpPost: async () => ({
+        status: 200,
+        data: { ok: true, id: serial.id, expiresAt: Date.now() + 999 * 86_400_000, remainingMs: 999 * 86_400_000 },
+      }),
+    });
+    await assert.rejects(
+      () => mitmUnsigned.activate(serial.code),
+      err => licMod.isLicenseError(err) && err.code === 'LICENSE_RECEIPT_INVALID'
+    );
+
+    // (b) Forged Ed25519 signature from attacker's own keypair
+    const attackerKp = crypto.generateKeyPairSync('ed25519');
+    const mitmForged = licMod.createAppLicense({
+      _testServerUrl: baseUrl,
+      _testReceiptPublicKeyHex: receiptPubHex,
+      httpPost: async (_u, _h, body) => {
+        const exp = Date.now() + 365 * 86_400_000;
+        const rem = 365 * 86_400_000;
+        const chk = Date.now();
+        const msg = ['B3R1', serial.id, body.deviceId, '', exp, rem, chk, body.nonce].join('|');
+        const badSig = crypto.sign(null, Buffer.from(msg, 'utf8'), attackerKp.privateKey).toString('base64url');
+        return {
+          status: 200,
+          data: {
+            ok: true, id: serial.id, expiresAt: exp, remainingMs: rem, checkedAt: chk,
+            receiptVer: 'B3R1', receiptNonce: body.nonce, receiptDeviceId: body.deviceId, receiptSig: badSig,
+          },
+        };
+      },
+    });
+    await assert.rejects(
+      () => mitmForged.activate(serial.code),
+      err => licMod.isLicenseError(err) && err.code === 'LICENSE_RECEIPT_INVALID'
+    );
+
+    // (c) Real activation + replay attack capture & field tampering attack
+    let lastRealResp = null;
+    let replayNext = false;
+    let tamperExpiryNext = false;
     let currentVin = 'LSGZJ55L9SS006962';
     const appLicense = licMod.createAppLicense({
       _testServerUrl: baseUrl,
-      httpPost: (url, headers, body) => httpJson(url, 'POST', headers, body),
+      _testReceiptPublicKeyHex: receiptPubHex,
+      httpPost: async (url, headers, body) => {
+        if (replayNext && lastRealResp) {
+          replayNext = false;
+          return lastRealResp; // Exact old captured valid response -> nonce mismatch!
+        }
+        const res = await httpJson(url, 'POST', headers, body);
+        lastRealResp = JSON.parse(JSON.stringify(res));
+        if (tamperExpiryNext) {
+          tamperExpiryNext = false;
+          res.data.expiresAt += 86_400_000 * 365; // Tampered expiry with original signature!
+        }
+        return res;
+      },
       getVin: () => currentVin,
       getDeviceName: () => 'Test iPhone 16 Pro',
       leaseTtlMs: 60_000,
@@ -305,7 +414,7 @@ test('4. Live HTTP server + www/license.js client hardcoded URL, lease & gateNat
     );
     assert.equal(rawCalls, 0);
 
-    // Activate valid serial -> gated sendCommand succeeds
+    // Activate valid serial -> signed receipt verified -> gated sendCommand succeeds
     const sum = await appLicense.activate(serial.code);
     assert.equal(sum.active, true);
     assert.equal(sum.remainingDays, 30);
@@ -313,6 +422,23 @@ test('4. Live HTTP server + www/license.js client hardcoded URL, lease & gateNat
     const res = await gated.sendCommand('unlock');
     assert.equal(res.ok, true);
     assert.equal(rawCalls, 1);
+
+    // Replay captured valid response on forced verify -> REJECTED (nonce mismatch)
+    replayNext = true;
+    await assert.rejects(
+      () => appLicense.verify(true),
+      err => licMod.isLicenseError(err) && err.code === 'LICENSE_RECEIPT_INVALID'
+    );
+
+    // Tamper expiresAt in live response -> REJECTED (signature mismatch)
+    tamperExpiryNext = true;
+    await assert.rejects(
+      () => appLicense.verify(true),
+      err => licMod.isLicenseError(err) && err.code === 'LICENSE_RECEIPT_INVALID'
+    );
+
+    // Re-verify cleanly
+    await appLicense.verify(true);
 
     // Switching VIN immediately bypasses lease and gets blocked by server!
     currentVin = 'LSGZJ55L9SS000000';

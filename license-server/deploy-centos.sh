@@ -1,21 +1,50 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 君越 3D 车控独立授权服务器 CentOS 一键部署脚本 (端口 65535)
-# 用法:
+# 君越 3D 车控独立授权服务器 CentOS 一键部署 / 无感升级脚本 (端口 65535 + Ed25519 响应回执签名)
+# 首次部署用法:
 #   chmod +x deploy-centos.sh
 #   LICENSE_PUBLIC_KEY="你的部署公钥" LICENSE_ADMIN_SECRET="你设置的管理密钥(>=12位)" ./deploy-centos.sh
+# 已有环境升级用法（自动沿用 /opt/buick-license-server/.env 里的公钥与管理密钥，并自动加载 receipt-key.env）:
+#   ./deploy-centos.sh
 
 APP_DIR="/opt/buick-license-server"
 DATA_DIR="/var/lib/buick-license"
-PORT="${PORT:-65535}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# 若本机已部署过，先读取旧 .env 中已有配置（外部显式传入的环境变量优先级更高）
+OLD_PUB=""
+OLD_ADMIN=""
+OLD_RECEIPT=""
+OLD_PORT=""
+if [[ -f "$APP_DIR/.env" ]]; then
+  OLD_PUB="$(grep -E '^LICENSE_PUBLIC_KEY=' "$APP_DIR/.env" | head -n1 | cut -d= -f2- || true)"
+  OLD_ADMIN="$(grep -E '^LICENSE_ADMIN_SECRET=' "$APP_DIR/.env" | head -n1 | cut -d= -f2- || true)"
+  OLD_RECEIPT="$(grep -E '^RECEIPT_PRIVATE_KEY=' "$APP_DIR/.env" | head -n1 | cut -d= -f2- || true)"
+  OLD_PORT="$(grep -E '^PORT=' "$APP_DIR/.env" | head -n1 | cut -d= -f2- || true)"
+fi
+
+# 若同目录存在 receipt-key.env（随安装包上传），自动加载回执签名私钥
+FILE_RECEIPT=""
+if [[ -f "$SCRIPT_DIR/receipt-key.env" ]]; then
+  FILE_RECEIPT="$(tr -d '\r' < "$SCRIPT_DIR/receipt-key.env" | grep -E '^RECEIPT_PRIVATE_KEY=' | head -n1 | cut -d= -f2- || true)"
+fi
+
+PORT="${PORT:-${OLD_PORT:-65535}}"
+LICENSE_PUBLIC_KEY="${LICENSE_PUBLIC_KEY:-$OLD_PUB}"
+LICENSE_ADMIN_SECRET="${LICENSE_ADMIN_SECRET:-$OLD_ADMIN}"
+RECEIPT_PRIVATE_KEY="${RECEIPT_PRIVATE_KEY:-${FILE_RECEIPT:-$OLD_RECEIPT}}"
 
 if [[ -z "${LICENSE_PUBLIC_KEY:-}" ]]; then
-  echo "错误：请传入 LICENSE_PUBLIC_KEY（在 Windows Buick授权工具.exe 里点「复制部署公钥」获取）"
+  echo "错误：请传入 LICENSE_PUBLIC_KEY（在 Windows BuickLicenseIssuer.exe 里点「复制部署公钥」获取）"
   exit 1
 fi
 if [[ -z "${LICENSE_ADMIN_SECRET:-}" || ${#LICENSE_ADMIN_SECRET} -lt 12 ]]; then
   echo "错误：请传入至少 12 位的 LICENSE_ADMIN_SECRET（用于远程查看与吊销序列码）"
+  exit 1
+fi
+if [[ -z "${RECEIPT_PRIVATE_KEY:-}" ]]; then
+  echo "错误：未找到 RECEIPT_PRIVATE_KEY，请确认已将 receipt-key.env 一同上传到 $SCRIPT_DIR"
   exit 1
 fi
 
@@ -25,10 +54,9 @@ if [[ -z "$NODE_BIN" ]]; then
   exit 1
 fi
 
-echo "==> 1. 复制服务端代码到 $APP_DIR 并创建持久化数据目录 $DATA_DIR"
+echo "==> 1. 复制服务端代码到 $APP_DIR 并确保持久化数据目录 $DATA_DIR"
 mkdir -p "$APP_DIR" "$DATA_DIR"
 chmod 700 "$DATA_DIR"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cp "$SCRIPT_DIR/server.js" "$SCRIPT_DIR/licenseCore.js" "$APP_DIR/"
 
 cat > "$APP_DIR/.env" <<EOF
@@ -37,6 +65,7 @@ HOST=0.0.0.0
 LICENSE_DATA_DIR=$DATA_DIR
 LICENSE_PUBLIC_KEY=$LICENSE_PUBLIC_KEY
 LICENSE_ADMIN_SECRET=$LICENSE_ADMIN_SECRET
+RECEIPT_PRIVATE_KEY=$RECEIPT_PRIVATE_KEY
 EOF
 chmod 600 "$APP_DIR/.env"
 
@@ -69,8 +98,7 @@ if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewa
 fi
 
 sleep 1
-echo "==> 4. 健康检查："
+echo "==> 4. 健康检查（确认 ready:true 且 receiptSigned:true）："
 curl -sS "http://127.0.0.1:${PORT}/api/health" && echo ""
 echo ""
-echo "部署完成！请确认阿里云安全组已放行入方向 TCP ${PORT} 端口。"
-echo "公网验证地址：http://47.97.90.134:${PORT}/api/health"
+echo "部署/升级完成！公网验证地址：http://47.97.90.134:${PORT}/api/health"

@@ -8,6 +8,46 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_KEY = (process.env.LICENSE_PUBLIC_KEY || '').trim();
 const DATA_DIR = process.env.LICENSE_DATA_DIR || path.resolve(__dirname, 'data');
 const ADMIN_SECRET = (process.env.LICENSE_ADMIN_SECRET || '').trim();
+const RECEIPT_PRIVATE_KEY_RAW = (process.env.RECEIPT_PRIVATE_KEY || '').trim();
+
+let receiptPrivateKey = null;
+if (RECEIPT_PRIVATE_KEY_RAW) {
+  try {
+    const k = crypto.createPrivateKey({
+      key: Buffer.from(RECEIPT_PRIVATE_KEY_RAW, 'base64'),
+      format: 'der',
+      type: 'pkcs8',
+    });
+    if (k.asymmetricKeyType === 'ed25519') {
+      receiptPrivateKey = k;
+    }
+  } catch (err) {
+    console.warn('[WARN] RECEIPT_PRIVATE_KEY 解析失败，响应回执签名不可用:', err.message);
+  }
+}
+
+function buildSignedReceipt(info, deviceId, rawNonce) {
+  const nonce = String(rawNonce || '').trim();
+  const safeNonce = /^[A-Za-z0-9_-]{8,64}$/.test(nonce) ? nonce : '';
+  if (!receiptPrivateKey) return {};
+  const msg = [
+    'B3R1',
+    String(info.id || ''),
+    String(deviceId || ''),
+    String(info.boundVin || ''),
+    String(info.expiresAt || 0),
+    String(info.remainingMs || 0),
+    String(info.checkedAt || 0),
+    safeNonce,
+  ].join('|');
+  const sig = crypto.sign(null, Buffer.from(msg, 'utf8'), receiptPrivateKey).toString('base64url');
+  return {
+    receiptVer: 'B3R1',
+    receiptNonce: safeNonce,
+    receiptDeviceId: String(deviceId || ''),
+    receiptSig: sig,
+  };
+}
 
 const licenses = createLicenseService({
   publicKey: PUBLIC_KEY,
@@ -53,7 +93,7 @@ function requireAdmin(req) {
   }
 }
 
-const CORS_HEADERS = 'Content-Type,X-App-License,X-Device-Id,X-Vehicle-Vin,X-Admin-Secret';
+const CORS_HEADERS = 'Content-Type,X-App-License,X-Device-Id,X-Vehicle-Vin,X-License-Nonce,X-Admin-Secret';
 
 function sendJson(res, status, body) {
   res.writeHead(status, {
@@ -113,6 +153,7 @@ const server = http.createServer(async (req, res) => {
         service: 'buick-license-server',
         protocol: 'B3D2-Ed25519',
         ready: licenses.ready,
+        receiptSigned: Boolean(receiptPrivateKey),
         serverNow: Date.now(),
       });
     }
@@ -124,8 +165,9 @@ const server = http.createServer(async (req, res) => {
       const deviceId = String(body.deviceId || req.headers['x-device-id'] || '').trim();
       const vin = String(body.vin || req.headers['x-vehicle-vin'] || '').trim();
       const deviceName = String(body.deviceName || '').trim();
+      const nonce = String(body.nonce || req.headers['x-license-nonce'] || '').trim();
       const info = licenses.activate(serial, { deviceId, vin, deviceName });
-      return sendJson(res, 200, { ok: true, ...info });
+      return sendJson(res, 200, { ok: true, ...info, ...buildSignedReceipt(info, deviceId, nonce) });
     }
 
     if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/license/status') {
@@ -134,8 +176,9 @@ const server = http.createServer(async (req, res) => {
       const deviceId = String(body.deviceId || req.headers['x-device-id'] || url.searchParams.get('deviceId') || '').trim();
       const vin = String(body.vin || req.headers['x-vehicle-vin'] || url.searchParams.get('vin') || '').trim();
       const deviceName = String(body.deviceName || '').trim();
+      const nonce = String(body.nonce || req.headers['x-license-nonce'] || url.searchParams.get('nonce') || '').trim();
       const info = licenses.check(serial, { deviceId, vin, deviceName });
-      return sendJson(res, 200, { ok: true, ...info });
+      return sendJson(res, 200, { ok: true, ...info, ...buildSignedReceipt(info, deviceId, nonce) });
     }
 
     // ---- Remote Admin Endpoints (Protected by X-Admin-Secret) ----
