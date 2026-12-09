@@ -29037,7 +29037,7 @@ void main() {
         "CLIENT-VERSION": "11.2.1",
         "User-Agent": "SOSMAPP_onstar-ios_V.11.2.1__release/11.2.1 (iPhone; iOS 27.2.1; Scale/3.00)"
       };
-      const cookieHeader = this._buildCookieHeader();
+      const cookieHeader = this._cookieHeader();
       if (cookieHeader) reqHeaders.Cookie = cookieHeader;
       let res;
       try {
