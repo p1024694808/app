@@ -618,7 +618,7 @@
     .gps-demo-preset.active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
     /* [TEMP_GPS_DEMO_END] */
 
-    /* Home Stage Bottom Row (1:1 with Image 2 & Image 3 Red Boxes!) */
+    /* Home Stage Bottom Row: Clean Centered Obsidian Stage Pills (Model & Paint live in Top Header Switcher) */
     .stage-toolbar {
       position: absolute;
       left: 14px;
@@ -627,61 +627,23 @@
       z-index: 12;
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      justify-content: center;
+      gap: 6px;
       pointer-events: none;
     }
     .stage-toolbar > * { pointer-events: auto; }
-    .paint-swatches {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 4px 0;
-      flex-shrink: 0;
-    }
-    .swatch {
-      width: 13px;
-      height: 13px;
-      border-radius: 50%;
-      border: 1.5px solid rgba(255, 255, 255, 0.34);
-      cursor: pointer;
-      padding: 0;
-      transition: transform 0.16s ease, box-shadow 0.16s ease;
-    }
-    .swatch.active {
-      transform: scale(1.18);
-      box-shadow: 0 0 0 2px var(--text-primary);
-    }
-    .swatch-wheel-dot {
-      position: relative;
-      width: 15px;
-      height: 15px;
-      border-radius: 50%;
-      background: conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7, #ec4899, #ef4444);
-      border: 1.5px solid rgba(255, 255, 255, 0.55);
-      overflow: hidden;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-    .swatch-wheel-dot input[type="color"] {
-      position: absolute;
-      inset: -4px;
-      width: 24px;
-      height: 24px;
-      opacity: 0;
-      cursor: pointer;
-    }
     .view-pills {
       display: inline-flex;
       align-items: center;
-      gap: 3px;
+      justify-content: center;
+      gap: 6px;
       overflow-x: auto;
       scrollbar-width: none;
-      max-width: calc(100% - 106px);
+      max-width: 100%;
     }
     .view-pills .mini-pill-btn {
-      padding: 4px 6.5px;
-      font-size: 10px;
+      padding: 5px 10px;
+      font-size: 11px;
     }
     .view-pills::-webkit-scrollbar { display: none; }
 
@@ -1624,17 +1586,8 @@
         <div class="loader-ring"></div>
         <div class="loader-text" id="status"></div>
       </div>
-      <!-- Image 2 & Image 3 Red-Box Row: Paint Dots + Free Color Wheel + Model Quick-Btn (Left) | All Stage Tools (Right) -->
+      <!-- Home Stage Bottom Centered Pill Bar (Model, Paint Swatches & Free Color Wheel live cleanly in top 2025款君越 ▾) -->
       <div class="stage-toolbar">
-        <div class="paint-swatches" title="车漆颜色与自由色盘">
-          <button class="swatch active" data-paint="#05070b" style="background:#05070b" title="曜石黑"></button>
-          <button class="swatch" data-paint="#d8dde6" style="background:#e5e9f0" title="珍珠白"></button>
-          <button class="swatch" data-paint="#0f2340" style="background:#1c3556" title="帝王蓝"></button>
-          <label class="swatch-wheel-dot" title="自定义色盘">
-            <input id="paint" type="color" value="#05070b">
-          </label>
-          <button class="mini-pill-btn" id="stageGarageBtn" type="button" title="切换车型与车漆" style="padding:3px 6px;font-size:10px">车型</button>
-        </div>
         <div class="view-pills">
           <button class="mini-pill-btn" id="pinLockBtn" title="显示全车开合锁标（四门/四窗/机盖/后备箱/天窗/车牌）">锁标</button>
           <button class="mini-pill-btn" id="sceneBtn" title="切换 3D 实景：纯净 / 城市 / 雪地 / 沙漠">纯净</button>
