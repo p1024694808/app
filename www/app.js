@@ -4221,8 +4221,9 @@ function extractUniqueCityNames(citiesRaw) {
       if (s && !out.includes(s)) out.push(s);
       continue;
     }
-    if (Array.isArray(item.citylist)) {
-      for (const c of item.citylist) {
+    const list = Array.isArray(item.data) ? item.data : (Array.isArray(item.citylist) ? item.citylist : null);
+    if (list) {
+      for (const c of list) {
         const name = String((c && (c.cityname || c.cityName || c.name)) || '').trim();
         if (name && !out.includes(name)) out.push(name);
       }

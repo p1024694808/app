@@ -28150,6 +28150,7 @@ void main() {
         "CLIENT-INFO": CLIENT_INFO,
         "CLIENT-VERSION": CLIENT_VERSION,
         APPLICANT: "ONSTAR_IOS",
+        Accept: "application/json",
         "Accept-Language": "zh-CN",
         "User-Agent": NATIVE_USER_AGENT
       };
@@ -28245,7 +28246,100 @@ void main() {
     _get(apiPath, extra = {}, auth = true) {
       return this._request("GET", apiPath, null, extra, auth);
     }
+    async _postNativeOAuthJwt(payloadObj, qs = "") {
+      const httpPlugin = getNativeHttpPlugin();
+      if (!httpPlugin) {
+        throw new Error("\u5F53\u524D\u73AF\u5883\u672A\u68C0\u6D4B\u5230 CapacitorHttp \u539F\u751F\u7F51\u7EDC\u63D2\u4EF6\uFF0C\u8BF7\u5728 iPhone App \u5185\u767B\u5F55");
+      }
+      const jwtBody = encodeOnStarJwt(payloadObj);
+      const url = `${BASE_URL}/api/v1/oauth/token${qs}`;
+      const reqHeaders = {
+        "Content-Type": "application/json;charset=UTF-8",
+        Accept: "text/plain, */*;q=0.8",
+        "Accept-Language": "zh-CN",
+        APPLICANT: "ONSTAR_IOS",
+        "CLIENT-INFO": CLIENT_INFO,
+        "CLIENT-VERSION": CLIENT_VERSION,
+        "User-Agent": NATIVE_USER_AGENT
+      };
+      const cookieHeader = this._cookieHeader();
+      if (cookieHeader) reqHeaders.Cookie = cookieHeader;
+      let res;
+      try {
+        res = await httpPlugin.request({
+          url,
+          method: "POST",
+          headers: reqHeaders,
+          data: jwtBody,
+          responseType: "text",
+          connectTimeout: HTTP_TIMEOUT_MS,
+          readTimeout: HTTP_TIMEOUT_MS
+        });
+      } catch (err) {
+        const msg = err && (err.message || err.errorMessage) || String(err || "\u7F51\u7EDC\u8BF7\u6C42\u5931\u8D25");
+        throw new Error(`\u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F\u5931\u8D25\uFF1A${msg}`);
+      }
+      this._storeCookiesFromHeaders(res.headers);
+      let outer = null;
+      const rawData = res.data;
+      if (typeof rawData === "string") {
+        const trimmed = rawData.trim();
+        const jwtDecoded = decodeJwtPayload(trimmed);
+        if (jwtDecoded && typeof jwtDecoded === "object") {
+          outer = jwtDecoded;
+        } else {
+          try {
+            const parsed = JSON.parse(trimmed);
+            if (typeof parsed === "string") {
+              outer = decodeJwtPayload(parsed) || { message: parsed };
+            } else if (parsed && typeof parsed === "object") {
+              outer = parsed;
+            }
+          } catch {
+            outer = { _rawText: trimmed };
+          }
+        }
+      } else if (rawData && typeof rawData === "object") {
+        outer = rawData;
+      }
+      if (outer && typeof outer.data === "string") {
+        const nested = decodeJwtPayload(outer.data);
+        if (nested && typeof nested === "object") outer = nested;
+      } else if (outer && outer.bizData && typeof outer.bizData === "object") {
+        outer = outer.bizData.data && typeof outer.bizData.data === "object" ? outer.bizData.data : outer.bizData;
+      }
+      return { res, outer };
+    }
     async refresh() {
+      if (typeof this.permToken === "string" && this.permToken.split(".").length === 3) {
+        const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 65535).toString(16).padStart(4, "0")}`;
+        const { res, outer } = await this._postNativeOAuthJwt({
+          username: this.username,
+          device_id: getPersistentOnStarDeviceId(),
+          scope: "msso onstar mag_subscriber mag_visitor",
+          grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+          timestamp: String(Date.now()),
+          client_id: "ONSTAR_CHINA_MOBILE_AND_80",
+          nonce,
+          assertion: this.permToken
+        });
+        if (res.status < 200 || res.status >= 300 || !outer || !outer.access_token) {
+          const msg = outer && (outer.error_description || outer.error || outer.message) || `HTTP ${res.status}`;
+          throw new Error(`\u5B89\u5409\u661F\u539F\u751F\u4F1A\u8BDD\u7EED\u671F\u5931\u8D25 (${msg})\uFF0C\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u8F93\u5165\u8D26\u53F7\u5BC6\u7801\u767B\u5F55`);
+        }
+        this.accessToken = String(outer.access_token).trim();
+        if (typeof outer.id_token === "string" && outer.id_token.split(".").length === 3) {
+          this.permToken = outer.id_token.trim();
+        }
+        const rawExp = Number(outer.expires_in || 18e5);
+        this.expiresIn = Math.max(60, rawExp > 86400 ? Math.floor(rawExp / 1e3) : Math.floor(rawExp));
+        this.expiresAt = Date.now() / 1e3 + this.expiresIn;
+        return {
+          accessToken: this.accessToken,
+          permToken: this.permToken,
+          expiresIn: this.expiresIn
+        };
+      }
       const d = await this._post(
         "/sos/miniapp/v1/oauth/refresh",
         { permToken: this.permToken, username: this.username },
@@ -28253,10 +28347,13 @@ void main() {
         false
       );
       if (d.bizCode !== "E0000") {
-        throw new Error(`token \u5237\u65B0\u5931\u8D25: ${d.bizCode || "UNKNOWN"} ${d.bizMsg || "\u8BF7\u68C0\u67E5\u7528\u6237 ID \u4E0E perm_token"}`);
+        throw new Error(`token \u5237\u65B0\u5931\u8D25: ${d.bizCode || "UNKNOWN"} ${d.bizMsg || "\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u4F7F\u7528\u8D26\u53F7\u5BC6\u7801\u767B\u5F55"}`);
       }
       const biz = d.bizData || {};
       if (biz.statusCode != null && String(biz.statusCode) !== "200" && biz.message) {
+        if (String(biz.subStatusCode || "") === "C401_1") {
+          throw new Error("\u5F53\u524D\u51ED\u636E\u4E3A\u65E7\u7248\u767B\u5F55\u683C\u5F0F\uFF0C\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u70B9\u4E00\u6B21\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u5373\u53EF\u6C38\u4E45\u65E0\u611F\u7EED\u671F");
+        }
         throw new Error(`token \u5237\u65B0\u5931\u8D25: ${biz.subStatusCode || biz.statusCode} ${biz.message}`);
       }
       const inner = biz.data;
@@ -28327,7 +28424,7 @@ void main() {
         const rv = remR.value;
         const cand = typeof rv === "number" ? rv : rv.remainingDays ?? rv.remaining_days ?? rv.remainDays ?? rv.days ?? (rv.data && (rv.data.remainingDays ?? rv.data.days ?? rv.data));
         const n = Number(cand);
-        if (Number.isFinite(n) && n >= 0) remainingDays = Math.round(n);
+        if (Number.isFinite(n) && n > 0) remainingDays = Math.round(n);
       }
       const coreList = coreR.status === "fulfilled" ? Array.isArray(coreR.value) ? coreR.value : Array.isArray(coreR.value?.data) ? coreR.value.data : [] : [];
       const dataList = dataR.status === "fulfilled" ? Array.isArray(dataR.value) ? dataR.value : Array.isArray(dataR.value?.data) ? dataR.value.data : [] : [];
@@ -29086,79 +29183,22 @@ void main() {
       const cleanPin = String(pin || "").trim();
       if (!cleanPhone) throw new Error("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u624B\u673A\u53F7\u6216\u8D26\u53F7");
       if (!cleanPwd) throw new Error("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u5BC6\u7801");
-      const httpPlugin = getNativeHttpPlugin();
-      if (!httpPlugin) {
-        throw new Error("\u5F53\u524D\u73AF\u5883\u672A\u68C0\u6D4B\u5230 CapacitorHttp \u539F\u751F\u7F51\u7EDC\u63D2\u4EF6\uFF0C\u8BF7\u5728 iPhone App \u5185\u767B\u5F55");
-      }
       const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 65535).toString(16).padStart(4, "0")}`;
-      const jwtBody = encodeOnStarJwt({
-        username: cleanPhone,
-        password: sha256HexUpper(cleanPwd),
-        device_id: getPersistentOnStarDeviceId(),
-        scope: "msso onstar mag_subscriber mag_visitor",
-        grant_type: "password",
-        timestamp: String(Date.now()),
-        client_id: "ONSTAR_CHINA_MOBILE_AND_80",
-        nonce,
-        assertion: null
-      });
       const qs = picId ? `?x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}` : "";
-      const url = `${BASE_URL}/api/v1/oauth/token${qs}`;
-      const reqHeaders = {
-        "Content-Type": "application/json;charset=UTF-8",
-        Accept: "text/plain, */*;q=0.8",
-        "Accept-Language": "zh-CN",
-        APPLICANT: "ONSTAR_IOS",
-        "CLIENT-INFO": CLIENT_INFO,
-        "CLIENT-VERSION": CLIENT_VERSION,
-        "User-Agent": NATIVE_USER_AGENT
-      };
-      const cookieHeader = this._cookieHeader();
-      if (cookieHeader) reqHeaders.Cookie = cookieHeader;
-      let res;
-      try {
-        res = await httpPlugin.request({
-          url,
-          method: "POST",
-          headers: reqHeaders,
-          data: jwtBody,
-          responseType: "text",
-          connectTimeout: HTTP_TIMEOUT_MS,
-          readTimeout: HTTP_TIMEOUT_MS
-        });
-      } catch (err) {
-        const msg = err && (err.message || err.errorMessage) || String(err || "\u7F51\u7EDC\u8BF7\u6C42\u5931\u8D25");
-        throw new Error(`\u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F\u767B\u5F55\u5931\u8D25\uFF1A${msg}`);
-      }
-      this._storeCookiesFromHeaders(res.headers);
-      let outer = null;
-      const rawData = res.data;
-      if (typeof rawData === "string") {
-        const trimmed = rawData.trim();
-        const jwtDecoded = decodeJwtPayload(trimmed);
-        if (jwtDecoded && typeof jwtDecoded === "object") {
-          outer = jwtDecoded;
-        } else {
-          try {
-            const parsed = JSON.parse(trimmed);
-            if (typeof parsed === "string") {
-              outer = decodeJwtPayload(parsed) || { message: parsed };
-            } else if (parsed && typeof parsed === "object") {
-              outer = parsed;
-            }
-          } catch {
-            outer = { _rawText: trimmed };
-          }
-        }
-      } else if (rawData && typeof rawData === "object") {
-        outer = rawData;
-      }
-      if (outer && typeof outer.data === "string") {
-        const nested = decodeJwtPayload(outer.data);
-        if (nested && typeof nested === "object") outer = nested;
-      } else if (outer && outer.bizData && typeof outer.bizData === "object") {
-        outer = outer.bizData.data && typeof outer.bizData.data === "object" ? outer.bizData.data : outer.bizData;
-      }
+      const { res, outer } = await this._postNativeOAuthJwt(
+        {
+          username: cleanPhone,
+          password: sha256HexUpper(cleanPwd),
+          device_id: getPersistentOnStarDeviceId(),
+          scope: "msso onstar mag_subscriber mag_visitor",
+          grant_type: "password",
+          timestamp: String(Date.now()),
+          client_id: "ONSTAR_CHINA_MOBILE_AND_80",
+          nonce,
+          assertion: null
+        },
+        qs
+      );
       if (res.status < 200 || res.status >= 300 || outer && outer.error && !outer.access_token) {
         const errCode = String(outer && (outer.error || outer.bizCode || outer.code) || `HTTP_${res.status}`);
         const errDesc = String(outer && (outer.error_description || outer.bizMsg || outer.message || outer._rawText) || "").trim();
@@ -29188,7 +29228,7 @@ void main() {
         outer.idpUserId || outer.idp_user_id || outer.user_info && outer.user_info.idpUserId || outer.onstar_account_info && outer.onstar_account_info.idpUserId || idTokenPayload && (idTokenPayload.idpUserId || idTokenPayload.idp_user_id || idTokenPayload.sub || idTokenPayload.username) || outer.username || outer.sub || `N${cleanPhone}`
       ).trim();
       const permToken = String(
-        outer.perm_token || outer.permToken || idTokenPayload && (idTokenPayload.perm_token || idTokenPayload.permToken || idTokenPayload.permtoken || findFieldDeep(idTokenPayload, /^perm[_]?token$/i) || idTokenPayload.refresh_token || idTokenPayload.refreshToken) || outer.refresh_token || outer.refreshToken || outer.id_token || ""
+        (typeof outer.id_token === "string" && outer.id_token.split(".").length === 3 ? outer.id_token : "") || outer.perm_token || outer.permToken || idTokenPayload && (idTokenPayload.perm_token || idTokenPayload.permToken || idTokenPayload.permtoken || findFieldDeep(idTokenPayload, /^perm[_]?token$/i) || idTokenPayload.refresh_token || idTokenPayload.refreshToken) || outer.refresh_token || outer.refreshToken || ""
       ).trim();
       const rawExp = Number(outer.expires_in || 1800);
       const expiresInSec = Number.isFinite(rawExp) && rawExp > 0 ? rawExp > 86400 ? Math.floor(rawExp / 1e3) : Math.floor(rawExp) : 1800;
@@ -34504,8 +34544,9 @@ void main() {
         if (s && !out.includes(s)) out.push(s);
         continue;
       }
-      if (Array.isArray(item.citylist)) {
-        for (const c of item.citylist) {
+      const list = Array.isArray(item.data) ? item.data : Array.isArray(item.citylist) ? item.citylist : null;
+      if (list) {
+        for (const c of list) {
           const name2 = String(c && (c.cityname || c.cityName || c.name) || "").trim();
           if (name2 && !out.includes(name2)) out.push(name2);
         }

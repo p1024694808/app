@@ -516,6 +516,7 @@ export class NativeOnStarChinaClient {
       'CLIENT-INFO': CLIENT_INFO,
       'CLIENT-VERSION': CLIENT_VERSION,
       APPLICANT: 'ONSTAR_IOS',
+      Accept: 'application/json',
       'Accept-Language': 'zh-CN',
       'User-Agent': NATIVE_USER_AGENT,
     };
@@ -622,7 +623,108 @@ export class NativeOnStarChinaClient {
     return this._request('GET', apiPath, null, extra, auth);
   }
 
+  async _postNativeOAuthJwt(payloadObj, qs = '') {
+    const httpPlugin = getNativeHttpPlugin();
+    if (!httpPlugin) {
+      throw new Error('当前环境未检测到 CapacitorHttp 原生网络插件，请在 iPhone App 内登录');
+    }
+    const jwtBody = encodeOnStarJwt(payloadObj);
+    const url = `${BASE_URL}/api/v1/oauth/token${qs}`;
+    const reqHeaders = {
+      'Content-Type': 'application/json;charset=UTF-8',
+      Accept: 'text/plain, */*;q=0.8',
+      'Accept-Language': 'zh-CN',
+      APPLICANT: 'ONSTAR_IOS',
+      'CLIENT-INFO': CLIENT_INFO,
+      'CLIENT-VERSION': CLIENT_VERSION,
+      'User-Agent': NATIVE_USER_AGENT,
+    };
+    const cookieHeader = this._cookieHeader();
+    if (cookieHeader) reqHeaders.Cookie = cookieHeader;
+
+    let res;
+    try {
+      res = await httpPlugin.request({
+        url,
+        method: 'POST',
+        headers: reqHeaders,
+        data: jwtBody,
+        responseType: 'text',
+        connectTimeout: HTTP_TIMEOUT_MS,
+        readTimeout: HTTP_TIMEOUT_MS,
+      });
+    } catch (err) {
+      const msg = (err && (err.message || err.errorMessage)) || String(err || '网络请求失败');
+      throw new Error(`本机直连安吉星失败：${msg}`);
+    }
+
+    this._storeCookiesFromHeaders(res.headers);
+
+    let outer = null;
+    const rawData = res.data;
+    if (typeof rawData === 'string') {
+      const trimmed = rawData.trim();
+      const jwtDecoded = decodeJwtPayload(trimmed);
+      if (jwtDecoded && typeof jwtDecoded === 'object') {
+        outer = jwtDecoded;
+      } else {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (typeof parsed === 'string') {
+            outer = decodeJwtPayload(parsed) || { message: parsed };
+          } else if (parsed && typeof parsed === 'object') {
+            outer = parsed;
+          }
+        } catch {
+          outer = { _rawText: trimmed };
+        }
+      }
+    } else if (rawData && typeof rawData === 'object') {
+      outer = rawData;
+    }
+
+    if (outer && typeof outer.data === 'string') {
+      const nested = decodeJwtPayload(outer.data);
+      if (nested && typeof nested === 'object') outer = nested;
+    } else if (outer && outer.bizData && typeof outer.bizData === 'object') {
+      outer = outer.bizData.data && typeof outer.bizData.data === 'object' ? outer.bizData.data : outer.bizData;
+    }
+    return { res, outer };
+  }
+
   async refresh() {
+    // 1. 原生安吉星 id_token (3段JWT)：直接走原生 POST /api/v1/oauth/token (jwt-bearer) 永久无感续期！
+    if (typeof this.permToken === 'string' && this.permToken.split('.').length === 3) {
+      const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0')}`;
+      const { res, outer } = await this._postNativeOAuthJwt({
+        username: this.username,
+        device_id: getPersistentOnStarDeviceId(),
+        scope: 'msso onstar mag_subscriber mag_visitor',
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        timestamp: String(Date.now()),
+        client_id: 'ONSTAR_CHINA_MOBILE_AND_80',
+        nonce,
+        assertion: this.permToken,
+      });
+      if (res.status < 200 || res.status >= 300 || !outer || !outer.access_token) {
+        const msg = (outer && (outer.error_description || outer.error || outer.message)) || `HTTP ${res.status}`;
+        throw new Error(`安吉星原生会话续期失败 (${msg})，请在「我的」重新输入账号密码登录`);
+      }
+      this.accessToken = String(outer.access_token).trim();
+      if (typeof outer.id_token === 'string' && outer.id_token.split('.').length === 3) {
+        this.permToken = outer.id_token.trim();
+      }
+      const rawExp = Number(outer.expires_in || 1800000);
+      this.expiresIn = Math.max(60, rawExp > 86400 ? Math.floor(rawExp / 1000) : Math.floor(rawExp));
+      this.expiresAt = Date.now() / 1000 + this.expiresIn;
+      return {
+        accessToken: this.accessToken,
+        permToken: this.permToken,
+        expiresIn: this.expiresIn,
+      };
+    }
+
+    // 2. 兼容旧版导入的 perm_token 续期
     const d = await this._post(
       '/sos/miniapp/v1/oauth/refresh',
       { permToken: this.permToken, username: this.username },
@@ -630,10 +732,13 @@ export class NativeOnStarChinaClient {
       false
     );
     if (d.bizCode !== 'E0000') {
-      throw new Error(`token 刷新失败: ${d.bizCode || 'UNKNOWN'} ${d.bizMsg || '请检查用户 ID 与 perm_token'}`);
+      throw new Error(`token 刷新失败: ${d.bizCode || 'UNKNOWN'} ${d.bizMsg || '请在「我的」重新使用账号密码登录'}`);
     }
     const biz = d.bizData || {};
     if (biz.statusCode != null && String(biz.statusCode) !== '200' && biz.message) {
+      if (String(biz.subStatusCode || '') === 'C401_1') {
+        throw new Error('当前凭据为旧版登录格式，请在「我的」重新点一次账号密码登录即可永久无感续期');
+      }
       throw new Error(`token 刷新失败: ${biz.subStatusCode || biz.statusCode} ${biz.message}`);
     }
     const inner = biz.data;
@@ -713,7 +818,7 @@ export class NativeOnStarChinaClient {
           ? rv
           : (rv.remainingDays ?? rv.remaining_days ?? rv.remainDays ?? rv.days ?? (rv.data && (rv.data.remainingDays ?? rv.data.days ?? rv.data)));
       const n = Number(cand);
-      if (Number.isFinite(n) && n >= 0) remainingDays = Math.round(n);
+      if (Number.isFinite(n) && n > 0) remainingDays = Math.round(n);
     }
 
     const coreList =
@@ -1551,89 +1656,24 @@ export class NativeOnStarChinaClient {
     if (!cleanPhone) throw new Error('请输入安吉星登录手机号或账号');
     if (!cleanPwd) throw new Error('请输入安吉星登录密码');
 
-    const httpPlugin = getNativeHttpPlugin();
-    if (!httpPlugin) {
-      throw new Error('当前环境未检测到 CapacitorHttp 原生网络插件，请在 iPhone App 内登录');
-    }
-
     const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0')}`;
-    const jwtBody = encodeOnStarJwt({
-      username: cleanPhone,
-      password: sha256HexUpper(cleanPwd),
-      device_id: getPersistentOnStarDeviceId(),
-      scope: 'msso onstar mag_subscriber mag_visitor',
-      grant_type: 'password',
-      timestamp: String(Date.now()),
-      client_id: 'ONSTAR_CHINA_MOBILE_AND_80',
-      nonce,
-      assertion: null,
-    });
-
     const qs = picId
       ? `?x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}`
       : '';
-    const url = `${BASE_URL}/api/v1/oauth/token${qs}`;
-
-    const reqHeaders = {
-      'Content-Type': 'application/json;charset=UTF-8',
-      Accept: 'text/plain, */*;q=0.8',
-      'Accept-Language': 'zh-CN',
-      APPLICANT: 'ONSTAR_IOS',
-      'CLIENT-INFO': CLIENT_INFO,
-      'CLIENT-VERSION': CLIENT_VERSION,
-      'User-Agent': NATIVE_USER_AGENT,
-    };
-    const cookieHeader = this._cookieHeader();
-    if (cookieHeader) reqHeaders.Cookie = cookieHeader;
-
-    let res;
-    try {
-      res = await httpPlugin.request({
-        url,
-        method: 'POST',
-        headers: reqHeaders,
-        data: jwtBody,
-        responseType: 'text',
-        connectTimeout: HTTP_TIMEOUT_MS,
-        readTimeout: HTTP_TIMEOUT_MS,
-      });
-    } catch (err) {
-      const msg = (err && (err.message || err.errorMessage)) || String(err || '网络请求失败');
-      throw new Error(`本机直连安吉星登录失败：${msg}`);
-    }
-
-    this._storeCookiesFromHeaders(res.headers);
-
-    // Parse response: may be raw JWT string, JSON-wrapped JWT, or JSON object/error
-    let outer = null;
-    const rawData = res.data;
-    if (typeof rawData === 'string') {
-      const trimmed = rawData.trim();
-      const jwtDecoded = decodeJwtPayload(trimmed);
-      if (jwtDecoded && typeof jwtDecoded === 'object') {
-        outer = jwtDecoded;
-      } else {
-        try {
-          const parsed = JSON.parse(trimmed);
-          if (typeof parsed === 'string') {
-            outer = decodeJwtPayload(parsed) || { message: parsed };
-          } else if (parsed && typeof parsed === 'object') {
-            outer = parsed;
-          }
-        } catch {
-          outer = { _rawText: trimmed };
-        }
-      }
-    } else if (rawData && typeof rawData === 'object') {
-      outer = rawData;
-    }
-
-    if (outer && typeof outer.data === 'string') {
-      const nested = decodeJwtPayload(outer.data);
-      if (nested && typeof nested === 'object') outer = nested;
-    } else if (outer && outer.bizData && typeof outer.bizData === 'object') {
-      outer = outer.bizData.data && typeof outer.bizData.data === 'object' ? outer.bizData.data : outer.bizData;
-    }
+    const { res, outer } = await this._postNativeOAuthJwt(
+      {
+        username: cleanPhone,
+        password: sha256HexUpper(cleanPwd),
+        device_id: getPersistentOnStarDeviceId(),
+        scope: 'msso onstar mag_subscriber mag_visitor',
+        grant_type: 'password',
+        timestamp: String(Date.now()),
+        client_id: 'ONSTAR_CHINA_MOBILE_AND_80',
+        nonce,
+        assertion: null,
+      },
+      qs
+    );
 
     if (res.status < 200 || res.status >= 300 || (outer && outer.error && !outer.access_token)) {
       const errCode = String((outer && (outer.error || outer.bizCode || outer.code)) || `HTTP_${res.status}`);
@@ -1674,7 +1714,9 @@ export class NativeOnStarChinaClient {
       `N${cleanPhone}`
     ).trim();
 
+    // 优先保存完整原生 id_token (3段JWT)，用于 POST /api/v1/oauth/token (jwt-bearer) 永久无感续期！
     const permToken = String(
+      (typeof outer.id_token === 'string' && outer.id_token.split('.').length === 3 ? outer.id_token : '') ||
       outer.perm_token ||
       outer.permToken ||
       (idTokenPayload && (
@@ -1687,7 +1729,6 @@ export class NativeOnStarChinaClient {
       )) ||
       outer.refresh_token ||
       outer.refreshToken ||
-      outer.id_token ||
       ''
     ).trim();
 
