@@ -6,6 +6,7 @@
  */
 
 const BASE_URL = 'https://api.shanghaionstar.com';
+const TRAIL_BASE_URL = 'https://www.onstar.com.cn/mssos';
 const CLIENT_INFO = 'Mac_OS_wx111113_zh-CN_Mac17,4_jGQrHX0vOjmM3aDe4AvAmw==';
 const CLIENT_VERSION = '11.1.3';
 const AES_KEY_STR = '360fe65ae392fec2';
@@ -638,6 +639,202 @@ export class NativeOnStarChinaClient {
       throw new Error(d.bizMsg || d.msg || `添加共享成员失败 (${code || 'UNKNOWN'})`);
     }
     return d.data || {};
+  }
+
+  async _requestFullUrl(method, fullUrl, body = null, headers = {}, auth = true) {
+    const httpPlugin = getNativeHttpPlugin();
+    if (!httpPlugin) {
+      throw new Error('当前环境不支持原生 CapacitorHttp，请在 iOS App 内使用');
+    }
+    const opts = {
+      url: fullUrl,
+      method,
+      headers,
+      connectTimeout: HTTP_TIMEOUT_MS,
+      readTimeout: HTTP_TIMEOUT_MS,
+    };
+    if ((method === 'POST' || method === 'PUT') && body !== null) {
+      opts.data = body;
+    }
+    let res;
+    try {
+      res = await httpPlugin.request(opts);
+    } catch (err) {
+      const msg = (err && (err.message || err.errorMessage)) || String(err || '请求失败');
+      throw new Error(`安吉星云端请求失败：${msg}`);
+    }
+    this._storeCookiesFromHeaders(res.headers);
+    let data = res.data;
+    if (typeof data === 'string') {
+      try {
+        data = JSON.parse(data);
+      } catch (e) {
+        throw new Error(`安吉星返回非 JSON (HTTP ${res.status}): ${data.slice(0, 140)}`);
+      }
+    }
+    if (res.status === 401 && auth) {
+      this.accessToken = null;
+      this.expiresAt = 0;
+      const err = new Error('登录会话已失效 (HTTP 401)');
+      err.isAuthExpired = true;
+      throw err;
+    }
+    return data;
+  }
+
+  // Unified helper for www.onstar.com.cn/mssos/sos/trail/* (auto-fallback to api.shanghaionstar.com + auth refresh!)
+  async _trailRequest(method, apiPath, body = null, referer = 'https://www.onstar.com.cn/mweb/ma80/recenttravel/') {
+    let lastErr = null;
+    for (const attempt of [1, 2]) {
+      await this.ensureToken();
+      const cookieStr = this._cookieHeader();
+      const variants = [
+        {
+          url: `${TRAIL_BASE_URL}${apiPath}`,
+          headers: {
+            Accept: 'application/json',
+            Authorization: this.accessToken,
+            Referer: referer,
+            Origin: 'https://www.onstar.com.cn',
+            channel: 'Mobile',
+            idpUserID: this.username,
+            ...(this.vin ? { vin: this.vin } : {}),
+            ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+            ...(cookieStr ? { Cookie: cookieStr } : {}),
+          },
+        },
+        {
+          url: `${BASE_URL}${apiPath}`,
+          headers: {
+            'CLIENT-INFO': CLIENT_INFO,
+            'CLIENT-VERSION': CLIENT_VERSION,
+            Accept: 'application/json',
+            Authorization: `Bearer ${this.accessToken}`,
+            'client-user-id': this.username,
+            channel: 'SOSWMP',
+            ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+            ...(cookieStr ? { Cookie: cookieStr } : {}),
+          },
+        },
+      ];
+      let authFailed = false;
+      for (const v of variants) {
+        try {
+          const d = await this._requestFullUrl(method, v.url, body, v.headers, true);
+          if (this._isAuthErrorPayload(d)) {
+            authFailed = true;
+            lastErr = new Error(d.bizMsg || d.message || d.bizCode || '鉴权失败');
+            continue;
+          }
+          if (Array.isArray(d)) return d;
+          if (d && (d.bizCode === 'E0000' || d.code === 'E0000' || d.data !== undefined)) {
+            return d;
+          }
+          lastErr = new Error((d && (d.bizMsg || d.msg || d.bizCode)) || '接口未返回有效数据');
+        } catch (err) {
+          if (err && err.isAuthExpired) authFailed = true;
+          lastErr = err;
+        }
+      }
+      if (attempt === 1 && authFailed) {
+        this.accessToken = null;
+        this.expiresAt = 0;
+        continue;
+      }
+      break;
+    }
+    throw lastErr || new Error('安吉星云端行程/油耗服务暂不可用');
+  }
+
+  // ---------- 云端近期行程、轨迹、单日油耗、驾驶行为评价 (实测安吉星 App 抓包协议) ----------
+  async getCloudTrips(pn = 1, ps = 10) {
+    const d = await this._trailRequest(
+      'GET',
+      `/sos/trail/v2/trip/home/show/mobile?pn=${pn}&ps=${ps}&selectFlag=false`,
+      null,
+      'https://www.onstar.com.cn/mweb/ma80/recenttravel/'
+    );
+    return (d && d.data) || { trips: [], rowsCount: 0 };
+  }
+
+  async getTripTrack(tripId) {
+    if (!tripId) return [];
+    const d = await this._trailRequest(
+      'GET',
+      `/sos/trail/v2/vehicles/trip/track?tripId=${encodeURIComponent(tripId)}`,
+      null,
+      'https://www.onstar.com.cn/mweb/ma80/recenttravel/'
+    );
+    return Array.isArray(d) ? d : (d && Array.isArray(d.data) ? d.data : []);
+  }
+
+  async getVisitedCities() {
+    const d = await this._trailRequest(
+      'GET',
+      '/sos/trail/v2/trip/catalogue/year/city',
+      null,
+      'https://www.onstar.com.cn/mweb/ma80/recenttravel/'
+    );
+    return Array.isArray(d) ? d : (d && Array.isArray(d.data) ? d.data : []);
+  }
+
+  async getDailyFuel() {
+    const [dayRes, avgRes] = await Promise.allSettled([
+      this._trailRequest('POST', '/sos/trail/v2/oilConsumption/day/info', {}, 'https://www.onstar.com.cn/mweb/ma80/oilmain/'),
+      this._trailRequest('POST', '/sos/trail/v2/oilConsumption/avg/info', {}, 'https://www.onstar.com.cn/mweb/ma80/oilmain/'),
+    ]);
+    const dayData = dayRes.status === 'fulfilled' ? (dayRes.value && dayRes.value.data ? dayRes.value.data : dayRes.value) : null;
+    const avgData = avgRes.status === 'fulfilled' ? (avgRes.value && avgRes.value.data ? avgRes.value.data : avgRes.value) : null;
+    if (!dayData && !avgData) {
+      const reason = (dayRes.status === 'rejected' && dayRes.reason?.message) || (avgRes.status === 'rejected' && avgRes.reason?.message) || '暂无单日油耗数据';
+      throw new Error(reason);
+    }
+    return { day: dayData, avg: avgData };
+  }
+
+  async getDrivingBehavior() {
+    const [dailyRes, reportRes] = await Promise.allSettled([
+      this._trailRequest('POST', '/sos/trail/v2/drive/main/page/daily/behavior', {}, 'https://www.onstar.com.cn/mweb/ma80/drivescore/'),
+      this._trailRequest('GET', '/sos/trail/v2/drive/analysisReport', null, 'https://www.onstar.com.cn/mweb/ma80/drivescore/'),
+    ]);
+    const daily = dailyRes.status === 'fulfilled' ? (dailyRes.value && dailyRes.value.data ? dailyRes.value.data : null) : null;
+    const report = reportRes.status === 'fulfilled' ? (reportRes.value && reportRes.value.data ? reportRes.value.data : null) : null;
+    let tips = null;
+    const dayStr = (daily && daily.callDate) || (report && report.reportEndTime ? String(report.reportEndTime).replace(/-/g, '') : '');
+    if (dayStr) {
+      try {
+        const kw = await this._trailRequest(
+          'GET',
+          `/sos/trail/v2/drive/drive/keyword/evaluate?day=${encodeURIComponent(dayStr)}`,
+          null,
+          'https://www.onstar.com.cn/mweb/ma80/drivescore/'
+        );
+        tips = (kw && kw.data) || null;
+      } catch (e) {}
+    }
+    if (!daily && !report) {
+      const reason = (dailyRes.status === 'rejected' && dailyRes.reason?.message) || (reportRes.status === 'rejected' && reportRes.reason?.message) || '暂无驾驶行为评价数据';
+      throw new Error(reason);
+    }
+    return { daily, report, tips };
+  }
+
+  async getAllDrivingReports() {
+    const [tripsR, citiesR, fuelR, behaviorR] = await Promise.allSettled([
+      this.getCloudTrips(1, 10),
+      this.getVisitedCities(),
+      this.getDailyFuel(),
+      this.getDrivingBehavior(),
+    ]);
+    return {
+      trips: tripsR.status === 'fulfilled' ? tripsR.value : null,
+      tripsError: tripsR.status === 'rejected' ? tripsR.reason?.message : null,
+      cities: citiesR.status === 'fulfilled' ? citiesR.value : [],
+      fuel: fuelR.status === 'fulfilled' ? fuelR.value : null,
+      fuelError: fuelR.status === 'rejected' ? fuelR.reason?.message : null,
+      behavior: behaviorR.status === 'fulfilled' ? behaviorR.value : null,
+      behaviorError: behaviorR.status === 'rejected' ? behaviorR.reason?.message : null,
+    };
   }
 
   async reinviteSharedDriver(applyId) {

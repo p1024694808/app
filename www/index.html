@@ -1569,6 +1569,125 @@
       text-overflow: ellipsis;
     }
     .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .map-track-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      pointer-events: none;
+    }
+    .report-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .report-tab-btn {
+      border: none;
+      border-radius: 9px;
+      padding: 7px 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: transparent;
+      cursor: pointer;
+    }
+    .report-tab-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.32);
+    }
+    .cloud-trip-card {
+      padding: 11px 12px;
+      border-radius: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cloud-trip-poi {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      line-height: 1.4;
+    }
+    .poi-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .poi-dot.start { background: var(--success); box-shadow: 0 0 6px rgba(34,211,122,0.6); }
+    .poi-dot.end { background: #f87171; box-shadow: 0 0 6px rgba(248,113,113,0.6); }
+    .cloud-trip-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      font-size: 10.5px;
+      color: var(--text-secondary);
+    }
+    .cloud-trip-metrics strong {
+      display: block;
+      font-size: 12.5px;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 1px;
+    }
+    .fuel-hero-box {
+      padding: 14px;
+      border-radius: 14px;
+      background: linear-gradient(145deg, rgba(37,99,235,0.16), rgba(16,21,32,0.88));
+      border: 1px solid rgba(96,165,250,0.32);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .score-hero-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 13px;
+      border-radius: 14px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+    }
+    .score-badge-ring {
+      width: 62px;
+      height: 62px;
+      border-radius: 50%;
+      border: 3px solid var(--accent);
+      background: rgba(59,130,246,0.12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .tip-pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tip-pill {
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+    .tip-pill.warn {
+      background: rgba(245,165,36,0.16);
+      border-color: rgba(245,165,36,0.45);
+      color: var(--warning);
+    }
     .share-tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -1673,12 +1792,13 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <button class="icon-btn" id="shareKeyTopBtn" title="蓝牙钥匙 · 车辆共享中心">
-            <!-- Sleek Bluetooth + Digital Key Emblem (Left of Cabin View Button!) -->
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5.5 7.5l7 5-3.5 3V4.5l3.5 3-7 5"/>
-              <circle cx="17.2" cy="14.2" r="2.7"/>
-              <path d="M17.2 16.9V21M17.2 19.3h2.1"/>
+          <button class="icon-btn" id="shareKeyTopBtn" title="数字钥匙 · 车辆共享中心">
+            <!-- Crisp Flagship Car Key Icon (Directly Left of Cabin View Button!) -->
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="15" r="4.2"/>
+              <path d="M11.1 11.9L19.5 3.5"/>
+              <path d="M16.5 6.5l2.5 2.5"/>
+              <path d="M14.2 8.8l2 2"/>
             </svg>
           </button>
           <button class="icon-btn" id="cabinTopBtn" title="切换车内 360° 座舱视角">
@@ -2113,6 +2233,7 @@
           </div>
           <div class="real-map-box" id="realMapBox">
             <div class="real-map-tiles dark-filter" id="realMapTiles"></div>
+            <svg class="map-track-svg" id="mapTrackSvg" viewBox="0 0 360 228" preserveAspectRatio="none"></svg>
             <div class="map-car-marker" id="mapCarMarker" hidden>
               <div class="map-pin-label" id="locPinLabel">我的爱车</div>
               <div class="map-pin-dot"></div>
@@ -2140,14 +2261,34 @@
         <div class="section-card">
           <div class="section-head">
             <span class="section-title">近期行车报告</span>
-            <button class="mini-pill-btn" id="tripRefreshBtn" type="button">同步最新行程</button>
+            <button class="mini-pill-btn active" id="tripRefreshBtn" type="button">同步云端报告</button>
           </div>
-          <div class="diag-list" style="margin-bottom:10px">
-            <div class="diag-row"><span>最近一次行程</span><strong id="lastTripRow">未绑定车辆</strong></div>
-            <div class="diag-row"><span>全生命周期综合油耗</span><strong id="lifetimeEconRow">--</strong></div>
+          <div class="report-tabs">
+            <button class="report-tab-btn active" type="button" data-report-tab="trips">近期行程</button>
+            <button class="report-tab-btn" type="button" data-report-tab="fuel">单日油耗</button>
+            <button class="report-tab-btn" type="button" data-report-tab="behavior">驾驶行为评价</button>
           </div>
-          <div class="diag-list" id="tripHistoryList">
-            <div style="font-size:11.5px;color:var(--text-muted);text-align:center;padding:8px 0">绑定并同步安吉星车况或使用 GPS 车速行驶后，会自动记录可点击展开的行程明细</div>
+
+          <!-- Pane 1: 云端近期行程 + 足迹城市 + 地图轨迹 -->
+          <div id="reportTripsPane" style="display:flex;flex-direction:column;gap:9px">
+            <div class="diag-list">
+              <div class="diag-row"><span>最近一次行程</span><strong id="lastTripRow">未绑定车辆</strong></div>
+              <div class="diag-row"><span>全生命周期综合油耗</span><strong id="lifetimeEconRow">--</strong></div>
+              <div class="diag-row" id="visitedCitiesRow" hidden><span>年度足迹城市</span><strong id="visitedCitiesVal" style="max-width:66%;text-align:right;font-size:11.5px">--</strong></div>
+            </div>
+            <div class="diag-list" id="tripHistoryList">
+              <div style="font-size:11.5px;color:var(--text-muted);text-align:center;padding:8px 0">绑定安吉星后点击右上角「同步云端报告」，拉取真实云端近期行程、轨迹、单日油耗与驾驶评价</div>
+            </div>
+          </div>
+
+          <!-- Pane 2: 单日油耗 -->
+          <div id="reportFuelPane" hidden style="display:flex;flex-direction:column;gap:9px">
+            <div id="dailyFuelContent" style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">点击右上角「同步云端报告」获取安吉星单日油耗分析</div>
+          </div>
+
+          <!-- Pane 3: 驾驶行为评价 -->
+          <div id="reportBehaviorPane" hidden style="display:flex;flex-direction:column;gap:9px">
+            <div id="drivingBehaviorContent" style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">点击右上角「同步云端报告」获取安吉星驾驶行为评分与深度报告</div>
           </div>
         </div>
       </section>

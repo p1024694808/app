@@ -2577,6 +2577,7 @@ const mapView = {
   centerLat: null,
   centerLon: null,
   zoom: 16,
+  trackPoints: [], // Optional cloud trip GPS route [{ lat, lon }]
 };
 
 function latLonToWorldPx(lat, lon, zoom) {
@@ -2597,9 +2598,16 @@ function worldPxToLatLon(x, y, zoom) {
 }
 
 function renderAmapView() {
-  if (!realMapBox || !realMapTiles || mapView.carLat == null || mapView.carLon == null) return;
+  const hasCar = mapView.carLat != null && mapView.carLon != null;
+  const hasTrack = Array.isArray(mapView.trackPoints) && mapView.trackPoints.length >= 2;
+  if (!realMapBox || !realMapTiles || (!hasCar && !hasTrack)) return;
+  if (mapView.centerLat == null || mapView.centerLon == null) {
+    const pt = hasCar ? { lat: mapView.carLat, lon: mapView.carLon } : mapView.trackPoints[0];
+    mapView.centerLat = pt.lat;
+    mapView.centerLon = pt.lon;
+  }
   if (mapEmptyMask) mapEmptyMask.hidden = true;
-  if (mapCarMarker) mapCarMarker.hidden = false;
+  if (mapCarMarker) mapCarMarker.hidden = !hasCar;
   if (mapCtrlStack) mapCtrlStack.hidden = false;
   realMapTiles.classList.toggle('dark-filter', state.theme === 'dark');
 
@@ -2635,12 +2643,70 @@ function renderAmapView() {
   realMapTiles.innerHTML = '';
   realMapTiles.appendChild(frag);
 
+  // Render optional cloud trip GPS route polyline + start/end markers
+  const trackSvg = document.querySelector('#mapTrackSvg');
+  if (trackSvg) {
+    trackSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    if (hasTrack) {
+      const coords = mapView.trackPoints.map(pt => {
+        const px = latLonToWorldPx(pt.lat, pt.lon, z);
+        return [px.x - topLeftX, px.y - topLeftY];
+      });
+      const ptsStr = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+      const [sx, sy] = coords[0];
+      const [ex, ey] = coords[coords.length - 1];
+      trackSvg.innerHTML =
+        `<polyline points="${ptsStr}" fill="none" stroke="rgba(56,189,248,0.34)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `<polyline points="${ptsStr}" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6" fill="#22d37a" stroke="#ffffff" stroke-width="1.8"/>` +
+        `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="6" fill="#f87171" stroke="#ffffff" stroke-width="1.8"/>`;
+    } else {
+      trackSvg.innerHTML = '';
+    }
+  }
+
   // Position car pin accurately relative to current panned map viewport
-  if (mapCarMarker) {
+  if (mapCarMarker && hasCar) {
     const carPx = latLonToWorldPx(mapView.carLat, mapView.carLon, z);
     mapCarMarker.style.left = `${Math.round(carPx.x - topLeftX)}px`;
     mapCarMarker.style.top = `${Math.round(carPx.y - topLeftY)}px`;
   }
+}
+
+function showTrackOnAmap(rawPoints, titleLabel = '') {
+  const pts = (rawPoints || [])
+    .map(p => ({
+      lat: Number(p.LATITUDE ?? p.latitude ?? p.lat),
+      lon: Number(p.LONGITUDE ?? p.longitude ?? p.lon ?? p.lng),
+    }))
+    .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180);
+  if (pts.length < 2) {
+    showToast('该行程暂无有效轨迹坐标点');
+    return;
+  }
+  mapView.trackPoints = pts;
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  for (const p of pts) {
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lon < minLon) minLon = p.lon;
+    if (p.lon > maxLon) maxLon = p.lon;
+  }
+  mapView.centerLat = (minLat + maxLat) / 2;
+  mapView.centerLon = (minLon + maxLon) / 2;
+  const span = Math.max(maxLat - minLat, maxLon - minLon, 0.002);
+  let z = 16;
+  if (span > 0.25) z = 10;
+  else if (span > 0.12) z = 11;
+  else if (span > 0.06) z = 12;
+  else if (span > 0.028) z = 13;
+  else if (span > 0.012) z = 14;
+  else if (span > 0.005) z = 15;
+  mapView.zoom = z;
+  renderAmapView();
+  const subEl = document.querySelector('#locStatusSub');
+  if (subEl && titleLabel) subEl.textContent = `轨迹回放：${titleLabel} (${pts.length}点)`;
+  realMapBox?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 // Interactive map pan (touch + mouse) and zoom controls
@@ -4110,7 +4176,313 @@ fetchLocationBtn?.addEventListener('click', async () => {
   }
 });
 
-tripRefreshBtn?.addEventListener('click', () => refreshTelemetry(false));
+// ---------- Cloud Driving Reports: Recent Trips + Daily Fuel + Driving Behavior Evaluation ----------
+const reportTripsPane = document.querySelector('#reportTripsPane');
+const reportFuelPane = document.querySelector('#reportFuelPane');
+const reportBehaviorPane = document.querySelector('#reportBehaviorPane');
+const dailyFuelContent = document.querySelector('#dailyFuelContent');
+const drivingBehaviorContent = document.querySelector('#drivingBehaviorContent');
+const visitedCitiesRow = document.querySelector('#visitedCitiesRow');
+const visitedCitiesVal = document.querySelector('#visitedCitiesVal');
+
+const cloudReportState = {
+  tab: 'trips',
+  loaded: false,
+  loading: false,
+  tripsData: null,
+  tripsError: null,
+  cities: [],
+  fuel: null,
+  fuelError: null,
+  behavior: null,
+  behaviorError: null,
+};
+
+function escHtml(s) {
+  return String(s ?? '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+}
+
+function formatDurationMs(ms) {
+  const totalMin = Math.max(1, Math.round(Number(ms || 0) / 60000));
+  if (totalMin < 60) return `${totalMin} 分钟`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m ? `${h}小时${m}分` : `${h}小时`;
+}
+
+function formatTripClock(ts) {
+  const s = String(ts || '');
+  // "2026-12-09:15:06:09" -> "15:06"
+  const m = s.match(/(\d{2}:\d{2})(?::\d{2})?$/);
+  return m ? m[1] : s;
+}
+
+function renderCloudReportTabs() {
+  document.querySelectorAll('[data-report-tab]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.reportTab === cloudReportState.tab);
+  });
+  if (reportTripsPane) reportTripsPane.hidden = cloudReportState.tab !== 'trips';
+  if (reportFuelPane) reportFuelPane.hidden = cloudReportState.tab !== 'fuel';
+  if (reportBehaviorPane) reportBehaviorPane.hidden = cloudReportState.tab !== 'behavior';
+}
+
+document.querySelectorAll('[data-report-tab]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    cloudReportState.tab = btn.dataset.reportTab || 'trips';
+    renderCloudReportTabs();
+    if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
+      loadCloudDrivingReports(true);
+    }
+  });
+});
+
+function renderCloudTripsSection() {
+  // Update visited cities strip if available
+  if (visitedCitiesRow && visitedCitiesVal) {
+    const allCities = [];
+    for (const yr of cloudReportState.cities || []) {
+      for (const c of (yr && yr.data) || []) {
+        if (c && c.cityname && !allCities.includes(c.cityname)) allCities.push(c.cityname);
+      }
+    }
+    if (allCities.length) {
+      visitedCitiesRow.hidden = false;
+      visitedCitiesVal.textContent = `${allCities.slice(0, 8).join(' · ')}${allCities.length > 8 ? ` 等${allCities.length}城` : ''}`;
+    } else {
+      visitedCitiesRow.hidden = true;
+    }
+  }
+
+  const groups = (cloudReportState.tripsData && cloudReportState.tripsData.trips) || [];
+  const flatTrips = [];
+  for (const g of groups) {
+    for (const item of (g && g.list) || []) {
+      flatTrips.push({ ...item, _date: g.date || item.formatFirstRecordTimstm || '' });
+    }
+  }
+  if (!flatTrips.length) {
+    // Keep local tripHistory fallback if cloud trips unavailable
+    if (cloudReportState.tripsError && tripHistoryList && !tripHistory.length) {
+      tripHistoryList.innerHTML = `<div style="font-size:11.5px;color:var(--text-secondary);text-align:center;padding:10px 6px">云端近期行程拉取失败：${escHtml(cloudReportState.tripsError)}</div>`;
+    } else {
+      renderTripHistory();
+    }
+    return;
+  }
+
+  const latest = flatTrips[0];
+  const lastTripEl = document.querySelector('#lastTripRow');
+  if (lastTripEl && latest) {
+    const km = Number(latest.tripMileage || 0).toFixed(1);
+    const dur = formatDurationMs(latest.tripTime);
+    lastTripEl.textContent = `${km} km · ${dur}`;
+  }
+  const healthTripSummary = document.querySelector('#healthTripSummary');
+  if (healthTripSummary && latest) {
+    healthTripSummary.textContent = `${latest.ignitionPOI || '出发'} → ${latest.parkPOI || '到达'} · ${Number(latest.tripMileage || 0).toFixed(1)} km`;
+  }
+
+  if (!tripHistoryList) return;
+  tripHistoryList.innerHTML = flatTrips
+    .slice(0, 15)
+    .map((t, idx) => {
+      const km = Number(t.tripMileage || 0).toFixed(1);
+      const dur = formatDurationMs(t.tripTime);
+      const avg = t.speedAverage != null ? Number(t.speedAverage).toFixed(0) : '--';
+      const max = t.speedMaximum != null ? Number(t.speedMaximum).toFixed(0) : '--';
+      const ha = Number(t.haCounter || 0);
+      const hb = Number(t.hbCounter || 0);
+      const timeRange = `${escHtml(t._date)} ${formatTripClock(t.firstRecordTimstm)}-${formatTripClock(t.lastRecordTimstm)}`;
+      return (
+        `<div class="cloud-trip-card">` +
+        `<div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)">` +
+        `<span>${timeRange}</span>` +
+        `${t.tripID ? `<button class="mini-pill-btn active" type="button" data-cloud-track-idx="${idx}" style="padding:3px 9px;font-size:10.5px">地图轨迹</button>` : ''}` +
+        `</div>` +
+        `<div class="cloud-trip-poi"><span class="poi-dot start"></span><span>${escHtml(t.ignitionPOI || t.ignitionPOIAddress || '出发地')}</span></div>` +
+        `<div class="cloud-trip-poi"><span class="poi-dot end"></span><span>${escHtml(t.parkPOI || t.parkPOIAddress || '目的地')}</span></div>` +
+        `<div style="font-size:10.5px;color:var(--text-muted)">${escHtml(t.ignitionPOIAddress || '')}${t.parkPOIAddress ? ` → ${escHtml(t.parkPOIAddress)}` : ''}</div>` +
+        `<div class="cloud-trip-metrics">` +
+        `<div><strong>${km} km</strong>里程</div>` +
+        `<div><strong>${dur}</strong>耗时</div>` +
+        `<div><strong>${avg}/${max}</strong>均/极速</div>` +
+        `<div><strong>${ha}/${hb}</strong>急加/急刹</div>` +
+        `</div>` +
+        `</div>`
+      );
+    })
+    .join('');
+
+  tripHistoryList.querySelectorAll('[data-cloud-track-idx]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const trip = flatTrips[Number(btn.dataset.cloudTrackIdx)];
+      if (!trip || !trip.tripID) return;
+      btn.disabled = true;
+      btn.textContent = '加载中…';
+      try {
+        nativeOnStarClient.configure(gatewayConfig);
+        const pts = await nativeOnStarClient.getTripTrack(trip.tripID);
+        showTrackOnAmap(pts, `${trip.ignitionPOI || ''}→${trip.parkPOI || ''}`);
+        showToast(`已在地图绘制该趟真实轨迹（${pts.length} 个定位点）`);
+      } catch (err) {
+        showToast(`轨迹加载失败：${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '地图轨迹';
+      }
+    });
+  });
+}
+
+function renderDailyFuelSection() {
+  if (!dailyFuelContent) return;
+  const f = cloudReportState.fuel;
+  if (!f || (!f.day && !f.avg)) {
+    dailyFuelContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.fuelError ? `单日油耗拉取提示：${escHtml(cloudReportState.fuelError)}` : '暂无安吉星单日油耗数据（用车次日更新）'}</div>`;
+    return;
+  }
+  const d = f.day || {};
+  const avg = f.avg || {};
+  const ratio = d.compFuelRatio != null && Number(d.compFuelRatio) > 0 ? Number(d.compFuelRatio).toFixed(1) : '--';
+  const beat = d.beatPercentum != null ? `${d.beatPercentum}%` : '--';
+  const rank = d.compRatioRank != null && Number(d.compRatioRank) > 0 ? `第 ${d.compRatioRank} 名` : (d.nationCompFuelRatio != null ? `${Math.abs(d.nationCompFuelRatio)}${d.isPercentum === 1 ? '%' : ''}` : '--');
+  const cost = d.dayfuelCosts != null ? `¥${Math.abs(Number(d.dayfuelCosts)).toFixed(1)}` : '--';
+  const cmpDay = d.dailyFuelRatioCompare != null ? `${Number(d.dailyFuelRatioCompare) > 0 ? '+' : ''}${d.dailyFuelRatioCompare} L/100km` : '--';
+  const dateFmt = d.date ? String(d.date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '最新统计日';
+  const avgVal = avg.avgFuelRatio ?? avg.compFuelRatio ?? avg.avgOil;
+
+  dailyFuelContent.innerHTML =
+    `<div class="fuel-hero-box">` +
+    `<div style="display:flex;align-items:baseline;justify-content:space-between">` +
+    `<div><div style="font-size:11.5px;color:var(--text-secondary)">单日综合油耗 (${escHtml(dateFmt)})</div>` +
+    `<div style="font-size:30px;font-weight:700;color:var(--text-primary);margin-top:4px;font-variant-numeric:tabular-nums">${ratio} <small style="font-size:12px;font-weight:500;color:var(--text-secondary)">L/100km</small></div></div>` +
+    `<div style="text-align:right"><div style="font-size:11px;color:var(--text-secondary)">击败全国同车系</div><div style="font-size:18px;font-weight:700;color:var(--success);margin-top:3px">${escHtml(beat)}</div></div>` +
+    `</div>` +
+    `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)">` +
+    `<div><div style="font-size:10.5px;color:var(--text-secondary)">单日油费</div><strong style="font-size:13.5px;color:var(--text-primary)">${escHtml(cost)}</strong></div>` +
+    `<div><div style="font-size:10.5px;color:var(--text-secondary)">较上日对比</div><strong style="font-size:13px;color:var(--text-primary)">${escHtml(cmpDay)}</strong></div>` +
+    `<div><div style="font-size:10.5px;color:var(--text-secondary)">全国排名</div><strong style="font-size:13px;color:var(--text-primary)">${escHtml(rank)}</strong></div>` +
+    `</div>` +
+    `${avgVal != null ? `<div style="font-size:11px;color:var(--text-secondary)">历史平均油耗：${escHtml(avgVal)} L/100km</div>` : ''}` +
+    `</div>`;
+}
+
+function renderDrivingBehaviorSection() {
+  if (!drivingBehaviorContent) return;
+  const b = cloudReportState.behavior;
+  if (!b || (!b.daily && !b.report)) {
+    drivingBehaviorContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.behaviorError ? `驾驶评价拉取提示：${escHtml(cloudReportState.behaviorError)}` : '暂无驾驶行为评价数据'}</div>`;
+    return;
+  }
+  const bs = (b.daily && b.daily.behaviorScore) || {};
+  const st = (b.daily && b.daily.DailyBehaviorStatistic) || {};
+  const rep = b.report || {};
+  const score = bs.score ?? rep.reportScores ?? '--';
+  const scoreNum = Number(score);
+  const scoreColor = Number.isFinite(scoreNum) ? (scoreNum >= 80 ? 'var(--success)' : scoreNum >= 60 ? 'var(--accent)' : 'var(--warning)') : 'var(--accent)';
+  const periodTxt = rep.reportStartTime && rep.reportEndTime ? `${rep.reportStartTime} ~ ${rep.reportEndTime}` : (b.daily && b.daily.callDate ? `统计日 ${b.daily.callDate}` : '');
+
+  const personalTips = (b.tips && Array.isArray(b.tips.personalTips) ? b.tips.personalTips : []);
+  const commonTips = (b.tips && Array.isArray(b.tips.commonTips) ? b.tips.commonTips : []);
+  const tipHtml = (personalTips.length || commonTips.length)
+    ? `<div class="tip-pill-row">${personalTips.map(t => `<span class="tip-pill warn">⚠ ${escHtml(t.keyWord)}</span>`).join('')}${commonTips.slice(0, 4).map(t => `<span class="tip-pill">${escHtml(t.keyWord)}</span>`).join('')}</div>`
+    : '';
+
+  const dailyGridHtml = b.daily && b.daily.DailyBehaviorStatistic
+    ? `<div class="cloud-trip-card">` +
+      `<div style="font-size:11.5px;font-weight:600;color:var(--text-primary)">昨日行车统计 (${escHtml(b.daily.callDate || '')})</div>` +
+      `<div class="cloud-trip-metrics">` +
+      `<div><strong>${st.drv_dist ?? '--'} km</strong>行驶里程</div>` +
+      `<div><strong>${st.drv_time ?? '--'} 分</strong>行驶时长</div>` +
+      `<div><strong>${st.speed_avg ?? '--'}/${st.speed_max ?? '--'}</strong>均/极速</div>` +
+      `<div><strong>${st.idling_time ?? 0} 分</strong>怠速时长</div>` +
+      `</div>` +
+      `<div style="font-size:11px;color:var(--text-secondary)">急加速 ${st.ha_times ?? 0} 次 · 急刹车 ${st.hb_times ?? 0} 次</div>` +
+      `</div>`
+    : '';
+
+  const analysisRows = Array.isArray(rep.dataList)
+    ? rep.dataList
+        .map(item => {
+          const cmp = Number(item.compareData);
+          const cmpStr = Number.isFinite(cmp) ? `${cmp > 0 ? '+' : ''}${cmp}%` : '';
+          return (
+            `<div class="diag-row" style="flex-direction:column;align-items:stretch;gap:3px">` +
+            `<div style="display:flex;justify-content:space-between;align-items:center">` +
+            `<span style="font-weight:600;color:var(--text-primary)">${escHtml(item.dataTitle)}</span>` +
+            `<strong style="color:var(--accent)">${escHtml(item.ownerData)} <small style="font-weight:500;color:var(--text-muted)">(均值 ${escHtml(item.avgData)}${cmpStr ? ` · ${cmpStr}` : ''})</small></strong>` +
+            `</div>` +
+            `${item.message ? `<div style="font-size:10.5px;color:var(--text-muted);line-height:1.4">${escHtml(item.message)}</div>` : ''}` +
+            `</div>`
+          );
+        })
+        .join('')
+    : '';
+
+  drivingBehaviorContent.innerHTML =
+    `<div style="display:flex;flex-direction:column;gap:9px">` +
+    `<div class="score-hero-row">` +
+    `<div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">驾驶评分</span></div>` +
+    `<div style="min-width:0;flex:1">` +
+    `<div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">安吉星驾驶行为综合评价</div>` +
+    `<div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || '周期行车分析报告')}</div>` +
+    `<div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || gatewayConfig.modelName || '2025款 别克君越')}</div>` +
+    `</div>` +
+    `</div>` +
+    tipHtml +
+    dailyGridHtml +
+    `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ''}` +
+    `</div>`;
+}
+
+async function loadCloudDrivingReports(silent = false) {
+  if (!isBound()) {
+    if (!silent) showToast('请先在「我的」绑定并连接安吉星');
+    return;
+  }
+  if (!useNativeChinaDirect()) {
+    if (!silent) showToast('云端行程/油耗/驾驶评价需在 iPhone App 内直连安吉星获取');
+    return;
+  }
+  if (cloudReportState.loading) return;
+  cloudReportState.loading = true;
+  if (tripRefreshBtn) {
+    tripRefreshBtn.disabled = true;
+    tripRefreshBtn.textContent = '同步中…';
+  }
+  try {
+    nativeOnStarClient.configure(gatewayConfig);
+    const all = await nativeOnStarClient.getAllDrivingReports();
+    cloudReportState.loaded = true;
+    cloudReportState.tripsData = all.trips;
+    cloudReportState.tripsError = all.tripsError;
+    cloudReportState.cities = all.cities || [];
+    cloudReportState.fuel = all.fuel;
+    cloudReportState.fuelError = all.fuelError;
+    cloudReportState.behavior = all.behavior;
+    cloudReportState.behaviorError = all.behaviorError;
+    renderCloudTripsSection();
+    renderDailyFuelSection();
+    renderDrivingBehaviorSection();
+    if (!silent) {
+      showToast('云端近期行程、单日油耗与驾驶评价已同步');
+      addActionLog('已同步云端行车报告（行程/油耗/驾驶评价）', 'ok');
+    }
+  } catch (err) {
+    if (!silent) showToast(`云端报告同步失败：${err.message}`);
+  } finally {
+    cloudReportState.loading = false;
+    if (tripRefreshBtn) {
+      tripRefreshBtn.disabled = false;
+      tripRefreshBtn.textContent = '同步云端报告';
+    }
+  }
+}
+
+tripRefreshBtn?.addEventListener('click', () => {
+  refreshTelemetry(false);
+  loadCloudDrivingReports(false);
+});
 
 // Shared strict receipt-only remote vehicle control dispatcher (used by Home, Control & 3D Lock Pins!)
 const REMOTE_VEHICLE_ACTIONS = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
@@ -5040,8 +5412,13 @@ function switchTab(tabName) {
   }
   requestAnimationFrame(() => {
     resize();
-    if (tabName === 'location' && mapView.carLat != null) {
-      renderAmapView();
+    if (tabName === 'location') {
+      if (mapView.carLat != null || (mapView.trackPoints && mapView.trackPoints.length >= 2)) {
+        renderAmapView();
+      }
+      if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
+        loadCloudDrivingReports(true);
+      }
     }
   });
 }

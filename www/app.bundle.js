@@ -27369,6 +27369,7 @@ void main() {
 
   // www/onstarChinaNative.js
   var BASE_URL = "https://api.shanghaionstar.com";
+  var TRAIL_BASE_URL = "https://www.onstar.com.cn/mssos";
   var CLIENT_INFO = "Mac_OS_wx111113_zh-CN_Mac17,4_jGQrHX0vOjmM3aDe4AvAmw==";
   var CLIENT_VERSION = "11.1.3";
   var AES_KEY_STR = "360fe65ae392fec2";
@@ -28191,6 +28192,195 @@ void main() {
         throw new Error(d.bizMsg || d.msg || `\u6DFB\u52A0\u5171\u4EAB\u6210\u5458\u5931\u8D25 (${code || "UNKNOWN"})`);
       }
       return d.data || {};
+    }
+    async _requestFullUrl(method, fullUrl, body = null, headers = {}, auth = true) {
+      const httpPlugin = getNativeHttpPlugin();
+      if (!httpPlugin) {
+        throw new Error("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u539F\u751F CapacitorHttp\uFF0C\u8BF7\u5728 iOS App \u5185\u4F7F\u7528");
+      }
+      const opts = {
+        url: fullUrl,
+        method,
+        headers,
+        connectTimeout: HTTP_TIMEOUT_MS,
+        readTimeout: HTTP_TIMEOUT_MS
+      };
+      if ((method === "POST" || method === "PUT") && body !== null) {
+        opts.data = body;
+      }
+      let res;
+      try {
+        res = await httpPlugin.request(opts);
+      } catch (err) {
+        const msg = err && (err.message || err.errorMessage) || String(err || "\u8BF7\u6C42\u5931\u8D25");
+        throw new Error(`\u5B89\u5409\u661F\u4E91\u7AEF\u8BF7\u6C42\u5931\u8D25\uFF1A${msg}`);
+      }
+      this._storeCookiesFromHeaders(res.headers);
+      let data = res.data;
+      if (typeof data === "string") {
+        try {
+          data = JSON.parse(data);
+        } catch (e) {
+          throw new Error(`\u5B89\u5409\u661F\u8FD4\u56DE\u975E JSON (HTTP ${res.status}): ${data.slice(0, 140)}`);
+        }
+      }
+      if (res.status === 401 && auth) {
+        this.accessToken = null;
+        this.expiresAt = 0;
+        const err = new Error("\u767B\u5F55\u4F1A\u8BDD\u5DF2\u5931\u6548 (HTTP 401)");
+        err.isAuthExpired = true;
+        throw err;
+      }
+      return data;
+    }
+    // Unified helper for www.onstar.com.cn/mssos/sos/trail/* (auto-fallback to api.shanghaionstar.com + auth refresh!)
+    async _trailRequest(method, apiPath, body = null, referer = "https://www.onstar.com.cn/mweb/ma80/recenttravel/") {
+      let lastErr = null;
+      for (const attempt of [1, 2]) {
+        await this.ensureToken();
+        const cookieStr = this._cookieHeader();
+        const variants = [
+          {
+            url: `${TRAIL_BASE_URL}${apiPath}`,
+            headers: {
+              Accept: "application/json",
+              Authorization: this.accessToken,
+              Referer: referer,
+              Origin: "https://www.onstar.com.cn",
+              channel: "Mobile",
+              idpUserID: this.username,
+              ...this.vin ? { vin: this.vin } : {},
+              ...method === "POST" ? { "Content-Type": "application/json" } : {},
+              ...cookieStr ? { Cookie: cookieStr } : {}
+            }
+          },
+          {
+            url: `${BASE_URL}${apiPath}`,
+            headers: {
+              "CLIENT-INFO": CLIENT_INFO,
+              "CLIENT-VERSION": CLIENT_VERSION,
+              Accept: "application/json",
+              Authorization: `Bearer ${this.accessToken}`,
+              "client-user-id": this.username,
+              channel: "SOSWMP",
+              ...method === "POST" ? { "Content-Type": "application/json" } : {},
+              ...cookieStr ? { Cookie: cookieStr } : {}
+            }
+          }
+        ];
+        let authFailed = false;
+        for (const v of variants) {
+          try {
+            const d = await this._requestFullUrl(method, v.url, body, v.headers, true);
+            if (this._isAuthErrorPayload(d)) {
+              authFailed = true;
+              lastErr = new Error(d.bizMsg || d.message || d.bizCode || "\u9274\u6743\u5931\u8D25");
+              continue;
+            }
+            if (Array.isArray(d)) return d;
+            if (d && (d.bizCode === "E0000" || d.code === "E0000" || d.data !== void 0)) {
+              return d;
+            }
+            lastErr = new Error(d && (d.bizMsg || d.msg || d.bizCode) || "\u63A5\u53E3\u672A\u8FD4\u56DE\u6709\u6548\u6570\u636E");
+          } catch (err) {
+            if (err && err.isAuthExpired) authFailed = true;
+            lastErr = err;
+          }
+        }
+        if (attempt === 1 && authFailed) {
+          this.accessToken = null;
+          this.expiresAt = 0;
+          continue;
+        }
+        break;
+      }
+      throw lastErr || new Error("\u5B89\u5409\u661F\u4E91\u7AEF\u884C\u7A0B/\u6CB9\u8017\u670D\u52A1\u6682\u4E0D\u53EF\u7528");
+    }
+    // ---------- 云端近期行程、轨迹、单日油耗、驾驶行为评价 (实测安吉星 App 抓包协议) ----------
+    async getCloudTrips(pn = 1, ps = 10) {
+      const d = await this._trailRequest(
+        "GET",
+        `/sos/trail/v2/trip/home/show/mobile?pn=${pn}&ps=${ps}&selectFlag=false`,
+        null,
+        "https://www.onstar.com.cn/mweb/ma80/recenttravel/"
+      );
+      return d && d.data || { trips: [], rowsCount: 0 };
+    }
+    async getTripTrack(tripId) {
+      if (!tripId) return [];
+      const d = await this._trailRequest(
+        "GET",
+        `/sos/trail/v2/vehicles/trip/track?tripId=${encodeURIComponent(tripId)}`,
+        null,
+        "https://www.onstar.com.cn/mweb/ma80/recenttravel/"
+      );
+      return Array.isArray(d) ? d : d && Array.isArray(d.data) ? d.data : [];
+    }
+    async getVisitedCities() {
+      const d = await this._trailRequest(
+        "GET",
+        "/sos/trail/v2/trip/catalogue/year/city",
+        null,
+        "https://www.onstar.com.cn/mweb/ma80/recenttravel/"
+      );
+      return Array.isArray(d) ? d : d && Array.isArray(d.data) ? d.data : [];
+    }
+    async getDailyFuel() {
+      const [dayRes, avgRes] = await Promise.allSettled([
+        this._trailRequest("POST", "/sos/trail/v2/oilConsumption/day/info", {}, "https://www.onstar.com.cn/mweb/ma80/oilmain/"),
+        this._trailRequest("POST", "/sos/trail/v2/oilConsumption/avg/info", {}, "https://www.onstar.com.cn/mweb/ma80/oilmain/")
+      ]);
+      const dayData = dayRes.status === "fulfilled" ? dayRes.value && dayRes.value.data ? dayRes.value.data : dayRes.value : null;
+      const avgData = avgRes.status === "fulfilled" ? avgRes.value && avgRes.value.data ? avgRes.value.data : avgRes.value : null;
+      if (!dayData && !avgData) {
+        const reason = dayRes.status === "rejected" && dayRes.reason?.message || avgRes.status === "rejected" && avgRes.reason?.message || "\u6682\u65E0\u5355\u65E5\u6CB9\u8017\u6570\u636E";
+        throw new Error(reason);
+      }
+      return { day: dayData, avg: avgData };
+    }
+    async getDrivingBehavior() {
+      const [dailyRes, reportRes] = await Promise.allSettled([
+        this._trailRequest("POST", "/sos/trail/v2/drive/main/page/daily/behavior", {}, "https://www.onstar.com.cn/mweb/ma80/drivescore/"),
+        this._trailRequest("GET", "/sos/trail/v2/drive/analysisReport", null, "https://www.onstar.com.cn/mweb/ma80/drivescore/")
+      ]);
+      const daily = dailyRes.status === "fulfilled" ? dailyRes.value && dailyRes.value.data ? dailyRes.value.data : null : null;
+      const report = reportRes.status === "fulfilled" ? reportRes.value && reportRes.value.data ? reportRes.value.data : null : null;
+      let tips = null;
+      const dayStr = daily && daily.callDate || (report && report.reportEndTime ? String(report.reportEndTime).replace(/-/g, "") : "");
+      if (dayStr) {
+        try {
+          const kw = await this._trailRequest(
+            "GET",
+            `/sos/trail/v2/drive/drive/keyword/evaluate?day=${encodeURIComponent(dayStr)}`,
+            null,
+            "https://www.onstar.com.cn/mweb/ma80/drivescore/"
+          );
+          tips = kw && kw.data || null;
+        } catch (e) {
+        }
+      }
+      if (!daily && !report) {
+        const reason = dailyRes.status === "rejected" && dailyRes.reason?.message || reportRes.status === "rejected" && reportRes.reason?.message || "\u6682\u65E0\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7\u6570\u636E";
+        throw new Error(reason);
+      }
+      return { daily, report, tips };
+    }
+    async getAllDrivingReports() {
+      const [tripsR, citiesR, fuelR, behaviorR] = await Promise.allSettled([
+        this.getCloudTrips(1, 10),
+        this.getVisitedCities(),
+        this.getDailyFuel(),
+        this.getDrivingBehavior()
+      ]);
+      return {
+        trips: tripsR.status === "fulfilled" ? tripsR.value : null,
+        tripsError: tripsR.status === "rejected" ? tripsR.reason?.message : null,
+        cities: citiesR.status === "fulfilled" ? citiesR.value : [],
+        fuel: fuelR.status === "fulfilled" ? fuelR.value : null,
+        fuelError: fuelR.status === "rejected" ? fuelR.reason?.message : null,
+        behavior: behaviorR.status === "fulfilled" ? behaviorR.value : null,
+        behaviorError: behaviorR.status === "rejected" ? behaviorR.reason?.message : null
+      };
     }
     async reinviteSharedDriver(applyId) {
       if (!applyId) throw new Error("\u7F3A\u5C11 applyId\uFF0C\u65E0\u6CD5\u5237\u65B0\u9080\u8BF7\u94FE\u63A5");
@@ -31024,7 +31214,9 @@ void main() {
     carLon: null,
     centerLat: null,
     centerLon: null,
-    zoom: 16
+    zoom: 16,
+    trackPoints: []
+    // Optional cloud trip GPS route [{ lat, lon }]
   };
   function latLonToWorldPx(lat, lon, zoom) {
     const scale = 256 * Math.pow(2, zoom);
@@ -31042,9 +31234,16 @@ void main() {
     return { lat, lon };
   }
   function renderAmapView() {
-    if (!realMapBox || !realMapTiles || mapView.carLat == null || mapView.carLon == null) return;
+    const hasCar = mapView.carLat != null && mapView.carLon != null;
+    const hasTrack = Array.isArray(mapView.trackPoints) && mapView.trackPoints.length >= 2;
+    if (!realMapBox || !realMapTiles || !hasCar && !hasTrack) return;
+    if (mapView.centerLat == null || mapView.centerLon == null) {
+      const pt = hasCar ? { lat: mapView.carLat, lon: mapView.carLon } : mapView.trackPoints[0];
+      mapView.centerLat = pt.lat;
+      mapView.centerLon = pt.lon;
+    }
     if (mapEmptyMask) mapEmptyMask.hidden = true;
-    if (mapCarMarker) mapCarMarker.hidden = false;
+    if (mapCarMarker) mapCarMarker.hidden = !hasCar;
     if (mapCtrlStack) mapCtrlStack.hidden = false;
     realMapTiles.classList.toggle("dark-filter", state.theme === "dark");
     const w = realMapBox.clientWidth || 360;
@@ -31075,11 +31274,60 @@ void main() {
     }
     realMapTiles.innerHTML = "";
     realMapTiles.appendChild(frag);
-    if (mapCarMarker) {
+    const trackSvg = document.querySelector("#mapTrackSvg");
+    if (trackSvg) {
+      trackSvg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      if (hasTrack) {
+        const coords = mapView.trackPoints.map((pt) => {
+          const px2 = latLonToWorldPx(pt.lat, pt.lon, z);
+          return [px2.x - topLeftX, px2.y - topLeftY];
+        });
+        const ptsStr = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+        const [sx, sy] = coords[0];
+        const [ex, ey] = coords[coords.length - 1];
+        trackSvg.innerHTML = `<polyline points="${ptsStr}" fill="none" stroke="rgba(56,189,248,0.34)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><polyline points="${ptsStr}" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6" fill="#22d37a" stroke="#ffffff" stroke-width="1.8"/><circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="6" fill="#f87171" stroke="#ffffff" stroke-width="1.8"/>`;
+      } else {
+        trackSvg.innerHTML = "";
+      }
+    }
+    if (mapCarMarker && hasCar) {
       const carPx = latLonToWorldPx(mapView.carLat, mapView.carLon, z);
       mapCarMarker.style.left = `${Math.round(carPx.x - topLeftX)}px`;
       mapCarMarker.style.top = `${Math.round(carPx.y - topLeftY)}px`;
     }
+  }
+  function showTrackOnAmap(rawPoints, titleLabel = "") {
+    const pts = (rawPoints || []).map((p) => ({
+      lat: Number(p.LATITUDE ?? p.latitude ?? p.lat),
+      lon: Number(p.LONGITUDE ?? p.longitude ?? p.lon ?? p.lng)
+    })).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180);
+    if (pts.length < 2) {
+      showToast("\u8BE5\u884C\u7A0B\u6682\u65E0\u6709\u6548\u8F68\u8FF9\u5750\u6807\u70B9");
+      return;
+    }
+    mapView.trackPoints = pts;
+    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+    for (const p of pts) {
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+    }
+    mapView.centerLat = (minLat + maxLat) / 2;
+    mapView.centerLon = (minLon + maxLon) / 2;
+    const span = Math.max(maxLat - minLat, maxLon - minLon, 2e-3);
+    let z = 16;
+    if (span > 0.25) z = 10;
+    else if (span > 0.12) z = 11;
+    else if (span > 0.06) z = 12;
+    else if (span > 0.028) z = 13;
+    else if (span > 0.012) z = 14;
+    else if (span > 5e-3) z = 15;
+    mapView.zoom = z;
+    renderAmapView();
+    const subEl = document.querySelector("#locStatusSub");
+    if (subEl && titleLabel) subEl.textContent = `\u8F68\u8FF9\u56DE\u653E\uFF1A${titleLabel} (${pts.length}\u70B9)`;
+    realMapBox?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
   var mapDragStart = null;
   function startMapDrag(x, y) {
@@ -32446,7 +32694,219 @@ void main() {
       }
     }
   });
-  tripRefreshBtn?.addEventListener("click", () => refreshTelemetry(false));
+  var reportTripsPane = document.querySelector("#reportTripsPane");
+  var reportFuelPane = document.querySelector("#reportFuelPane");
+  var reportBehaviorPane = document.querySelector("#reportBehaviorPane");
+  var dailyFuelContent = document.querySelector("#dailyFuelContent");
+  var drivingBehaviorContent = document.querySelector("#drivingBehaviorContent");
+  var visitedCitiesRow = document.querySelector("#visitedCitiesRow");
+  var visitedCitiesVal = document.querySelector("#visitedCitiesVal");
+  var cloudReportState = {
+    tab: "trips",
+    loaded: false,
+    loading: false,
+    tripsData: null,
+    tripsError: null,
+    cities: [],
+    fuel: null,
+    fuelError: null,
+    behavior: null,
+    behaviorError: null
+  };
+  function escHtml(s) {
+    return String(s ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]);
+  }
+  function formatDurationMs(ms) {
+    const totalMin = Math.max(1, Math.round(Number(ms || 0) / 6e4));
+    if (totalMin < 60) return `${totalMin} \u5206\u949F`;
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return m ? `${h}\u5C0F\u65F6${m}\u5206` : `${h}\u5C0F\u65F6`;
+  }
+  function formatTripClock(ts) {
+    const s = String(ts || "");
+    const m = s.match(/(\d{2}:\d{2})(?::\d{2})?$/);
+    return m ? m[1] : s;
+  }
+  function renderCloudReportTabs() {
+    document.querySelectorAll("[data-report-tab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.reportTab === cloudReportState.tab);
+    });
+    if (reportTripsPane) reportTripsPane.hidden = cloudReportState.tab !== "trips";
+    if (reportFuelPane) reportFuelPane.hidden = cloudReportState.tab !== "fuel";
+    if (reportBehaviorPane) reportBehaviorPane.hidden = cloudReportState.tab !== "behavior";
+  }
+  document.querySelectorAll("[data-report-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      cloudReportState.tab = btn.dataset.reportTab || "trips";
+      renderCloudReportTabs();
+      if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
+        loadCloudDrivingReports(true);
+      }
+    });
+  });
+  function renderCloudTripsSection() {
+    if (visitedCitiesRow && visitedCitiesVal) {
+      const allCities = [];
+      for (const yr of cloudReportState.cities || []) {
+        for (const c of yr && yr.data || []) {
+          if (c && c.cityname && !allCities.includes(c.cityname)) allCities.push(c.cityname);
+        }
+      }
+      if (allCities.length) {
+        visitedCitiesRow.hidden = false;
+        visitedCitiesVal.textContent = `${allCities.slice(0, 8).join(" \xB7 ")}${allCities.length > 8 ? ` \u7B49${allCities.length}\u57CE` : ""}`;
+      } else {
+        visitedCitiesRow.hidden = true;
+      }
+    }
+    const groups = cloudReportState.tripsData && cloudReportState.tripsData.trips || [];
+    const flatTrips = [];
+    for (const g of groups) {
+      for (const item of g && g.list || []) {
+        flatTrips.push({ ...item, _date: g.date || item.formatFirstRecordTimstm || "" });
+      }
+    }
+    if (!flatTrips.length) {
+      if (cloudReportState.tripsError && tripHistoryList && !tripHistory.length) {
+        tripHistoryList.innerHTML = `<div style="font-size:11.5px;color:var(--text-secondary);text-align:center;padding:10px 6px">\u4E91\u7AEF\u8FD1\u671F\u884C\u7A0B\u62C9\u53D6\u5931\u8D25\uFF1A${escHtml(cloudReportState.tripsError)}</div>`;
+      } else {
+        renderTripHistory();
+      }
+      return;
+    }
+    const latest = flatTrips[0];
+    const lastTripEl = document.querySelector("#lastTripRow");
+    if (lastTripEl && latest) {
+      const km = Number(latest.tripMileage || 0).toFixed(1);
+      const dur = formatDurationMs(latest.tripTime);
+      lastTripEl.textContent = `${km} km \xB7 ${dur}`;
+    }
+    const healthTripSummary = document.querySelector("#healthTripSummary");
+    if (healthTripSummary && latest) {
+      healthTripSummary.textContent = `${latest.ignitionPOI || "\u51FA\u53D1"} \u2192 ${latest.parkPOI || "\u5230\u8FBE"} \xB7 ${Number(latest.tripMileage || 0).toFixed(1)} km`;
+    }
+    if (!tripHistoryList) return;
+    tripHistoryList.innerHTML = flatTrips.slice(0, 15).map((t, idx) => {
+      const km = Number(t.tripMileage || 0).toFixed(1);
+      const dur = formatDurationMs(t.tripTime);
+      const avg = t.speedAverage != null ? Number(t.speedAverage).toFixed(0) : "--";
+      const max = t.speedMaximum != null ? Number(t.speedMaximum).toFixed(0) : "--";
+      const ha = Number(t.haCounter || 0);
+      const hb = Number(t.hbCounter || 0);
+      const timeRange = `${escHtml(t._date)} ${formatTripClock(t.firstRecordTimstm)}-${formatTripClock(t.lastRecordTimstm)}`;
+      return `<div class="cloud-trip-card"><div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)"><span>${timeRange}</span>${t.tripID ? `<button class="mini-pill-btn active" type="button" data-cloud-track-idx="${idx}" style="padding:3px 9px;font-size:10.5px">\u5730\u56FE\u8F68\u8FF9</button>` : ""}</div><div class="cloud-trip-poi"><span class="poi-dot start"></span><span>${escHtml(t.ignitionPOI || t.ignitionPOIAddress || "\u51FA\u53D1\u5730")}</span></div><div class="cloud-trip-poi"><span class="poi-dot end"></span><span>${escHtml(t.parkPOI || t.parkPOIAddress || "\u76EE\u7684\u5730")}</span></div><div style="font-size:10.5px;color:var(--text-muted)">${escHtml(t.ignitionPOIAddress || "")}${t.parkPOIAddress ? ` \u2192 ${escHtml(t.parkPOIAddress)}` : ""}</div><div class="cloud-trip-metrics"><div><strong>${km} km</strong>\u91CC\u7A0B</div><div><strong>${dur}</strong>\u8017\u65F6</div><div><strong>${avg}/${max}</strong>\u5747/\u6781\u901F</div><div><strong>${ha}/${hb}</strong>\u6025\u52A0/\u6025\u5239</div></div></div>`;
+    }).join("");
+    tripHistoryList.querySelectorAll("[data-cloud-track-idx]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const trip = flatTrips[Number(btn.dataset.cloudTrackIdx)];
+        if (!trip || !trip.tripID) return;
+        btn.disabled = true;
+        btn.textContent = "\u52A0\u8F7D\u4E2D\u2026";
+        try {
+          nativeOnStarClient.configure(gatewayConfig);
+          const pts = await nativeOnStarClient.getTripTrack(trip.tripID);
+          showTrackOnAmap(pts, `${trip.ignitionPOI || ""}\u2192${trip.parkPOI || ""}`);
+          showToast(`\u5DF2\u5728\u5730\u56FE\u7ED8\u5236\u8BE5\u8D9F\u771F\u5B9E\u8F68\u8FF9\uFF08${pts.length} \u4E2A\u5B9A\u4F4D\u70B9\uFF09`);
+        } catch (err) {
+          showToast(`\u8F68\u8FF9\u52A0\u8F7D\u5931\u8D25\uFF1A${err.message}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "\u5730\u56FE\u8F68\u8FF9";
+        }
+      });
+    });
+  }
+  function renderDailyFuelSection() {
+    if (!dailyFuelContent) return;
+    const f = cloudReportState.fuel;
+    if (!f || !f.day && !f.avg) {
+      dailyFuelContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.fuelError ? `\u5355\u65E5\u6CB9\u8017\u62C9\u53D6\u63D0\u793A\uFF1A${escHtml(cloudReportState.fuelError)}` : "\u6682\u65E0\u5B89\u5409\u661F\u5355\u65E5\u6CB9\u8017\u6570\u636E\uFF08\u7528\u8F66\u6B21\u65E5\u66F4\u65B0\uFF09"}</div>`;
+      return;
+    }
+    const d = f.day || {};
+    const avg = f.avg || {};
+    const ratio = d.compFuelRatio != null && Number(d.compFuelRatio) > 0 ? Number(d.compFuelRatio).toFixed(1) : "--";
+    const beat = d.beatPercentum != null ? `${d.beatPercentum}%` : "--";
+    const rank = d.compRatioRank != null && Number(d.compRatioRank) > 0 ? `\u7B2C ${d.compRatioRank} \u540D` : d.nationCompFuelRatio != null ? `${Math.abs(d.nationCompFuelRatio)}${d.isPercentum === 1 ? "%" : ""}` : "--";
+    const cost = d.dayfuelCosts != null ? `\xA5${Math.abs(Number(d.dayfuelCosts)).toFixed(1)}` : "--";
+    const cmpDay = d.dailyFuelRatioCompare != null ? `${Number(d.dailyFuelRatioCompare) > 0 ? "+" : ""}${d.dailyFuelRatioCompare} L/100km` : "--";
+    const dateFmt = d.date ? String(d.date).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3") : "\u6700\u65B0\u7EDF\u8BA1\u65E5";
+    const avgVal = avg.avgFuelRatio ?? avg.compFuelRatio ?? avg.avgOil;
+    dailyFuelContent.innerHTML = `<div class="fuel-hero-box"><div style="display:flex;align-items:baseline;justify-content:space-between"><div><div style="font-size:11.5px;color:var(--text-secondary)">\u5355\u65E5\u7EFC\u5408\u6CB9\u8017 (${escHtml(dateFmt)})</div><div style="font-size:30px;font-weight:700;color:var(--text-primary);margin-top:4px;font-variant-numeric:tabular-nums">${ratio} <small style="font-size:12px;font-weight:500;color:var(--text-secondary)">L/100km</small></div></div><div style="text-align:right"><div style="font-size:11px;color:var(--text-secondary)">\u51FB\u8D25\u5168\u56FD\u540C\u8F66\u7CFB</div><div style="font-size:18px;font-weight:700;color:var(--success);margin-top:3px">${escHtml(beat)}</div></div></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)"><div><div style="font-size:10.5px;color:var(--text-secondary)">\u5355\u65E5\u6CB9\u8D39</div><strong style="font-size:13.5px;color:var(--text-primary)">${escHtml(cost)}</strong></div><div><div style="font-size:10.5px;color:var(--text-secondary)">\u8F83\u4E0A\u65E5\u5BF9\u6BD4</div><strong style="font-size:13px;color:var(--text-primary)">${escHtml(cmpDay)}</strong></div><div><div style="font-size:10.5px;color:var(--text-secondary)">\u5168\u56FD\u6392\u540D</div><strong style="font-size:13px;color:var(--text-primary)">${escHtml(rank)}</strong></div></div>${avgVal != null ? `<div style="font-size:11px;color:var(--text-secondary)">\u5386\u53F2\u5E73\u5747\u6CB9\u8017\uFF1A${escHtml(avgVal)} L/100km</div>` : ""}</div>`;
+  }
+  function renderDrivingBehaviorSection() {
+    if (!drivingBehaviorContent) return;
+    const b = cloudReportState.behavior;
+    if (!b || !b.daily && !b.report) {
+      drivingBehaviorContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.behaviorError ? `\u9A7E\u9A76\u8BC4\u4EF7\u62C9\u53D6\u63D0\u793A\uFF1A${escHtml(cloudReportState.behaviorError)}` : "\u6682\u65E0\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7\u6570\u636E"}</div>`;
+      return;
+    }
+    const bs = b.daily && b.daily.behaviorScore || {};
+    const st = b.daily && b.daily.DailyBehaviorStatistic || {};
+    const rep = b.report || {};
+    const score = bs.score ?? rep.reportScores ?? "--";
+    const scoreNum = Number(score);
+    const scoreColor = Number.isFinite(scoreNum) ? scoreNum >= 80 ? "var(--success)" : scoreNum >= 60 ? "var(--accent)" : "var(--warning)" : "var(--accent)";
+    const periodTxt = rep.reportStartTime && rep.reportEndTime ? `${rep.reportStartTime} ~ ${rep.reportEndTime}` : b.daily && b.daily.callDate ? `\u7EDF\u8BA1\u65E5 ${b.daily.callDate}` : "";
+    const personalTips = b.tips && Array.isArray(b.tips.personalTips) ? b.tips.personalTips : [];
+    const commonTips = b.tips && Array.isArray(b.tips.commonTips) ? b.tips.commonTips : [];
+    const tipHtml = personalTips.length || commonTips.length ? `<div class="tip-pill-row">${personalTips.map((t) => `<span class="tip-pill warn">\u26A0 ${escHtml(t.keyWord)}</span>`).join("")}${commonTips.slice(0, 4).map((t) => `<span class="tip-pill">${escHtml(t.keyWord)}</span>`).join("")}</div>` : "";
+    const dailyGridHtml = b.daily && b.daily.DailyBehaviorStatistic ? `<div class="cloud-trip-card"><div style="font-size:11.5px;font-weight:600;color:var(--text-primary)">\u6628\u65E5\u884C\u8F66\u7EDF\u8BA1 (${escHtml(b.daily.callDate || "")})</div><div class="cloud-trip-metrics"><div><strong>${st.drv_dist ?? "--"} km</strong>\u884C\u9A76\u91CC\u7A0B</div><div><strong>${st.drv_time ?? "--"} \u5206</strong>\u884C\u9A76\u65F6\u957F</div><div><strong>${st.speed_avg ?? "--"}/${st.speed_max ?? "--"}</strong>\u5747/\u6781\u901F</div><div><strong>${st.idling_time ?? 0} \u5206</strong>\u6020\u901F\u65F6\u957F</div></div><div style="font-size:11px;color:var(--text-secondary)">\u6025\u52A0\u901F ${st.ha_times ?? 0} \u6B21 \xB7 \u6025\u5239\u8F66 ${st.hb_times ?? 0} \u6B21</div></div>` : "";
+    const analysisRows = Array.isArray(rep.dataList) ? rep.dataList.map((item) => {
+      const cmp = Number(item.compareData);
+      const cmpStr = Number.isFinite(cmp) ? `${cmp > 0 ? "+" : ""}${cmp}%` : "";
+      return `<div class="diag-row" style="flex-direction:column;align-items:stretch;gap:3px"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;color:var(--text-primary)">${escHtml(item.dataTitle)}</span><strong style="color:var(--accent)">${escHtml(item.ownerData)} <small style="font-weight:500;color:var(--text-muted)">(\u5747\u503C ${escHtml(item.avgData)}${cmpStr ? ` \xB7 ${cmpStr}` : ""})</small></strong></div>${item.message ? `<div style="font-size:10.5px;color:var(--text-muted);line-height:1.4">${escHtml(item.message)}</div>` : ""}</div>`;
+    }).join("") : "";
+    drivingBehaviorContent.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px"><div class="score-hero-row"><div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">\u9A7E\u9A76\u8BC4\u5206</span></div><div style="min-width:0;flex:1"><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u4EF7</div><div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || "\u5468\u671F\u884C\u8F66\u5206\u6790\u62A5\u544A")}</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || gatewayConfig.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A")}</div></div></div>` + tipHtml + dailyGridHtml + `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ""}</div>`;
+  }
+  async function loadCloudDrivingReports(silent = false) {
+    if (!isBound()) {
+      if (!silent) showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5E76\u8FDE\u63A5\u5B89\u5409\u661F");
+      return;
+    }
+    if (!useNativeChinaDirect()) {
+      if (!silent) showToast("\u4E91\u7AEF\u884C\u7A0B/\u6CB9\u8017/\u9A7E\u9A76\u8BC4\u4EF7\u9700\u5728 iPhone App \u5185\u76F4\u8FDE\u5B89\u5409\u661F\u83B7\u53D6");
+      return;
+    }
+    if (cloudReportState.loading) return;
+    cloudReportState.loading = true;
+    if (tripRefreshBtn) {
+      tripRefreshBtn.disabled = true;
+      tripRefreshBtn.textContent = "\u540C\u6B65\u4E2D\u2026";
+    }
+    try {
+      nativeOnStarClient.configure(gatewayConfig);
+      const all = await nativeOnStarClient.getAllDrivingReports();
+      cloudReportState.loaded = true;
+      cloudReportState.tripsData = all.trips;
+      cloudReportState.tripsError = all.tripsError;
+      cloudReportState.cities = all.cities || [];
+      cloudReportState.fuel = all.fuel;
+      cloudReportState.fuelError = all.fuelError;
+      cloudReportState.behavior = all.behavior;
+      cloudReportState.behaviorError = all.behaviorError;
+      renderCloudTripsSection();
+      renderDailyFuelSection();
+      renderDrivingBehaviorSection();
+      if (!silent) {
+        showToast("\u4E91\u7AEF\u8FD1\u671F\u884C\u7A0B\u3001\u5355\u65E5\u6CB9\u8017\u4E0E\u9A7E\u9A76\u8BC4\u4EF7\u5DF2\u540C\u6B65");
+        addActionLog("\u5DF2\u540C\u6B65\u4E91\u7AEF\u884C\u8F66\u62A5\u544A\uFF08\u884C\u7A0B/\u6CB9\u8017/\u9A7E\u9A76\u8BC4\u4EF7\uFF09", "ok");
+      }
+    } catch (err) {
+      if (!silent) showToast(`\u4E91\u7AEF\u62A5\u544A\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`);
+    } finally {
+      cloudReportState.loading = false;
+      if (tripRefreshBtn) {
+        tripRefreshBtn.disabled = false;
+        tripRefreshBtn.textContent = "\u540C\u6B65\u4E91\u7AEF\u62A5\u544A";
+      }
+    }
+  }
+  tripRefreshBtn?.addEventListener("click", () => {
+    refreshTelemetry(false);
+    loadCloudDrivingReports(false);
+  });
   var REMOTE_VEHICLE_ACTIONS = ["lock", "unlock", "toggleLock", "start", "cancelStart", "toggleStart", "openWindows", "closeWindows", "toggleWindows", "sunroof", "openTrunk", "closeTrunk", "toggleTrunk", "horn", "stopHorn", "toggleHorn"];
   var CHINA_SUPPORTED_REMOTE_ACTIONS = [
     "lock",
@@ -33276,8 +33736,13 @@ void main() {
     }
     requestAnimationFrame(() => {
       resize();
-      if (tabName === "location" && mapView.carLat != null) {
-        renderAmapView();
+      if (tabName === "location") {
+        if (mapView.carLat != null || mapView.trackPoints && mapView.trackPoints.length >= 2) {
+          renderAmapView();
+        }
+        if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
+          loadCloudDrivingReports(true);
+        }
       }
     });
   }
