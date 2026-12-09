@@ -124,14 +124,58 @@
       -webkit-backdrop-filter: blur(14px);
     }
 
-    /* Cinematic Boot State: Pure Pitch Black -> Car Drives In -> Background & Controls Fade In Smoothly */
+    /* Cinematic Boot State: Full-Bleed Cyberpunk Neon Grid -> 7-Shape LED Ignition -> 3D Car Drives In -> Showroom UI Reveal */
     html.boot-dark,
     html.boot-dark body,
     html.boot-dark .app-shell {
-      background: #000000 !important;
+      background: transparent !important;
+      box-shadow: none !important;
     }
     html.boot-dark .diy-bg-layer,
     html.boot-dark .stage-wrap::before { opacity: 0 !important; }
+    .cyber-intro-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+      background:
+        radial-gradient(85% 44% at 50% 48%, rgba(6, 182, 212, 0.22) 0%, rgba(168, 85, 247, 0.14) 38%, rgba(4, 6, 14, 0.96) 76%, #020308 100%);
+      opacity: 0;
+      transition: opacity 1.15s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    html.boot-dark .cyber-intro-bg { opacity: 1; }
+    .cyber-intro-bg::before {
+      /* Scrolling Neon Cyberpunk Perspective Grid Floor */
+      content: "";
+      position: absolute;
+      left: -40%;
+      right: -40%;
+      top: 46%;
+      bottom: -24%;
+      background-image:
+        linear-gradient(to right, rgba(0, 240, 255, 0.24) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(217, 70, 239, 0.28) 1px, transparent 1px);
+      background-size: 46px 46px;
+      transform: perspective(460px) rotateX(68deg);
+      transform-origin: center top;
+      animation: cyberGridScroll 1.6s linear infinite;
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.95) 26%, rgba(0, 0, 0, 0.65) 85%, transparent 100%);
+      mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.95) 26%, rgba(0, 0, 0, 0.65) 85%, transparent 100%);
+    }
+    .cyber-intro-bg::after {
+      /* Subtle Horizon Laser Glow + CRT Scanlines */
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(70% 3px at 50% 48%, rgba(0, 240, 255, 0.85), rgba(217, 70, 239, 0.35) 55%, transparent 100%),
+        repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 4px);
+    }
+    @keyframes cyberGridScroll {
+      from { background-position: 0 0; }
+      to { background-position: 0 46px; }
+    }
     .topbar,
     .hero-range-strip,
     .sync-banner,
@@ -481,12 +525,12 @@
       user-select: none;
     }
 
-    /* Pure Pitch-Black Headlight Ignition Intro (No Text, No Logo) */
+    /* Cyberpunk 2025 Buick LaCrosse 7-Shape Matrix LED Headlight Ignition (Full-Bleed, Zero Text, Zero Logo) */
     .intro-overlay {
       position: fixed;
       inset: 0;
       z-index: 999;
-      background: #000000;
+      background: radial-gradient(88% 52% at 50% 50%, rgba(8, 14, 30, 0.35) 0%, rgba(2, 4, 10, 0.88) 72%, rgba(1, 2, 6, 0.96) 100%);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -497,8 +541,8 @@
     .intro-overlay.reveal { opacity: 0; pointer-events: none; }
     .intro-stage {
       position: relative;
-      width: min(92vw, 390px);
-      height: 180px;
+      width: min(94vw, 430px);
+      height: 220px;
       display: grid;
       place-items: center;
     }
@@ -507,24 +551,27 @@
       display: flex;
       justify-content: center;
       opacity: 0;
-      transform: scale(0.92);
-      filter: brightness(0.35);
+      transform: scale(0.86);
+      filter: brightness(0.28);
       transition:
-        opacity 2.2s cubic-bezier(0.25, 0.1, 0.25, 1),
-        transform 2.4s cubic-bezier(0.22, 1, 0.36, 1),
-        filter 2.2s cubic-bezier(0.25, 0.1, 0.25, 1);
+        opacity 2.1s cubic-bezier(0.25, 0.1, 0.25, 1),
+        transform 2.3s cubic-bezier(0.22, 1, 0.36, 1),
+        filter 2.1s cubic-bezier(0.25, 0.1, 0.25, 1);
       will-change: opacity, transform, filter;
     }
     .intro-overlay.lights-ignite .intro-lights-group {
       opacity: 1;
       transform: scale(1.0);
-      filter: brightness(1.18);
+      filter: brightness(1.22);
     }
     .intro-lights-svg {
       width: 100%;
-      max-width: 350px;
+      max-width: 390px;
       height: auto;
-      filter: drop-shadow(0 0 20px rgba(220, 240, 255, 0.95)) drop-shadow(0 0 50px rgba(96, 165, 250, 0.65));
+      filter:
+        drop-shadow(0 0 14px rgba(0, 240, 255, 0.95))
+        drop-shadow(0 0 38px rgba(59, 130, 246, 0.72))
+        drop-shadow(0 0 64px rgba(217, 70, 239, 0.45));
     }
 
     /* Live 3D State Badges on Stage (Only shown when bound / moving) */
@@ -1568,32 +1615,60 @@
   </style>
 </head>
 <body>
+  <!-- Full-Bleed Cyberpunk Neon Grid Backdrop (Eliminates Black Margins During Intro Drive-In) -->
+  <div class="cyber-intro-bg" id="cyberIntroBg"></div>
+
   <!-- Global DIY Uploaded Image Background Layer (Independent from 3D Car Scene) -->
   <div class="diy-bg-layer" id="diyBgLayer"></div>
 
-  <!-- Pure Black Headlight Ignition Intro (No Text, No Logo) -->
+  <!-- Cyberpunk 2025 Buick LaCrosse 7-Shape Wing-Blade LED Ignition Intro (No Text, No Logo) -->
   <div class="intro-overlay" id="introOverlay">
     <div class="intro-stage">
       <div class="intro-lights-group" id="introLightsGroup">
-        <svg class="intro-lights-svg" viewBox="0 0 360 120" fill="none">
+        <svg class="intro-lights-svg" viewBox="0 0 420 150" fill="none">
           <defs>
-            <radialGradient id="beamL" cx="24%" cy="52%" r="38%">
-              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
-              <stop offset="42%" stop-color="#93c5fd" stop-opacity="0.42"/>
-              <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+            <radialGradient id="cyberAuraL" cx="22%" cy="46%" r="36%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+              <stop offset="30%" stop-color="#00f0ff" stop-opacity="0.58"/>
+              <stop offset="68%" stop-color="#a855f7" stop-opacity="0.22"/>
+              <stop offset="100%" stop-color="#a855f7" stop-opacity="0"/>
             </radialGradient>
-            <radialGradient id="beamR" cx="76%" cy="52%" r="38%">
-              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
-              <stop offset="42%" stop-color="#93c5fd" stop-opacity="0.42"/>
-              <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+            <radialGradient id="cyberAuraR" cx="78%" cy="46%" r="36%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+              <stop offset="30%" stop-color="#00f0ff" stop-opacity="0.58"/>
+              <stop offset="68%" stop-color="#a855f7" stop-opacity="0.22"/>
+              <stop offset="100%" stop-color="#a855f7" stop-opacity="0"/>
             </radialGradient>
+            <linearGradient id="flareBeam" x1="0%" y1="50%" x2="100%" y2="50%">
+              <stop offset="0%" stop-color="#d946ef" stop-opacity="0"/>
+              <stop offset="22%" stop-color="#00f0ff" stop-opacity="0.72"/>
+              <stop offset="50%" stop-color="#ffffff" stop-opacity="0.18"/>
+              <stop offset="78%" stop-color="#00f0ff" stop-opacity="0.72"/>
+              <stop offset="100%" stop-color="#d946ef" stop-opacity="0"/>
+            </linearGradient>
           </defs>
-          <ellipse cx="84" cy="64" rx="82" ry="42" fill="url(#beamL)"/>
-          <ellipse cx="276" cy="64" rx="82" ry="42" fill="url(#beamR)"/>
-          <path d="M22 44 L96 67 L130 63" stroke="#ffffff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M36 59 L92 74 L120 71" stroke="#bae6fd" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.88"/>
-          <path d="M338 44 L264 67 L230 63" stroke="#ffffff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M324 59 L268 74 L240 71" stroke="#bae6fd" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.88"/>
+          <!-- Anamorphic Cyberpunk Horizontal Optical Lens Flare -->
+          <rect x="0" y="54" width="420" height="3.2" fill="url(#flareBeam)" opacity="0.88"/>
+          <ellipse cx="94" cy="68" rx="92" ry="50" fill="url(#cyberAuraL)"/>
+          <ellipse cx="326" cy="68" rx="92" ry="50" fill="url(#cyberAuraR)"/>
+
+          <!-- 2025 Buick LaCrosse Left Headlight (Signature "┌" 7-Shape Wing Blade + Outer Vertical Fang + 3 Matrix Jewels) -->
+          <path d="M148 56 L58 50 Q42 50 40 66 L36 112" stroke="#00f0ff" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.45"/>
+          <path d="M148 56 L58 50 Q42 50 40 66 L36 112" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M138 64 L66 60 Q54 60 52 72 L49 102" stroke="#67e8f9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+          <!-- 3 Crystal Matrix LED Projector Pods -->
+          <rect x="64" y="68" width="14" height="7" rx="2.5" fill="#ffffff"/>
+          <rect x="62" y="80" width="13" height="7" rx="2.5" fill="#bae6fd"/>
+          <rect x="60" y="92" width="11" height="6" rx="2.5" fill="#c084fc"/>
+
+          <!-- 2025 Buick LaCrosse Right Headlight (Signature "┐" 7-Shape Wing Blade + Outer Vertical Fang + 3 Matrix Jewels) -->
+          <path d="M272 56 L362 50 Q378 50 380 66 L384 112" stroke="#00f0ff" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.45"/>
+          <path d="M272 56 L362 50 Q378 50 380 66 L384 112" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M282 64 L354 60 Q366 60 368 72 L371 102" stroke="#67e8f9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+          <!-- 3 Crystal Matrix LED Projector Pods -->
+          <rect x="342" y="68" width="14" height="7" rx="2.5" fill="#ffffff"/>
+          <rect x="345" y="80" width="13" height="7" rx="2.5" fill="#bae6fd"/>
+          <rect x="349" y="92" width="11" height="6" rx="2.5" fill="#c084fc"/>
         </svg>
       </div>
     </div>

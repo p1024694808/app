@@ -967,19 +967,40 @@ const haloMaterial = new THREE.MeshBasicMaterial({
   depthWrite: false,
 });
 
-// Front LED daytime running light blades
+// Authentic 2025 Buick LaCrosse 7-Shape Wing-Blade DRL + Outer Vertical Boomerang Fang + Matrix LED Jewels
 const lensEdge = [
   [0.43, 0.036, -2.206],
   [0.50, 0.048, -2.171],
   [0.57, 0.066, -2.114],
   [0.64, 0.081, -2.003],
   [0.72, 0.093, -1.910],
-  [0.79, 0.105, -1.791],
+  [0.793, 0.101, -1.780],
 ];
+const fangEdge = [
+  [0.793, 0.101, -1.780],
+  [0.806, 0.068, -1.828],
+  [0.816, 0.028, -1.852],
+  [0.795, -0.025, -1.904],
+  [0.798, -0.088, -1.884],
+  [0.805, -0.132, -1.872],
+];
+const matrixPodGeo = new THREE.BoxGeometry(0.055, 0.022, 0.022);
 for (const side of [-1, 1]) {
-  const path = new THREE.CatmullRomCurve3(lensEdge.map(([x, y, z]) => new THREE.Vector3(side * x, y + 0.004, z - 0.009)));
-  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, 24, 0.011, 8), stripMaterial));
-  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, 24, 0.025, 8), haloMaterial));
+  // Upper horizontal swept wing blade
+  const upperPath = new THREE.CatmullRomCurve3(lensEdge.map(([x, y, z]) => new THREE.Vector3(side * x, y + 0.004, z - 0.009)));
+  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperPath, 24, 0.011, 8), stripMaterial));
+  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperPath, 24, 0.025, 8), haloMaterial));
+  // Lower outer vertical "7-shape" boomerang fang
+  const fangPath = new THREE.CatmullRomCurve3(fangEdge.map(([x, y, z]) => new THREE.Vector3(side * x, y, z - 0.008)));
+  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(fangPath, 18, 0.0095, 8), stripMaterial));
+  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(fangPath, 18, 0.022, 8), haloMaterial));
+  // 2 Crystal Matrix LED projector pods nested inside the 7-shape corner
+  for (const [px, py, pz] of [[0.715, 0.015, -1.975], [0.710, -0.036, -1.985]]) {
+    const pod = new THREE.Mesh(matrixPodGeo, stripMaterial);
+    pod.position.set(side * px, py, pz);
+    pod.rotation.y = side * -0.42;
+    frontDRLGroup.add(pod);
+  }
 }
 
 // Split rear贯穿尾灯: outer fender tips stay on body, center bar lifts with trunk!
@@ -5192,8 +5213,17 @@ renderer.setAnimationLoop(time => {
   const speedMs = state.currentSpeedKmh / 3.6;
   const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
 
-  // Hide outdoor 3D world (city/snow/desert) during pure overhead Health TPMS scan so radar rings & leader lines shine cleanly!
-  worldEnvGroup.visible = state.sceneMode !== 'studio' && state.activeView !== 'top';
+  // Keep outdoor 3D world (city/snow/desert) hidden during cyberpunk intro drive-in & overhead Health TPMS scan!
+  worldEnvGroup.visible = introAnim.done && state.sceneMode !== 'studio' && state.activeView !== 'top';
+
+  // Cyberpunk neon cyan/magenta rim tint during dark-night drive-in -> smoothly restores studio white on arrival
+  if (!introAnim.done) {
+    rimLight.color.set(0x00e5ff);
+    rimLight.intensity = 2.6;
+  } else if (rimLight.intensity > 1.7) {
+    rimLight.intensity += (1.55 - rimLight.intensity) * 0.08;
+    syncWorldEnvPalette();
+  }
 
   // Hide any roadside building/tree/hill/pole that crosses between camera and car so ZERO occlusion ever occurs!
   if (worldEnvGroup.visible && state.sceneMode !== 'studio') {

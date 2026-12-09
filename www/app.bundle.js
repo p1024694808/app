@@ -29050,12 +29050,30 @@ void main() {
     [0.57, 0.066, -2.114],
     [0.64, 0.081, -2.003],
     [0.72, 0.093, -1.91],
-    [0.79, 0.105, -1.791]
+    [0.793, 0.101, -1.78]
   ];
+  var fangEdge = [
+    [0.793, 0.101, -1.78],
+    [0.806, 0.068, -1.828],
+    [0.816, 0.028, -1.852],
+    [0.795, -0.025, -1.904],
+    [0.798, -0.088, -1.884],
+    [0.805, -0.132, -1.872]
+  ];
+  var matrixPodGeo = new BoxGeometry(0.055, 0.022, 0.022);
   for (const side of [-1, 1]) {
-    const path = new CatmullRomCurve3(lensEdge.map(([x, y, z]) => new Vector3(side * x, y + 4e-3, z - 9e-3)));
-    frontDRLGroup.add(new Mesh(new TubeGeometry(path, 24, 0.011, 8), stripMaterial));
-    frontDRLGroup.add(new Mesh(new TubeGeometry(path, 24, 0.025, 8), haloMaterial));
+    const upperPath = new CatmullRomCurve3(lensEdge.map(([x, y, z]) => new Vector3(side * x, y + 4e-3, z - 9e-3)));
+    frontDRLGroup.add(new Mesh(new TubeGeometry(upperPath, 24, 0.011, 8), stripMaterial));
+    frontDRLGroup.add(new Mesh(new TubeGeometry(upperPath, 24, 0.025, 8), haloMaterial));
+    const fangPath = new CatmullRomCurve3(fangEdge.map(([x, y, z]) => new Vector3(side * x, y, z - 8e-3)));
+    frontDRLGroup.add(new Mesh(new TubeGeometry(fangPath, 18, 95e-4, 8), stripMaterial));
+    frontDRLGroup.add(new Mesh(new TubeGeometry(fangPath, 18, 0.022, 8), haloMaterial));
+    for (const [px2, py2, pz2] of [[0.715, 0.015, -1.975], [0.71, -0.036, -1.985]]) {
+      const pod = new Mesh(matrixPodGeo, stripMaterial);
+      pod.position.set(side * px2, py2, pz2);
+      pod.rotation.y = side * -0.42;
+      frontDRLGroup.add(pod);
+    }
   }
   var rearStripMat = new MeshBasicMaterial({ color: 16725552, toneMapped: false });
   var rearHaloMat = new MeshBasicMaterial({
@@ -32869,7 +32887,14 @@ void main() {
     floorReflector.visible = state.sceneMode === "studio" && !driving && !introAnim.active && touchMode === "none";
     const speedMs = state.currentSpeedKmh / 3.6;
     const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
-    worldEnvGroup.visible = state.sceneMode !== "studio" && state.activeView !== "top";
+    worldEnvGroup.visible = introAnim.done && state.sceneMode !== "studio" && state.activeView !== "top";
+    if (!introAnim.done) {
+      rimLight.color.set(58879);
+      rimLight.intensity = 2.6;
+    } else if (rimLight.intensity > 1.7) {
+      rimLight.intensity += (1.55 - rimLight.intensity) * 0.08;
+      syncWorldEnvPalette();
+    }
     if (worldEnvGroup.visible && state.sceneMode !== "studio") {
       const cx = camera.position.x;
       const cz = camera.position.z;
