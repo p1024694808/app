@@ -1773,7 +1773,7 @@ function syncWorldEnvPalette() {
 
 const SCENE_STORAGE_KEY = 'buick_3d_scene_mode_v1';
 const SCENE_META = {
-  studio: { short: '场景', title: '纯净展厅' },
+  studio: { short: '纯净', title: '纯净展厅' },
   city: { short: '城市', title: '真实城市街景 · 静止红灯 / 行驶绿灯' },
   snow: { short: '雪地', title: '冰雪秘境 · 飘雪 / 疾驰风雪' },
   desert: { short: '沙漠', title: '大漠戈壁 · 微风 / 疾驰沙浪' },
@@ -2245,13 +2245,10 @@ function setBanner(text, mode = 'ok', persistent = false) {
     syncDot.className = 'sync-dot' + (mode === 'busy' ? ' busy' : mode === 'alert' ? ' alert' : '');
   }
   syncBanner.hidden = false;
-  // Unbound prompt stays visible; once bound, hide banner automatically after command finishes so it never lingers on home screen!
-  if (!persistent && isBound() && mode !== 'busy') {
-    const delay = mode === 'alert' ? 3500 : 2500;
+  if (!persistent && mode !== 'busy') {
+    const delay = mode === 'alert' ? 3200 : 2400;
     bannerAutoHideTimer = setTimeout(() => {
-      if (isBound() && syncBanner) {
-        syncBanner.hidden = true;
-      }
+      if (syncBanner) syncBanner.hidden = true;
     }, delay);
   }
 }
@@ -2341,18 +2338,14 @@ function syncUIState() {
   }
   const qh = document.querySelector('#quickHornBtn');
   if (qh) qh.classList.toggle('active', bound && state.hornActive);
-
-  // iBuick Remote Start Card
-  const sc = document.querySelector('#ibuickStartCard');
-  const ss = document.querySelector('#ibuickStartSub');
-  if (sc && ss) {
-    sc.classList.toggle('active', bound && state.engineOn);
-    ss.textContent = !bound
-      ? '请先在「我的」绑定安吉星'
-      : (state.engineOn ? '车辆引擎运行中 · 点击取消启动' : '点击发送远程启动指令');
+  const qst = document.querySelector('#quickStartBtn');
+  const qstl = document.querySelector('#quickStartLabel');
+  if (qst && qstl) {
+    qst.classList.toggle('active', bound && state.engineOn);
+    qstl.textContent = bound && state.engineOn ? '运行中' : '远程启动';
   }
 
-  // OnStar 12 tiles active state (only highlight real confirmed states when bound)
+  // Flagship 2x5 OnStar tiles + 3D Showcase Pills active state
   const tileStates = {
     start: bound && state.engineOn,
     cancelStart: false,
@@ -2390,23 +2383,42 @@ function syncUIState() {
   };
   for (const [act, on] of Object.entries(tileStates)) {
     document.querySelectorAll(`[data-act="${act}"]`).forEach(el => {
-      if (el.classList.contains('onstar-tile') || el.classList.contains('chip-btn')) {
+      if (el.classList.contains('onstar-tile') || el.classList.contains('chip-btn') || el.classList.contains('demo-pill-btn')) {
         el.classList.toggle('active', Boolean(on));
       }
     });
   }
 
-  // 3D Hotspot / Cabin / Health Ribbon UI Sync
+  // Control Tab Segmented View Capsule Active State
+  document.querySelectorAll('.seg-view-btn').forEach(btn => {
+    const v = btn.dataset.view;
+    const isAct = (v === 'front' && (state.activeView === 'front' || state.activeView === 'home')) || state.activeView === v;
+    btn.classList.toggle('active', isAct);
+  });
+
+  // 3D Hotspot / Cabin / Health Ribbon / Home Bento UI Sync
   pinLockBtn?.classList.toggle('active', state.pinMode === 'doors' && !state.inCabin);
   cabinTopBtn?.classList.toggle('active', state.inCabin);
-  cabinPillBtn?.classList.toggle('active', state.inCabin);
-  if (cabinPillBtn) cabinPillBtn.textContent = state.inCabin ? '车外' : '座舱';
   if (cabinFloatBar) cabinFloatBar.hidden = !state.inCabin;
   stageWrap?.classList.toggle('tpms-mode', state.showTpms && !state.inCabin);
 
+  const anyWinOpen = Object.values(state.doorWindows).some(Boolean);
+  const hhl1 = document.querySelector('#homeHealthLine1');
+  if (hhl1) {
+    if (!bound) {
+      hhl1.textContent = '● 待同步车况';
+      hhl1.style.color = 'var(--text-secondary)';
+    } else if (anyDoorOpen || anyWinOpen || state.trunkOpen) {
+      hhl1.textContent = '! 有门窗/尾门未关';
+      hhl1.style.color = 'var(--warning)';
+    } else {
+      hhl1.textContent = '● 四门四窗全关';
+      hhl1.style.color = 'var(--success)';
+    }
+  }
+
   const ribbon = document.querySelector('#healthStatusRibbon');
   if (ribbon) {
-    const anyWinOpen = Object.values(state.doorWindows).some(Boolean);
     ribbon.innerHTML = !bound
       ? '<span class="hr-ok">✓ 四门待同步</span> · <span class="hr-ok">✓ 四窗待同步</span> · <span class="hr-ok">✓ 后备箱待同步</span>'
       : `<span class="${anyDoorOpen ? 'hr-warn' : 'hr-ok'}">${anyDoorOpen ? '! 有车门开启' : '✓ 四门全部关严'}</span> · ` +
@@ -3013,32 +3025,33 @@ function applyVehicleLocation(loc) {
   }
 }
 
+function renderHeroFuelSegments(pct) {
+  const fills = document.querySelectorAll('#heroFuelSegs .hero-seg-fill');
+  if (!fills.length) return;
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  fills.forEach((f, idx) => {
+    const segStart = idx * 20;
+    const ratio = Math.max(0, Math.min(1, (clamped - segStart) / 20));
+    f.style.width = `${Math.round(ratio * 100)}%`;
+  });
+}
+
 function resetTelemetryDisplayToUnbound() {
   const setText = (sel, txt) => { const el = document.querySelector(sel); if (el) el.textContent = txt; };
-  const setHtml = (sel, html) => { const el = document.querySelector(sel); if (el) el.innerHTML = html; };
-  setText('#carTitle', '全新一代君越');
-  setText('#carSubtitle', '请前往「我的」绑定安吉星车辆');
+  setText('#carTitle', '君越白金款');
+  setText('#carSubtitle', '安吉星未绑定 · 点此登录');
   setText('#meVehicleModel', '未绑定');
   setText('#odoValue', '--');
-  setText('#fuelPctText', '--');
-  setText('#oilLifeText', '--');
-  setText('#avgEconText', '--');
-  const fb = document.querySelector('#fuelMiniBar'); if (fb) fb.style.width = '0%';
-  const ob = document.querySelector('#oilMiniBar'); if (ob) ob.style.width = '0%';
-  const eb = document.querySelector('#avgEconMiniBar'); if (eb) eb.style.width = '0%';
-  if (barEl) barEl.innerHTML = Array.from({ length: 21 }, () => '<i></i>').join('');
-  setHtml('#fuelCardPct', '--<small>%</small>');
-  setHtml('#fuelCardRange', '--<small>km</small>');
-  setText('#fuelCardAmount', '剩余油量 -- L');
-  setText('#fuelCardEcon', '综合油耗 -- L/100km');
-  setHtml('#tireCompactText', '胎压 kPa<br>左前 -- · 右前 --<br>左后 -- · 右后 --');
-  setText('#homeHealthSub', '未绑定 · 待同步车况');
-  setText('#homeTripSub', '绑定后查看行程记录');
-  setText('#homeLocationSub', '点击获取实车地图定位');
+  setText('#fuelCardRange', '--');
+  setText('#heroFuelMeta', '油量 --% · -- L');
+  renderHeroFuelSegments(0);
+  setText('#homeHealthSub', '综合油耗 -- L/100km');
+  setText('#homeLocationSub', '点击获取实车定位');
+  setText('#healthTripSummary', '点击查看实车定位与行程明细');
   setText('#tpmsBadge', '待绑定');
   for (const sel of ['#tireLfVal', '#tireRfVal', '#tireLrVal', '#tireRrVal']) {
     const el = document.querySelector(sel);
-    if (el) { el.innerHTML = '-- <small style="font-size:11px;font-weight:500">kPa</small>'; el.style.color = 'var(--text-secondary)'; }
+    if (el) { el.innerHTML = '-- <small style="font-size:10px">kPa</small>'; el.style.color = 'var(--text-secondary)'; }
   }
   for (const sel of ['#tireLfStatus', '#tireRfStatus', '#tireLrStatus', '#tireRrStatus']) setText(sel, '待同步');
   setText('#diagOilLife', '--');
@@ -3055,8 +3068,7 @@ function resetTelemetryDisplayToUnbound() {
   setText('#diagLastCmd', '暂无');
   setText('#lastTripRow', '未绑定车辆');
   setText('#lifetimeEconRow', '--');
-  setBanner('尚未绑定车辆信息 · 点此前往「我的」登录安吉星', 'alert');
-  if (syncTime) syncTime.textContent = '待登录';
+  if (syncBanner) syncBanner.hidden = true;
 }
 
 function applyRemoteTelemetry(data, persist = true) {
@@ -3076,7 +3088,7 @@ function applyRemoteTelemetry(data, persist = true) {
   }
   if (data.vin) {
     const subEl = document.querySelector('#carSubtitle');
-    if (subEl) subEl.textContent = `VIN · ${data.vin.slice(-6)} · 安吉星实车已连接`;
+    if (subEl) subEl.textContent = '安吉星已连';
   }
 
   if (data.odometer != null) {
@@ -3122,66 +3134,48 @@ function applyRemoteTelemetry(data, persist = true) {
     setBanner('实车已驻车 · 3D 车模已平稳停下');
   }
 
-  if (data.fuelPct != null) {
-    const pct = Math.max(0, Math.min(100, Math.round(Number(data.fuelPct))));
-    const fp = document.querySelector('#fuelPctText');
-    const fb = document.querySelector('#fuelMiniBar');
-    const fcp = document.querySelector('#fuelCardPct');
-    if (fp) fp.textContent = `${pct}%`;
-    if (fb) fb.style.width = `${pct}%`;
-    if (fcp) fcp.innerHTML = `${pct}<small>%</small>`;
-    if (barEl) {
-      const litCount = Math.round((pct / 100) * 21);
-      barEl.innerHTML = Array.from({ length: 21 }, (_, idx) => `<i class="${idx < litCount ? 'lit' : ''}"></i>`).join('');
+  if (data.fuelPct != null || data.fuelAmountL != null) {
+    const pct = data.fuelPct != null ? Math.max(0, Math.min(100, Number(data.fuelPct))) : null;
+    if (pct != null) renderHeroFuelSegments(pct);
+    const hfm = document.querySelector('#heroFuelMeta');
+    if (hfm) {
+      const pTxt = pct != null ? `${Number(pct.toFixed(1))}%` : '--%';
+      const aTxt = data.fuelAmountL != null ? `${data.fuelAmountL} L` : '-- L';
+      hfm.textContent = `油量 ${pTxt} · ${aTxt}`;
     }
   }
 
   if (data.fuelRangeKm != null) {
     const fcr = document.querySelector('#fuelCardRange');
-    if (fcr) fcr.innerHTML = `${Math.round(Number(data.fuelRangeKm))}<small>km</small>`;
+    if (fcr) fcr.textContent = String(Math.round(Number(data.fuelRangeKm)));
   }
 
-  if (data.fuelAmountL != null) {
-    const fca = document.querySelector('#fuelCardAmount');
-    if (fca) {
-      const capStr = data.fuelCapacityL != null ? ` / ${data.fuelCapacityL} L` : '';
-      fca.textContent = `剩余油量 ${data.fuelAmountL} L${capStr}`;
+  // Update Health page Recent Trip summary row
+  if (data.odometer != null || data.fuelRangeKm != null) {
+    const htsEl = document.querySelector('#healthTripSummary');
+    if (htsEl) {
+      const odoTxt = document.querySelector('#odoValue')?.textContent || '--';
+      const rngTxt = document.querySelector('#fuelCardRange')?.textContent || '--';
+      htsEl.textContent = `${odoTxt} km 总里程 · 预计续航 ${rngTxt} km`;
     }
   }
 
   if (data.oilLifePct != null) {
     const oil = Math.max(0, Math.min(100, Math.round(Number(data.oilLifePct))));
-    const ot = document.querySelector('#oilLifeText');
-    const ob = document.querySelector('#oilMiniBar');
     const dol = document.querySelector('#diagOilLife');
     const rov = document.querySelector('#ringOilVal');
     const roa = document.querySelector('#ringOilArc');
-    if (ot) ot.textContent = `${oil}%`;
-    if (ob) ob.style.width = `${oil}%`;
     if (dol) dol.textContent = `${oil}%`;
     if (rov) rov.textContent = `${oil}%`;
     if (roa) roa.setAttribute('stroke-dashoffset', String(Math.round(226 * (1 - oil / 100))));
   }
 
-  if (data.fuelPct != null || data.oilLifePct != null) {
-    const hhs = document.querySelector('#homeHealthSub');
-    if (hhs) {
-      const fpText = document.querySelector('#fuelPctText')?.textContent || '--';
-      const oilText = document.querySelector('#oilLifeText')?.textContent || '--';
-      hhs.textContent = `油量 ${fpText} · 机油 ${oilText}`;
-    }
-  }
-
   if (data.avgConsumption != null) {
     const econ = Number(data.avgConsumption);
-    const et = document.querySelector('#avgEconText');
-    const eb = document.querySelector('#avgEconMiniBar');
-    const fce = document.querySelector('#fuelCardEcon');
     const ler = document.querySelector('#lifetimeEconRow');
-    if (et) { et.textContent = `${econ}`; et.style.color = 'var(--success)'; }
-    if (eb) eb.style.width = `${Math.max(15, Math.min(100, Math.round((econ / 18) * 100)))}%`;
-    if (fce) fce.textContent = `综合油耗 ${econ} L/100km`;
+    const hhs = document.querySelector('#homeHealthSub');
     if (ler) ler.textContent = `${econ} L/100km`;
+    if (hhs) hhs.textContent = `综合油耗 ${econ} L/100km`;
     const rev = document.querySelector('#ringEconVal');
     const rea = document.querySelector('#ringEconArc');
     if (rev) rev.textContent = `${econ}`;
@@ -3338,7 +3332,20 @@ function syncGatewayUI() {
   }
   if (connPillDot) {
     connPillDot.style.background = bound ? 'var(--success)' : 'var(--warning)';
-    connPillDot.style.boxShadow = bound ? '0 0 6px var(--success)' : '0 0 6px var(--warning)';
+    connPillDot.style.boxShadow = bound ? '0 0 8px var(--success)' : '0 0 8px var(--warning)';
+  }
+  const ctrlDot = document.querySelector('#ctrlConnDot');
+  const ctrlTxt = document.querySelector('#ctrlConnText');
+  if (ctrlDot) {
+    ctrlDot.style.background = bound ? 'var(--success)' : 'var(--warning)';
+    ctrlDot.style.boxShadow = bound ? '0 0 8px var(--success)' : '0 0 8px var(--warning)';
+  }
+  if (ctrlTxt) {
+    ctrlTxt.textContent = bound ? `安吉星${modeText}` : '未绑定安吉星';
+  }
+  const subEl = document.querySelector('#carSubtitle');
+  if (subEl) {
+    subEl.textContent = bound ? '安吉星已连' : '安吉星未绑定 · 点此登录';
   }
   if (connPillText) {
     connPillText.textContent = bound ? '安吉星在线' : '未绑定';
@@ -3357,10 +3364,9 @@ function syncGatewayUI() {
   if (useNativeChinaDirect() && gatewayConfig.username && gatewayConfig.permToken) {
     nativeOnStarClient.configure(gatewayConfig);
   }
-  if (bound) {
-    // Keep top banner hidden when idle on startup so home screen stays uncluttered
-    if (syncBanner) syncBanner.hidden = true;
-    if (gatewayConfig.lastLocation) applyVehicleLocation(gatewayConfig.lastLocation);
+  if (syncBanner) syncBanner.hidden = true;
+  if (bound && gatewayConfig.lastLocation) {
+    applyVehicleLocation(gatewayConfig.lastLocation);
   }
   renderTripHistory();
   syncUIState();
@@ -4347,6 +4353,8 @@ document.querySelectorAll('[data-plate-style]').forEach(b => {
 plateTextInput?.addEventListener('input', syncPlateModalPreview);
 
 openGarageBtn?.addEventListener('click', openGarageModal);
+document.querySelector('#stageGarageBtn')?.addEventListener('click', openGarageModal);
+document.querySelector('#locHeaderRefreshBtn')?.addEventListener('click', () => fetchLocationBtn?.click());
 closeGarageBtn?.addEventListener('click', closeGarageModal);
 garageModal?.addEventListener('click', e => { if (e.target === garageModal) closeGarageModal(); });
 garageOpenPlateBtn?.addEventListener('click', openPlateModal);
@@ -4583,6 +4591,7 @@ function toggleTheme() {
 }
 document.querySelector('#themeToggle')?.addEventListener('click', toggleTheme);
 document.querySelector('#themeToggle2')?.addEventListener('click', toggleTheme);
+document.querySelector('#meHeaderThemeBtn')?.addEventListener('click', toggleTheme);
 
 // Sound toggle
 const soundToggle = document.querySelector('#soundToggle');
@@ -4755,23 +4764,28 @@ cabinPillBtn?.addEventListener('click', toggleCabinView);
 cabinExitBtn?.addEventListener('click', toggleCabinView);
 cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
 
-// Tab Navigation
+// Tab Navigation (Per-Tab Flagship Layout Matching ui_redesign_preview.md 1:1)
 function switchTab(tabName) {
-  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+  document.documentElement.setAttribute('data-active-tab', tabName);
+  const navTab = tabName === 'location' ? 'home' : tabName;
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === navTab));
   document.querySelectorAll('[data-panel]').forEach(p => {
     p.hidden = p.dataset.panel !== tabName;
   });
   if (tabName === 'health') {
     state.showTpms = true;
-    flyCameraTo('top', 760);
+    flyCameraTo('top', 720);
   } else {
     if (state.showTpms) state.showTpms = false;
-    if (state.activeView === 'top') flyCameraTo('home', 680);
+    if (state.activeView === 'top') flyCameraTo('home', 640);
     syncUIState();
   }
-  if (tabName === 'location' && mapView.carLat != null) {
-    requestAnimationFrame(renderAmapView);
-  }
+  requestAnimationFrame(() => {
+    resize();
+    if (tabName === 'location' && mapView.carLat != null) {
+      renderAmapView();
+    }
+  });
 }
 document.querySelectorAll('.nav-btn').forEach(b => {
   b.addEventListener('click', () => switchTab(b.dataset.tab));

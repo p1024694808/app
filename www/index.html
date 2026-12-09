@@ -1,54 +1,54 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark" class="boot-dark">
+<html lang="zh-CN" data-theme="dark" data-active-tab="home" class="boot-dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="君越车控">
-  <meta name="theme-color" content="#0b0d12">
+  <meta name="theme-color" content="#090c12">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <title>全新一代君越 · 安吉星 &amp; 爱别克 3D 车控</title>
+  <title>全新一代君越 · 旗舰 3D 车控</title>
   <style>
     :root {
-      --bg-page: radial-gradient(120% 80% at 50% 0%, #151a27 0%, #0b0e15 48%, #07090e 100%);
+      --bg-page: radial-gradient(120% 78% at 50% 0%, #141925 0%, #0b0e15 46%, #07090e 100%);
       --bg-solid: #080a0f;
-      --stage-glow: radial-gradient(68% 46% at 50% 62%, rgba(148, 174, 218, 0.20) 0%, rgba(45, 60, 92, 0.08) 54%, transparent 80%);
-      --surface: rgba(20, 24, 34, 0.80);
-      --surface-solid: #141822;
-      --surface-elevated: rgba(28, 33, 46, 0.88);
-      --surface-hover: rgba(38, 46, 64, 0.94);
+      --stage-glow: radial-gradient(68% 48% at 50% 60%, rgba(140, 166, 212, 0.20) 0%, rgba(36, 48, 74, 0.08) 54%, transparent 78%);
+      --surface: rgba(20, 24, 34, 0.78);
+      --surface-solid: #121620;
+      --surface-elevated: rgba(27, 32, 44, 0.86);
+      --surface-hover: rgba(36, 44, 62, 0.94);
       --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.15);
+      --border-strong: rgba(255, 255, 255, 0.14);
       --text-primary: #f4f7fb;
-      --text-secondary: #98a4b8;
-      --text-muted: #6c778b;
+      --text-secondary: #8f9bb0;
+      --text-muted: #626e82;
       --accent: #3b82f6;
       --accent-soft: rgba(59, 130, 246, 0.18);
-      --accent-glow: rgba(59, 130, 246, 0.38);
+      --accent-glow: rgba(59, 130, 246, 0.42);
       --success: #22d37a;
       --warning: #f5a524;
       --danger: #f05252;
-      --pill-bg: rgba(20, 25, 36, 0.72);
-      --nav-bg: rgba(14, 17, 24, 0.88);
-      --tile-bg: linear-gradient(180deg, rgba(31, 37, 50, 0.92) 0%, rgba(22, 26, 36, 0.94) 100%);
-      --tile-active-bg: linear-gradient(180deg, rgba(37, 99, 235, 0.34) 0%, rgba(29, 78, 216, 0.22) 100%);
-      --tile-active-border: rgba(96, 165, 250, 0.65);
-      --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.32);
-      --bar-off: rgba(255, 255, 255, 0.1);
+      --pill-bg: rgba(22, 27, 38, 0.78);
+      --nav-bg: rgba(12, 15, 22, 0.90);
+      --tile-bg: linear-gradient(180deg, rgba(28, 33, 46, 0.92) 0%, rgba(20, 24, 34, 0.95) 100%);
+      --tile-active-bg: linear-gradient(180deg, rgba(37, 99, 235, 0.30) 0%, rgba(29, 78, 216, 0.18) 100%);
+      --tile-active-border: rgba(96, 165, 250, 0.72);
+      --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.34);
+      --bar-off: rgba(255, 255, 255, 0.12);
     }
 
     html[data-theme="light"] {
-      --bg-page: linear-gradient(180deg, #cfe0f8 0%, #e4eefc 24%, #eef3fb 52%, #f4f6fa 100%);
+      --bg-page: linear-gradient(180deg, #d3e2f8 0%, #e7f0fc 24%, #eff4fb 52%, #f5f7fb 100%);
       --bg-solid: #f4f6fa;
-      --stage-glow: radial-gradient(66% 52% at 50% 60%, rgba(255, 255, 255, 0.88) 0%, rgba(220, 233, 252, 0.35) 56%, transparent 78%);
+      --stage-glow: radial-gradient(66% 52% at 50% 60%, rgba(255, 255, 255, 0.90) 0%, rgba(220, 233, 252, 0.35) 56%, transparent 78%);
       --surface: rgba(255, 255, 255, 0.84);
       --surface-solid: #ffffff;
-      --surface-elevated: rgba(255, 255, 255, 0.95);
+      --surface-elevated: rgba(255, 255, 255, 0.94);
       --surface-hover: #ffffff;
-      --border: rgba(30, 64, 128, 0.08);
-      --border-strong: rgba(30, 64, 128, 0.14);
+      --border: rgba(30, 64, 128, 0.09);
+      --border-strong: rgba(30, 64, 128, 0.16);
       --text-primary: #141c2c;
       --text-secondary: #5c687e;
       --text-muted: #8b96aa;
@@ -58,16 +58,16 @@
       --success: #16a34a;
       --warning: #d97706;
       --danger: #dc2626;
-      --pill-bg: rgba(255, 255, 255, 0.78);
+      --pill-bg: rgba(255, 255, 255, 0.82);
       --nav-bg: rgba(255, 255, 255, 0.92);
-      --tile-bg: linear-gradient(180deg, rgba(242, 247, 255, 0.92) 0%, rgba(255, 255, 255, 0.96) 100%);
+      --tile-bg: linear-gradient(180deg, rgba(244, 248, 255, 0.94) 0%, rgba(255, 255, 255, 0.98) 100%);
       --tile-active-bg: linear-gradient(180deg, #dbeafe 0%, #eff6ff 100%);
-      --tile-active-border: rgba(29, 107, 243, 0.55);
+      --tile-active-border: rgba(29, 107, 243, 0.58);
       --shadow-card: 0 8px 22px rgba(27, 56, 112, 0.08);
-      --bar-off: rgba(20, 38, 74, 0.1);
+      --bar-off: rgba(20, 38, 74, 0.12);
     }
 
-    /* Seamless 3D Scene Ambient Page Harmonization (zero hard edge between 3D scene & page) */
+    /* Seamless 3D Scene Ambient Page Harmonization */
     html[data-theme="dark"][data-scene="city"] {
       --bg-page: radial-gradient(125% 85% at 50% 0%, #1d2638 0%, #111622 48%, #0a0d14 100%);
       --stage-glow: radial-gradient(70% 56% at 50% 58%, rgba(120, 148, 204, 0.22) 0%, rgba(35, 48, 76, 0.06) 58%, transparent 80%);
@@ -107,20 +107,19 @@
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(180deg, rgba(6, 9, 15, 0.24) 0%, rgba(6, 9, 15, 0.14) 44%, rgba(6, 9, 15, 0.34) 100%);
+      background: linear-gradient(180deg, rgba(6, 9, 15, 0.26) 0%, rgba(6, 9, 15, 0.14) 44%, rgba(6, 9, 15, 0.36) 100%);
     }
     html[data-theme="light"] .diy-bg-layer::after {
-      background: linear-gradient(180deg, rgba(244, 246, 250, 0.24) 0%, rgba(244, 246, 250, 0.12) 44%, rgba(244, 246, 250, 0.32) 100%);
+      background: linear-gradient(180deg, rgba(244, 246, 250, 0.26) 0%, rgba(244, 246, 250, 0.12) 44%, rgba(244, 246, 250, 0.34) 100%);
     }
     html.has-diy-bg,
     html.has-diy-bg body,
     html.has-diy-bg .app-shell {
       background: transparent !important;
     }
-    html.has-diy-bg .stage-wrap::before {
-      opacity: 0.12;
-    }
-    html.has-diy-bg .section-card {
+    html.has-diy-bg .stage-wrap::before { opacity: 0.12; }
+    html.has-diy-bg .section-card,
+    html.has-diy-bg .bento-card {
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
     }
@@ -132,32 +131,30 @@
       background: #000000 !important;
     }
     html.boot-dark .diy-bg-layer,
-    html.boot-dark .stage-wrap::before {
-      opacity: 0 !important;
-    }
+    html.boot-dark .stage-wrap::before { opacity: 0 !important; }
     .topbar,
-    .telemetry-strip,
+    .hero-range-strip,
     .sync-banner,
     .stage-badges,
     .stage-toolbar,
+    .control-view-bar,
     .content,
     .bottom-nav {
       transition: opacity 1.05s cubic-bezier(0.22, 1, 0.36, 1), transform 1.05s cubic-bezier(0.22, 1, 0.36, 1);
     }
     html.boot-dark .topbar,
-    html.boot-dark .telemetry-strip,
+    html.boot-dark .hero-range-strip,
     html.boot-dark .sync-banner,
     html.boot-dark .stage-badges,
     html.boot-dark .stage-toolbar,
+    html.boot-dark .control-view-bar,
     html.boot-dark .content,
     html.boot-dark .bottom-nav {
       opacity: 0 !important;
       transform: translateY(12px);
       pointer-events: none !important;
     }
-    html.boot-dark .bottom-nav {
-      transform: translate(-50%, 16px);
-    }
+    html.boot-dark .bottom-nav { transform: translate(-50%, 16px); }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -178,60 +175,83 @@
       min-height: 100vh;
       margin: 0 auto;
       background: var(--bg-page);
-      padding-bottom: calc(88px + env(safe-area-inset-bottom));
+      padding-bottom: calc(86px + env(safe-area-inset-bottom));
       overflow-x: hidden;
-      box-shadow: 0 0 60px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 0 60px rgba(0, 0, 0, 0.42);
       transition: background 0.9s ease;
     }
+
+    /* Per-Tab Header Visibility (Matches ui_redesign_preview.md 1:1) */
+    .hdr-mode { display: none; width: 100%; align-items: center; justify-content: space-between; gap: 10px; }
+    html[data-active-tab="home"] .hdr-home { display: flex; }
+    html[data-active-tab="onstar"] .hdr-onstar { display: flex; }
+    html[data-active-tab="health"] .hdr-health { display: flex; }
+    html[data-active-tab="location"] .hdr-location { display: flex; }
+    html[data-active-tab="me"] .hdr-me { display: flex; }
+
+    /* Show Hero Range Strip ONLY on Home; hide 3D stage on Location/Me so full map/settings fit cleanly */
+    html:not([data-active-tab="home"]) .hero-range-strip { display: none; }
+    html[data-active-tab="location"] .stage-wrap,
+    html[data-active-tab="me"] .stage-wrap { display: none; }
+    html[data-active-tab="onstar"] .stage-wrap { height: 272px; margin-top: 0; }
+    html[data-active-tab="health"] .stage-wrap { height: 326px; margin-top: 2px; }
+    html[data-active-tab="onstar"] .stage-toolbar,
+    html[data-active-tab="health"] .stage-toolbar { display: none; }
+    html:not([data-active-tab="onstar"]) .control-view-bar { display: none; }
 
     /* Top Header */
     .topbar {
       position: relative;
       z-index: 4;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: calc(14px + env(safe-area-inset-top)) 16px 8px;
-      gap: 10px;
-    }
-    .brand-left {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-    .buick-badge {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      background: var(--pill-bg);
-      border: 1px solid var(--border-strong);
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-      backdrop-filter: blur(12px);
+      padding: calc(16px + env(safe-area-inset-top)) 18px 6px;
     }
     .car-title-wrap { min-width: 0; }
     .car-title-row {
       display: flex;
       align-items: center;
-      gap: 6px;
-      flex-wrap: nowrap;
-      min-width: 0;
+      gap: 7px;
     }
     .car-title {
-      font-size: 16.5px;
+      font-size: 22px;
       font-weight: 700;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.02em;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .page-title-lg {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .bt-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+      flex-shrink: 0;
+    }
+    .car-subtitle-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 3px;
+    }
+    .car-subtitle-link {
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-size: 12px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      white-space: nowrap;
     }
     .model-switch-pill {
       display: inline-flex;
       align-items: center;
       gap: 3px;
-      padding: 3px 8px;
+      padding: 2px 8px;
       border-radius: 999px;
       border: 1px solid var(--border-strong);
       background: var(--pill-bg);
@@ -241,59 +261,47 @@
       cursor: pointer;
       flex-shrink: 0;
       backdrop-filter: blur(12px);
-      transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+      transition: border-color 0.16s ease, transform 0.14s ease;
     }
     .model-switch-pill:active { transform: scale(0.95); }
     .model-switch-pill:hover { border-color: var(--accent); }
-    .bt-pill {
+    .conn-status-pill {
       display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      padding: 2px 6px;
-      border-radius: 999px;
-      font-size: 9.5px;
-      font-weight: 600;
-      background: var(--accent-soft);
-      color: var(--accent);
-      flex-shrink: 0;
-    }
-    .bt-dot {
-      width: 5px;
-      height: 5px;
-      border-radius: 50%;
-      background: var(--success);
-      box-shadow: 0 0 6px var(--success);
-    }
-    .car-subtitle {
-      font-size: 11px;
-      color: var(--text-secondary);
-      margin-top: 1px;
-      display: flex;
       align-items: center;
       gap: 6px;
-    }
-    .topbar-actions {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      flex-shrink: 0;
-    }
-    .weather-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 5px 9px;
+      padding: 6px 12px;
       border-radius: 999px;
       background: var(--pill-bg);
       border: 1px solid var(--border);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
       color: var(--text-primary);
-      backdrop-filter: blur(12px);
+      cursor: pointer;
+    }
+    .health-wake-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: none;
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.42);
+    }
+    .health-wake-btn:active { transform: scale(0.96); }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
     }
     .icon-btn {
-      width: 34px;
-      height: 34px;
+      width: 36px;
+      height: 36px;
       border-radius: 50%;
       border: 1px solid var(--border);
       background: var(--pill-bg);
@@ -305,106 +313,106 @@
       transition: transform 0.16s ease, background 0.2s ease, border-color 0.2s ease;
     }
     .icon-btn:active { transform: scale(0.92); }
+    .icon-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
     .icon-btn.spinning svg { animation: spin 0.8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    /* Live Telemetry Banner */
-    .telemetry-strip {
+    /* Flagship Home Hero Range & Slim Fuel Bar (1:1 with ui_concept_home) */
+    .hero-range-strip {
       position: relative;
       z-index: 4;
       display: flex;
-      align-items: flex-start;
+      align-items: flex-end;
       justify-content: space-between;
-      padding: 6px 18px 2px;
-      gap: 12px;
+      gap: 18px;
+      padding: 6px 18px 4px;
     }
-    .odo-block .odo-num {
-      font-size: 32px;
-      font-weight: 600;
-      line-height: 1.05;
-      letter-spacing: -0.02em;
+    .hero-range-left {
+      flex-shrink: 0;
+    }
+    .hero-range-val {
+      font-size: 40px;
+      font-weight: 300;
+      line-height: 1;
+      letter-spacing: -0.03em;
       font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
     }
-    .odo-block .odo-unit {
-      font-size: 12px;
-      font-weight: 500;
+    .hero-range-unit {
+      font-size: 15px;
+      font-weight: 400;
       color: var(--text-secondary);
-      margin-left: 4px;
+      margin-left: 3px;
     }
-    .mini-bars {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      margin-top: 8px;
-    }
-    .mini-metric {
-      min-width: 74px;
-    }
-    .mini-metric-label {
-      display: flex;
-      justify-content: space-between;
+    .hero-range-label {
       font-size: 11px;
-      color: var(--text-secondary);
-      margin-bottom: 4px;
-      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+      margin-top: 5px;
     }
-    .mini-track {
-      height: 4px;
+    .hero-fuel-right {
+      flex: 1;
+      min-width: 0;
+      padding-bottom: 2px;
+    }
+    .hero-seg-bar {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 5px;
+      margin-bottom: 8px;
+    }
+    .hero-seg-track {
+      height: 5px;
       border-radius: 999px;
       background: var(--bar-off);
       overflow: hidden;
     }
-    .mini-fill {
+    .hero-seg-fill {
       height: 100%;
+      width: 0%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #2563eb, #38bdf8);
+      background: linear-gradient(90deg, #e2e8f0, #ffffff);
+      transition: width 0.35s ease;
     }
-    .mini-fill.fuel { background: linear-gradient(90deg, #16a34a, #4ade80); }
-    .telemetry-right {
+    html[data-theme="light"] .hero-seg-fill {
+      background: linear-gradient(90deg, #2563eb, #3b82f6);
+    }
+    .hero-fuel-meta {
       display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 6px;
-    }
-    .status-link-pill {
-      display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      border: 1px solid var(--border-strong);
-      background: var(--pill-bg);
-      color: var(--text-primary);
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      backdrop-filter: blur(12px);
-    }
-    .tire-compact {
-      font-size: 10px;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
       color: var(--text-secondary);
-      text-align: right;
-      line-height: 1.55;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
 
-    /* Sync status toast bar */
+    /* Transient Floating Sync Banner (Hidden by default; only appears briefly while OnStar syncs) */
     .sync-banner {
-      position: relative;
-      z-index: 4;
-      margin: 6px 16px 0;
-      padding: 8px 12px;
-      border-radius: 12px;
-      background: var(--pill-bg);
-      border: 1px solid var(--border);
+      position: fixed;
+      top: calc(12px + env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(calc(100% - 32px), 440px);
+      z-index: 60;
+      padding: 8px 13px;
+      border-radius: 999px;
+      background: rgba(15, 20, 32, 0.92);
+      border: 1px solid var(--border-strong);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
       font-size: 12px;
-      backdrop-filter: blur(14px);
-      transition: opacity 0.25s ease, transform 0.25s ease;
+      backdrop-filter: blur(16px);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+    html[data-theme="light"] .sync-banner {
+      background: rgba(255, 255, 255, 0.94);
     }
     .sync-banner-left {
       display: flex;
@@ -428,18 +436,14 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .sync-time {
-      font-size: 11px;
-      color: var(--text-muted);
-      flex-shrink: 0;
-    }
+    .sync-time { font-size: 10.5px; color: var(--text-muted); flex-shrink: 0; }
 
-    /* Full-bleed Seamless 3D Stage */
+    /* Full-bleed Seamless 3D Studio Stage */
     .stage-wrap {
       position: relative;
       width: 100%;
-      height: 345px;
-      margin-top: -6px;
+      height: 350px;
+      margin-top: -2px;
       overflow: visible;
     }
     .stage-wrap::before {
@@ -483,10 +487,7 @@
       transition: opacity 0.95s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: opacity;
     }
-    .intro-overlay.reveal {
-      opacity: 0;
-      pointer-events: none;
-    }
+    .intro-overlay.reveal { opacity: 0; pointer-events: none; }
     .intro-stage {
       position: relative;
       width: min(92vw, 390px);
@@ -519,10 +520,10 @@
       filter: drop-shadow(0 0 20px rgba(220, 240, 255, 0.95)) drop-shadow(0 0 50px rgba(96, 165, 250, 0.65));
     }
 
-    /* Live 3D State Badges on Stage (Restored) */
+    /* Live 3D State Badges on Stage (Only shown when bound / moving) */
     .stage-badges {
       position: absolute;
-      top: 8px;
+      top: 6px;
       left: 16px;
       right: 16px;
       z-index: 3;
@@ -554,75 +555,21 @@
       background: rgba(245, 165, 36, 0.16);
       color: var(--warning);
     }
-    .state-chip.drive {
-      border-color: rgba(226, 232, 240, 0.5);
-      background: rgba(148, 163, 184, 0.22);
-      color: var(--text-primary);
-    }
 
     /* Live 3D Speed HUD on Stage */
     .speed-hud {
       position: absolute;
-      top: 38px;
+      top: 10px;
       right: 16px;
       z-index: 3;
       padding: 7px 12px;
       border-radius: 14px;
       background: var(--pill-bg);
-      border: 1px solid rgba(226, 232, 240, 0.35);
+      border: 1px solid rgba(226, 232, 240, 0.28);
       backdrop-filter: blur(14px);
       text-align: right;
       pointer-events: none;
-      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25);
-    }
-
-    /* Foolproof Guided Binding Wizard Sheet */
-    .wizard-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 120;
-      background: rgba(5, 8, 15, 0.72);
-      backdrop-filter: blur(8px);
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-      padding: 12px;
-    }
-    .wizard-sheet {
-      width: min(100%, 460px);
-      background: var(--surface-solid);
-      border: 1px solid var(--border-strong);
-      border-radius: 22px;
-      padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .wizard-step {
-      display: flex;
-      gap: 10px;
-      align-items: flex-start;
-      padding: 10px 12px;
-      border-radius: 14px;
-      background: var(--surface-elevated);
-      border: 1px solid var(--border);
-      font-size: 12px;
-      line-height: 1.5;
-      color: var(--text-secondary);
-    }
-    .wizard-num {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      background: var(--accent);
-      color: #ffffff;
-      font-size: 11px;
-      font-weight: 700;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-      margin-top: 1px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
     }
     .speed-hud-num {
       font-size: 24px;
@@ -632,23 +579,14 @@
       font-variant-numeric: tabular-nums;
       color: var(--text-primary);
     }
-    .speed-hud-num small {
-      font-size: 10.5px;
-      font-weight: 500;
-      color: var(--text-secondary);
-      margin-left: 2px;
-    }
-    .speed-hud-meta {
-      font-size: 10px;
-      color: var(--text-secondary);
-      margin-top: 3px;
-      font-weight: 600;
-    }
+    .speed-hud-num small { font-size: 10.5px; font-weight: 500; color: var(--text-secondary); margin-left: 2px; }
+    .speed-hud-meta { font-size: 10px; color: var(--text-secondary); margin-top: 3px; font-weight: 600; }
+
     /* [TEMP_GPS_DEMO_START] */
     .gps-demo-bar {
       position: relative;
       z-index: 4;
-      margin: 6px 16px 4px;
+      margin: 4px 16px 8px;
       padding: 10px 12px;
       border-radius: 14px;
       background: var(--surface);
@@ -664,23 +602,9 @@
       margin-bottom: 8px;
       font-size: 12px;
     }
-    .gps-demo-val {
-      font-size: 16px;
-      font-weight: 700;
-      color: #38bdf8;
-      font-variant-numeric: tabular-nums;
-    }
-    .gps-demo-slider {
-      width: 100%;
-      accent-color: #38bdf8;
-      cursor: pointer;
-    }
-    .gps-demo-presets {
-      display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      gap: 5px;
-      margin-top: 8px;
-    }
+    .gps-demo-val { font-size: 16px; font-weight: 700; color: #38bdf8; font-variant-numeric: tabular-nums; }
+    .gps-demo-slider { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+    .gps-demo-presets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-top: 8px; }
     .gps-demo-preset {
       padding: 5px 0;
       border-radius: 8px;
@@ -691,23 +615,20 @@
       font-weight: 600;
       cursor: pointer;
     }
-    .gps-demo-preset.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #ffffff;
-    }
+    .gps-demo-preset.active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
     /* [TEMP_GPS_DEMO_END] */
 
+    /* Home Stage Bottom Row (1:1 with Image 2 & Image 3 Red Boxes!) */
     .stage-toolbar {
       position: absolute;
-      left: 12px;
-      right: 12px;
+      left: 14px;
+      right: 14px;
       bottom: 6px;
       z-index: 12;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
+      gap: 8px;
       pointer-events: none;
     }
     .stage-toolbar > * { pointer-events: auto; }
@@ -715,50 +636,90 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 4px 7px;
-      border-radius: 999px;
-      background: var(--pill-bg);
-      border: 1px solid var(--border);
-      backdrop-filter: blur(12px);
+      padding: 4px 0;
       flex-shrink: 0;
     }
     .swatch {
-      width: 14px;
-      height: 14px;
+      width: 13px;
+      height: 13px;
       border-radius: 50%;
-      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      border: 1.5px solid rgba(255, 255, 255, 0.34);
       cursor: pointer;
       padding: 0;
       transition: transform 0.16s ease, box-shadow 0.16s ease;
     }
     .swatch.active {
-      transform: scale(1.16);
-      box-shadow: 0 0 0 2px var(--accent);
+      transform: scale(1.18);
+      box-shadow: 0 0 0 2px var(--text-primary);
     }
-    .swatch-picker {
-      width: 16px;
-      height: 16px;
-      border: none;
-      padding: 0;
-      background: transparent;
-      cursor: pointer;
+    .swatch-wheel-dot {
+      position: relative;
+      width: 15px;
+      height: 15px;
       border-radius: 50%;
+      background: conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7, #ec4899, #ef4444);
+      border: 1.5px solid rgba(255, 255, 255, 0.55);
       overflow: hidden;
+      cursor: pointer;
+      flex-shrink: 0;
     }
-    .stage-top-tools {
+    .swatch-wheel-dot input[type="color"] {
       position: absolute;
-      top: 8px;
-      right: 12px;
-      z-index: 12;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
+      inset: -4px;
+      width: 24px;
+      height: 24px;
+      opacity: 0;
+      cursor: pointer;
     }
     .view-pills {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      flex-shrink: 0;
+      gap: 3px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: calc(100% - 106px);
+    }
+    .view-pills .mini-pill-btn {
+      padding: 4px 6.5px;
+      font-size: 10px;
+    }
+    .view-pills::-webkit-scrollbar { display: none; }
+
+    /* Control Tab Centered View Segmented Capsule (1:1 with ui_concept_control) */
+    .control-view-bar {
+      position: relative;
+      z-index: 6;
+      display: flex;
+      justify-content: center;
+      margin: -6px 16px 14px;
+    }
+    .segmented-capsule {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 4px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+    }
+    .seg-view-btn {
+      padding: 6px 13px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .seg-view-btn.active {
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      color: #ffffff;
+      font-weight: 600;
+      box-shadow: 0 3px 12px rgba(37, 99, 235, 0.42);
     }
 
     /* Overhead Radar Rings + 3D Interactive Lock Hotspots + Non-Overlapping TPMS Cards */
@@ -770,8 +731,8 @@
       opacity: 0;
       transition: opacity 0.38s ease;
       background:
-        radial-gradient(circle at 50% 50%, transparent 18%, rgba(59, 130, 246, 0.10) 18.4%, transparent 19%, transparent 31%, rgba(59, 130, 246, 0.08) 31.4%, transparent 32%, transparent 44%, rgba(59, 130, 246, 0.06) 44.4%, transparent 45%),
-        radial-gradient(circle at 50% 50%, rgba(37, 99, 235, 0.13) 0%, transparent 56%);
+        radial-gradient(circle at 50% 50%, transparent 18%, rgba(59, 130, 246, 0.12) 18.4%, transparent 19%, transparent 31%, rgba(59, 130, 246, 0.09) 31.4%, transparent 32%, transparent 44%, rgba(59, 130, 246, 0.06) 44.4%, transparent 45%),
+        radial-gradient(circle at 50% 50%, rgba(37, 99, 235, 0.15) 0%, transparent 56%);
     }
     .stage-wrap.tpms-mode .radar-rings { opacity: 1; }
     .hotspot-layer {
@@ -789,7 +750,7 @@
       height: 28px;
       border-radius: 50%;
       border: 1px solid rgba(255, 255, 255, 0.36);
-      background: rgba(12, 16, 26, 0.68);
+      background: rgba(12, 16, 26, 0.72);
       color: #f8fafc;
       display: grid;
       place-items: center;
@@ -835,161 +796,35 @@
       border-radius: 999px;
       font-size: 10px;
       font-weight: 600;
-      letter-spacing: 0.02em;
       border-color: rgba(147, 197, 253, 0.65);
       background: rgba(15, 23, 42, 0.84);
-      gap: 4px;
       display: inline-flex;
       align-items: center;
     }
     .lock-dot-3d.anim-fade { opacity: 0.18 !important; }
     .lock-dot-3d.back-side { opacity: 0 !important; pointer-events: none !important; }
 
-    /* Garage Model Switcher, Paint Palette & License Plate Modal Styles */
-    .garage-model-card {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 12px 13px;
-      border-radius: 14px;
-      background: var(--surface-elevated);
-      border: 1.5px solid var(--border);
-      cursor: pointer;
-      transition: border-color 0.18s ease, background 0.18s ease;
-    }
-    .garage-model-card.active {
-      border-color: var(--accent);
-      background: var(--tile-active-bg);
-    }
-    .garage-model-card.upcoming {
-      border-style: dashed;
-      opacity: 0.72;
-      cursor: default;
-    }
-    .garage-swatch-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-    }
-    .garage-swatch-item {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 5px;
-      padding: 8px 4px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--surface-elevated);
-      color: var(--text-primary);
-      font-size: 11px;
-      cursor: pointer;
-      transition: border-color 0.16s ease, transform 0.14s ease;
-    }
-    .garage-swatch-item:active { transform: scale(0.95); }
-    .garage-swatch-item.active {
-      border-color: var(--accent);
-      background: var(--tile-active-bg);
-    }
-    .garage-swatch-dot {
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.35);
-      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
-    }
-    .garage-color-wheel-wrap {
-      position: relative;
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7, #ec4899, #ef4444);
-      border: 2px solid rgba(255, 255, 255, 0.55);
-      overflow: hidden;
-      display: grid;
-      place-items: center;
-    }
-    .garage-color-wheel-wrap input[type="color"] {
-      position: absolute;
-      inset: -6px;
-      width: 36px;
-      height: 36px;
-      opacity: 0;
-      cursor: pointer;
-    }
-    .plate-preview-box {
-      height: 66px;
-      border-radius: 10px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      letter-spacing: 0.12em;
-      font-size: 24px;
-      border: 2.5px solid rgba(255, 255, 255, 0.85);
-      box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.2), 0 8px 20px rgba(0, 0, 0, 0.35);
-      user-select: none;
-    }
-    .plate-preview-box.style-blue {
-      background: linear-gradient(180deg, #1b63d4 0%, #0d44a3 100%);
-      color: #ffffff;
-    }
-    .plate-preview-box.style-green {
-      background: linear-gradient(180deg, #f8fafc 0%, #dcfce7 32%, #4ade80 100%);
-      color: #0f172a;
-      border-color: #166534;
-    }
-    .plate-preview-box.style-black {
-      background: linear-gradient(180deg, #1f2430 0%, #0b0e14 100%);
-      color: #f8fafc;
-      border-color: rgba(203, 213, 225, 0.65);
-    }
-    .plate-preview-box.style-showroom {
-      background: linear-gradient(135deg, #f1f5f9 0%, #cbd5e1 100%);
-      color: #1e293b;
-      border-color: #94a3b8;
-      letter-spacing: 0.08em;
-      font-size: 20px;
-    }
-    .prov-grid {
-      display: grid;
-      grid-template-columns: repeat(10, 1fr);
-      gap: 4px;
-    }
-    .prov-btn {
-      padding: 6px 0;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--surface-elevated);
-      color: var(--text-primary);
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .prov-btn:active { background: var(--accent); color: #ffffff; }
-
     .tpms-card-3d {
       position: absolute;
       pointer-events: auto;
-      padding: 6px 10px;
-      border-radius: 11px;
-      background: rgba(12, 16, 24, 0.86);
-      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 7px 11px;
+      border-radius: 12px;
+      background: rgba(14, 18, 28, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       backdrop-filter: blur(12px);
       box-shadow: 0 10px 24px rgba(0, 0, 0, 0.48);
-      min-width: 78px;
+      min-width: 82px;
       cursor: pointer;
       transition: opacity 0.22s ease;
     }
     html[data-theme="light"] .tpms-card-3d {
-      background: rgba(255, 255, 255, 0.90);
+      background: rgba(255, 255, 255, 0.92);
       border-color: rgba(30, 64, 128, 0.18);
     }
     .tpms-card-3d.side-left { transform: translate(-100%, -50%); }
     .tpms-card-3d.side-right { transform: translate(0%, -50%); }
     .tpms-card-3d .tp-pos { font-size: 9.5px; color: var(--text-secondary); }
-    .tpms-card-3d .tp-val { font-size: 13.5px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .tpms-card-3d .tp-val { font-size: 14px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; line-height: 1.2; }
     .tpms-card-3d .tp-val small { font-size: 9.5px; font-weight: 400; color: var(--text-secondary); margin-left: 2px; }
     .tpms-card-3d .tp-st { font-size: 9.5px; color: var(--success); margin-top: 2px; font-weight: 600; }
     .tpms-card-3d .tp-st.warn { color: var(--warning); }
@@ -1004,72 +839,8 @@
       gap: 8px;
     }
 
-    /* Flagship Health Status Ribbon + 3 Luxury Gauge Rings */
-    .health-ribbon {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 10px 12px;
-      border-radius: 14px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      font-size: 11px;
-      color: var(--text-secondary);
-      margin-bottom: 12px;
-      flex-wrap: wrap;
-      backdrop-filter: blur(14px);
-    }
-    .hr-ok { color: var(--success); font-weight: 600; }
-    .hr-warn { color: var(--warning); font-weight: 600; }
-    .ring-row-3 {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 9px;
-      margin-bottom: 12px;
-    }
-    .ring-box {
-      border-radius: 16px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      padding: 12px 6px 10px;
-      display: grid;
-      place-items: center;
-      backdrop-filter: blur(14px);
-    }
-    .ring-svg { width: 82px; height: 82px; display: block; }
-
-    /* Stylized Dark Vector Map Background inside Home Location Card */
-    .loc-bento-card {
-      position: relative;
-      overflow: hidden;
-    }
-    .loc-bento-card .loc-map-art {
-      position: absolute;
-      inset: 0;
-      z-index: 0;
-      opacity: 0.65;
-      pointer-events: none;
-    }
-    .loc-bento-card > .ibuick-card-left { position: relative; z-index: 1; }
-
-    /* Flagship 2-Column Matte-Titanium Remote Control Grid (Mockup 2 Style) */
-    .onstar-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 9px;
-    }
-    .onstar-tile {
-      flex-direction: row !important;
-      justify-content: flex-start !important;
-      padding: 13px 14px !important;
-      gap: 10px !important;
-      border-radius: 14px !important;
-    }
-    .onstar-tile svg { width: 19px !important; height: 19px !important; flex-shrink: 0; }
-    .onstar-tile span { font-size: 13px !important; font-weight: 500 !important; }
     .mini-pill-btn {
-      padding: 5px 8px;
+      padding: 4px 8px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--pill-bg);
@@ -1078,6 +849,7 @@
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
       backdrop-filter: blur(12px);
       transition: all 0.16s ease;
     }
@@ -1086,6 +858,7 @@
       border-color: var(--accent);
       color: #ffffff;
     }
+
     #loadingOverlay {
       position: absolute;
       inset: 0;
@@ -1120,12 +893,12 @@
     .content {
       position: relative;
       z-index: 3;
-      padding: 4px 16px 16px;
+      padding: 8px 16px 16px;
     }
     .section-card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 20px;
+      border-radius: 18px;
       padding: 15px;
       margin-bottom: 12px;
       box-shadow: var(--shadow-card);
@@ -1137,28 +910,27 @@
       justify-content: space-between;
       margin-bottom: 12px;
     }
-    .section-title {
-      font-size: 14px;
-      font-weight: 700;
-      letter-spacing: -0.01em;
-    }
-    .section-sub {
-      font-size: 11px;
+    .section-title { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+    .section-sub { font-size: 11px; color: var(--text-secondary); }
+    .group-label {
+      font-size: 12px;
+      font-weight: 500;
       color: var(--text-secondary);
+      margin: 4px 2px 10px;
     }
 
-    /* iBuick Quick 4 Round Buttons */
+    /* Home 5 Flagship Circular Quick Controls (1:1 with Image 2) */
     .quick-round-row {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
-      margin: 2px 0 14px;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      margin: 6px 0 18px;
     }
     .round-ctl {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
       background: transparent;
       border: none;
       padding: 0;
@@ -1166,8 +938,8 @@
       color: var(--text-primary);
     }
     .round-circle {
-      width: 56px;
-      height: 56px;
+      width: 52px;
+      height: 52px;
       border-radius: 50%;
       background: var(--surface-elevated);
       border: 1px solid var(--border);
@@ -1178,170 +950,172 @@
       transition: transform 0.16s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     }
     .round-ctl:active .round-circle { transform: scale(0.92); }
+    .round-ctl.focal .round-circle {
+      background: radial-gradient(circle at 50% 35%, rgba(37, 99, 235, 0.34), rgba(18, 28, 52, 0.92));
+      border: 1.5px solid rgba(96, 165, 250, 0.78);
+      color: #60a5fa;
+      box-shadow: 0 0 22px rgba(59, 130, 246, 0.36);
+    }
+    html[data-theme="light"] .round-ctl.focal .round-circle {
+      background: linear-gradient(180deg, #eff6ff, #dbeafe);
+      color: #1d6bf3;
+    }
     .round-ctl.active .round-circle {
       background: var(--accent);
       border-color: var(--accent);
       color: #ffffff;
-      box-shadow: 0 8px 20px var(--accent-glow);
+      box-shadow: 0 8px 22px var(--accent-glow);
     }
-    .round-label {
-      font-size: 11.5px;
-      font-weight: 500;
-      color: var(--text-secondary);
-    }
-    .round-ctl.active .round-label { color: var(--accent); font-weight: 600; }
+    .round-label { font-size: 11px; font-weight: 500; color: var(--text-secondary); }
+    .round-ctl.focal .round-label,
+    .round-ctl.active .round-label { color: var(--text-primary); font-weight: 600; }
 
-    /* Segmented Fuel Bar (Reference Video) */
-    .fuel-header {
+    /* Home 2-Column Flagship Bento Cards (1:1 with Image 2) */
+    .home-bento-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 11px;
+    }
+    .bento-card {
+      position: relative;
+      overflow: hidden;
+      min-height: 112px;
+      border-radius: 18px;
+      padding: 15px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(16px);
       display: flex;
+      flex-direction: column;
       justify-content: space-between;
-      align-items: flex-end;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.2s ease;
     }
-    .fuel-val {
-      font-size: 26px;
-      font-weight: 600;
-      line-height: 1.1;
-      font-variant-numeric: tabular-nums;
-    }
-    .fuel-val small { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin-left: 2px; }
-    .seg-bar {
-      display: flex;
-      gap: 4px;
-      margin: 12px 0 10px;
-    }
-    .seg-bar i {
-      flex: 1;
-      height: 7px;
-      border-radius: 3px;
-      background: var(--bar-off);
-    }
-    .seg-bar i.lit {
-      background: linear-gradient(180deg, #4ade80, #22c55e);
-      box-shadow: 0 0 8px rgba(34, 197, 94, 0.35);
-    }
-    .fuel-foot {
-      display: flex;
-      justify-content: space-between;
-      font-size: 11.5px;
-      color: var(--text-secondary);
-      font-variant-numeric: tabular-nums;
+    .bento-card:active { transform: scale(0.97); }
+    .bento-title { font-size: 14.5px; font-weight: 700; color: var(--text-primary); position: relative; z-index: 1; }
+    .bento-meta { position: relative; z-index: 1; font-size: 11.5px; color: var(--text-secondary); line-height: 1.5; }
+    .bento-ok { color: var(--success); font-weight: 600; }
+    .loc-map-art {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      opacity: 0.72;
+      pointer-events: none;
     }
 
-    /* iBuick 2-Column Service Grid */
-    .ibuick-grid {
+    /* Control Tab 2x5 Matte-Titanium Remote Grid (1:1 with ui_concept_control) */
+    .onstar-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
       gap: 10px;
-      margin-bottom: 12px;
-    }
-    .ibuick-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      cursor: pointer;
-      box-shadow: var(--shadow-card);
-      backdrop-filter: blur(14px);
-      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
-    }
-    .ibuick-card:active { transform: scale(0.97); }
-    .ibuick-card.active {
-      border-color: var(--tile-active-border);
-      background: var(--tile-active-bg);
-    }
-    .ibuick-card-left {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-    .ibuick-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      background: var(--accent-soft);
-      color: var(--accent);
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-    }
-    .ibuick-card-title {
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--text-primary);
-    }
-    .ibuick-card-sub {
-      font-size: 11px;
-      color: var(--text-secondary);
-      margin-top: 2px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 118px;
-    }
-    .power-ring {
-      width: 38px;
-      height: 38px;
-      border-radius: 50%;
-      border: 1.5px solid var(--border-strong);
-      display: grid;
-      place-items: center;
-      color: var(--text-primary);
-      flex-shrink: 0;
-      transition: all 0.2s ease;
-    }
-    .ibuick-card.active .power-ring {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #ffffff;
-      box-shadow: 0 0 16px var(--accent-glow);
-    }
-
-    /* OnStar 10-Tile Control Grid (Screenshot 2) */
-    .onstar-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 9px;
+      margin-bottom: 16px;
     }
     .onstar-tile {
       display: flex;
-      flex-direction: column;
+      flex-direction: row;
       align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 15px 4px 13px;
-      border-radius: 16px;
+      justify-content: flex-start;
+      gap: 11px;
+      padding: 14px 15px;
+      border-radius: 14px;
       background: var(--tile-bg);
       border: 1px solid var(--border);
       color: var(--text-primary);
       cursor: pointer;
       box-shadow: var(--shadow-card);
-      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+      transition: transform 0.14s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
     }
-    .onstar-tile:active { transform: scale(0.94); }
+    .onstar-tile:active { transform: scale(0.96); }
     .onstar-tile.active {
       background: var(--tile-active-bg);
       border-color: var(--tile-active-border);
-      box-shadow: 0 6px 18px var(--accent-glow);
+      box-shadow: 0 4px 18px rgba(59, 130, 246, 0.28);
     }
-    .onstar-tile.active svg { color: var(--accent); }
-    .onstar-tile span {
-      font-size: 11.5px;
+    .onstar-tile.active svg { color: #60a5fa; }
+    .onstar-tile svg { width: 19px; height: 19px; flex-shrink: 0; color: var(--text-secondary); }
+    .onstar-tile span { font-size: 13.5px; font-weight: 500; line-height: 1.2; }
+
+    /* Control Tab 3D Showcase Pill Rows */
+    .demo-pill-row {
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      margin-bottom: 8px;
+    }
+    .demo-pill-row::-webkit-scrollbar { display: none; }
+    .demo-pill-btn {
+      flex: 1;
+      min-width: fit-content;
+      padding: 9px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-secondary);
+      font-size: 12px;
       font-weight: 500;
-      line-height: 1.2;
-      text-align: center;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.16s ease;
+    }
+    .demo-pill-btn:active { transform: scale(0.95); }
+    .demo-pill-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
     }
 
-    /* Fine-grained 3D Showcase Controls */
-    .chip-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
+    /* Health Tab Status Ribbon + 3 Luxury Gauge Rings + Trip Bar (1:1 with ui_concept_health) */
+    .health-ribbon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
       gap: 8px;
+      padding: 11px 12px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      backdrop-filter: blur(14px);
     }
+    .hr-ok { color: var(--success); font-weight: 600; }
+    .hr-warn { color: var(--warning); font-weight: 600; }
+    .ring-row-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .ring-box {
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 12px 6px 10px;
+      display: grid;
+      place-items: center;
+      backdrop-filter: blur(14px);
+    }
+    .ring-svg { width: 86px; height: 86px; display: block; }
+    .trip-jump-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+      cursor: pointer;
+      backdrop-filter: blur(14px);
+    }
+    .trip-jump-card:active { transform: scale(0.98); }
+
+    /* Shared Chips, Diagnostics, Map, Modals */
+    .chip-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     .chip-btn {
       padding: 10px 6px;
       border-radius: 12px;
@@ -1354,39 +1128,20 @@
       transition: all 0.16s ease;
     }
     .chip-btn:active { transform: scale(0.95); }
-    .chip-btn.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #ffffff;
-    }
+    .chip-btn.active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 
-    /* Diagnostics / Location / Profile Tabs */
-    .tire-diagram {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin-top: 8px;
-    }
+    .tire-diagram { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
     .tire-card {
-      padding: 12px;
-      border-radius: 14px;
+      padding: 11px 12px;
+      border-radius: 13px;
       background: var(--surface-elevated);
       border: 1px solid var(--border);
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
-    .tire-kpa {
-      font-size: 20px;
-      font-weight: 700;
-      color: var(--success);
-      font-variant-numeric: tabular-nums;
-    }
-    .diag-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
+    .tire-kpa { font-size: 18px; font-weight: 700; color: var(--success); font-variant-numeric: tabular-nums; }
+    .diag-list { display: flex; flex-direction: column; gap: 9px; }
     .diag-row {
       display: flex;
       justify-content: space-between;
@@ -1395,7 +1150,7 @@
       border-radius: 12px;
       background: var(--surface-elevated);
       border: 1px solid var(--border);
-      font-size: 13px;
+      font-size: 12.5px;
     }
     .badge-ok {
       padding: 2px 8px;
@@ -1405,10 +1160,11 @@
       background: rgba(34, 211, 122, 0.16);
       color: var(--success);
     }
+
     /* Real Interactive Amap GCJ-02 Tile Map */
     .real-map-box {
       position: relative;
-      height: 228px;
+      height: 260px;
       border-radius: 16px;
       overflow: hidden;
       background: var(--surface-elevated);
@@ -1418,24 +1174,10 @@
       user-select: none;
       -webkit-user-select: none;
     }
-    .real-map-tiles {
-      position: absolute;
-      inset: 0;
-      overflow: hidden;
-      cursor: grab;
-    }
+    .real-map-tiles { position: absolute; inset: 0; overflow: hidden; cursor: grab; }
     .real-map-tiles:active { cursor: grabbing; }
-    .real-map-tiles.dark-filter img {
-      filter: invert(90%) hue-rotate(180deg) brightness(92%) contrast(92%);
-    }
-    .real-map-tiles img {
-      position: absolute;
-      width: 256px;
-      height: 256px;
-      pointer-events: none;
-      user-select: none;
-      -webkit-user-drag: none;
-    }
+    .real-map-tiles.dark-filter img { filter: invert(90%) hue-rotate(180deg) brightness(92%) contrast(92%); }
+    .real-map-tiles img { position: absolute; width: 256px; height: 256px; pointer-events: none; user-select: none; -webkit-user-drag: none; }
     .map-car-marker {
       position: absolute;
       z-index: 4;
@@ -1466,17 +1208,8 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
     }
-    .map-ctrl-stack {
-      position: absolute;
-      right: 10px;
-      bottom: 10px;
-      z-index: 5;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
+    .map-ctrl-stack { position: absolute; right: 10px; bottom: 10px; z-index: 5; display: flex; flex-direction: column; gap: 6px; }
     .map-ctrl-btn {
       width: 32px;
       height: 32px;
@@ -1489,7 +1222,6 @@
       display: grid;
       place-items: center;
       cursor: pointer;
-      backdrop-filter: blur(10px);
     }
     .map-empty-mask {
       position: absolute;
@@ -1510,12 +1242,7 @@
       text-align: center;
       padding: 16px;
     }
-    .trip-card-item {
-      border-radius: 12px;
-      background: var(--surface-elevated);
-      border: 1px solid var(--border);
-      overflow: hidden;
-    }
+    .trip-card-item { border-radius: 12px; background: var(--surface-elevated); border: 1px solid var(--border); overflow: hidden; }
     .trip-card-summary {
       width: 100%;
       background: transparent;
@@ -1530,22 +1257,15 @@
       text-align: left;
     }
     .trip-card-detail {
-      padding: 0 12px 10px;
+      padding: 8px 12px 10px;
       font-size: 11.5px;
       color: var(--text-secondary);
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 6px 10px;
       border-top: 1px solid var(--border);
-      padding-top: 8px;
     }
-    .log-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 260px;
-      overflow-y: auto;
-    }
+    .log-list { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
     .log-item {
       display: flex;
       justify-content: space-between;
@@ -1557,28 +1277,131 @@
       background: var(--surface-elevated);
       border: 1px solid var(--border);
     }
-    .log-main {
-      display: flex;
-      align-items: flex-start;
-      gap: 6px;
-      min-width: 0;
-      flex: 1;
-      line-height: 1.4;
-    }
-    .log-tag {
-      padding: 1px 6px;
-      border-radius: 6px;
-      font-size: 10px;
-      font-weight: 700;
-      flex-shrink: 0;
-      margin-top: 1px;
-    }
+    .log-main { display: flex; align-items: flex-start; gap: 6px; min-width: 0; flex: 1; line-height: 1.4; }
+    .log-tag { padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; flex-shrink: 0; margin-top: 1px; }
     .log-tag.ok { background: rgba(34, 211, 122, 0.16); color: var(--success); }
     .log-tag.err { background: rgba(240, 82, 82, 0.18); color: var(--danger); }
     .log-tag.info { background: var(--accent-soft); color: var(--accent); }
     .log-time { color: var(--text-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 
-    /* Bottom Navigation */
+    /* Modals: Garage, License Plate, Bind Wizard */
+    .wizard-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      background: rgba(5, 8, 15, 0.72);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px;
+    }
+    .wizard-sheet {
+      width: min(100%, 460px);
+      background: var(--surface-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .wizard-step {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+    }
+    .wizard-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .garage-model-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 13px;
+      border-radius: 14px;
+      background: var(--surface-elevated);
+      border: 1.5px solid var(--border);
+      cursor: pointer;
+    }
+    .garage-model-card.active { border-color: var(--accent); background: var(--tile-active-bg); }
+    .garage-model-card.upcoming { border-style: dashed; opacity: 0.72; cursor: default; }
+    .garage-swatch-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .garage-swatch-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 8px 4px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .garage-swatch-item.active { border-color: var(--accent); background: var(--tile-active-bg); }
+    .garage-swatch-dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); }
+    .garage-color-wheel-wrap {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7, #ec4899, #ef4444);
+      border: 2px solid rgba(255, 255, 255, 0.55);
+      overflow: hidden;
+    }
+    .garage-color-wheel-wrap input[type="color"] { position: absolute; inset: -6px; width: 36px; height: 36px; opacity: 0; cursor: pointer; }
+    .plate-preview-box {
+      height: 66px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      font-size: 24px;
+      border: 2.5px solid rgba(255, 255, 255, 0.85);
+      box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.2), 0 8px 20px rgba(0, 0, 0, 0.35);
+      user-select: none;
+    }
+    .plate-preview-box.style-blue { background: linear-gradient(180deg, #1b63d4 0%, #0d44a3 100%); color: #ffffff; }
+    .plate-preview-box.style-green { background: linear-gradient(180deg, #f8fafc 0%, #dcfce7 32%, #4ade80 100%); color: #0f172a; border-color: #166534; }
+    .plate-preview-box.style-black { background: linear-gradient(180deg, #1f2430 0%, #0b0e14 100%); color: #f8fafc; border-color: rgba(203, 213, 225, 0.65); }
+    .plate-preview-box.style-showroom { background: linear-gradient(135deg, #f1f5f9 0%, #cbd5e1 100%); color: #1e293b; border-color: #94a3b8; font-size: 20px; }
+    .prov-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
+    .prov-btn {
+      padding: 6px 0;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .prov-btn:active { background: var(--accent); color: #ffffff; }
+
+    /* Flagship 4-Tab Bottom Navigation (1:1 with ui_redesign_preview.md) */
     .bottom-nav {
       position: fixed;
       bottom: 0;
@@ -1587,17 +1410,17 @@
       width: min(100%, 480px);
       background: var(--nav-bg);
       border-top: 1px solid var(--border);
-      backdrop-filter: blur(20px);
+      backdrop-filter: blur(22px);
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      padding: 8px 8px calc(10px + env(safe-area-inset-bottom));
+      grid-template-columns: repeat(4, 1fr);
+      padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
       z-index: 20;
     }
     .nav-btn {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 3px;
+      gap: 4px;
       border: none;
       background: transparent;
       color: var(--text-muted);
@@ -1608,37 +1431,22 @@
       transition: color 0.16s ease;
     }
     .nav-btn.active { color: var(--accent); font-weight: 600; }
-    .onstar-nav-badge {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      background: var(--text-muted);
-      color: #ffffff;
-      font-size: 10px;
-      font-weight: 700;
-      display: grid;
-      place-items: center;
-    }
-    .nav-btn.active .onstar-nav-badge {
-      background: linear-gradient(135deg, #2563eb, #3b82f6);
-      box-shadow: 0 3px 10px var(--accent-glow);
-    }
 
     /* Toast */
     .toast {
       position: fixed;
-      bottom: calc(94px + env(safe-area-inset-bottom));
+      bottom: calc(92px + env(safe-area-inset-bottom));
       left: 50%;
       transform: translate(-50%, 12px);
-      z-index: 30;
+      z-index: 70;
       padding: 9px 16px;
       border-radius: 999px;
-      background: rgba(15, 20, 30, 0.92);
+      background: rgba(15, 20, 30, 0.94);
       color: #ffffff;
       font-size: 12.5px;
       font-weight: 500;
       border: 1px solid rgba(255, 255, 255, 0.14);
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.36);
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.22s ease, transform 0.22s ease;
@@ -1647,18 +1455,8 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .toast.show {
-      opacity: 1;
-      transform: translate(-50%, 0);
-    }
-    .chip-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: currentColor;
-      flex-shrink: 0;
-    }
-
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .chip-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -1666,7 +1464,7 @@
   <!-- Global DIY Uploaded Image Background Layer (Independent from 3D Car Scene) -->
   <div class="diy-bg-layer" id="diyBgLayer"></div>
 
-  <!-- Pure Black Headlight Ignition Intro (No Text, No Logo) -> 3D Car Drives Into Showroom -> UI Fades In -->
+  <!-- Pure Black Headlight Ignition Intro (No Text, No Logo) -->
   <div class="intro-overlay" id="introOverlay">
     <div class="intro-stage">
       <div class="intro-lights-group" id="introLightsGroup">
@@ -1685,7 +1483,6 @@
           </defs>
           <ellipse cx="84" cy="64" rx="82" ry="42" fill="url(#beamL)"/>
           <ellipse cx="276" cy="64" rx="82" ry="42" fill="url(#beamR)"/>
-          <!-- Buick Wing LED Matrix Headlights -->
           <path d="M22 44 L96 67 L130 63" stroke="#ffffff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M36 59 L92 74 L120 71" stroke="#bae6fd" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.88"/>
           <path d="M338 44 L264 67 L230 63" stroke="#ffffff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1695,88 +1492,112 @@
     </div>
   </div>
 
+  <!-- Transient Sync Pill (Only shown briefly during active OnStar requests) -->
+  <div class="sync-banner" id="syncBanner" hidden style="cursor:pointer">
+    <div class="sync-banner-left">
+      <span class="sync-dot alert" id="syncDot"></span>
+      <span class="sync-msg" id="syncMsg"></span>
+    </div>
+    <span class="sync-time" id="syncTime"></span>
+  </div>
+
   <div class="app-shell">
-    <!-- Top Bar -->
+    <!-- Dynamic Per-Tab Top Header (1:1 with ui_redesign_preview.md) -->
     <header class="topbar">
-      <div class="brand-left">
-        <div class="buick-badge" title="BUICK 别克">
-          <img src="./icon.svg" alt="BUICK" style="width:24px;height:24px;border-radius:6px;display:block">
-        </div>
+      <!-- Header 1: 爱车 (Home) -->
+      <div class="hdr-mode hdr-home">
         <div class="car-title-wrap">
           <div class="car-title-row">
             <span class="car-title" id="carTitle">君越白金款</span>
             <span class="bt-dot" id="connPillDot" style="background:var(--warning);box-shadow:0 0 6px var(--warning)"></span>
-            <button class="model-switch-pill" id="openGarageBtn" type="button" title="切换 3D 车型、车漆颜色与车牌">
-              <span id="modelSwitchLabel">2025款君越</span>
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <span class="bt-pill" id="connPill" hidden><span id="connPillText">未绑定</span></span>
+            <span id="connPill" hidden><span id="connPillText">未绑定</span></span>
           </div>
-          <div class="car-subtitle">
-            <span id="carSubtitle">请前往「我的」绑定安吉星车辆</span>
+          <div class="car-subtitle-row">
+            <button class="car-subtitle-link" id="carSubtitleBtn" type="button" data-jump="me"><span id="carSubtitle">安吉星未绑定</span></button>
+            <button class="model-switch-pill" id="openGarageBtn" type="button" title="切换车型、车身颜色与自定义车牌">
+              <span id="modelSwitchLabel">2025款君越</span>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
           </div>
         </div>
+        <div class="topbar-actions">
+          <button class="icon-btn" id="cabinTopBtn" title="切换车内 360° 座舱视角">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+              <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3v6.8M5.8 15.8l4.2-2.4M18.2 15.8l-4.2-2.4"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="themeToggle" title="切换暗黑 / 浅色天幕">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="refreshBtn" title="刷新实车车况">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
+            </svg>
+          </button>
+        </div>
       </div>
-      <div class="topbar-actions">
-        <button class="icon-btn" id="cabinTopBtn" title="进入车内座舱 360° 视角">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-            <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3v6.8M5.8 15.8l4.2-2.4M18.2 15.8l-4.2-2.4"/>
-          </svg>
+
+      <!-- Header 2: 远程车控 (Control) -->
+      <div class="hdr-mode hdr-onstar">
+        <span class="page-title-lg">远程车控</span>
+        <button class="conn-status-pill" type="button" data-jump="me">
+          <span class="bt-dot" id="ctrlConnDot" style="background:var(--warning);box-shadow:0 0 6px var(--warning)"></span>
+          <span id="ctrlConnText">未绑定安吉星</span>
         </button>
-        <button class="icon-btn" id="themeToggle" title="切换暗黑展厅 / 天幕浅色">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-          </svg>
+      </div>
+
+      <!-- Header 3: 全车体检 (Health) -->
+      <div class="hdr-mode hdr-health">
+        <span class="page-title-lg">全车体检</span>
+        <button class="health-wake-btn" id="diagRefreshBtn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span>唤醒刷新</span>
         </button>
-        <button class="icon-btn" id="refreshBtn" title="刷新车况">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-            <polyline points="21 3 21 9 15 9"/>
-          </svg>
+      </div>
+
+      <!-- Header 4: 车辆位置 & 行程 (Location Sub-Page) -->
+      <div class="hdr-mode hdr-location">
+        <div style="display:flex;align-items:center;gap:10px">
+          <button class="mini-pill-btn" type="button" data-jump="home" style="padding:6px 11px;font-size:12px">‹ 爱车</button>
+          <span class="page-title-lg" style="font-size:19px">车辆位置与行程</span>
+        </div>
+        <button class="icon-btn" id="locHeaderRefreshBtn" type="button" title="刷新定位">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
         </button>
+      </div>
+
+      <!-- Header 5: 我的 (Profile) -->
+      <div class="hdr-mode hdr-me">
+        <span class="page-title-lg">我的车辆</span>
+        <button class="mini-pill-btn" id="meHeaderThemeBtn" type="button">切换主题</button>
       </div>
     </header>
 
-    <!-- Telemetry Hero Strip (Starts clean with -- until bound to real OnStar vehicle) -->
-    <section class="telemetry-strip">
-      <div class="odo-block">
+    <!-- Home Hero Range & Slim Segmented Fuel Strip (1:1 with Image 2 & Image 3) -->
+    <section class="hero-range-strip">
+      <div class="hero-range-left">
         <div>
-          <span class="odo-num" id="odoValue">--</span><span class="odo-unit">km 总里程</span>
+          <span class="hero-range-val" id="fuelCardRange">--</span><span class="hero-range-unit">km</span>
         </div>
-        <div class="mini-bars">
-          <div class="mini-metric">
-            <div class="mini-metric-label"><span>油量</span><strong id="fuelPctText">--</strong></div>
-            <div class="mini-track"><div class="mini-fill fuel" id="fuelMiniBar" style="width:0%"></div></div>
-          </div>
-          <div class="mini-metric">
-            <div class="mini-metric-label"><span>机油</span><strong id="oilLifeText">--</strong></div>
-            <div class="mini-track"><div class="mini-fill" id="oilMiniBar" style="width:0%"></div></div>
-          </div>
-          <div class="mini-metric">
-            <div class="mini-metric-label"><span>油耗</span><strong id="avgEconText" style="color:var(--text-secondary)">--</strong></div>
-            <div class="mini-track"><div class="mini-fill" id="avgEconMiniBar" style="width:0%"></div></div>
-          </div>
-        </div>
+        <div class="hero-range-label">预计续航</div>
       </div>
-      <div class="telemetry-right">
-        <button class="status-link-pill" data-jump="health">查看车况 ›</button>
-        <div class="tire-compact" id="tireCompactText">
-          胎压 kPa<br>
-          左前 -- · 右前 --<br>
-          左后 -- · 右后 --
+      <div class="hero-fuel-right">
+        <div class="hero-seg-bar" id="heroFuelSegs">
+          <div class="hero-seg-track"><div class="hero-seg-fill"></div></div>
+          <div class="hero-seg-track"><div class="hero-seg-fill"></div></div>
+          <div class="hero-seg-track"><div class="hero-seg-fill"></div></div>
+          <div class="hero-seg-track"><div class="hero-seg-fill"></div></div>
+          <div class="hero-seg-track"><div class="hero-seg-fill"></div></div>
+        </div>
+        <div class="hero-fuel-meta">
+          <span id="heroFuelMeta">油量 --% · -- L</span>
+          <span><span id="odoValue">--</span> km</span>
         </div>
       </div>
     </section>
-
-    <!-- Live Sync Status Banner -->
-    <div class="sync-banner" id="syncBanner" style="cursor:pointer">
-      <div class="sync-banner-left">
-        <span class="sync-dot alert" id="syncDot"></span>
-        <span class="sync-msg" id="syncMsg">尚未绑定车辆信息 · 点此前往「我的」登录安吉星</span>
-      </div>
-      <span class="sync-time" id="syncTime">待登录</span>
-    </div>
 
     <!-- Full-Bleed Seamless 3D Studio Stage -->
     <div class="stage-wrap" id="stageWrap">
@@ -1788,10 +1609,6 @@
         <span class="state-chip on" id="badgeSunroof" hidden><span class="chip-dot"></span>天窗已开启</span>
         <span class="state-chip on" id="badgeTrunk" hidden><span class="chip-dot"></span>后备箱已开</span>
         <span class="state-chip warn" id="badgeHorn" hidden><span class="chip-dot"></span>闪灯鸣笛中</span>
-      </div>
-      <div class="stage-top-tools">
-        <button class="mini-pill-btn" id="pinLockBtn" title="显示全车开合锁标（含四门、四窗独立开关、机盖、后备箱、天窗与车牌）">锁标</button>
-        <button class="mini-pill-btn" id="cabinPillBtn" title="切换车内座舱视角">座舱</button>
       </div>
       <div class="speed-hud" id="speedHud" hidden>
         <div class="speed-hud-num"><span id="speedHudVal">0</span><small>km/h</small></div>
@@ -1807,28 +1624,42 @@
         <div class="loader-ring"></div>
         <div class="loader-text" id="status"></div>
       </div>
+      <!-- Image 2 & Image 3 Red-Box Row: Paint Dots + Free Color Wheel + Model Quick-Btn (Left) | All Stage Tools (Right) -->
       <div class="stage-toolbar">
-        <div class="paint-swatches" title="原厂车漆">
+        <div class="paint-swatches" title="车漆颜色与自由色盘">
           <button class="swatch active" data-paint="#05070b" style="background:#05070b" title="曜石黑"></button>
           <button class="swatch" data-paint="#d8dde6" style="background:#e5e9f0" title="珍珠白"></button>
           <button class="swatch" data-paint="#0f2340" style="background:#1c3556" title="帝王蓝"></button>
-          <button class="swatch" data-paint="#5a6370" style="background:#7d8694" title="冰川银"></button>
-          <button class="swatch" data-paint="#3e0c16" style="background:#5a1824" title="紫檀红"></button>
-          <input class="swatch-picker" id="paint" type="color" value="#05070b" title="自定义车漆">
+          <label class="swatch-wheel-dot" title="自定义色盘">
+            <input id="paint" type="color" value="#05070b">
+          </label>
+          <button class="mini-pill-btn" id="stageGarageBtn" type="button" title="切换车型与车漆" style="padding:3px 6px;font-size:10px">车型</button>
         </div>
         <div class="view-pills">
+          <button class="mini-pill-btn" id="pinLockBtn" title="显示全车开合锁标（四门/四窗/机盖/后备箱/天窗/车牌）">锁标</button>
+          <button class="mini-pill-btn" id="sceneBtn" title="切换 3D 实景：纯净 / 城市 / 雪地 / 沙漠">纯净</button>
+          <button class="mini-pill-btn" id="gpsSpeedBtn" title="手机实时 GPS 车速联动">GPS</button>
           <!-- [TEMP_GPS_DEMO_START] -->
-          <button class="mini-pill-btn" id="gpsDemoToggleBtn" title="测试用：模拟手机 GPS 10~200 km/h 实时车速（后续可删除）">模拟</button>
+          <button class="mini-pill-btn" id="gpsDemoToggleBtn" title="测试用：模拟 10~200 km/h 车速">模拟</button>
           <!-- [TEMP_GPS_DEMO_END] -->
-          <button class="mini-pill-btn" id="gpsSpeedBtn" title="读取 iPhone 实时 GPS 车速联动车轮与场景">GPS</button>
-          <button class="mini-pill-btn" id="sceneBtn" title="切换 3D 车模场景：纯净 / 城市 / 雪地 / 沙漠">场景</button>
           <button class="mini-pill-btn active" id="spinBtn">旋转</button>
           <button class="mini-pill-btn" data-act="reset">复位</button>
         </div>
       </div>
     </div>
 
-    <!-- [TEMP_GPS_DEMO_START] 临时 GPS 车速模拟调试面板（后续可直接整块删除） -->
+    <!-- Control Tab Centered Segmented View Bar (1:1 with ui_concept_control) -->
+    <div class="control-view-bar">
+      <div class="segmented-capsule">
+        <button class="seg-view-btn active" type="button" data-view="front">前3/4</button>
+        <button class="seg-view-btn" type="button" data-view="side">正侧</button>
+        <button class="seg-view-btn" type="button" data-view="rear">车尾</button>
+        <button class="seg-view-btn" type="button" data-view="top">俯视</button>
+        <button class="seg-view-btn" type="button" data-view="cabin">座舱</button>
+      </div>
+    </div>
+
+    <!-- [TEMP_GPS_DEMO_START] 临时 GPS 车速模拟调试面板（后续可整块删除） -->
     <div class="gps-demo-bar" id="gpsDemoPanel" hidden>
       <div class="gps-demo-head">
         <span><strong>GPS 实时车速模拟（测试用）</strong></span>
@@ -1849,296 +1680,139 @@
 
     <!-- Main Tab Panels -->
     <main class="content">
-      <!-- TAB 1: 爱车 (iBuick + Video Dashboard) -->
+      <!-- TAB 1: 爱车 (1:1 with ui_concept_home) -->
       <section data-panel="home">
-        <!-- iBuick 5 Round Quick Controls -->
-        <div class="quick-round-row" style="grid-template-columns:repeat(5,1fr);gap:6px">
+        <!-- 5 Flagship Circular Quick Controls -->
+        <div class="quick-round-row">
           <button class="round-ctl" data-act="toggleLock" id="quickLockBtn">
-            <span class="round-circle" style="width:50px;height:50px">
+            <span class="round-circle">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="4" y="11" width="16" height="10" rx="2.5"/>
-                <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+                <rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
               </svg>
             </span>
             <span class="round-label" id="quickLockLabel">已上锁</span>
           </button>
           <button class="round-ctl" data-act="toggleWindows" id="quickWinBtn">
-            <span class="round-circle" style="width:50px;height:50px">
+            <span class="round-circle">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M5 18h14a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-7.5L5 12.5V17a1 1 0 0 0 1 1Z"/>
-                <path d="M10 14h6"/>
+                <path d="M5 18h14a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-7.5L5 12.5V17a1 1 0 0 0 1 1Z"/><path d="M10 14h6"/>
               </svg>
             </span>
             <span class="round-label" id="quickWinLabel">车窗</span>
           </button>
-          <button class="round-ctl" data-act="sunroof" id="quickSunroofBtn">
-            <span class="round-circle" style="width:50px;height:50px">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="9" width="18" height="9" rx="3"/>
-                <path d="M7 9l3-3.5h4L17 9"/>
-              </svg>
-            </span>
-            <span class="round-label" id="quickSunroofLabel">天窗</span>
-          </button>
           <button class="round-ctl" data-act="toggleTrunk" id="quickTrunkBtn">
-            <span class="round-circle" style="width:50px;height:50px">
+            <span class="round-circle">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 14h15l2-4-4-3h-5L8 10H3z"/>
-                <circle cx="7" cy="17" r="2"/>
-                <circle cx="17" cy="17" r="2"/>
-                <path d="M17 5l2-2m-2 0h2v2"/>
+                <path d="M3 14h15l2-4-4-3h-5L8 10H3z"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M17 5l2-2m-2 0h2v2"/>
               </svg>
             </span>
             <span class="round-label" id="quickTrunkLabel">后备箱</span>
           </button>
+          <button class="round-ctl focal" data-act="toggleStart" id="quickStartBtn">
+            <span class="round-circle">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.0" stroke-linecap="round">
+                <path d="M12 3v8"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+              </svg>
+            </span>
+            <span class="round-label" id="quickStartLabel">远程启动</span>
+          </button>
           <button class="round-ctl" data-act="toggleHorn" id="quickHornBtn">
-            <span class="round-circle" style="width:50px;height:50px">
+            <span class="round-circle">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M11 5L6 9H3v6h3l5 4V5z"/>
-                <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
-                <path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+                <path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>
               </svg>
             </span>
             <span class="round-label" id="quickHornLabel">寻车</span>
           </button>
         </div>
 
-        <!-- Reference Video Segmented Fuel Card -->
-        <div class="section-card">
-          <div class="fuel-header">
-            <div>
-              <div class="section-sub">剩余油量</div>
-              <div class="fuel-val" id="fuelCardPct">--<small>%</small></div>
-            </div>
-            <div style="text-align:right">
-              <div class="section-sub">预计续航</div>
-              <div class="fuel-val" id="fuelCardRange">--<small>km</small></div>
-            </div>
-          </div>
-          <div class="seg-bar" id="bar"></div>
-          <div class="fuel-foot">
-            <span id="fuelCardAmount">剩余油量 -- L</span>
-            <span id="fuelCardEcon">综合油耗 -- L/100km</span>
-          </div>
-        </div>
-
-        <!-- iBuick 6 Feature Cards -->
-        <div class="ibuick-grid">
-          <div class="ibuick-card" data-act="toggleStart" id="ibuickStartCard">
-            <div class="ibuick-card-left">
-              <div>
-                <div class="ibuick-card-title">远程启动</div>
-                <div class="ibuick-card-sub" id="ibuickStartSub">绑定安吉星后可远程启动</div>
-              </div>
-            </div>
-            <span class="power-ring">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
-                <path d="M12 3v8"/>
-                <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
-              </svg>
-            </span>
-          </div>
-          <div class="ibuick-card loc-bento-card" data-jump="location">
-            <svg class="loc-map-art" viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice">
-              <path d="M72 0 L118 100 M112 0 L165 100 M45 34 L200 14 M55 70 L200 50 M96 0 L68 100" stroke="rgba(148,163,184,0.16)" stroke-width="2" fill="none"/>
-              <path d="M88 0 L195 88" stroke="rgba(59,130,246,0.24)" stroke-width="3.2" fill="none"/>
-              <circle cx="152" cy="52" r="20" fill="rgba(59,130,246,0.15)"/>
-              <path d="M152 38 C144 38 139 43 139 50 C139 59 152 70 152 70 C152 70 165 59 165 50 C165 43 160 38 152 38 Z" fill="#2563eb" stroke="#93c5fd" stroke-width="1.2"/>
-              <circle cx="152" cy="49" r="4.5" fill="#ffffff"/>
+        <!-- 2-Column Flagship Bento Cards: 车辆位置 + 全车体检 -->
+        <div class="home-bento-row">
+          <div class="bento-card" data-jump="location">
+            <svg class="loc-map-art" viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice">
+              <path d="M62 0 L114 120 M108 0 L166 120 M38 38 L200 14 M48 82 L200 58 M94 0 L60 120" stroke="rgba(148,163,184,0.16)" stroke-width="2" fill="none"/>
+              <path d="M84 0 L198 98" stroke="rgba(59,130,246,0.26)" stroke-width="3.2" fill="none"/>
+              <circle cx="148" cy="60" r="22" fill="rgba(59,130,246,0.16)"/>
+              <path d="M148 44 C139 44 133 50 133 58 C133 68 148 81 148 81 C148 81 163 68 163 58 C163 50 157 44 148 44 Z" fill="#2563eb" stroke="#93c5fd" stroke-width="1.3"/>
+              <circle cx="148" cy="57" r="4.8" fill="#ffffff"/>
             </svg>
-            <div class="ibuick-card-left">
-              <div>
-                <div class="ibuick-card-title">位置服务</div>
-                <div class="ibuick-card-sub" id="homeLocationSub">点击获取实车地图定位</div>
-              </div>
-            </div>
+            <div class="bento-title">车辆位置</div>
+            <div class="bento-meta" id="homeLocationSub">点击获取实车定位</div>
           </div>
-          <div class="ibuick-card" data-jump="health">
-            <div class="ibuick-card-left">
-              <span class="ibuick-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M5 19V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/>
-                  <path d="M9 14h6M9 10h3"/>
-                </svg>
-              </span>
-              <div>
-                <div class="ibuick-card-title">车辆状态</div>
-                <div class="ibuick-card-sub" id="homeHealthSub">未绑定 · 待同步车况</div>
-              </div>
-            </div>
-          </div>
-          <div class="ibuick-card" data-jump="me">
-            <div class="ibuick-card-left">
-              <span class="ibuick-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M12 3l7 4v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V7l7-4z"/>
-                  <circle cx="12" cy="11" r="1.5"/>
-                  <path d="M12 12.5V15"/>
-                </svg>
-              </span>
-              <div>
-                <div class="ibuick-card-title">安吉星直连</div>
-                <div class="ibuick-card-sub" id="homeConnSub">未绑定 · 点击配置</div>
-              </div>
-            </div>
-          </div>
-          <div class="ibuick-card" data-jump="onstar">
-            <div class="ibuick-card-left">
-              <span class="ibuick-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="9"/>
-                  <path d="M9.5 9.5a2.5 2.5 0 1 1 5 0v3a2.5 2.5 0 1 1-5 0v-3z"/>
-                </svg>
-              </span>
-              <div>
-                <div class="ibuick-card-title">安吉星全车控</div>
-                <div class="ibuick-card-sub">收到实车回执再联动 3D</div>
-              </div>
-            </div>
-          </div>
-          <div class="ibuick-card" data-jump="location">
-            <div class="ibuick-card-left">
-              <span class="ibuick-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="9"/>
-                  <path d="M12 7v5l3 2"/>
-                </svg>
-              </span>
-              <div>
-                <div class="ibuick-card-title">行车报告</div>
-                <div class="ibuick-card-sub" id="homeTripSub">绑定后查看行程记录</div>
-              </div>
+          <div class="bento-card" data-jump="health">
+            <div class="bento-title">全车体检</div>
+            <div class="bento-meta">
+              <div id="homeHealthLine1" class="bento-ok">● 待同步车况</div>
+              <div id="homeHealthSub">综合油耗 -- L/100km</div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 2: 安吉星 (Full 10-Button OnStar Controls + 3D Door/Light Showcase) -->
+      <!-- TAB 2: 远程车控 (1:1 with ui_concept_control) -->
       <section data-panel="onstar" hidden>
-        <div class="section-card">
-          <div class="section-head">
-            <span class="section-title">安吉星远程车控 · 3D 实时联动</span>
-            <span class="section-sub">点击指令直接驱动车模</span>
-          </div>
-          <div class="onstar-grid">
-            <button class="onstar-tile" data-act="start">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <path d="M12 3v8"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
-              </svg>
-              <span>远程启动</span>
-            </button>
-            <button class="onstar-tile" data-act="stopHorn">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <path d="M11 5L6 9H3v6h3l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>
-              </svg>
-              <span>取消闪灯鸣笛</span>
-            </button>
-            <button class="onstar-tile" data-act="unlock">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 7.5-1.8"/>
-              </svg>
-              <span>车门解锁</span>
-            </button>
-            <button class="onstar-tile" data-act="cancelStart">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <path d="M12 3v7"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="4" y1="20" x2="20" y2="4"/>
-              </svg>
-              <span>取消启动</span>
-            </button>
-
-            <button class="onstar-tile" data-act="closeWindows">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <path d="M5 18h14V6h-7.5L5 12.5V18z"/><line x1="4" y1="20" x2="20" y2="4"/>
-              </svg>
-              <span>车窗关闭</span>
-            </button>
-            <button class="onstar-tile" data-act="openWindows">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <path d="M5 18h14V6h-7.5L5 12.5V18z"/><path d="M9 14h6"/>
-              </svg>
-              <span>车窗开启</span>
-            </button>
-            <button class="onstar-tile" data-act="closeTrunk">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <path d="M4 15h14l2-4-5-3H9L4 15z"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/><path d="M16 4v4m0 0l-2-2m2 2l2-2"/>
-              </svg>
-              <span>后备箱上锁</span>
-            </button>
-            <button class="onstar-tile" data-act="openTrunk">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <path d="M4 15h14l2-4-5-3H9L4 15z"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/><path d="M16 8V4m0 0l-2 2m2-2l2 2"/>
-              </svg>
-              <span>后备箱解锁</span>
-            </button>
-
-            <button class="onstar-tile active" data-act="lock">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
-              </svg>
-              <span>车门上锁</span>
-            </button>
-            <button class="onstar-tile" data-act="horn">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>
-              </svg>
-              <span>闪灯鸣笛</span>
-            </button>
-            <button class="onstar-tile" data-act="lights">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>
-              </svg>
-              <span>迎宾车灯</span>
-            </button>
-            <button class="onstar-tile" data-act="sunroof">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-                <rect x="3" y="8" width="18" height="10" rx="3"/><path d="M7 8l3-3h4l3 3"/>
-              </svg>
-              <span>全景天窗</span>
-            </button>
-          </div>
+        <div class="group-label">实车远控 · 全功能支持</div>
+        <div class="onstar-grid">
+          <button class="onstar-tile" data-act="start">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v8"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+            <span>远程启动</span>
+          </button>
+          <button class="onstar-tile" data-act="cancelStart">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/></svg>
+            <span>取消启动</span>
+          </button>
+          <button class="onstar-tile" data-act="unlock">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 7.5-1.8"/></svg>
+            <span>车门解锁</span>
+          </button>
+          <button class="onstar-tile active" data-act="lock">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <span>车门上锁</span>
+          </button>
+          <button class="onstar-tile" data-act="openWindows">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 18h14V6h-7.5L5 12.5V18z"/><path d="M9 14h6"/></svg>
+            <span>车窗开启</span>
+          </button>
+          <button class="onstar-tile" data-act="closeWindows">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 18h14V6h-7.5L5 12.5V18z"/><line x1="4" y1="20" x2="20" y2="4"/></svg>
+            <span>车窗关闭</span>
+          </button>
+          <button class="onstar-tile" data-act="openTrunk">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 15h14l2-4-5-3H9L4 15z"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/><path d="M16 8V4m0 0l-2 2m2-2l2 2"/></svg>
+            <span>后备箱解锁</span>
+          </button>
+          <button class="onstar-tile" data-act="closeTrunk">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 15h14l2-4-5-3H9L4 15z"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/><path d="M16 4v4m0 0l-2-2m2 2l2-2"/></svg>
+            <span>后备箱上锁</span>
+          </button>
+          <button class="onstar-tile" data-act="horn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+            <span>闪灯鸣笛</span>
+          </button>
+          <button class="onstar-tile" data-act="stopHorn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+            <span>取消鸣笛</span>
+          </button>
         </div>
 
-        <!-- Full 3D Openable Showcase & Camera Views -->
-        <div class="section-card">
-          <div class="section-head">
-            <span class="section-title">全车 3D 开合演示 &amp; 机位视角</span>
-            <span class="section-sub">本地展厅互动（不操作实车）</span>
-          </div>
-          <div class="chip-grid" style="margin-bottom:8px">
-            <button class="chip-btn" data-act="lf">左前门</button>
-            <button class="chip-btn" data-act="rf">右前门</button>
-            <button class="chip-btn" data-act="lr">左后门</button>
-            <button class="chip-btn" data-act="rr">右后门</button>
-          </div>
-          <div class="chip-grid" style="margin-bottom:8px">
-            <button class="chip-btn" data-act="demoHood">发动机盖</button>
-            <button class="chip-btn" data-act="demoTrunk">后备箱</button>
-            <button class="chip-btn" data-act="demoSunroof">全景天窗</button>
-            <button class="chip-btn" data-act="demoWindows">四门车窗</button>
-          </div>
-          <div class="chip-grid" style="margin-bottom:8px">
-            <button class="chip-btn" data-act="demoWinLf">左前窗</button>
-            <button class="chip-btn" data-act="demoWinRf">右前窗</button>
-            <button class="chip-btn" data-act="demoWinLr">左后窗</button>
-            <button class="chip-btn" data-act="demoWinRr">右后窗</button>
-          </div>
-          <div class="chip-grid" style="margin-bottom:8px">
-            <button class="chip-btn" data-act="demoMirrors">后视镜</button>
-            <button class="chip-btn" data-act="lights">迎宾车灯</button>
-            <button class="chip-btn" data-act="demoAllOpen">全车展开</button>
-            <button class="chip-btn" data-act="demoAllClose">全车闭合</button>
-          </div>
-          <div class="chip-grid" style="grid-template-columns:repeat(5,1fr)">
-            <button class="chip-btn" data-view="front">前3/4</button>
-            <button class="chip-btn" data-view="side">正侧</button>
-            <button class="chip-btn" data-view="rear">车尾</button>
-            <button class="chip-btn" data-view="top">俯视</button>
-            <button class="chip-btn" data-view="cabin">座舱</button>
-          </div>
+        <div class="group-label">3D 展厅开合演示（本地互动）</div>
+        <div class="demo-pill-row">
+          <button class="demo-pill-btn" data-act="demoHood">发动机盖</button>
+          <button class="demo-pill-btn" data-act="demoSunroof">全景天窗</button>
+          <button class="demo-pill-btn" data-act="demoMirrors">后视镜</button>
+          <button class="demo-pill-btn" data-act="demoAllOpen">全车展开</button>
+          <button class="demo-pill-btn" data-act="demoAllClose">全车闭合</button>
+        </div>
+        <div class="demo-pill-row">
+          <button class="demo-pill-btn" data-act="lf">左前门</button>
+          <button class="demo-pill-btn" data-act="rf">右前门</button>
+          <button class="demo-pill-btn" data-act="lr">左后门</button>
+          <button class="demo-pill-btn" data-act="rr">右后门</button>
+          <button class="demo-pill-btn" data-act="lights">迎宾车灯</button>
         </div>
       </section>
 
-      <!-- TAB 3: 车况 (Flagship Overhead TPMS + Status Ribbon + 3 Luxury Gauge Rings + Full Diagnostics) -->
+      <!-- TAB 3: 全车体检 (1:1 with ui_concept_health) -->
       <section data-panel="health" hidden>
         <div class="health-ribbon" id="healthStatusRibbon">
           <span class="hr-ok">✓ 四门待同步</span> · <span class="hr-ok">✓ 四窗待同步</span> · <span class="hr-ok">✓ 后备箱待同步</span>
@@ -2170,22 +1844,25 @@
             </svg>
           </div>
         </div>
-        <div class="section-card">
-          <div class="section-head">
-            <span class="section-title">四轮胎压监测 (TPMS)</span>
-            <span class="badge-ok" id="tpmsBadge">待绑定</span>
+
+        <div class="trip-jump-card" data-jump="location">
+          <div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-bottom:3px">近期行程</div>
+            <div id="healthTripSummary" style="font-size:14px;font-weight:600;color:var(--text-primary)">点击查看实车定位与行程明细</div>
           </div>
-          <div class="tire-diagram">
-            <div class="tire-card"><div><div class="section-sub">左前轮</div><strong id="tireLfStatus">待同步</strong></div><div class="tire-kpa" id="tireLfVal" style="color:var(--text-secondary)">-- <small style="font-size:11px;font-weight:500">kPa</small></div></div>
-            <div class="tire-card"><div><div class="section-sub">右前轮</div><strong id="tireRfStatus">待同步</strong></div><div class="tire-kpa" id="tireRfVal" style="color:var(--text-secondary)">-- <small style="font-size:11px;font-weight:500">kPa</small></div></div>
-            <div class="tire-card"><div><div class="section-sub">左后轮</div><strong id="tireLrStatus">待同步</strong></div><div class="tire-kpa" id="tireLrVal" style="color:var(--text-secondary)">-- <small style="font-size:11px;font-weight:500">kPa</small></div></div>
-            <div class="tire-card"><div><div class="section-sub">右后轮</div><strong id="tireRrStatus">待同步</strong></div><div class="tire-kpa" id="tireRrVal" style="color:var(--text-secondary)">-- <small style="font-size:11px;font-weight:500">kPa</small></div></div>
-          </div>
+          <span style="font-size:18px;color:var(--text-muted)">›</span>
         </div>
-        <div class="section-card">
-          <div class="section-head">
-            <span class="section-title">安吉星全车体检</span>
-            <button class="mini-pill-btn" id="diagRefreshBtn">唤醒车机刷新</button>
+
+        <details class="section-card" style="padding:12px 14px">
+          <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-secondary);display:flex;align-items:center;justify-content:space-between">
+            <span>全车传感器详细读数</span>
+            <span class="badge-ok" id="tpmsBadge">待绑定</span>
+          </summary>
+          <div class="tire-diagram" style="margin-top:12px;margin-bottom:10px">
+            <div class="tire-card"><div><div class="section-sub">左前轮</div><strong id="tireLfStatus">待同步</strong></div><div class="tire-kpa" id="tireLfVal" style="color:var(--text-secondary)">-- <small style="font-size:10px">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">右前轮</div><strong id="tireRfStatus">待同步</strong></div><div class="tire-kpa" id="tireRfVal" style="color:var(--text-secondary)">-- <small style="font-size:10px">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">左后轮</div><strong id="tireLrStatus">待同步</strong></div><div class="tire-kpa" id="tireLrVal" style="color:var(--text-secondary)">-- <small style="font-size:10px">kPa</small></div></div>
+            <div class="tire-card"><div><div class="section-sub">右后轮</div><strong id="tireRrStatus">待同步</strong></div><div class="tire-kpa" id="tireRrVal" style="color:var(--text-secondary)">-- <small style="font-size:10px">kPa</small></div></div>
           </div>
           <div class="diag-list">
             <div class="diag-row"><span>机油剩余寿命</span><strong id="diagOilLife">--</strong></div>
@@ -2196,10 +1873,10 @@
             <div class="diag-row"><span>最近远程指令结果</span><strong id="diagLastCmd">暂无</strong></div>
             <div class="diag-row"><span>当前车辆连接状态</span><strong id="diagDoorSummary">尚未绑定安吉星</strong></div>
           </div>
-        </div>
+        </details>
       </section>
 
-      <!-- TAB 4: 位置 (Real Interactive Amap GCJ-02 Map & Expandable Trip Reports) -->
+      <!-- SUB-PAGE: 位置与行车报告 (Opened from Home 车辆位置 Bento Card or Health 近期行程) -->
       <section data-panel="location" hidden>
         <div class="section-card">
           <div class="section-head">
@@ -2247,7 +1924,7 @@
         </div>
       </section>
 
-      <!-- TAB 5: 我的 (OnStar China Direct Only + Persistent JSON Config File + Dual Backgrounds + Command History Log) -->
+      <!-- TAB 4: 我的 -->
       <section data-panel="me" hidden>
         <div class="section-card">
           <div class="section-head">
@@ -2259,13 +1936,13 @@
               🚀 傻瓜一键去获取并绑定车辆（跳转微信）
             </button>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
-              <button class="mini-pill-btn" id="pasteCredBtn" type="button" title="从剪贴板识别登录 JSON / perm_token / VIN">粘贴解析</button>
-              <button class="mini-pill-btn" id="importConfigBtn" type="button" title="从手机文件选择 onstar-config.json">导入配置</button>
-              <button class="mini-pill-btn" id="exportConfigBtn" type="button" title="导出 onstar-config.json 留作下次安装直读">导出配置</button>
+              <button class="mini-pill-btn" id="pasteCredBtn" type="button">粘贴解析</button>
+              <button class="mini-pill-btn" id="importConfigBtn" type="button">导入配置</button>
+              <button class="mini-pill-btn" id="exportConfigBtn" type="button">导出配置</button>
               <input id="importConfigInput" type="file" accept=".json,application/json,text/plain" hidden>
             </div>
             <input id="gwUser" type="text" placeholder="用户 ID / idpUserId（如 IDPCE... 或 LADPA...）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-            <textarea id="gwPermToken" rows="3" placeholder="perm_token（安吉星微信小程序抓包获取；也可直接复制登录 JSON 点「粘贴导入」）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical"></textarea>
+            <textarea id="gwPermToken" rows="3" placeholder="perm_token（安吉星微信小程序抓包获取；也可直接复制登录 JSON 点「粘贴解析」）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical"></textarea>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
               <input id="gwPin" type="password" maxlength="12" placeholder="服务密码 PIN（6位，控车必填）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
               <input id="gwVin" type="text" maxlength="17" placeholder="17位车架号 VIN（留空自动识别）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
@@ -2274,9 +1951,8 @@
               <summary style="cursor:pointer;padding:4px 0;color:var(--accent)">如何抓包获取 perm_token / 配置文件免重填说明</summary>
               <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border);line-height:1.55">
                 <input id="gwUrl" type="url" placeholder="可选自定义网关地址（iPhone App 内留空即本机直连安吉星）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
-                <div><strong>1. 首次获取凭据</strong>：抓包微信「安吉星」小程序重新登录，搜 <code>oauth</code> 找到登录响应 JSON，复制整段点「<strong>粘贴导入</strong>」即可自动填入 <code>username</code> 与 <code>perm_token</code>。</div>
-                <div><strong>2. 下次重装免抓包（双保险）</strong>：点「<strong>导出配置</strong>」保存 <code>onstar-config.json</code> 到手机「文件」，下次安装 App 后点「<strong>导入配置</strong>」1 秒恢复；也可直接将配置写入源码 <code>www/onstar-config.json</code> 打包进 IPA，安装打开自动直读连接。</div>
-                <div><strong>3. 防掉线提示</strong>：抓完凭据后<strong>不要再在微信小程序里重新登录</strong>（官方安吉星 App 正常使用不影响），<code>perm_token</code> 即可长期自动续期。</div>
+                <div><strong>1. 首次获取凭据</strong>：抓包微信「安吉星」小程序重新登录，搜 <code>oauth</code> 找到登录响应 JSON，复制整段点「<strong>粘贴解析</strong>」即可自动填入 <code>username</code> 与 <code>perm_token</code>。</div>
+                <div><strong>2. 下次重装免抓包</strong>：点「<strong>导出配置</strong>」保存 <code>onstar-config.json</code> 到手机「文件」，下次安装后点「<strong>导入配置</strong>」1 秒恢复。</div>
               </div>
             </details>
             <div style="display:flex;gap:8px">
@@ -2312,19 +1988,19 @@
               </div>
             </div>
             <div class="diag-row">
+              <span>自定义 3D 车牌</span>
+              <div style="display:flex;align-items:center;gap:6px">
+                <strong id="mePlateText" style="font-size:12px">君越白金款</strong>
+                <button class="mini-pill-btn active" id="meEditPlateBtn" type="button">编辑车牌</button>
+              </div>
+            </div>
+            <div class="diag-row">
               <span>鸣笛模拟音效</span>
               <button class="mini-pill-btn active" id="soundToggle">已开启</button>
             </div>
             <div class="diag-row">
               <span>展厅主题风格</span>
               <button class="mini-pill-btn" id="themeToggle2">切换 暗黑 / 浅色天幕</button>
-            </div>
-            <div class="diag-row">
-              <span>自定义 3D 车牌</span>
-              <div style="display:flex;align-items:center;gap:6px">
-                <strong id="mePlateText" style="font-size:12px">君越白金款</strong>
-                <button class="mini-pill-btn active" id="meEditPlateBtn" type="button">编辑车牌</button>
-              </div>
             </div>
             <div class="diag-row"><span>绑定车型</span><strong id="meVehicleModel">未绑定</strong></div>
           </div>
@@ -2341,32 +2017,28 @@
       </section>
     </main>
 
-    <!-- Bottom Navigation -->
+    <!-- Flagship 4-Tab Bottom Navigation (1:1 with ui_redesign_preview.md) -->
     <nav class="bottom-nav">
       <button class="nav-btn active" data-tab="home">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <path d="M5 13l2-5h10l2 5M4 13h16v5H4z"/><circle cx="7.5" cy="18" r="1.5"/><circle cx="16.5" cy="18" r="1.5"/>
         </svg>
         <span>爱车</span>
       </button>
       <button class="nav-btn" data-tab="onstar">
-        <span class="onstar-nav-badge">On</span>
-        <span>安吉星</span>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3v6.8M5.8 15.8l4.2-2.4M18.2 15.8l-4.2-2.4"/>
+        </svg>
+        <span>车控</span>
       </button>
       <button class="nav-btn" data-tab="health">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 21a9 9 0 1 0-9-9"/><path d="M12 12l4-4"/><circle cx="12" cy="12" r="1.5"/>
         </svg>
         <span>车况</span>
       </button>
-      <button class="nav-btn" data-tab="location">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>
-        </svg>
-        <span>位置</span>
-      </button>
       <button class="nav-btn" data-tab="me">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/>
         </svg>
         <span>我的</span>

@@ -29775,7 +29775,7 @@ void main() {
   }
   var SCENE_STORAGE_KEY = "buick_3d_scene_mode_v1";
   var SCENE_META = {
-    studio: { short: "\u573A\u666F", title: "\u7EAF\u51C0\u5C55\u5385" },
+    studio: { short: "\u7EAF\u51C0", title: "\u7EAF\u51C0\u5C55\u5385" },
     city: { short: "\u57CE\u5E02", title: "\u771F\u5B9E\u57CE\u5E02\u8857\u666F \xB7 \u9759\u6B62\u7EA2\u706F / \u884C\u9A76\u7EFF\u706F" },
     snow: { short: "\u96EA\u5730", title: "\u51B0\u96EA\u79D8\u5883 \xB7 \u98D8\u96EA / \u75BE\u9A70\u98CE\u96EA" },
     desert: { short: "\u6C99\u6F20", title: "\u5927\u6F20\u6208\u58C1 \xB7 \u5FAE\u98CE / \u75BE\u9A70\u6C99\u6D6A" }
@@ -30189,12 +30189,10 @@ void main() {
       syncDot.className = "sync-dot" + (mode === "busy" ? " busy" : mode === "alert" ? " alert" : "");
     }
     syncBanner.hidden = false;
-    if (!persistent && isBound() && mode !== "busy") {
-      const delay = mode === "alert" ? 3500 : 2500;
+    if (!persistent && mode !== "busy") {
+      const delay = mode === "alert" ? 3200 : 2400;
       bannerAutoHideTimer = setTimeout(() => {
-        if (isBound() && syncBanner) {
-          syncBanner.hidden = true;
-        }
+        if (syncBanner) syncBanner.hidden = true;
       }, delay);
     }
   }
@@ -30274,11 +30272,11 @@ void main() {
     }
     const qh = document.querySelector("#quickHornBtn");
     if (qh) qh.classList.toggle("active", bound && state.hornActive);
-    const sc = document.querySelector("#ibuickStartCard");
-    const ss = document.querySelector("#ibuickStartSub");
-    if (sc && ss) {
-      sc.classList.toggle("active", bound && state.engineOn);
-      ss.textContent = !bound ? "\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5B89\u5409\u661F" : state.engineOn ? "\u8F66\u8F86\u5F15\u64CE\u8FD0\u884C\u4E2D \xB7 \u70B9\u51FB\u53D6\u6D88\u542F\u52A8" : "\u70B9\u51FB\u53D1\u9001\u8FDC\u7A0B\u542F\u52A8\u6307\u4EE4";
+    const qst = document.querySelector("#quickStartBtn");
+    const qstl = document.querySelector("#quickStartLabel");
+    if (qst && qstl) {
+      qst.classList.toggle("active", bound && state.engineOn);
+      qstl.textContent = bound && state.engineOn ? "\u8FD0\u884C\u4E2D" : "\u8FDC\u7A0B\u542F\u52A8";
     }
     const tileStates = {
       start: bound && state.engineOn,
@@ -30310,20 +30308,36 @@ void main() {
     };
     for (const [act, on] of Object.entries(tileStates)) {
       document.querySelectorAll(`[data-act="${act}"]`).forEach((el) => {
-        if (el.classList.contains("onstar-tile") || el.classList.contains("chip-btn")) {
+        if (el.classList.contains("onstar-tile") || el.classList.contains("chip-btn") || el.classList.contains("demo-pill-btn")) {
           el.classList.toggle("active", Boolean(on));
         }
       });
     }
+    document.querySelectorAll(".seg-view-btn").forEach((btn) => {
+      const v = btn.dataset.view;
+      const isAct = v === "front" && (state.activeView === "front" || state.activeView === "home") || state.activeView === v;
+      btn.classList.toggle("active", isAct);
+    });
     pinLockBtn?.classList.toggle("active", state.pinMode === "doors" && !state.inCabin);
     cabinTopBtn?.classList.toggle("active", state.inCabin);
-    cabinPillBtn?.classList.toggle("active", state.inCabin);
-    if (cabinPillBtn) cabinPillBtn.textContent = state.inCabin ? "\u8F66\u5916" : "\u5EA7\u8231";
     if (cabinFloatBar) cabinFloatBar.hidden = !state.inCabin;
     stageWrap?.classList.toggle("tpms-mode", state.showTpms && !state.inCabin);
+    const anyWinOpen = Object.values(state.doorWindows).some(Boolean);
+    const hhl1 = document.querySelector("#homeHealthLine1");
+    if (hhl1) {
+      if (!bound) {
+        hhl1.textContent = "\u25CF \u5F85\u540C\u6B65\u8F66\u51B5";
+        hhl1.style.color = "var(--text-secondary)";
+      } else if (anyDoorOpen || anyWinOpen || state.trunkOpen) {
+        hhl1.textContent = "! \u6709\u95E8\u7A97/\u5C3E\u95E8\u672A\u5173";
+        hhl1.style.color = "var(--warning)";
+      } else {
+        hhl1.textContent = "\u25CF \u56DB\u95E8\u56DB\u7A97\u5168\u5173";
+        hhl1.style.color = "var(--success)";
+      }
+    }
     const ribbon = document.querySelector("#healthStatusRibbon");
     if (ribbon) {
-      const anyWinOpen = Object.values(state.doorWindows).some(Boolean);
       ribbon.innerHTML = !bound ? '<span class="hr-ok">\u2713 \u56DB\u95E8\u5F85\u540C\u6B65</span> \xB7 <span class="hr-ok">\u2713 \u56DB\u7A97\u5F85\u540C\u6B65</span> \xB7 <span class="hr-ok">\u2713 \u540E\u5907\u7BB1\u5F85\u540C\u6B65</span>' : `<span class="${anyDoorOpen ? "hr-warn" : "hr-ok"}">${anyDoorOpen ? "! \u6709\u8F66\u95E8\u5F00\u542F" : "\u2713 \u56DB\u95E8\u5168\u90E8\u5173\u4E25"}</span> \xB7 <span class="${anyWinOpen ? "hr-warn" : "hr-ok"}">${anyWinOpen ? "! \u6709\u8F66\u7A97\u672A\u5173" : "\u2713 \u56DB\u7A97\u5168\u90E8\u5173\u4E25"}</span> \xB7 <span class="${state.trunkOpen ? "hr-warn" : "hr-ok"}">${state.trunkOpen ? "! \u540E\u5907\u7BB1\u5DF2\u5F00" : "\u2713 \u540E\u5907\u7BB1\u5DF2\u9501"}</span>`;
     }
     if (diagDoorSummary) {
@@ -30875,42 +30889,36 @@ void main() {
       appleLink.href = `https://maps.apple.com/?ll=${gcj.lat},${gcj.lon}&q=${encodeURIComponent("\u6211\u7684\u7231\u8F66")}`;
     }
   }
+  function renderHeroFuelSegments(pct) {
+    const fills = document.querySelectorAll("#heroFuelSegs .hero-seg-fill");
+    if (!fills.length) return;
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    fills.forEach((f, idx) => {
+      const segStart = idx * 20;
+      const ratio = Math.max(0, Math.min(1, (clamped - segStart) / 20));
+      f.style.width = `${Math.round(ratio * 100)}%`;
+    });
+  }
   function resetTelemetryDisplayToUnbound() {
     const setText = (sel, txt) => {
       const el = document.querySelector(sel);
       if (el) el.textContent = txt;
     };
-    const setHtml = (sel, html) => {
-      const el = document.querySelector(sel);
-      if (el) el.innerHTML = html;
-    };
-    setText("#carTitle", "\u5168\u65B0\u4E00\u4EE3\u541B\u8D8A");
-    setText("#carSubtitle", "\u8BF7\u524D\u5F80\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5B89\u5409\u661F\u8F66\u8F86");
+    setText("#carTitle", "\u541B\u8D8A\u767D\u91D1\u6B3E");
+    setText("#carSubtitle", "\u5B89\u5409\u661F\u672A\u7ED1\u5B9A \xB7 \u70B9\u6B64\u767B\u5F55");
     setText("#meVehicleModel", "\u672A\u7ED1\u5B9A");
     setText("#odoValue", "--");
-    setText("#fuelPctText", "--");
-    setText("#oilLifeText", "--");
-    setText("#avgEconText", "--");
-    const fb = document.querySelector("#fuelMiniBar");
-    if (fb) fb.style.width = "0%";
-    const ob = document.querySelector("#oilMiniBar");
-    if (ob) ob.style.width = "0%";
-    const eb = document.querySelector("#avgEconMiniBar");
-    if (eb) eb.style.width = "0%";
-    if (barEl) barEl.innerHTML = Array.from({ length: 21 }, () => "<i></i>").join("");
-    setHtml("#fuelCardPct", "--<small>%</small>");
-    setHtml("#fuelCardRange", "--<small>km</small>");
-    setText("#fuelCardAmount", "\u5269\u4F59\u6CB9\u91CF -- L");
-    setText("#fuelCardEcon", "\u7EFC\u5408\u6CB9\u8017 -- L/100km");
-    setHtml("#tireCompactText", "\u80CE\u538B kPa<br>\u5DE6\u524D -- \xB7 \u53F3\u524D --<br>\u5DE6\u540E -- \xB7 \u53F3\u540E --");
-    setText("#homeHealthSub", "\u672A\u7ED1\u5B9A \xB7 \u5F85\u540C\u6B65\u8F66\u51B5");
-    setText("#homeTripSub", "\u7ED1\u5B9A\u540E\u67E5\u770B\u884C\u7A0B\u8BB0\u5F55");
-    setText("#homeLocationSub", "\u70B9\u51FB\u83B7\u53D6\u5B9E\u8F66\u5730\u56FE\u5B9A\u4F4D");
+    setText("#fuelCardRange", "--");
+    setText("#heroFuelMeta", "\u6CB9\u91CF --% \xB7 -- L");
+    renderHeroFuelSegments(0);
+    setText("#homeHealthSub", "\u7EFC\u5408\u6CB9\u8017 -- L/100km");
+    setText("#homeLocationSub", "\u70B9\u51FB\u83B7\u53D6\u5B9E\u8F66\u5B9A\u4F4D");
+    setText("#healthTripSummary", "\u70B9\u51FB\u67E5\u770B\u5B9E\u8F66\u5B9A\u4F4D\u4E0E\u884C\u7A0B\u660E\u7EC6");
     setText("#tpmsBadge", "\u5F85\u7ED1\u5B9A");
     for (const sel of ["#tireLfVal", "#tireRfVal", "#tireLrVal", "#tireRrVal"]) {
       const el = document.querySelector(sel);
       if (el) {
-        el.innerHTML = '-- <small style="font-size:11px;font-weight:500">kPa</small>';
+        el.innerHTML = '-- <small style="font-size:10px">kPa</small>';
         el.style.color = "var(--text-secondary)";
       }
     }
@@ -30929,8 +30937,7 @@ void main() {
     setText("#diagLastCmd", "\u6682\u65E0");
     setText("#lastTripRow", "\u672A\u7ED1\u5B9A\u8F66\u8F86");
     setText("#lifetimeEconRow", "--");
-    setBanner("\u5C1A\u672A\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F \xB7 \u70B9\u6B64\u524D\u5F80\u300C\u6211\u7684\u300D\u767B\u5F55\u5B89\u5409\u661F", "alert");
-    if (syncTime) syncTime.textContent = "\u5F85\u767B\u5F55";
+    if (syncBanner) syncBanner.hidden = true;
   }
   function applyRemoteTelemetry(data, persist = true) {
     if (!data || typeof data !== "object") return;
@@ -30949,7 +30956,7 @@ void main() {
     }
     if (data.vin) {
       const subEl = document.querySelector("#carSubtitle");
-      if (subEl) subEl.textContent = `VIN \xB7 ${data.vin.slice(-6)} \xB7 \u5B89\u5409\u661F\u5B9E\u8F66\u5DF2\u8FDE\u63A5`;
+      if (subEl) subEl.textContent = "\u5B89\u5409\u661F\u5DF2\u8FDE";
     }
     if (data.odometer != null) {
       const nextOdo = Number(data.odometer);
@@ -30987,64 +30994,43 @@ void main() {
       state.targetSpeedKmh = 0;
       setBanner("\u5B9E\u8F66\u5DF2\u9A7B\u8F66 \xB7 3D \u8F66\u6A21\u5DF2\u5E73\u7A33\u505C\u4E0B");
     }
-    if (data.fuelPct != null) {
-      const pct = Math.max(0, Math.min(100, Math.round(Number(data.fuelPct))));
-      const fp = document.querySelector("#fuelPctText");
-      const fb = document.querySelector("#fuelMiniBar");
-      const fcp = document.querySelector("#fuelCardPct");
-      if (fp) fp.textContent = `${pct}%`;
-      if (fb) fb.style.width = `${pct}%`;
-      if (fcp) fcp.innerHTML = `${pct}<small>%</small>`;
-      if (barEl) {
-        const litCount = Math.round(pct / 100 * 21);
-        barEl.innerHTML = Array.from({ length: 21 }, (_, idx) => `<i class="${idx < litCount ? "lit" : ""}"></i>`).join("");
+    if (data.fuelPct != null || data.fuelAmountL != null) {
+      const pct = data.fuelPct != null ? Math.max(0, Math.min(100, Number(data.fuelPct))) : null;
+      if (pct != null) renderHeroFuelSegments(pct);
+      const hfm = document.querySelector("#heroFuelMeta");
+      if (hfm) {
+        const pTxt = pct != null ? `${Number(pct.toFixed(1))}%` : "--%";
+        const aTxt = data.fuelAmountL != null ? `${data.fuelAmountL} L` : "-- L";
+        hfm.textContent = `\u6CB9\u91CF ${pTxt} \xB7 ${aTxt}`;
       }
     }
     if (data.fuelRangeKm != null) {
       const fcr = document.querySelector("#fuelCardRange");
-      if (fcr) fcr.innerHTML = `${Math.round(Number(data.fuelRangeKm))}<small>km</small>`;
+      if (fcr) fcr.textContent = String(Math.round(Number(data.fuelRangeKm)));
     }
-    if (data.fuelAmountL != null) {
-      const fca = document.querySelector("#fuelCardAmount");
-      if (fca) {
-        const capStr = data.fuelCapacityL != null ? ` / ${data.fuelCapacityL} L` : "";
-        fca.textContent = `\u5269\u4F59\u6CB9\u91CF ${data.fuelAmountL} L${capStr}`;
+    if (data.odometer != null || data.fuelRangeKm != null) {
+      const htsEl = document.querySelector("#healthTripSummary");
+      if (htsEl) {
+        const odoTxt = document.querySelector("#odoValue")?.textContent || "--";
+        const rngTxt = document.querySelector("#fuelCardRange")?.textContent || "--";
+        htsEl.textContent = `${odoTxt} km \u603B\u91CC\u7A0B \xB7 \u9884\u8BA1\u7EED\u822A ${rngTxt} km`;
       }
     }
     if (data.oilLifePct != null) {
       const oil = Math.max(0, Math.min(100, Math.round(Number(data.oilLifePct))));
-      const ot = document.querySelector("#oilLifeText");
-      const ob = document.querySelector("#oilMiniBar");
       const dol = document.querySelector("#diagOilLife");
       const rov = document.querySelector("#ringOilVal");
       const roa = document.querySelector("#ringOilArc");
-      if (ot) ot.textContent = `${oil}%`;
-      if (ob) ob.style.width = `${oil}%`;
       if (dol) dol.textContent = `${oil}%`;
       if (rov) rov.textContent = `${oil}%`;
       if (roa) roa.setAttribute("stroke-dashoffset", String(Math.round(226 * (1 - oil / 100))));
     }
-    if (data.fuelPct != null || data.oilLifePct != null) {
-      const hhs = document.querySelector("#homeHealthSub");
-      if (hhs) {
-        const fpText = document.querySelector("#fuelPctText")?.textContent || "--";
-        const oilText = document.querySelector("#oilLifeText")?.textContent || "--";
-        hhs.textContent = `\u6CB9\u91CF ${fpText} \xB7 \u673A\u6CB9 ${oilText}`;
-      }
-    }
     if (data.avgConsumption != null) {
       const econ = Number(data.avgConsumption);
-      const et = document.querySelector("#avgEconText");
-      const eb = document.querySelector("#avgEconMiniBar");
-      const fce = document.querySelector("#fuelCardEcon");
       const ler = document.querySelector("#lifetimeEconRow");
-      if (et) {
-        et.textContent = `${econ}`;
-        et.style.color = "var(--success)";
-      }
-      if (eb) eb.style.width = `${Math.max(15, Math.min(100, Math.round(econ / 18 * 100)))}%`;
-      if (fce) fce.textContent = `\u7EFC\u5408\u6CB9\u8017 ${econ} L/100km`;
+      const hhs = document.querySelector("#homeHealthSub");
       if (ler) ler.textContent = `${econ} L/100km`;
+      if (hhs) hhs.textContent = `\u7EFC\u5408\u6CB9\u8017 ${econ} L/100km`;
       const rev = document.querySelector("#ringEconVal");
       const rea = document.querySelector("#ringEconArc");
       if (rev) rev.textContent = `${econ}`;
@@ -31191,7 +31177,20 @@ void main() {
     }
     if (connPillDot) {
       connPillDot.style.background = bound ? "var(--success)" : "var(--warning)";
-      connPillDot.style.boxShadow = bound ? "0 0 6px var(--success)" : "0 0 6px var(--warning)";
+      connPillDot.style.boxShadow = bound ? "0 0 8px var(--success)" : "0 0 8px var(--warning)";
+    }
+    const ctrlDot = document.querySelector("#ctrlConnDot");
+    const ctrlTxt = document.querySelector("#ctrlConnText");
+    if (ctrlDot) {
+      ctrlDot.style.background = bound ? "var(--success)" : "var(--warning)";
+      ctrlDot.style.boxShadow = bound ? "0 0 8px var(--success)" : "0 0 8px var(--warning)";
+    }
+    if (ctrlTxt) {
+      ctrlTxt.textContent = bound ? `\u5B89\u5409\u661F${modeText}` : "\u672A\u7ED1\u5B9A\u5B89\u5409\u661F";
+    }
+    const subEl = document.querySelector("#carSubtitle");
+    if (subEl) {
+      subEl.textContent = bound ? "\u5B89\u5409\u661F\u5DF2\u8FDE" : "\u5B89\u5409\u661F\u672A\u7ED1\u5B9A \xB7 \u70B9\u6B64\u767B\u5F55";
     }
     if (connPillText) {
       connPillText.textContent = bound ? "\u5B89\u5409\u661F\u5728\u7EBF" : "\u672A\u7ED1\u5B9A";
@@ -31210,9 +31209,9 @@ void main() {
     if (useNativeChinaDirect() && gatewayConfig.username && gatewayConfig.permToken) {
       nativeOnStarClient.configure(gatewayConfig);
     }
-    if (bound) {
-      if (syncBanner) syncBanner.hidden = true;
-      if (gatewayConfig.lastLocation) applyVehicleLocation(gatewayConfig.lastLocation);
+    if (syncBanner) syncBanner.hidden = true;
+    if (bound && gatewayConfig.lastLocation) {
+      applyVehicleLocation(gatewayConfig.lastLocation);
     }
     renderTripHistory();
     syncUIState();
@@ -32134,6 +32133,8 @@ void main() {
   });
   plateTextInput?.addEventListener("input", syncPlateModalPreview);
   openGarageBtn?.addEventListener("click", openGarageModal);
+  document.querySelector("#stageGarageBtn")?.addEventListener("click", openGarageModal);
+  document.querySelector("#locHeaderRefreshBtn")?.addEventListener("click", () => fetchLocationBtn?.click());
   closeGarageBtn?.addEventListener("click", closeGarageModal);
   garageModal?.addEventListener("click", (e) => {
     if (e.target === garageModal) closeGarageModal();
@@ -32349,6 +32350,7 @@ void main() {
   }
   document.querySelector("#themeToggle")?.addEventListener("click", toggleTheme);
   document.querySelector("#themeToggle2")?.addEventListener("click", toggleTheme);
+  document.querySelector("#meHeaderThemeBtn")?.addEventListener("click", toggleTheme);
   var soundToggle = document.querySelector("#soundToggle");
   soundToggle?.addEventListener("click", () => {
     state.soundEnabled = !state.soundEnabled;
@@ -32505,21 +32507,26 @@ void main() {
   cabinExitBtn?.addEventListener("click", toggleCabinView);
   cabinSunroofBtn?.addEventListener("click", () => executeAction("demoSunroof"));
   function switchTab(tabName) {
-    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+    document.documentElement.setAttribute("data-active-tab", tabName);
+    const navTab = tabName === "location" ? "home" : tabName;
+    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === navTab));
     document.querySelectorAll("[data-panel]").forEach((p) => {
       p.hidden = p.dataset.panel !== tabName;
     });
     if (tabName === "health") {
       state.showTpms = true;
-      flyCameraTo("top", 760);
+      flyCameraTo("top", 720);
     } else {
       if (state.showTpms) state.showTpms = false;
-      if (state.activeView === "top") flyCameraTo("home", 680);
+      if (state.activeView === "top") flyCameraTo("home", 640);
       syncUIState();
     }
-    if (tabName === "location" && mapView.carLat != null) {
-      requestAnimationFrame(renderAmapView);
-    }
+    requestAnimationFrame(() => {
+      resize();
+      if (tabName === "location" && mapView.carLat != null) {
+        renderAmapView();
+      }
+    });
   }
   document.querySelectorAll(".nav-btn").forEach((b) => {
     b.addEventListener("click", () => switchTab(b.dataset.tab));
