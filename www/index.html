@@ -138,6 +138,19 @@
       -webkit-mask-image: radial-gradient(ellipse 46% 45% at 50% 48%, #000 62%, transparent 100%);
       mask-image: radial-gradient(ellipse 46% 45% at 50% 48%, #000 62%, transparent 100%);
     }
+    /* Seamless 4-Side Perimeter Feather for Ground Scenes (Eliminates Left/Right/Bottom Rectangular Cutoffs!) */
+    html[data-scene="city"]:not(.boot-dark):not([data-view="cabin"]) #stage,
+    html[data-scene="snow"]:not(.boot-dark):not([data-view="cabin"]) #stage,
+    html[data-scene="desert"]:not(.boot-dark):not([data-view="cabin"]) #stage {
+      -webkit-mask-image:
+        linear-gradient(to right, transparent 0%, #000 6.5%, #000 93.5%, transparent 100%),
+        linear-gradient(to bottom, transparent 0%, #000 10%, #000 78%, transparent 100%);
+      -webkit-mask-composite: source-in;
+      mask-image:
+        linear-gradient(to right, transparent 0%, #000 6.5%, #000 93.5%, transparent 100%),
+        linear-gradient(to bottom, transparent 0%, #000 10%, #000 78%, transparent 100%);
+      mask-composite: intersect;
+    }
     .topbar,
     .hero-range-strip,
     .sync-banner,
@@ -1795,10 +1808,10 @@
             </span>
             <span class="round-label" id="quickTrunkLabel">后备箱</span>
           </button>
-          <button class="round-ctl focal" data-act="toggleStart" id="quickStartBtn">
-            <span class="round-circle" style="width:55px;height:55px">
-              <!-- Automotive Engine Block Icon (Matching Control Tab!) -->
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+          <button class="round-ctl" data-act="toggleStart" id="quickStartBtn">
+            <span class="round-circle">
+              <!-- Automotive Engine Block Icon (Only lights up blue when engine is actually remotely started!) -->
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M7 6h7M10.5 6v3M3 10.5v5M3 13h2.5"/>
                 <path d="M5.5 9.5h8.8l2 2h2.2a1.2 1.2 0 0 1 1.2 1.2v3.6a1.2 1.2 0 0 1-1.2 1.2h-2.2l-1.8 1.5H8.5l-1.5-1.5H5.5v-8z"/>
                 <path d="M21 11.5v5"/>

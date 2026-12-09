@@ -28508,6 +28508,7 @@ void main() {
     if (!preset) return;
     state.activeView = viewName;
     state.inCabin = viewName === "cabin";
+    document.documentElement.setAttribute("data-view", viewName);
     const targetFov = preset.fov || getResponsiveExteriorFov();
     cameraTween = {
       startPos: camera.position.clone(),
@@ -29230,32 +29231,6 @@ void main() {
   scene.add(worldEnvGroup);
   var gltfLoader = new GLTFLoader().setPath("./assets/scenes/");
   var texLoader = new TextureLoader().setPath("./assets/scenes/");
-  var glbTemplateCache = /* @__PURE__ */ new Map();
-  function loadGlbTemplate(filename) {
-    if (glbTemplateCache.has(filename)) return glbTemplateCache.get(filename);
-    const promise = new Promise((resolve, reject) => {
-      gltfLoader.load(
-        filename,
-        (gltf) => {
-          const sceneRoot = gltf.scene || new Group();
-          sceneRoot.traverse((o) => {
-            if (o.isMesh) {
-              o.castShadow = false;
-              o.receiveShadow = false;
-            }
-          });
-          resolve(sceneRoot);
-        },
-        void 0,
-        (err) => {
-          console.warn("GLB load failed:", filename, err);
-          resolve(null);
-        }
-      );
-    });
-    glbTemplateCache.set(filename, promise);
-    return promise;
-  }
   function createSoftParticleTex(innerColor, outerColor) {
     const c = document.createElement("canvas");
     c.width = 64;
@@ -29271,22 +29246,42 @@ void main() {
     tex.colorSpace = SRGBColorSpace;
     return tex;
   }
-  function createRadialFadeAlphaMap(innerStop = 0.48, outerStop = 0.96) {
+  function createRadialFadeAlphaMap(innerStop = 0.22, outerStop = 0.88) {
+    const size = 512;
     const c = document.createElement("canvas");
-    c.width = 256;
-    c.height = 256;
+    c.width = size;
+    c.height = size;
     const ctx = c.getContext("2d");
-    const g = ctx.createRadialGradient(128, 128, 128 * innerStop, 128, 128, 128 * outerStop);
-    g.addColorStop(0, "#ffffff");
-    g.addColorStop(0.68, "#aaaaaa");
-    g.addColorStop(1, "#000000");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 256, 256);
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    const half = size * 0.5;
+    for (let y = 0; y < size; y++) {
+      const dy = (y + 0.5 - half) / half;
+      for (let x = 0; x < size; x++) {
+        const dx = (x + 0.5 - half) / half;
+        const r = Math.hypot(dx, dy);
+        let a = 1;
+        if (r >= outerStop) {
+          a = 0;
+        } else if (r > innerStop) {
+          const t = (r - innerStop) / (outerStop - innerStop);
+          const smooth = 1 - t * t * (3 - 2 * t);
+          a = smooth * smooth;
+        }
+        const v = Math.round(a * 255);
+        const idx = (y * size + x) * 4;
+        data[idx] = v;
+        data[idx + 1] = v;
+        data[idx + 2] = v;
+        data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
     const alphaTex = new CanvasTexture(c);
     alphaTex.channel = 1;
     return alphaTex;
   }
-  var radialGroundAlpha = createRadialFadeAlphaMap(0.42, 0.96);
+  var radialGroundAlpha = createRadialFadeAlphaMap(0.22, 0.88);
   function withStaticAlphaUv1(geo) {
     geo.setAttribute("uv1", geo.attributes.uv.clone());
     return geo;
@@ -29297,70 +29292,49 @@ void main() {
     c.height = 1024;
     const ctx = c.getContext("2d");
     ctx.clearRect(0, 0, 1024, 1024);
-    ctx.fillStyle = "rgba(180, 192, 206, 0.58)";
-    ctx.fillRect(0, 0, 196, 1024);
-    ctx.fillRect(828, 0, 196, 1024);
-    ctx.fillStyle = "rgba(235, 240, 248, 0.85)";
-    ctx.fillRect(194, 0, 12, 1024);
-    ctx.fillRect(818, 0, 12, 1024);
-    ctx.fillStyle = "#f2b724";
-    ctx.fillRect(496, 0, 11, 1024);
-    ctx.fillRect(517, 0, 11, 1024);
-    ctx.fillStyle = "rgba(245, 249, 255, 0.88)";
-    ctx.fillRect(222, 0, 8, 1024);
-    ctx.fillRect(794, 0, 8, 1024);
-    ctx.fillStyle = "rgba(245, 249, 255, 0.88)";
+    ctx.fillStyle = "rgba(236, 178, 38, 0.88)";
+    ctx.fillRect(496, 0, 10, 1024);
+    ctx.fillRect(518, 0, 10, 1024);
+    ctx.fillStyle = "rgba(226, 236, 248, 0.55)";
+    ctx.fillRect(148, 0, 7, 1024);
+    ctx.fillRect(869, 0, 7, 1024);
+    ctx.fillStyle = "rgba(234, 242, 252, 0.78)";
     for (let y = 30; y < 1024; y += 160) {
-      ctx.fillRect(358, y, 8, 84);
-      ctx.fillRect(658, y, 8, 84);
+      ctx.fillRect(326, y, 8, 84);
+      ctx.fillRect(690, y, 8, 84);
     }
     const drawArrow = (cx, cy, turnLeft) => {
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.fillStyle = "rgba(244, 248, 255, 0.86)";
-      ctx.fillRect(-5, -36, 10, 84);
+      ctx.fillStyle = "rgba(232, 240, 250, 0.72)";
+      ctx.fillRect(-5, -34, 10, 80);
       ctx.beginPath();
-      ctx.moveTo(0, -64);
-      ctx.lineTo(-18, -32);
-      ctx.lineTo(18, -32);
+      ctx.moveTo(0, -60);
+      ctx.lineTo(-17, -30);
+      ctx.lineTo(17, -30);
       ctx.closePath();
       ctx.fill();
       if (turnLeft) {
-        ctx.fillRect(-34, -8, 30, 10);
+        ctx.fillRect(-32, -8, 28, 10);
         ctx.beginPath();
-        ctx.moveTo(-48, -3);
-        ctx.lineTo(-28, -16);
-        ctx.lineTo(-28, 10);
+        ctx.moveTo(-46, -3);
+        ctx.lineTo(-27, -15);
+        ctx.lineTo(-27, 9);
         ctx.closePath();
         ctx.fill();
       }
       ctx.restore();
     };
-    drawArrow(290, 270, false);
-    drawArrow(430, 740, true);
-    drawArrow(594, 270, false);
-    drawArrow(734, 740, false);
+    drawArrow(238, 270, false);
+    drawArrow(414, 740, true);
+    drawArrow(606, 270, false);
+    drawArrow(780, 740, false);
     const tex = new CanvasTexture(c);
     tex.colorSpace = SRGBColorSpace;
     tex.wrapS = ClampToEdgeWrapping;
     tex.wrapT = RepeatWrapping;
-    tex.repeat.set(1, 3);
+    tex.repeat.set(1, 2.2);
     tex.anisotropy = 4;
-    return tex;
-  }
-  function createZebraCrosswalkTexture() {
-    const c = document.createElement("canvas");
-    c.width = 512;
-    c.height = 128;
-    const ctx = c.getContext("2d");
-    ctx.clearRect(0, 0, 512, 128);
-    ctx.fillStyle = "rgba(245, 249, 255, 0.92)";
-    ctx.fillRect(16, 108, 480, 10);
-    for (let x = 22; x < 490; x += 38) {
-      ctx.fillRect(x, 12, 22, 82);
-    }
-    const tex = new CanvasTexture(c);
-    tex.colorSpace = SRGBColorSpace;
     return tex;
   }
   function loadPbrGroundTex(filename, repeatX, repeatY) {
@@ -29375,332 +29349,84 @@ void main() {
   var cityEnvGroup = new Group();
   cityEnvGroup.visible = false;
   worldEnvGroup.add(cityEnvGroup);
-  var cityAsphaltTex = loadPbrGroundTex("asphalt_diff.jpg", 7, 7);
+  var cityAsphaltTex = loadPbrGroundTex("asphalt_diff.jpg", 3.4, 3.4);
   var cityGroundMat = new MeshStandardMaterial({
     map: cityAsphaltTex,
     alphaMap: radialGroundAlpha,
     transparent: true,
-    roughness: 0.72,
-    metalness: 0.08,
-    color: 12765394
+    depthWrite: false,
+    roughness: 0.84,
+    metalness: 0.04,
+    color: 6055544
   });
-  var cityGroundMesh = new Mesh(withStaticAlphaUv1(new CircleGeometry(18, 48)), cityGroundMat);
+  var cityGroundMesh = new Mesh(withStaticAlphaUv1(new CircleGeometry(6.2, 64)), cityGroundMat);
   cityGroundMesh.rotation.x = -Math.PI / 2;
   cityGroundMesh.position.y = -6e-3;
   cityEnvGroup.add(cityGroundMesh);
   var cityRoadOverlayTex = createCityRoadOverlayTexture();
   var cityRoadMarkMesh = new Mesh(
-    withStaticAlphaUv1(new PlaneGeometry(10.2, 32)),
+    withStaticAlphaUv1(new PlaneGeometry(7.2, 12.2)),
     new MeshBasicMaterial({
       map: cityRoadOverlayTex,
       alphaMap: radialGroundAlpha,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.8,
       depthWrite: false
     })
   );
   cityRoadMarkMesh.rotation.x = -Math.PI / 2;
   cityRoadMarkMesh.position.y = 2e-3;
   cityEnvGroup.add(cityRoadMarkMesh);
-  var zebraMesh = new Mesh(
-    new PlaneGeometry(6.2, 1.45),
-    new MeshBasicMaterial({
-      map: createZebraCrosswalkTexture(),
-      transparent: true,
-      opacity: 0.88,
-      depthWrite: false
-    })
-  );
-  zebraMesh.rotation.x = -Math.PI / 2;
-  zebraMesh.position.set(0, 4e-3, -3.55);
-  cityEnvGroup.add(zebraMesh);
-  var cityScrollItems = [];
-  var cityStaticProps = [];
-  var cityWindowMats = [];
-  var cityLampBulbMats = [];
-  var trafficRedMats = [];
-  var trafficGreenMats = [];
-  var trafficYellowMats = [];
-  var trafficHalos = [];
-  var tlHaloTex = createSoftParticleTex("rgba(255,255,255,1)", "rgba(255,255,255,0.34)");
-  var lastTrafficGreen = null;
-  var cityModelsLoaded = false;
-  function cloneGlbWithUniqueMats(template, matCustomizer) {
-    const inst = template.clone(true);
-    inst.traverse((o) => {
-      if (o.isMesh && o.material) {
-        o.castShadow = false;
-        o.receiveShadow = false;
-        if (Array.isArray(o.material)) {
-          o.material = o.material.map((m) => {
-            const cm = m.clone();
-            if (matCustomizer) matCustomizer(cm);
-            return cm;
-          });
-        } else {
-          const cm = o.material.clone();
-          if (matCustomizer) matCustomizer(cm);
-          o.material = cm;
-        }
-      }
-    });
-    return inst;
-  }
-  async function ensureCityModelsLoaded() {
-    if (cityModelsLoaded) return;
-    cityModelsLoaded = true;
-    const [bTall, bApt, bOffice, bHotel, bShop, treeModel, bushModel, lampModel, trafficModel] = await Promise.all([
-      loadGlbTemplate("predio_alto.glb"),
-      loadGlbTemplate("predio_apartamentos.glb"),
-      loadGlbTemplate("escritorio.glb"),
-      loadGlbTemplate("hotel.glb"),
-      loadGlbTemplate("loja_esquina.glb"),
-      loadGlbTemplate("ipe_amarelo.glb"),
-      loadGlbTemplate("arbustos.glb"),
-      loadGlbTemplate("poste_luz.glb"),
-      loadGlbTemplate("semaforo.glb")
-    ]);
-    const bPool = [bApt, bOffice, bTall, bHotel, bShop].filter(Boolean);
-    const bPlacements = [
-      [-9.5, -8.8, 0, Math.PI / 2, 1.75],
-      [-9.6, -3.2, 1, Math.PI / 2, 1.7],
-      [-9.5, 2.4, 2, Math.PI / 2, 1.65],
-      [-9.6, 8, 3, Math.PI / 2, 1.72],
-      [9.5, -8.4, 1, -Math.PI / 2, 1.72],
-      [9.6, -2.8, 4, -Math.PI / 2, 1.75],
-      [9.5, 2.8, 0, -Math.PI / 2, 1.7],
-      [9.6, 8.4, 2, -Math.PI / 2, 1.68]
-    ];
-    if (bPool.length) {
-      for (const [bx, bz, idx, rotY, sc] of bPlacements) {
-        const tmpl = bPool[idx % bPool.length];
-        const bInst = cloneGlbWithUniqueMats(tmpl, (mat) => {
-          const n = (mat.name || "").toLowerCase();
-          if (n.includes("vidro")) {
-            cityWindowMats.push(mat);
-          }
-        });
-        bInst.position.set(bx, 0, bz);
-        bInst.rotation.y = rotY;
-        bInst.scale.setScalar(sc);
-        cityEnvGroup.add(bInst);
-        cityScrollItems.push({ obj: bInst, span: 22.4, minZ: -11.2, maxZ: 11.2, radius: 2.8 });
-      }
-    }
-    if (treeModel) {
-      const treeZList = [-9.2, -5, -0.8, 3.4, 7.6];
-      for (const tz of treeZList) {
-        for (const side of [-1, 1]) {
-          const tInst = cloneGlbWithUniqueMats(treeModel, (mat) => {
-            const n = (mat.name || "").toLowerCase();
-            if (n.includes("amarelo") || n.includes("flor")) {
-              mat.color.set(side < 0 ? 3902526 : 4626500);
-            }
-          });
-          tInst.position.set(side * 6.3, 0, tz + (side > 0 ? 0.8 : 0));
-          tInst.rotation.y = (tz * 1.3 + side) % (Math.PI * 2);
-          tInst.scale.setScalar(1.48);
-          cityEnvGroup.add(tInst);
-          cityScrollItems.push({ obj: tInst, span: 21, minZ: -10.5, maxZ: 10.5, radius: 1.6 });
-        }
-      }
-    }
-    if (bushModel) {
-      const bushZList = [-7.1, -2.9, 1.3, 5.5, 9.7];
-      for (const bz of bushZList) {
-        for (const side of [-1, 1]) {
-          const bush = cloneGlbWithUniqueMats(bushModel);
-          bush.position.set(side * 6.1, 0, bz);
-          bush.scale.setScalar(1.35);
-          cityEnvGroup.add(bush);
-          cityScrollItems.push({ obj: bush, span: 21, minZ: -10.5, maxZ: 10.5, radius: 1 });
-        }
-      }
-    }
-    if (lampModel) {
-      const lampZList = [-7.2, -0.4, 6.4];
-      for (const lz of lampZList) {
-        for (const side of [-1, 1]) {
-          const lamp = cloneGlbWithUniqueMats(lampModel, (mat) => {
-            const n = (mat.name || "").toLowerCase();
-            if (n.includes("amarela") || n.includes("luz")) {
-              cityLampBulbMats.push(mat);
-            }
-          });
-          lamp.position.set(side * 5.2, 0, lz);
-          lamp.rotation.y = side < 0 ? 0 : Math.PI;
-          lamp.scale.setScalar(1.75);
-          cityEnvGroup.add(lamp);
-          cityScrollItems.push({ obj: lamp, span: 20.4, minZ: -10.2, maxZ: 10.2, radius: 1.1 });
-        }
-      }
-    }
-    if (trafficModel) {
-      const tlSpecs = [
-        { pos: [4.35, 0, -3.65], rotY: Math.PI }
-      ];
-      for (const spec of tlSpecs) {
-        const tlInst = cloneGlbWithUniqueMats(trafficModel, (mat) => {
-          const n = (mat.name || "").toLowerCase();
-          if (n.includes("vermelho")) {
-            mat.emissive = new Color(16719405);
-            trafficRedMats.push(mat);
-          } else if (n.includes("verde")) {
-            mat.emissive = new Color(1242492);
-            trafficGreenMats.push(mat);
-          } else if (n.includes("amarelo")) {
-            mat.emissive = new Color(16098851);
-            mat.emissiveIntensity = 0.05;
-            trafficYellowMats.push(mat);
-          }
-        });
-        tlInst.position.set(...spec.pos);
-        tlInst.rotation.y = spec.rotY;
-        tlInst.scale.setScalar(2.05);
-        for (const zSide of [-0.14, 0.14]) {
-          const haloMat = new SpriteMaterial({
-            map: tlHaloTex,
-            color: 16722746,
-            transparent: true,
-            opacity: 0.92,
-            blending: AdditiveBlending,
-            depthWrite: false
-          });
-          const halo = new Sprite(haloMat);
-          halo.scale.set(0.48, 0.48, 1);
-          halo.position.set(0.72, 1.18, zSide);
-          tlInst.add(halo);
-          trafficHalos.push({ sprite: halo, mat: haloMat });
-        }
-        cityEnvGroup.add(tlInst);
-        cityStaticProps.push({ obj: tlInst, radius: 1.4 });
-      }
-      lastTrafficGreen = null;
-    }
-    syncWorldEnvPalette();
-  }
   var snowEnvGroup = new Group();
   snowEnvGroup.visible = false;
   worldEnvGroup.add(snowEnvGroup);
-  var snowGroundTex = loadPbrGroundTex("snow_diff.jpg", 6, 6);
+  var snowGroundTex = loadPbrGroundTex("snow_diff.jpg", 3.4, 3.4);
   var snowGroundMat = new MeshStandardMaterial({
     map: snowGroundTex,
     alphaMap: radialGroundAlpha,
     transparent: true,
-    roughness: 0.78,
-    metalness: 0.04,
-    color: 15398143
+    depthWrite: false,
+    roughness: 0.86,
+    metalness: 0.02,
+    color: 10269900
   });
-  var snowGroundMesh = new Mesh(withStaticAlphaUv1(new CircleGeometry(14, 48)), snowGroundMat);
+  var snowGroundMesh = new Mesh(withStaticAlphaUv1(new CircleGeometry(6.2, 64)), snowGroundMat);
   snowGroundMesh.rotation.x = -Math.PI / 2;
   snowGroundMesh.position.y = -6e-3;
   snowEnvGroup.add(snowGroundMesh);
-  var snowRoadTex = loadPbrGroundTex("asphalt_diff.jpg", 3, 8);
+  var snowRoadTex = loadPbrGroundTex("asphalt_diff.jpg", 2.2, 4.4);
   var snowRoadMesh = new Mesh(
-    withStaticAlphaUv1(new PlaneGeometry(3.8, 24)),
+    withStaticAlphaUv1(new PlaneGeometry(3.4, 12)),
     new MeshStandardMaterial({
       map: snowRoadTex,
       alphaMap: radialGroundAlpha,
       transparent: true,
-      opacity: 0.62,
-      roughness: 0.65,
-      color: 10137284
+      opacity: 0.42,
+      depthWrite: false,
+      roughness: 0.82,
+      color: 8821941
     })
   );
   snowRoadMesh.rotation.x = -Math.PI / 2;
   snowRoadMesh.position.y = 1e-3;
   snowEnvGroup.add(snowRoadMesh);
-  var snowScrollItems = [];
-  var snowModelsLoaded = false;
-  async function ensureSnowModelsLoaded() {
-    if (snowModelsLoaded) return;
-    snowModelsLoaded = true;
-    const [pineModel, forestModel, hillModel, rockModel] = await Promise.all([
-      loadGlbTemplate("araucaria.glb"),
-      loadGlbTemplate("arvores_mata.glb"),
-      loadGlbTemplate("morro.glb"),
-      loadGlbTemplate("pedras.glb")
-    ]);
-    const frostCustomizer = (mat) => {
-      const n = (mat.name || "").toLowerCase();
-      if (n.includes("grama") || n.includes("terra")) {
-        mat.color.set(15660799);
-      } else if (n.includes("folha") || n.includes("verde_escuro")) {
-        mat.color.set(2969162);
-      } else if (n.includes("verde")) {
-        mat.color.set(14412542);
-      } else if (n.includes("pedra") || n.includes("concreto")) {
-        mat.color.set(8952237);
-      }
-    };
-    if (pineModel) {
-      const pineSpots = [
-        [-6.3, -8.4, 1.68],
-        [-6.8, -3.6, 1.85],
-        [-6.2, 1.2, 1.58],
-        [-6.7, 6.2, 1.75],
-        [6.4, -7.6, 1.75],
-        [6.1, -2.6, 1.52],
-        [6.8, 2.4, 1.88],
-        [6.3, 7.2, 1.62]
-      ];
-      for (const [px2, pz2, sc] of pineSpots) {
-        const p = cloneGlbWithUniqueMats(pineModel, frostCustomizer);
-        p.position.set(px2, 0, pz2);
-        p.rotation.y = (px2 * 2.1 + pz2) % (Math.PI * 2);
-        p.scale.setScalar(sc);
-        snowEnvGroup.add(p);
-        snowScrollItems.push({ obj: p, span: 20, minZ: -10, maxZ: 10, radius: 1.7 });
-      }
-    }
-    if (hillModel) {
-      const hillSpots = [[-9.8, -5.5, 2.2], [-10.2, 4.5, 2.3], [9.8, -3.8, 2.2], [10, 6.2, 2.1]];
-      for (const [hx, hz, sc] of hillSpots) {
-        const h = cloneGlbWithUniqueMats(hillModel, frostCustomizer);
-        h.position.set(hx, 0, hz);
-        h.scale.set(sc, sc * 0.85, sc);
-        snowEnvGroup.add(h);
-        snowScrollItems.push({ obj: h, span: 20, minZ: -10, maxZ: 10, radius: 2.8 });
-      }
-    }
-    if (forestModel) {
-      const fSpots = [[-8.5, -0.5, 1.4], [8.6, 0.2, 1.45]];
-      for (const [fx, fz, sc] of fSpots) {
-        const f = cloneGlbWithUniqueMats(forestModel, frostCustomizer);
-        f.position.set(fx, 0.2, fz);
-        f.scale.setScalar(sc);
-        snowEnvGroup.add(f);
-        snowScrollItems.push({ obj: f, span: 20, minZ: -10, maxZ: 10, radius: 2.2 });
-      }
-    }
-    if (rockModel) {
-      const rSpots = [[-5.1, -5.8, 1.3], [5.2, -1.2, 1.25], [-5.3, 4, 1.35], [5.1, 5.4, 1.2]];
-      for (const [rx, rz, sc] of rSpots) {
-        const r = cloneGlbWithUniqueMats(rockModel, frostCustomizer);
-        r.position.set(rx, 0.05, rz);
-        r.scale.setScalar(sc);
-        snowEnvGroup.add(r);
-        snowScrollItems.push({ obj: r, span: 20, minZ: -10, maxZ: 10, radius: 1.2 });
-      }
-    }
-  }
-  var SNOW_COUNT = 220;
+  var SNOW_COUNT = 160;
   var snowPosArr = new Float32Array(SNOW_COUNT * 3);
   var snowSpeedArr = new Float32Array(SNOW_COUNT);
   for (let i = 0; i < SNOW_COUNT; i++) {
-    snowPosArr[i * 3] = (Math.random() - 0.5) * 9.8;
-    snowPosArr[i * 3 + 1] = Math.random() * 4.5 + 0.05;
-    snowPosArr[i * 3 + 2] = (Math.random() - 0.5) * 11.5;
+    snowPosArr[i * 3] = (Math.random() - 0.5) * 8.2;
+    snowPosArr[i * 3 + 1] = Math.random() * 4 + 0.05;
+    snowPosArr[i * 3 + 2] = (Math.random() - 0.5) * 9.5;
     snowSpeedArr[i] = 0.55 + Math.random() * 0.75;
   }
   var snowGeo = new BufferGeometry();
   snowGeo.setAttribute("position", new BufferAttribute(snowPosArr, 3));
   var snowFlakeMat = new PointsMaterial({
-    map: createSoftParticleTex("rgba(255,255,255,1)", "rgba(220,238,255,0.48)"),
+    map: createSoftParticleTex("rgba(255,255,255,0.95)", "rgba(220,238,255,0.42)"),
     color: 16777215,
-    size: 0.115,
+    size: 0.095,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.78,
     depthWrite: false
   });
   var snowPoints = new Points(snowGeo, snowFlakeMat);
@@ -29708,139 +29434,64 @@ void main() {
   var desertEnvGroup = new Group();
   desertEnvGroup.visible = false;
   worldEnvGroup.add(desertEnvGroup);
-  var desertSandTex = loadPbrGroundTex("sand_diff.jpg", 6, 6);
+  var desertSandTex = loadPbrGroundTex("sand_diff.jpg", 3.4, 3.4);
   var desertGroundMat = new MeshStandardMaterial({
     map: desertSandTex,
     alphaMap: radialGroundAlpha,
     transparent: true,
-    roughness: 0.88,
+    depthWrite: false,
+    roughness: 0.9,
     metalness: 0.02,
-    color: 15123345
+    color: 10912598
   });
-  var desertGroundMesh = new Mesh(withStaticAlphaUv1(new CircleGeometry(14, 48)), desertGroundMat);
+  var desertGroundMesh = new Mesh(withStaticAlphaUv1(new CircleGeometry(6.2, 64)), desertGroundMat);
   desertGroundMesh.rotation.x = -Math.PI / 2;
   desertGroundMesh.position.y = -6e-3;
   desertEnvGroup.add(desertGroundMesh);
-  var desertRoadTex = loadPbrGroundTex("asphalt_diff.jpg", 3, 8);
+  var desertRoadTex = loadPbrGroundTex("asphalt_diff.jpg", 2.2, 4.4);
   var desertRoadMesh = new Mesh(
-    withStaticAlphaUv1(new PlaneGeometry(3.8, 24)),
+    withStaticAlphaUv1(new PlaneGeometry(3.4, 12)),
     new MeshStandardMaterial({
       map: desertRoadTex,
       alphaMap: radialGroundAlpha,
       transparent: true,
-      opacity: 0.76,
-      roughness: 0.8,
-      color: 10193270
+      opacity: 0.46,
+      depthWrite: false,
+      roughness: 0.86,
+      color: 9074788
     })
   );
   desertRoadMesh.rotation.x = -Math.PI / 2;
   desertRoadMesh.position.y = 1e-3;
   desertEnvGroup.add(desertRoadMesh);
-  var desertScrollItems = [];
-  var desertModelsLoaded = false;
-  async function ensureDesertModelsLoaded() {
-    if (desertModelsLoaded) return;
-    desertModelsLoaded = true;
-    const [hillModel, rockModel, palmModel] = await Promise.all([
-      loadGlbTemplate("morro.glb"),
-      loadGlbTemplate("pedras.glb"),
-      loadGlbTemplate("buriti.glb")
-    ]);
-    const desertCustomizer = (mat) => {
-      const n = (mat.name || "").toLowerCase();
-      if (n.includes("grama") || n.includes("terra") || n.includes("agua")) {
-        mat.color.set(14134130);
-      } else if (n.includes("pedra") || n.includes("concreto")) {
-        mat.color.set(10908486);
-      } else if (n.includes("verde") || n.includes("folha")) {
-        mat.color.set(8162120);
-      }
-    };
-    if (hillModel) {
-      const duneSpots = [
-        [-9.5, -7.8, 2.5, 1.45, 2.8],
-        [-9.9, -0.6, 2.7, 1.7, 2.9],
-        [-9.4, 6.8, 2.4, 1.35, 2.6],
-        [9.6, -6.4, 2.6, 1.55, 2.8],
-        [9.8, 1.2, 2.5, 1.45, 2.7],
-        [9.5, 7.6, 2.7, 1.65, 2.9]
-      ];
-      for (const [dx, dz, sx, sy, sz] of duneSpots) {
-        const d = cloneGlbWithUniqueMats(hillModel, desertCustomizer);
-        d.position.set(dx, 0.05, dz);
-        d.scale.set(sx, sy, sz);
-        desertEnvGroup.add(d);
-        desertScrollItems.push({ obj: d, span: 21, minZ: -10.5, maxZ: 10.5, radius: 3 });
-      }
-    }
-    if (rockModel) {
-      const rockSpots = [
-        [-5.2, -7.2, 1.75],
-        [-5.6, -1.8, 2],
-        [-5.1, 4.4, 1.6],
-        [5.3, -5.6, 1.9],
-        [5.5, 1, 1.65],
-        [5.2, 6.8, 1.85]
-      ];
-      for (const [rx, rz, sc] of rockSpots) {
-        const r = cloneGlbWithUniqueMats(rockModel, desertCustomizer);
-        r.position.set(rx, 0.05, rz);
-        r.rotation.y = (rx + rz) * 1.4;
-        r.scale.setScalar(sc);
-        desertEnvGroup.add(r);
-        desertScrollItems.push({ obj: r, span: 21, minZ: -10.5, maxZ: 10.5, radius: 1.4 });
-      }
-    }
-    if (palmModel) {
-      const palmSpots = [[-6.8, -4.6, 1.58], [6.9, -2.4, 1.68], [-6.9, 4.8, 1.5], [6.8, 5.8, 1.6]];
-      for (const [px2, pz2, sc] of palmSpots) {
-        const p = cloneGlbWithUniqueMats(palmModel, desertCustomizer);
-        p.position.set(px2, 0, pz2);
-        p.rotation.y = px2 * 1.7;
-        p.scale.setScalar(sc);
-        desertEnvGroup.add(p);
-        desertScrollItems.push({ obj: p, span: 21, minZ: -10.5, maxZ: 10.5, radius: 1.6 });
-      }
-    }
-  }
-  var SAND_COUNT = 200;
+  var SAND_COUNT = 150;
   var sandPosArr = new Float32Array(SAND_COUNT * 3);
   var sandSpeedArr = new Float32Array(SAND_COUNT);
   for (let i = 0; i < SAND_COUNT; i++) {
-    sandPosArr[i * 3] = (Math.random() - 0.5) * 9.8;
-    sandPosArr[i * 3 + 1] = Math.random() * 2.4 + 0.05;
-    sandPosArr[i * 3 + 2] = (Math.random() - 0.5) * 11.5;
+    sandPosArr[i * 3] = (Math.random() - 0.5) * 8.2;
+    sandPosArr[i * 3 + 1] = Math.random() * 2.2 + 0.05;
+    sandPosArr[i * 3 + 2] = (Math.random() - 0.5) * 9.5;
     sandSpeedArr[i] = 0.6 + Math.random() * 0.8;
   }
   var sandGeo = new BufferGeometry();
   sandGeo.setAttribute("position", new BufferAttribute(sandPosArr, 3));
   var sandDustMat = new PointsMaterial({
-    map: createSoftParticleTex("rgba(255,232,190,0.95)", "rgba(218,168,104,0.38)"),
+    map: createSoftParticleTex("rgba(255,232,190,0.9)", "rgba(218,168,104,0.34)"),
     color: 16043936,
-    size: 0.1,
+    size: 0.088,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.62,
     depthWrite: false
   });
   var sandPoints = new Points(sandGeo, sandDustMat);
   desertEnvGroup.add(sandPoints);
   function syncWorldEnvPalette() {
     const isLight = state.theme === "light";
-    cityGroundMat.color.set(isLight ? 13818082 : 8226710);
-    snowGroundMat.color.set(isLight ? 16186111 : 10073036);
-    desertGroundMat.color.set(isLight ? 15782562 : 10912598);
+    cityGroundMat.color.set(isLight ? 13160668 : 6055544);
+    snowGroundMat.color.set(isLight ? 15923197 : 10269900);
+    desertGroundMat.color.set(isLight ? 15454372 : 10912598);
     snowFlakeMat.color.set(isLight ? 10732774 : 16777215);
     sandDustMat.color.set(isLight ? 12750418 : 16043936);
-    for (const wm of cityWindowMats) {
-      if (!wm.emissive) wm.emissive = new Color();
-      wm.emissive.set(isLight ? 0 : 3894456);
-      wm.emissiveIntensity = isLight ? 0 : 0.42;
-    }
-    for (const lm of cityLampBulbMats) {
-      if (!lm.emissive) lm.emissive = new Color();
-      lm.emissive.set(16770739);
-      lm.emissiveIntensity = isLight ? 0.2 : 2.6;
-    }
     if (state.sceneMode === "snow") {
       hemiLight.color.set(15004671);
       rimLight.color.set(12641535);
@@ -29858,9 +29509,9 @@ void main() {
   var SCENE_STORAGE_KEY = "buick_3d_scene_mode_v1";
   var SCENE_META = {
     studio: { short: "\u7EAF\u51C0", title: "\u7EAF\u51C0\u5C55\u5385" },
-    city: { short: "\u57CE\u5E02", title: "\u771F\u5B9E\u57CE\u5E02\u8857\u666F \xB7 \u9759\u6B62\u7EA2\u706F / \u884C\u9A76\u7EFF\u706F" },
-    snow: { short: "\u96EA\u5730", title: "\u51B0\u96EA\u79D8\u5883 \xB7 \u98D8\u96EA / \u75BE\u9A70\u98CE\u96EA" },
-    desert: { short: "\u6C99\u6F20", title: "\u5927\u6F20\u6208\u58C1 \xB7 \u5FAE\u98CE / \u75BE\u9A70\u6C99\u6D6A" }
+    city: { short: "\u57CE\u5E02", title: "\u57CE\u5E02\u516C\u8DEF \xB7 \u771F\u5B9E\u6CA5\u9752\u8DEF\u9762" },
+    snow: { short: "\u96EA\u5730", title: "\u51B0\u96EA\u8DEF\u9762 \xB7 \u96EA\u5730\u98D8\u96EA\u6C1B\u56F4" },
+    desert: { short: "\u6C99\u6F20", title: "\u5927\u6F20\u6208\u58C1 \xB7 \u6C99\u5730\u5FAE\u98CE\u6C1B\u56F4" }
   };
   function setSceneMode(mode, silent = false) {
     const valid = SCENE_META[mode] ? mode : "studio";
@@ -29869,9 +29520,6 @@ void main() {
     cityEnvGroup.visible = valid === "city";
     snowEnvGroup.visible = valid === "snow";
     desertEnvGroup.visible = valid === "desert";
-    if (valid === "city") ensureCityModelsLoaded();
-    if (valid === "snow") ensureSnowModelsLoaded();
-    if (valid === "desert") ensureDesertModelsLoaded();
     syncWorldEnvPalette();
     try {
       localStorage.setItem(SCENE_STORAGE_KEY, valid);
@@ -30522,6 +30170,12 @@ void main() {
         doorStaggerTimers.forEach((t) => clearTimeout(t));
         doorStaggerTimers = [];
         state.locked = true;
+        if (state.driveMode === "telemetry") {
+          state.telemetryDriving = false;
+          state.telemetryDriveUntil = 0;
+          state.driveMode = "off";
+          state.targetSpeedKmh = 0;
+        }
         Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
         setMirrorsFolded(true);
         triggerSignalFlash(1);
@@ -31109,6 +30763,12 @@ void main() {
       state.driveMode = "off";
       state.targetSpeedKmh = 0;
       setBanner("\u5B9E\u8F66\u5DF2\u9A7B\u8F66 \xB7 3D \u8F66\u6A21\u5DF2\u5E73\u7A33\u505C\u4E0B");
+    }
+    if (data.locked === true && !reportedDriving && state.driveMode === "telemetry") {
+      state.telemetryDriving = false;
+      state.telemetryDriveUntil = 0;
+      state.driveMode = "off";
+      state.targetSpeedKmh = 0;
     }
     if (data.fuelPct != null || data.fuelAmountL != null) {
       const pct = data.fuelPct != null ? Math.max(0, Math.min(100, Number(data.fuelPct))) : null;
@@ -33042,71 +32702,20 @@ void main() {
     const speedMs = state.currentSpeedKmh / 3.6;
     const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
     worldEnvGroup.visible = introAnim.done && state.sceneMode !== "studio" && state.activeView !== "top";
-    if (worldEnvGroup.visible && state.sceneMode !== "studio") {
-      const cx = camera.position.x;
-      const cz = camera.position.z;
-      const segDx = -cx;
-      const segDz = -cz;
-      const segLenSq = segDx * segDx + segDz * segDz || 1;
-      const segLen = Math.sqrt(segLenSq);
-      const activePropLists = state.sceneMode === "city" ? [cityScrollItems, cityStaticProps] : state.sceneMode === "snow" ? [snowScrollItems] : [desertScrollItems];
-      for (const list of activePropLists) {
-        for (const item of list) {
-          const px2 = item.obj.position.x;
-          const pz2 = item.obj.position.z;
-          const r = item.radius || 2;
-          const relX = px2 - cx;
-          const relZ = pz2 - cz;
-          const t = (relX * segDx + relZ * segDz) / segLenSq;
-          const perp = Math.abs(relX * segDz - relZ * segDx) / segLen;
-          const distCam = Math.hypot(relX, relZ);
-          const blocksView = t > -0.25 && t < 0.94 && perp < r + 0.95 || distCam < r + 1.35;
-          item.obj.visible = !blocksView;
-        }
-      }
-    }
     if (worldEnvGroup.visible && state.sceneMode === "city") {
-      const isGreen = state.currentSpeedKmh >= 2.5;
-      if (isGreen !== lastTrafficGreen) {
-        lastTrafficGreen = isGreen;
-        for (const m of trafficRedMats) {
-          m.color.set(isGreen ? 3674646 : 16720948);
-          m.emissiveIntensity = isGreen ? 0 : 3.2;
-        }
-        for (const m of trafficGreenMats) {
-          m.color.set(isGreen ? 1635710 : 1062946);
-          m.emissiveIntensity = isGreen ? 3.2 : 0;
-        }
-        for (const h of trafficHalos) {
-          h.mat.color.set(isGreen ? 1635710 : 16720948);
-          h.sprite.position.y = isGreen ? 1 : 1.18;
-        }
-      }
-      const pulseOp = 0.74 + Math.sin(time * 6e-3) * 0.16;
-      for (const h of trafficHalos) {
-        h.mat.opacity = pulseOp;
-      }
       if (worldScrollStep > 0) {
-        cityAsphaltTex.offset.y += worldScrollStep * 0.25;
-        cityRoadOverlayTex.offset.y += worldScrollStep * 0.115;
-        for (const item of cityScrollItems) {
-          item.obj.position.z += worldScrollStep;
-          if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
-        }
+        cityAsphaltTex.offset.y += worldScrollStep * 0.24;
+        cityRoadOverlayTex.offset.y += worldScrollStep * 0.14;
       }
     } else if (worldEnvGroup.visible && state.sceneMode === "snow") {
       if (worldScrollStep > 0) {
         snowGroundTex.offset.y += worldScrollStep * 0.22;
-        snowRoadTex.offset.y += worldScrollStep * 0.28;
-        for (const item of snowScrollItems) {
-          item.obj.position.z += worldScrollStep;
-          if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
-        }
+        snowRoadTex.offset.y += worldScrollStep * 0.26;
       }
       const pos = snowGeo.attributes.position.array;
-      const zPush = driving ? (1.4 + Math.min(speedMs * 0.55, 20)) * dt : 0.15 * dt;
-      const yFallBase = (driving ? 1.05 : 0.62) * dt;
-      const swayX = Math.sin(time * 13e-4) * 0.25 * dt;
+      const zPush = driving ? (1.4 + Math.min(speedMs * 0.55, 20)) * dt : 0.12 * dt;
+      const yFallBase = (driving ? 1.05 : 0.58) * dt;
+      const swayX = Math.sin(time * 13e-4) * 0.22 * dt;
       for (let i = 0; i < SNOW_COUNT; i++) {
         const i3 = i * 3;
         const spd = snowSpeedArr[i];
@@ -33114,37 +32723,33 @@ void main() {
         pos[i3 + 1] -= yFallBase * spd;
         pos[i3 + 2] += zPush * (0.75 + spd * 0.4);
         if (pos[i3 + 1] < 0.02) {
-          pos[i3 + 1] = 4.45;
-          pos[i3] = (Math.random() - 0.5) * 9.8;
+          pos[i3 + 1] = 4;
+          pos[i3] = (Math.random() - 0.5) * 8.2;
         }
-        if (pos[i3 + 2] > 5.75) {
-          pos[i3 + 2] = -5.75;
-          pos[i3 + 1] = Math.random() * 4.2 + 0.2;
+        if (pos[i3 + 2] > 4.75) {
+          pos[i3 + 2] = -4.75;
+          pos[i3 + 1] = Math.random() * 3.8 + 0.2;
         }
       }
       snowGeo.attributes.position.needsUpdate = true;
     } else if (worldEnvGroup.visible && state.sceneMode === "desert") {
       if (worldScrollStep > 0) {
         desertSandTex.offset.y += worldScrollStep * 0.22;
-        desertRoadTex.offset.y += worldScrollStep * 0.28;
-        for (const item of desertScrollItems) {
-          item.obj.position.z += worldScrollStep;
-          if (item.obj.position.z > item.maxZ) item.obj.position.z -= item.span;
-        }
+        desertRoadTex.offset.y += worldScrollStep * 0.26;
       }
       const pos = sandGeo.attributes.position.array;
-      const zWind = (driving ? 2.2 + Math.min(speedMs * 0.65, 24) : 0.75) * dt;
-      const xWind = (driving ? 0.65 : 0.35) * dt;
+      const zWind = (driving ? 2.2 + Math.min(speedMs * 0.65, 24) : 0.65) * dt;
+      const xWind = (driving ? 0.55 : 0.28) * dt;
       for (let i = 0; i < SAND_COUNT; i++) {
         const i3 = i * 3;
         const spd = sandSpeedArr[i];
         pos[i3] += xWind * spd;
-        pos[i3 + 1] += Math.sin(time * 2e-3 + i) * 0.12 * dt;
+        pos[i3 + 1] += Math.sin(time * 2e-3 + i) * 0.1 * dt;
         pos[i3 + 2] += zWind * spd;
-        if (pos[i3] > 4.9) pos[i3] = -4.9;
-        if (pos[i3 + 2] > 5.75) {
-          pos[i3 + 2] = -5.75;
-          pos[i3 + 1] = Math.random() * 2.2 + 0.08;
+        if (pos[i3] > 4.1) pos[i3] = -4.1;
+        if (pos[i3 + 2] > 4.75) {
+          pos[i3 + 2] = -4.75;
+          pos[i3 + 1] = Math.random() * 2 + 0.08;
         }
       }
       sandGeo.attributes.position.needsUpdate = true;
