@@ -274,7 +274,7 @@ function normalizeFuelEconomyL100(item) {
   if (unit.includes('km/l') || unit.includes('km_l') || unit === 'km/l' || (!unit.includes('100') && val > 0 && val < 40)) {
     // 注意：若单位明确为 L/100km 则直接返回
     if (unit.includes('l/100')) return Number(val.toFixed(1));
-    if (unit.includes('km/l') || unit.includes('km_l') || unit.includes('kml')) {
+    if (unit.includes('kmpl') || unit.includes('km/l') || unit.includes('km_l') || unit.includes('kml')) {
       return Number((100 / val).toFixed(1));
     }
   }

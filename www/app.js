@@ -123,6 +123,7 @@ const state = {
   signalPulseUntil: 0,
   signalPulsePeriod: 360,
   doors: { lf: false, rf: false, lr: false, rr: false },
+  doorWindows: { lf: false, rf: false, lr: false, rr: false },
   // Driving & Wind-Tunnel Aerodynamics state
   driveMode: 'off', // 'off' | 'gps_demo' | 'gps' | 'telemetry'
   demoSpeedKmh: 0,
@@ -2069,6 +2070,7 @@ new MTLLoader().setPath('./assets/').load(
               mesh.position.sub(doors[k].p.position);
               if (def.windowId === id) {
                 windows.push({
+                  key: k,
                   mesh,
                   sign: def.sign,
                   basePos: mesh.position.clone(),
@@ -2288,6 +2290,13 @@ function updateDoorTarget(k, open) {
   if (doors[k]) doors[k].target = open ? doors[k].sign * 1.0 : 0;
 }
 
+function setAllWindows(open) {
+  state.windowsOpen = Boolean(open);
+  for (const k of ['lf', 'rf', 'lr', 'rr']) {
+    state.doorWindows[k] = Boolean(open);
+  }
+}
+
 function setMirrorsFolded(folded) {
   state.mirrorsFolded = Boolean(folded);
   for (const m of Object.values(mirrors)) {
@@ -2376,14 +2385,14 @@ function executeAction(action, fromRemote = false) {
       break;
     }
     case 'openWindows': {
-      state.windowsOpen = true;
+      setAllWindows(true);
       flyCameraTo('side');
       setBanner('四门车窗已平滑降下');
       if (!fromRemote) addActionLog('车窗开启', 'ok');
       break;
     }
     case 'closeWindows': {
-      state.windowsOpen = false;
+      setAllWindows(false);
       setBanner('四门车窗已全部关闭');
       if (!fromRemote) addActionLog('车窗关闭', 'ok');
       break;
@@ -2472,7 +2481,7 @@ function executeAction(action, fromRemote = false) {
       break;
     }
     case 'demoWindows': {
-      state.windowsOpen = !state.windowsOpen;
+      setAllWindows(!state.windowsOpen);
       flyCameraTo('side');
       showToast(`3D 演示：四门车窗已${state.windowsOpen ? '降下' : '升起'}`);
       break;
@@ -2490,7 +2499,7 @@ function executeAction(action, fromRemote = false) {
       state.hoodOpen = true;
       state.trunkOpen = true;
       state.sunroofOpen = true;
-      state.windowsOpen = true;
+      setAllWindows(true);
       state.lightsOn = true;
       setMirrorsFolded(false);
       Object.keys(doors).forEach(k => updateDoorTarget(k, true));
@@ -2505,7 +2514,7 @@ function executeAction(action, fromRemote = false) {
       state.hoodOpen = false;
       state.trunkOpen = false;
       state.sunroofOpen = false;
-      state.windowsOpen = false;
+      setAllWindows(false);
       setMirrorsFolded(true);
       Object.keys(doors).forEach(k => updateDoorTarget(k, false));
       flyCameraTo('home');
@@ -2882,6 +2891,9 @@ function resetTelemetryDisplayToUnbound() {
   }
   for (const sel of ['#tireLfStatus', '#tireRfStatus', '#tireLrStatus', '#tireRrStatus']) setText(sel, '待同步');
   setText('#diagOilLife', '--');
+  setText('#diagAirFilter', '--');
+  setText('#diagDoorsAjar', '--');
+  setText('#diagWindowsPos', '--');
   setText('#diagDataTime', '未同步');
   setText('#diagLastCmd', '暂无');
   setText('#lastTripRow', '未绑定车辆');
@@ -3085,12 +3097,55 @@ function applyRemoteTelemetry(data, persist = true) {
     applyVehicleLocation(data.location);
   }
 
+  if (data.airFilterLifePct != null) {
+    const af = Math.max(0, Math.min(100, Math.round(Number(data.airFilterLifePct))));
+    const afEl = document.querySelector('#diagAirFilter');
+    if (afEl) {
+      afEl.textContent = `${af}%`;
+      afEl.style.color = af <= 20 ? 'var(--warning)' : 'var(--success)';
+    }
+  }
+
+  if (data.doors && typeof data.doors === 'object') {
+    const doorNames = { lf: '左前门', rf: '右前门', lr: '左后门', rr: '右后门' };
+    const openDoors = [];
+    for (const k of ['lf', 'rf', 'lr', 'rr']) {
+      if (typeof data.doors[k] === 'boolean') {
+        updateDoorTarget(k, data.doors[k]);
+        if (data.doors[k]) openDoors.push(doorNames[k]);
+      }
+    }
+    const dEl = document.querySelector('#diagDoorsAjar');
+    if (dEl) {
+      dEl.textContent = openDoors.length ? `${openDoors.join('、')}未关严` : '四门全部关严';
+      dEl.style.color = openDoors.length ? 'var(--warning)' : 'var(--success)';
+    }
+  }
+
+  if (data.windows && typeof data.windows === 'object') {
+    const winNames = { lf: '左前窗', rf: '右前窗', lr: '左后窗', rr: '右后窗' };
+    const openWins = [];
+    for (const k of ['lf', 'rf', 'lr', 'rr']) {
+      if (typeof data.windows[k] === 'boolean') {
+        state.doorWindows[k] = data.windows[k];
+        if (data.windows[k]) openWins.push(winNames[k]);
+      }
+    }
+    state.windowsOpen = openWins.length > 0;
+    const wEl = document.querySelector('#diagWindowsPos');
+    if (wEl) {
+      wEl.textContent = openWins.length ? `${openWins.join('、')}未关` : '四窗全部关严';
+      wEl.style.color = openWins.length ? 'var(--warning)' : 'var(--success)';
+    }
+  } else if (typeof data.windowsOpen === 'boolean') {
+    setAllWindows(data.windowsOpen);
+  }
+
   if (typeof data.locked === 'boolean') {
     state.locked = data.locked;
     setMirrorsFolded(data.locked);
-    if (data.locked) Object.keys(doors).forEach(k => updateDoorTarget(k, false));
+    if (data.locked && !data.doors) Object.keys(doors).forEach(k => updateDoorTarget(k, false));
   }
-  if (typeof data.windowsOpen === 'boolean') state.windowsOpen = data.windowsOpen;
   if (typeof data.sunroofOpen === 'boolean') state.sunroofOpen = data.sunroofOpen;
   if (typeof data.trunkOpen === 'boolean') state.trunkOpen = data.trunkOpen;
   if (typeof data.hornActive === 'boolean') state.hornActive = data.hornActive;
@@ -4275,8 +4330,8 @@ renderer.setAnimationLoop(time => {
   sunroofPivot.position.y = sunroofBasePos.y + easeLift * 0.038;
   sunroofPivot.position.z = sunroofBasePos.z + easeSlide * 0.38;
 
-  const targetWinDrop = state.windowsOpen ? 1 : 0;
   for (const w of windows) {
+    const targetWinDrop = (w.key ? state.doorWindows[w.key] : state.windowsOpen) ? 1 : 0;
     const wDiff = targetWinDrop - w.currentDrop;
     if (Math.abs(wDiff) > 0.001) {
       w.currentDrop += wDiff * 0.095;

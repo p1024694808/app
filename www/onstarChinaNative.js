@@ -182,7 +182,7 @@ function normalizeFuelEconomyL100(item) {
   if (val == null || val <= 0) return null;
   const unit = String(item.unit || '').toLowerCase();
   if (unit.includes('l/100')) return Number(val.toFixed(1));
-  if (unit.includes('km/l') || unit.includes('km_l') || unit.includes('kml')) {
+  if (unit.includes('kmpl') || unit.includes('km/l') || unit.includes('km_l') || unit.includes('kml')) {
     return Number((100 / val).toFixed(1));
   }
   return Number(val.toFixed(1));
@@ -574,16 +574,69 @@ export class NativeOnStarChinaClient {
       return matched;
     };
 
+    // Per-door ajar states (DRIVER / CO DRIVER / LEFT REAR / RIGHT REAR DOOR AJAR STATUS)
+    const parseBoolDiag = key => {
+      const item = p[key];
+      if (!item || item.value == null) return undefined;
+      const v = String(item.value).trim().toUpperCase();
+      if (v === 'TRUE' || v === '1' || v === 'OPEN' || v === 'AJAR') return true;
+      if (v === 'FALSE' || v === '0' || v === 'CLOSED') return false;
+      return undefined;
+    };
+    const doorMap = {
+      lf: parseBoolDiag('DRIVER DOOR AJAR STATUS'),
+      rf: parseBoolDiag('CO DRIVER DOOR AJAR STATUS'),
+      lr: parseBoolDiag('LEFT REAR DOOR AJAR STATUS'),
+      rr: parseBoolDiag('RIGHT REAR DOOR AJAR STATUS'),
+    };
+    const hasDoorAjar = Object.values(doorMap).some(v => typeof v === 'boolean');
+    const doorsState = hasDoorAjar
+      ? {
+          lf: Boolean(doorMap.lf),
+          rf: Boolean(doorMap.rf),
+          lr: Boolean(doorMap.lr),
+          rr: Boolean(doorMap.rr),
+        }
+      : undefined;
+
+    // Per-window position states (WINDOW POSITION STATUS LEFT/RIGHT FRONT/REAR)
+    const parseWinDiag = key => {
+      const item = p[key];
+      if (!item || item.value == null) return undefined;
+      const v = String(item.value).trim().toUpperCase();
+      if (!v || v === 'NA' || v === 'UNKNOWN') return undefined;
+      if (/(CLOSED|CLOSE|UP|FALSE|0)/.test(v)) return false;
+      if (/(OPEN|PARTIAL|AJAR|DOWN|VENT|TRUE|1)/.test(v)) return true;
+      return undefined;
+    };
+    const winMap = {
+      lf: parseWinDiag('WINDOW POSITION STATUS LEFT FRONT'),
+      rf: parseWinDiag('WINDOW POSITION STATUS RIGHT FRONT'),
+      lr: parseWinDiag('WINDOW POSITION STATUS LEFT REAR'),
+      rr: parseWinDiag('WINDOW POSITION STATUS RIGHT REAR'),
+    };
+    const hasWinPos = Object.values(winMap).some(v => typeof v === 'boolean');
+    const windowsMapState = hasWinPos
+      ? {
+          lf: Boolean(winMap.lf),
+          rf: Boolean(winMap.rf),
+          lr: Boolean(winMap.lr),
+          rr: Boolean(winMap.rr),
+        }
+      : undefined;
+
     const lockedState = parseStateByPattern(
       /DOOR.*LOCK/i,
       /(^|\b)(LOCKED|LOCK|TRUE|1)(\b|$)/,
       /(^|\b)(UNLOCKED|UNLOCK|OPEN|FALSE|0)(\b|$)/
     );
-    const windowsOpenState = parseStateByPattern(
-      /WINDOW.*POSITION|WINDOW.*STATUS/i,
-      /(OPEN|PARTIAL|AJAR|DOWN|VENT|TRUE|1)/,
-      /(CLOSED|CLOSE|UP|FALSE|0)/
-    );
+    const windowsOpenState = hasWinPos
+      ? Object.values(windowsMapState).some(Boolean)
+      : parseStateByPattern(
+          /WINDOW.*POSITION|WINDOW.*STATUS/i,
+          /(OPEN|PARTIAL|AJAR|DOWN|VENT|TRUE|1)/,
+          /(CLOSED|CLOSE|UP|FALSE|0)/
+        );
     const trunkOpenState = parseStateByPattern(
       /REAR\s*CLOSURE|TRUNK/i,
       /(UNLOCKED|UNLOCK|OPEN|AJAR)/,
@@ -640,6 +693,8 @@ export class NativeOnStarChinaClient {
       isDriving,
       drivingStatusText: isDriving === true ? '行驶中' : isDriving === false ? '驻车' : undefined,
       locked: lockedState,
+      doors: doorsState,
+      windows: windowsMapState,
       windowsOpen: windowsOpenState,
       trunkOpen: trunkOpenState,
       engineOn: remoteStartOn,

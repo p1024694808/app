@@ -27455,7 +27455,7 @@ void main() {
     if (val == null || val <= 0) return null;
     const unit = String(item.unit || "").toLowerCase();
     if (unit.includes("l/100")) return Number(val.toFixed(1));
-    if (unit.includes("km/l") || unit.includes("km_l") || unit.includes("kml")) {
+    if (unit.includes("kmpl") || unit.includes("km/l") || unit.includes("km_l") || unit.includes("kml")) {
       return Number((100 / val).toFixed(1));
     }
     return Number(val.toFixed(1));
@@ -27811,12 +27811,55 @@ void main() {
         }
         return matched;
       };
+      const parseBoolDiag = (key) => {
+        const item = p[key];
+        if (!item || item.value == null) return void 0;
+        const v = String(item.value).trim().toUpperCase();
+        if (v === "TRUE" || v === "1" || v === "OPEN" || v === "AJAR") return true;
+        if (v === "FALSE" || v === "0" || v === "CLOSED") return false;
+        return void 0;
+      };
+      const doorMap = {
+        lf: parseBoolDiag("DRIVER DOOR AJAR STATUS"),
+        rf: parseBoolDiag("CO DRIVER DOOR AJAR STATUS"),
+        lr: parseBoolDiag("LEFT REAR DOOR AJAR STATUS"),
+        rr: parseBoolDiag("RIGHT REAR DOOR AJAR STATUS")
+      };
+      const hasDoorAjar = Object.values(doorMap).some((v) => typeof v === "boolean");
+      const doorsState = hasDoorAjar ? {
+        lf: Boolean(doorMap.lf),
+        rf: Boolean(doorMap.rf),
+        lr: Boolean(doorMap.lr),
+        rr: Boolean(doorMap.rr)
+      } : void 0;
+      const parseWinDiag = (key) => {
+        const item = p[key];
+        if (!item || item.value == null) return void 0;
+        const v = String(item.value).trim().toUpperCase();
+        if (!v || v === "NA" || v === "UNKNOWN") return void 0;
+        if (/(CLOSED|CLOSE|UP|FALSE|0)/.test(v)) return false;
+        if (/(OPEN|PARTIAL|AJAR|DOWN|VENT|TRUE|1)/.test(v)) return true;
+        return void 0;
+      };
+      const winMap = {
+        lf: parseWinDiag("WINDOW POSITION STATUS LEFT FRONT"),
+        rf: parseWinDiag("WINDOW POSITION STATUS RIGHT FRONT"),
+        lr: parseWinDiag("WINDOW POSITION STATUS LEFT REAR"),
+        rr: parseWinDiag("WINDOW POSITION STATUS RIGHT REAR")
+      };
+      const hasWinPos = Object.values(winMap).some((v) => typeof v === "boolean");
+      const windowsMapState = hasWinPos ? {
+        lf: Boolean(winMap.lf),
+        rf: Boolean(winMap.rf),
+        lr: Boolean(winMap.lr),
+        rr: Boolean(winMap.rr)
+      } : void 0;
       const lockedState = parseStateByPattern(
         /DOOR.*LOCK/i,
         /(^|\b)(LOCKED|LOCK|TRUE|1)(\b|$)/,
         /(^|\b)(UNLOCKED|UNLOCK|OPEN|FALSE|0)(\b|$)/
       );
-      const windowsOpenState = parseStateByPattern(
+      const windowsOpenState = hasWinPos ? Object.values(windowsMapState).some(Boolean) : parseStateByPattern(
         /WINDOW.*POSITION|WINDOW.*STATUS/i,
         /(OPEN|PARTIAL|AJAR|DOWN|VENT|TRUE|1)/,
         /(CLOSED|CLOSE|UP|FALSE|0)/
@@ -27865,6 +27908,8 @@ void main() {
         isDriving,
         drivingStatusText: isDriving === true ? "\u884C\u9A76\u4E2D" : isDriving === false ? "\u9A7B\u8F66" : void 0,
         locked: lockedState,
+        doors: doorsState,
+        windows: windowsMapState,
         windowsOpen: windowsOpenState,
         trunkOpen: trunkOpenState,
         engineOn: remoteStartOn,
@@ -28116,6 +28161,7 @@ void main() {
     signalPulseUntil: 0,
     signalPulsePeriod: 360,
     doors: { lf: false, rf: false, lr: false, rr: false },
+    doorWindows: { lf: false, rf: false, lr: false, rr: false },
     // Driving & Wind-Tunnel Aerodynamics state
     driveMode: "off",
     // 'off' | 'gps_demo' | 'gps' | 'telemetry'
@@ -29911,6 +29957,7 @@ void main() {
                 mesh.position.sub(doors[k].p.position);
                 if (def.windowId === id) {
                   windows.push({
+                    key: k,
                     mesh,
                     sign: def.sign,
                     basePos: mesh.position.clone(),
@@ -30098,6 +30145,12 @@ void main() {
     state.doors[k] = open;
     if (doors[k]) doors[k].target = open ? doors[k].sign * 1 : 0;
   }
+  function setAllWindows(open) {
+    state.windowsOpen = Boolean(open);
+    for (const k of ["lf", "rf", "lr", "rr"]) {
+      state.doorWindows[k] = Boolean(open);
+    }
+  }
   function setMirrorsFolded(folded) {
     state.mirrorsFolded = Boolean(folded);
     for (const m of Object.values(mirrors)) {
@@ -30182,14 +30235,14 @@ void main() {
         break;
       }
       case "openWindows": {
-        state.windowsOpen = true;
+        setAllWindows(true);
         flyCameraTo("side");
         setBanner("\u56DB\u95E8\u8F66\u7A97\u5DF2\u5E73\u6ED1\u964D\u4E0B");
         if (!fromRemote) addActionLog("\u8F66\u7A97\u5F00\u542F", "ok");
         break;
       }
       case "closeWindows": {
-        state.windowsOpen = false;
+        setAllWindows(false);
         setBanner("\u56DB\u95E8\u8F66\u7A97\u5DF2\u5168\u90E8\u5173\u95ED");
         if (!fromRemote) addActionLog("\u8F66\u7A97\u5173\u95ED", "ok");
         break;
@@ -30278,7 +30331,7 @@ void main() {
         break;
       }
       case "demoWindows": {
-        state.windowsOpen = !state.windowsOpen;
+        setAllWindows(!state.windowsOpen);
         flyCameraTo("side");
         showToast(`3D \u6F14\u793A\uFF1A\u56DB\u95E8\u8F66\u7A97\u5DF2${state.windowsOpen ? "\u964D\u4E0B" : "\u5347\u8D77"}`);
         break;
@@ -30296,7 +30349,7 @@ void main() {
         state.hoodOpen = true;
         state.trunkOpen = true;
         state.sunroofOpen = true;
-        state.windowsOpen = true;
+        setAllWindows(true);
         state.lightsOn = true;
         setMirrorsFolded(false);
         Object.keys(doors).forEach((k) => updateDoorTarget(k, true));
@@ -30311,7 +30364,7 @@ void main() {
         state.hoodOpen = false;
         state.trunkOpen = false;
         state.sunroofOpen = false;
-        state.windowsOpen = false;
+        setAllWindows(false);
         setMirrorsFolded(true);
         Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
         flyCameraTo("home");
@@ -30658,6 +30711,9 @@ void main() {
     }
     for (const sel of ["#tireLfStatus", "#tireRfStatus", "#tireLrStatus", "#tireRrStatus"]) setText(sel, "\u5F85\u540C\u6B65");
     setText("#diagOilLife", "--");
+    setText("#diagAirFilter", "--");
+    setText("#diagDoorsAjar", "--");
+    setText("#diagWindowsPos", "--");
     setText("#diagDataTime", "\u672A\u540C\u6B65");
     setText("#diagLastCmd", "\u6682\u65E0");
     setText("#lastTripRow", "\u672A\u7ED1\u5B9A\u8F66\u8F86");
@@ -30844,12 +30900,52 @@ void main() {
     if (data.location) {
       applyVehicleLocation(data.location);
     }
+    if (data.airFilterLifePct != null) {
+      const af = Math.max(0, Math.min(100, Math.round(Number(data.airFilterLifePct))));
+      const afEl = document.querySelector("#diagAirFilter");
+      if (afEl) {
+        afEl.textContent = `${af}%`;
+        afEl.style.color = af <= 20 ? "var(--warning)" : "var(--success)";
+      }
+    }
+    if (data.doors && typeof data.doors === "object") {
+      const doorNames = { lf: "\u5DE6\u524D\u95E8", rf: "\u53F3\u524D\u95E8", lr: "\u5DE6\u540E\u95E8", rr: "\u53F3\u540E\u95E8" };
+      const openDoors = [];
+      for (const k of ["lf", "rf", "lr", "rr"]) {
+        if (typeof data.doors[k] === "boolean") {
+          updateDoorTarget(k, data.doors[k]);
+          if (data.doors[k]) openDoors.push(doorNames[k]);
+        }
+      }
+      const dEl = document.querySelector("#diagDoorsAjar");
+      if (dEl) {
+        dEl.textContent = openDoors.length ? `${openDoors.join("\u3001")}\u672A\u5173\u4E25` : "\u56DB\u95E8\u5168\u90E8\u5173\u4E25";
+        dEl.style.color = openDoors.length ? "var(--warning)" : "var(--success)";
+      }
+    }
+    if (data.windows && typeof data.windows === "object") {
+      const winNames = { lf: "\u5DE6\u524D\u7A97", rf: "\u53F3\u524D\u7A97", lr: "\u5DE6\u540E\u7A97", rr: "\u53F3\u540E\u7A97" };
+      const openWins = [];
+      for (const k of ["lf", "rf", "lr", "rr"]) {
+        if (typeof data.windows[k] === "boolean") {
+          state.doorWindows[k] = data.windows[k];
+          if (data.windows[k]) openWins.push(winNames[k]);
+        }
+      }
+      state.windowsOpen = openWins.length > 0;
+      const wEl = document.querySelector("#diagWindowsPos");
+      if (wEl) {
+        wEl.textContent = openWins.length ? `${openWins.join("\u3001")}\u672A\u5173` : "\u56DB\u7A97\u5168\u90E8\u5173\u4E25";
+        wEl.style.color = openWins.length ? "var(--warning)" : "var(--success)";
+      }
+    } else if (typeof data.windowsOpen === "boolean") {
+      setAllWindows(data.windowsOpen);
+    }
     if (typeof data.locked === "boolean") {
       state.locked = data.locked;
       setMirrorsFolded(data.locked);
-      if (data.locked) Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
+      if (data.locked && !data.doors) Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
     }
-    if (typeof data.windowsOpen === "boolean") state.windowsOpen = data.windowsOpen;
     if (typeof data.sunroofOpen === "boolean") state.sunroofOpen = data.sunroofOpen;
     if (typeof data.trunkOpen === "boolean") state.trunkOpen = data.trunkOpen;
     if (typeof data.hornActive === "boolean") state.hornActive = data.hornActive;
@@ -31936,8 +32032,8 @@ void main() {
     sunroofPivot.rotation.x = easeLift * 0.095 - easeSlide * 0.035;
     sunroofPivot.position.y = sunroofBasePos.y + easeLift * 0.038;
     sunroofPivot.position.z = sunroofBasePos.z + easeSlide * 0.38;
-    const targetWinDrop = state.windowsOpen ? 1 : 0;
     for (const w of windows) {
+      const targetWinDrop = (w.key ? state.doorWindows[w.key] : state.windowsOpen) ? 1 : 0;
       const wDiff = targetWinDrop - w.currentDrop;
       if (Math.abs(wDiff) > 1e-3) {
         w.currentDrop += wDiff * 0.095;
