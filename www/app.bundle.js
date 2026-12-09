@@ -32953,7 +32953,7 @@ void main() {
         lamp.material.emissiveIntensity = lightsVisible ? lamp.intensity * scale : 0;
       }
     }
-    const targetPoolOpacity = lightsVisible ? (state.theme === "dark" ? 0.62 : 0.22) * (introAnim.active ? introLampScale : 1) : 0;
+    const targetPoolOpacity = lightsVisible && introAnim.done ? state.theme === "dark" ? 0.48 : 0.2 : 0;
     headlightPoolMat.opacity += (targetPoolOpacity - headlightPoolMat.opacity) * 0.14;
     const signalOn = hornFlash || pulseFlash;
     const targetSigOpacity = signalOn ? 0.92 : 0;

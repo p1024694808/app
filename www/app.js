@@ -5279,8 +5279,8 @@ renderer.setAnimationLoop(time => {
       lamp.material.emissiveIntensity = lightsVisible ? lamp.intensity * scale : 0;
     }
   }
-  // Smooth ground headlight pool glow (strictly attached to moving car bumper, scaled with real 3D lamp ignition!)
-  const targetPoolOpacity = lightsVisible ? (state.theme === 'dark' ? 0.62 : 0.22) * (introAnim.active ? introLampScale : 1) : 0;
+  // Keep ground headlight pool off during dark intro so ZERO floor patch can ever create a seam on the dark screen!
+  const targetPoolOpacity = lightsVisible && introAnim.done ? (state.theme === 'dark' ? 0.48 : 0.20) : 0;
   headlightPoolMat.opacity += (targetPoolOpacity - headlightPoolMat.opacity) * 0.14;
 
   // Turn signal / hazard amber glow
