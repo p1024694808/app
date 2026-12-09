@@ -965,6 +965,64 @@
       opacity: 0.72;
       pointer-events: none;
     }
+    /* Home Bottom Telemetry Summary Bento Card (Fills Tall-Screen Footer Space Cleanly) */
+    .home-summary-card {
+      margin-top: 11px;
+      border-radius: 18px;
+      padding: 13px 14px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(16px);
+    }
+    .home-summary-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+    .home-tpms-mini-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 7px;
+      cursor: pointer;
+    }
+    .home-tpms-cell {
+      padding: 8px 4px;
+      border-radius: 11px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      text-align: center;
+    }
+    .home-tpms-cell .ht-pos {
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+    .home-tpms-cell .ht-val {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+    .home-tpms-cell .ht-val small {
+      font-size: 9px;
+      font-weight: 400;
+      color: var(--text-secondary);
+      margin-left: 1px;
+    }
+    .home-summary-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 10px;
+      padding-top: 9px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
 
     /* Control Tab 2x5 Matte-Titanium Remote Grid (1:1 with ui_concept_control) */
     .onstar-grid {
@@ -1698,6 +1756,24 @@
               <div id="homeHealthLine1" class="bento-ok">● 待同步车况</div>
               <div id="homeHealthSub">综合油耗 -- L/100km</div>
             </div>
+          </div>
+        </div>
+
+        <!-- Home Bottom Live TPMS & Consumables Summary Bento Card -->
+        <div class="home-summary-card">
+          <div class="home-summary-head" data-jump="health">
+            <span style="font-size:13px;font-weight:700;color:var(--text-primary)">四轮胎压速览</span>
+            <span id="homeTpmsState" style="font-size:11px;color:var(--text-secondary)">点击进入 3D 俯视胎压 ›</span>
+          </div>
+          <div class="home-tpms-mini-grid" data-jump="health">
+            <div class="home-tpms-cell"><div class="ht-pos">左前</div><div class="ht-val" id="homeTpLf">--<small>kPa</small></div></div>
+            <div class="home-tpms-cell"><div class="ht-pos">右前</div><div class="ht-val" id="homeTpRf">--<small>kPa</small></div></div>
+            <div class="home-tpms-cell"><div class="ht-pos">左后</div><div class="ht-val" id="homeTpLr">--<small>kPa</small></div></div>
+            <div class="home-tpms-cell"><div class="ht-pos">右后</div><div class="ht-val" id="homeTpRr">--<small>kPa</small></div></div>
+          </div>
+          <div class="home-summary-foot" data-jump="location">
+            <span id="homeLifeSummary">机油寿命 -- · 空滤寿命 -- · 行车报告</span>
+            <span style="color:var(--text-muted)">›</span>
           </div>
         </div>
       </section>

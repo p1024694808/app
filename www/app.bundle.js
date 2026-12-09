@@ -29943,6 +29943,25 @@ void main() {
       const warn = Boolean(st && st !== "\u6B63\u5E38" && st !== "\u5F85\u540C\u6B65");
       el.innerHTML = `<div class="tp-pos">${t.label}</div><div class="tp-val">${val != null ? val : "--"}<small>kPa</small></div><div class="tp-st ${warn ? "warn" : ""}">${warn ? "! " : "\u25CF "}${st}</div>`;
     }
+    const homeMap = { lf: "#homeTpLf", rf: "#homeTpRf", lr: "#homeTpLr", rr: "#homeTpRr" };
+    let hasAnyTire = false;
+    let anyWarn = false;
+    for (const [k, sel] of Object.entries(homeMap)) {
+      const cell = document.querySelector(sel);
+      const val = state.lastTires[k];
+      const st = state.lastTireStatus[k];
+      if (val != null) hasAnyTire = true;
+      if (st && st !== "\u6B63\u5E38" && st !== "\u5F85\u540C\u6B65") anyWarn = true;
+      if (cell) {
+        cell.innerHTML = `${val != null ? val : "--"}<small>kPa</small>`;
+        cell.style.color = st && st !== "\u6B63\u5E38" && st !== "\u5F85\u540C\u6B65" ? "var(--warning)" : "var(--text-primary)";
+      }
+    }
+    const hts = document.querySelector("#homeTpmsState");
+    if (hts) {
+      hts.textContent = !hasAnyTire ? "\u70B9\u51FB\u8FDB\u5165 3D \u4FEF\u89C6\u80CE\u538B \u203A" : anyWarn ? "! \u5B58\u5728\u80CE\u538B\u5F02\u5E38 \u203A" : "\u25CF \u56DB\u8F6E\u80CE\u538B\u6B63\u5E38 \u203A";
+      hts.style.color = !hasAnyTire ? "var(--text-secondary)" : anyWarn ? "var(--warning)" : "var(--success)";
+    }
   }
   var lamps = [];
   var mirrorSignalMats = [];
@@ -30913,6 +30932,7 @@ void main() {
     renderHeroFuelSegments(0);
     setText("#homeHealthSub", "\u7EFC\u5408\u6CB9\u8017 -- L/100km");
     setText("#homeLocationSub", "\u70B9\u51FB\u83B7\u53D6\u5B9E\u8F66\u5B9A\u4F4D");
+    setText("#homeLifeSummary", "\u673A\u6CB9\u5BFF\u547D -- \xB7 \u7A7A\u6EE4\u5BFF\u547D -- \xB7 \u884C\u8F66\u62A5\u544A");
     setText("#healthTripSummary", "\u70B9\u51FB\u67E5\u770B\u5B9E\u8F66\u5B9A\u4F4D\u4E0E\u884C\u7A0B\u660E\u7EC6");
     setText("#tpmsBadge", "\u5F85\u7ED1\u5B9A");
     for (const sel of ["#tireLfVal", "#tireRfVal", "#tireLrVal", "#tireRrVal"]) {
@@ -31025,6 +31045,12 @@ void main() {
       if (rov) rov.textContent = `${oil}%`;
       if (roa) roa.setAttribute("stroke-dashoffset", String(Math.round(226 * (1 - oil / 100))));
     }
+    const hls = document.querySelector("#homeLifeSummary");
+    if (hls && (data.oilLifePct != null || data.airFilterLifePct != null)) {
+      const oilTxt = document.querySelector("#diagOilLife")?.textContent || "--";
+      const airTxt = document.querySelector("#diagAirFilter")?.textContent || "--";
+      hls.textContent = `\u673A\u6CB9\u5BFF\u547D ${oilTxt} \xB7 \u7A7A\u6EE4\u5BFF\u547D ${airTxt} \xB7 \u8FD1\u671F\u884C\u8F66\u62A5\u544A`;
+    }
     if (data.avgConsumption != null) {
       const econ = Number(data.avgConsumption);
       const ler = document.querySelector("#lifetimeEconRow");
@@ -31119,6 +31145,11 @@ void main() {
       }
       if (rav) rav.textContent = `${af}%`;
       if (raa) raa.setAttribute("stroke-dashoffset", String(Math.round(226 * (1 - af / 100))));
+      const hls2 = document.querySelector("#homeLifeSummary");
+      if (hls2) {
+        const oilTxt = document.querySelector("#diagOilLife")?.textContent || "--";
+        hls2.textContent = `\u673A\u6CB9\u5BFF\u547D ${oilTxt} \xB7 \u7A7A\u6EE4\u5BFF\u547D ${af}% \xB7 \u8FD1\u671F\u884C\u8F66\u62A5\u544A`;
+      }
     }
     if (data.doors && typeof data.doors === "object") {
       const doorNames = { lf: "\u5DE6\u524D\u95E8", rf: "\u53F3\u524D\u95E8", lr: "\u5DE6\u540E\u95E8", rr: "\u53F3\u540E\u95E8" };

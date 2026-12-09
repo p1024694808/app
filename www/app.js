@@ -1962,6 +1962,25 @@ function updateTpms3dCardTexts() {
       `<div class="tp-val">${val != null ? val : '--'}<small>kPa</small></div>` +
       `<div class="tp-st ${warn ? 'warn' : ''}">${warn ? '! ' : '● '}${st}</div>`;
   }
+  const homeMap = { lf: '#homeTpLf', rf: '#homeTpRf', lr: '#homeTpLr', rr: '#homeTpRr' };
+  let hasAnyTire = false;
+  let anyWarn = false;
+  for (const [k, sel] of Object.entries(homeMap)) {
+    const cell = document.querySelector(sel);
+    const val = state.lastTires[k];
+    const st = state.lastTireStatus[k];
+    if (val != null) hasAnyTire = true;
+    if (st && st !== '正常' && st !== '待同步') anyWarn = true;
+    if (cell) {
+      cell.innerHTML = `${val != null ? val : '--'}<small>kPa</small>`;
+      cell.style.color = st && st !== '正常' && st !== '待同步' ? 'var(--warning)' : 'var(--text-primary)';
+    }
+  }
+  const hts = document.querySelector('#homeTpmsState');
+  if (hts) {
+    hts.textContent = !hasAnyTire ? '点击进入 3D 俯视胎压 ›' : anyWarn ? '! 存在胎压异常 ›' : '● 四轮胎压正常 ›';
+    hts.style.color = !hasAnyTire ? 'var(--text-secondary)' : anyWarn ? 'var(--warning)' : 'var(--success)';
+  }
 }
 
 const lamps = [];
@@ -3047,6 +3066,7 @@ function resetTelemetryDisplayToUnbound() {
   renderHeroFuelSegments(0);
   setText('#homeHealthSub', '综合油耗 -- L/100km');
   setText('#homeLocationSub', '点击获取实车定位');
+  setText('#homeLifeSummary', '机油寿命 -- · 空滤寿命 -- · 行车报告');
   setText('#healthTripSummary', '点击查看实车定位与行程明细');
   setText('#tpmsBadge', '待绑定');
   for (const sel of ['#tireLfVal', '#tireRfVal', '#tireLrVal', '#tireRrVal']) {
@@ -3170,6 +3190,14 @@ function applyRemoteTelemetry(data, persist = true) {
     if (roa) roa.setAttribute('stroke-dashoffset', String(Math.round(226 * (1 - oil / 100))));
   }
 
+  // Sync Home bottom summary footer (Oil + Air Filter + Trip Reports)
+  const hls = document.querySelector('#homeLifeSummary');
+  if (hls && (data.oilLifePct != null || data.airFilterLifePct != null)) {
+    const oilTxt = document.querySelector('#diagOilLife')?.textContent || '--';
+    const airTxt = document.querySelector('#diagAirFilter')?.textContent || '--';
+    hls.textContent = `机油寿命 ${oilTxt} · 空滤寿命 ${airTxt} · 近期行车报告`;
+  }
+
   if (data.avgConsumption != null) {
     const econ = Number(data.avgConsumption);
     const ler = document.querySelector('#lifetimeEconRow');
@@ -3270,6 +3298,11 @@ function applyRemoteTelemetry(data, persist = true) {
     }
     if (rav) rav.textContent = `${af}%`;
     if (raa) raa.setAttribute('stroke-dashoffset', String(Math.round(226 * (1 - af / 100))));
+    const hls = document.querySelector('#homeLifeSummary');
+    if (hls) {
+      const oilTxt = document.querySelector('#diagOilLife')?.textContent || '--';
+      hls.textContent = `机油寿命 ${oilTxt} · 空滤寿命 ${af}% · 近期行车报告`;
+    }
   }
 
   if (data.doors && typeof data.doors === 'object') {
