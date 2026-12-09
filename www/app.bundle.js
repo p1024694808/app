@@ -27633,7 +27633,45 @@ void main() {
       if (!data || typeof data !== "object") {
         throw new Error(`\u5B89\u5409\u661F\u54CD\u5E94\u4E3A\u7A7A (HTTP ${res.status})`);
       }
+      if (res.status === 401 && auth) {
+        this.accessToken = null;
+        this.expiresAt = 0;
+        const err = new Error(`\u767B\u5F55\u4F1A\u8BDD\u5DF2\u5931\u6548 (HTTP 401)`);
+        err.isAuthExpired = true;
+        throw err;
+      }
       return data;
+    }
+    _isAuthErrorPayload(d) {
+      if (!d || typeof d !== "object") return false;
+      const code = String(d.bizCode || d.code || d.statusCode || "").trim();
+      const msg = String(d.bizMsg || d.message || "").trim();
+      if (code === "E0000") return false;
+      return /^(401|E401|E1001|E1002|E1003|40101)$/i.test(code) || /(token|unauth|登录过期|会话失效|未授权|失效)/i.test(msg);
+    }
+    async _postWithAuthRetry(apiPath, body, extra = {}) {
+      for (const attempt of [1, 2]) {
+        await this.ensureToken();
+        try {
+          const d = await this._post(apiPath, body, extra, true);
+          if (attempt === 1 && this._isAuthErrorPayload(d)) {
+            this.accessToken = null;
+            this.expiresAt = 0;
+            this.pinVerifiedAt = 0;
+            continue;
+          }
+          return d;
+        } catch (err) {
+          if (attempt === 1 && err && err.isAuthExpired) {
+            this.accessToken = null;
+            this.expiresAt = 0;
+            this.pinVerifiedAt = 0;
+            continue;
+          }
+          throw err;
+        }
+      }
+      return {};
     }
     _post(apiPath, body, extra = {}, auth = true) {
       return this._request("POST", apiPath, body, extra, auth);
@@ -27691,8 +27729,7 @@ void main() {
       if (!this.pin) {
         throw new Error("\u672A\u914D\u7F6E\u670D\u52A1\u5BC6\u7801\uFF08PIN\uFF09\u3002\u9501\u8F66/\u89E3\u9501/\u8FDC\u7A0B\u542F\u52A8/\u9E23\u7B1B/\u5B9A\u4F4D\u7B49\u5199\u64CD\u4F5C\u5FC5\u987B\u586B\u5199\u5B89\u5409\u661F\u670D\u52A1\u5BC6\u7801\u3002");
       }
-      await this.ensureToken();
-      const d = await this._post(
+      const d = await this._postWithAuthRetry(
         "/sos/personoa/v1/pin/verifyPin",
         { pin: this.pin, vin: this.vin },
         { "client-user-id": this.username, channel: "SOSWMP" }
@@ -27703,7 +27740,6 @@ void main() {
       this.pinVerifiedAt = Date.now() / 1e3;
     }
     async control(cmd) {
-      await this.ensureToken();
       const needPin = CMDS_NEED_PIN.has(cmd);
       let lastMsg = "";
       const reqChannel = CMD_REQUEST_CHANNELS[cmd] || "legacy";
@@ -27711,7 +27747,7 @@ void main() {
         if (needPin && (attempt === 2 || !this._pinFresh())) {
           await this.verifyPin();
         }
-        const d = await this._post(
+        const d = await this._postWithAuthRetry(
           "/sos/vehoa/v2/remote/control",
           { type: cmd, vin: this.vin, requestChannel: reqChannel },
           { "client-user-id": this.username, channel: "SOSWMP" }
@@ -27733,16 +27769,20 @@ void main() {
       throw new Error(`\u6307\u4EE4 ${cmd} \u4E0B\u53D1\u5931\u8D25: ${lastMsg}`);
     }
     async getResult(requestId, cmd = "") {
-      await this.ensureToken();
       const reqChannel = CMD_REQUEST_CHANNELS[cmd] || "legacy";
-      const d = await this._post(
+      const d = await this._postWithAuthRetry(
         "/sos/vehoa/v2/remote/result",
         { requestChannel: reqChannel, vin: this.vin, requestId },
         { "client-user-id": this.username, channel: "SOSWMP" }
       );
-      return d.data && d.data.commandResponse || {};
+      return {
+        bizCode: d.bizCode || "",
+        bizMsg: d.bizMsg || "",
+        commandResponse: d.data && d.data.commandResponse || {},
+        rawData: d.data || {}
+      };
     }
-    async runCommand(cmd, timeoutSec = 90, intervalMs = 2500) {
+    async runCommand(cmd, timeoutSec = 120, intervalMs = 3e3, onProgress = null) {
       let requestId;
       try {
         requestId = await this.control(cmd);
@@ -27755,13 +27795,42 @@ void main() {
         };
         throw err;
       }
-      const deadline = Date.now() + timeoutSec * 1e3;
+      const startedAt = Date.now();
+      const deadline = startedAt + timeoutSec * 1e3;
       let last = {};
+      let lastBizCode = "";
+      let lastBizMsg = "";
       while (Date.now() < deadline) {
-        const res = await this.getResult(requestId, cmd);
+        const poll = await this.getResult(requestId, cmd);
+        if (poll.bizCode) lastBizCode = poll.bizCode;
+        if (poll.bizMsg) lastBizMsg = poll.bizMsg;
+        const res = poll.commandResponse || {};
+        const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1e3));
+        if (poll.bizCode && poll.bizCode !== "E0000" && Object.keys(res).length === 0) {
+          if (typeof onProgress === "function") {
+            onProgress({ elapsedSec, status: poll.bizCode, bizCode: poll.bizCode, bizMsg: poll.bizMsg });
+          }
+          if (poll.bizCode === "E7011") {
+            this.pinVerifiedAt = 0;
+            throw new Error(`\u8F6E\u8BE2\u56DE\u6267\u88AB\u62D2 (${poll.bizCode} ${poll.bizMsg || ""})\uFF0C\u8BF7\u91CD\u65B0\u64CD\u4F5C`);
+          }
+        }
         if (res && Object.keys(res).length > 0) {
           last = res;
           const st = String(res.status || "").toLowerCase();
+          if (typeof onProgress === "function") {
+            onProgress({ elapsedSec, status: res.status || "inProgress", bizCode: poll.bizCode, bizMsg: poll.bizMsg });
+          }
+          if (cmd === CMD_LOCATION && (this.parseLocation(res) || this.parseLocation(poll.rawData))) {
+            const finalRes = this.parseLocation(res) ? res : { ...res, status: res.status || "success", body: { ...res.body || {}, location: poll.rawData.location } };
+            this.lastResult = {
+              cmd,
+              status: finalRes.status || "success",
+              message: finalRes.errorMessage || finalRes.message || "",
+              time: (/* @__PURE__ */ new Date()).toISOString()
+            };
+            return { requestId, completed: true, commandResponse: finalRes, bizCode: lastBizCode, bizMsg: lastBizMsg };
+          }
           if (st && !IN_PROGRESS_STATUSES.has(st)) {
             this.lastResult = {
               cmd,
@@ -27769,8 +27838,10 @@ void main() {
               message: res.errorMessage || res.message || "",
               time: (/* @__PURE__ */ new Date()).toISOString()
             };
-            return { requestId, completed: true, commandResponse: res };
+            return { requestId, completed: true, commandResponse: res, bizCode: lastBizCode, bizMsg: lastBizMsg };
           }
+        } else if (typeof onProgress === "function") {
+          onProgress({ elapsedSec, status: lastBizCode || "waiting", bizCode: lastBizCode, bizMsg: lastBizMsg });
         }
         if (Date.now() + intervalMs < deadline) {
           await sleep(intervalMs);
@@ -27778,17 +27849,17 @@ void main() {
           break;
         }
       }
+      const diagNote = [last.status || "timeout", lastBizCode && lastBizCode !== "E0000" ? `${lastBizCode} ${lastBizMsg}`.trim() : ""].filter(Boolean).join(" / ");
       this.lastResult = {
         cmd,
         status: last.status || "timeout",
-        message: "\u7B49\u5F85\u8F66\u8F86\u56DE\u6267\u8D85\u65F6",
+        message: `\u7B49\u5F85\u8F66\u8F86\u56DE\u6267\u8D85\u65F6 (${diagNote})`,
         time: (/* @__PURE__ */ new Date()).toISOString()
       };
-      return { requestId, completed: false, commandResponse: last };
+      return { requestId, completed: false, commandResponse: last, bizCode: lastBizCode, bizMsg: lastBizMsg, diagNote };
     }
     async getLastDiagnostics() {
-      await this.ensureToken();
-      const d = await this._post(
+      const d = await this._postWithAuthRetry(
         "/sos/vehoa/v1/remote/result/lastDiagnostics",
         { vin: this.vin },
         {
@@ -27822,9 +27893,9 @@ void main() {
     }
     parseLocation(res) {
       const body = res && res.body || {};
-      const loc = body.location || {};
-      const lat = toNum(loc.lat);
-      const lon = toNum(loc.long);
+      const loc = body.location || res && res.location || {};
+      const lat = toNum(loc.lat ?? loc.latitude);
+      const lon = toNum(loc.long ?? loc.lon ?? loc.lng ?? loc.longitude);
       if (lat == null || lon == null) return null;
       if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
       const wgs = gcj02ToWgs84(lat, lon);
@@ -28052,27 +28123,29 @@ void main() {
       const diag = await this.getLastDiagnostics();
       return this.buildTelemetry(this.parseDiagnostics(diag));
     }
-    async sendCommand(action) {
+    async sendCommand(action, onProgress = null) {
       const cmd = ACTION_TO_CMD[action];
       if (!cmd) {
         throw new Error(`\u5B89\u5409\u661F\u4E2D\u56FD\u533A\u63A5\u53E3\u6682\u4E0D\u652F\u6301\u300C${action}\u300D`);
       }
       const label = ACTION_LABELS[action] || action;
-      const outcome = await this.runCommand(cmd, 90, 2500);
+      const outcome = await this.runCommand(cmd, 120, 3e3, onProgress);
       if (!outcome.completed) {
+        const detail = outcome.diagNote ? ` [${outcome.diagNote}]` : "";
         return {
           ok: true,
           status: "pending",
           action,
           cmd,
           requestId: outcome.requestId,
-          message: `\u300C${label}\u300D\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u8F66\u51B5`
+          message: `\u300C${label}\u300D\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u8D85\u65F6${detail}\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5`
         };
       }
       const res = outcome.commandResponse || {};
       const rawStatus = String(res.status || "").trim();
       const st = rawStatus.toLowerCase();
-      if (!SUCCESS_STATUSES.has(st)) {
+      const parsedLocEarly = action === "location" ? this.parseLocation(res) : null;
+      if (!SUCCESS_STATUSES.has(st) && !parsedLocEarly) {
         const errDetail = res.errorMessage || res.message || `\u8F66\u8F86\u8FD4\u56DE\u72B6\u6001 ${rawStatus || "unknown"}`;
         throw new Error(`\u5B89\u5409\u661F\u300C${label}\u300D\u6267\u884C\u5931\u8D25\uFF1A${errDetail}`);
       }
@@ -31297,7 +31370,14 @@ void main() {
     try {
       if (nativeDirect) {
         nativeOnStarClient.configure(gatewayConfig);
-        const data2 = await nativeOnStarClient.sendCommand(action);
+        const locStatusSub = document.querySelector("#locStatusSub");
+        const data2 = await nativeOnStarClient.sendCommand(action, (prog) => {
+          const stTxt = prog.bizCode && prog.bizCode !== "E0000" ? `${prog.bizCode}${prog.bizMsg ? " " + prog.bizMsg : ""}` : prog.status || "inProgress";
+          setBanner(`\u6B63\u5728\u7B49\u5F85\u300C${label}\u300D\u5B9E\u8F66\u56DE\u6267\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})`, "busy");
+          if (action === "location" && locStatusSub) {
+            locStatusSub.textContent = `\u8F66\u673A\u5B9A\u4F4D\u4E2D\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})`;
+          }
+        });
         if (nativeOnStarClient.permToken && nativeOnStarClient.permToken !== gatewayConfig.permToken) {
           gatewayConfig.permToken = nativeOnStarClient.permToken;
           localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
@@ -31582,6 +31662,11 @@ void main() {
     const res = await dispatchGatewayCommand("location");
     if (res.ok && res.confirmed && res.data && res.data.location) {
       applyVehicleLocation(res.data.location);
+    } else {
+      const locSub = document.querySelector("#locStatusSub");
+      if (locSub) {
+        locSub.textContent = res && res.data && res.data.message || "\u672A\u80FD\u83B7\u53D6\u5B9E\u8F66\u4F4D\u7F6E\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5";
+      }
     }
   });
   tripRefreshBtn?.addEventListener("click", () => refreshTelemetry(false));

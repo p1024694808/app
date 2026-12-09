@@ -307,7 +307,47 @@ export class NativeOnStarChinaClient {
     if (!data || typeof data !== 'object') {
       throw new Error(`安吉星响应为空 (HTTP ${res.status})`);
     }
+    if (res.status === 401 && auth) {
+      this.accessToken = null;
+      this.expiresAt = 0;
+      const err = new Error(`登录会话已失效 (HTTP 401)`);
+      err.isAuthExpired = true;
+      throw err;
+    }
     return data;
+  }
+
+  _isAuthErrorPayload(d) {
+    if (!d || typeof d !== 'object') return false;
+    const code = String(d.bizCode || d.code || d.statusCode || '').trim();
+    const msg = String(d.bizMsg || d.message || '').trim();
+    if (code === 'E0000') return false;
+    return /^(401|E401|E1001|E1002|E1003|40101)$/i.test(code) || /(token|unauth|登录过期|会话失效|未授权|失效)/i.test(msg);
+  }
+
+  async _postWithAuthRetry(apiPath, body, extra = {}) {
+    for (const attempt of [1, 2]) {
+      await this.ensureToken();
+      try {
+        const d = await this._post(apiPath, body, extra, true);
+        if (attempt === 1 && this._isAuthErrorPayload(d)) {
+          this.accessToken = null;
+          this.expiresAt = 0;
+          this.pinVerifiedAt = 0;
+          continue;
+        }
+        return d;
+      } catch (err) {
+        if (attempt === 1 && err && err.isAuthExpired) {
+          this.accessToken = null;
+          this.expiresAt = 0;
+          this.pinVerifiedAt = 0;
+          continue;
+        }
+        throw err;
+      }
+    }
+    return {};
   }
 
   _post(apiPath, body, extra = {}, auth = true) {
@@ -372,8 +412,7 @@ export class NativeOnStarChinaClient {
     if (!this.pin) {
       throw new Error('未配置服务密码（PIN）。锁车/解锁/远程启动/鸣笛/定位等写操作必须填写安吉星服务密码。');
     }
-    await this.ensureToken();
-    const d = await this._post(
+    const d = await this._postWithAuthRetry(
       '/sos/personoa/v1/pin/verifyPin',
       { pin: this.pin, vin: this.vin },
       { 'client-user-id': this.username, channel: 'SOSWMP' }
@@ -385,7 +424,6 @@ export class NativeOnStarChinaClient {
   }
 
   async control(cmd) {
-    await this.ensureToken();
     const needPin = CMDS_NEED_PIN.has(cmd);
     let lastMsg = '';
 
@@ -394,7 +432,7 @@ export class NativeOnStarChinaClient {
       if (needPin && (attempt === 2 || !this._pinFresh())) {
         await this.verifyPin();
       }
-      const d = await this._post(
+      const d = await this._postWithAuthRetry(
         '/sos/vehoa/v2/remote/control',
         { type: cmd, vin: this.vin, requestChannel: reqChannel },
         { 'client-user-id': this.username, channel: 'SOSWMP' }
@@ -417,17 +455,21 @@ export class NativeOnStarChinaClient {
   }
 
   async getResult(requestId, cmd = '') {
-    await this.ensureToken();
     const reqChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
-    const d = await this._post(
+    const d = await this._postWithAuthRetry(
       '/sos/vehoa/v2/remote/result',
       { requestChannel: reqChannel, vin: this.vin, requestId },
       { 'client-user-id': this.username, channel: 'SOSWMP' }
     );
-    return (d.data && d.data.commandResponse) || {};
+    return {
+      bizCode: d.bizCode || '',
+      bizMsg: d.bizMsg || '',
+      commandResponse: (d.data && d.data.commandResponse) || {},
+      rawData: d.data || {},
+    };
   }
 
-  async runCommand(cmd, timeoutSec = 90, intervalMs = 2500) {
+  async runCommand(cmd, timeoutSec = 120, intervalMs = 3000, onProgress = null) {
     let requestId;
     try {
       requestId = await this.control(cmd);
@@ -441,13 +483,47 @@ export class NativeOnStarChinaClient {
       throw err;
     }
 
-    const deadline = Date.now() + timeoutSec * 1000;
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutSec * 1000;
     let last = {};
+    let lastBizCode = '';
+    let lastBizMsg = '';
     while (Date.now() < deadline) {
-      const res = await this.getResult(requestId, cmd);
+      const poll = await this.getResult(requestId, cmd);
+      if (poll.bizCode) lastBizCode = poll.bizCode;
+      if (poll.bizMsg) lastBizMsg = poll.bizMsg;
+      const res = poll.commandResponse || {};
+      const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+
+      // Surface non-E0000 errors during polling instead of silently spinning for 120s!
+      if (poll.bizCode && poll.bizCode !== 'E0000' && Object.keys(res).length === 0) {
+        if (typeof onProgress === 'function') {
+          onProgress({ elapsedSec, status: poll.bizCode, bizCode: poll.bizCode, bizMsg: poll.bizMsg });
+        }
+        // Fail fast on explicit non-transient rejection codes
+        if (poll.bizCode === 'E7011') {
+          this.pinVerifiedAt = 0;
+          throw new Error(`轮询回执被拒 (${poll.bizCode} ${poll.bizMsg || ''})，请重新操作`);
+        }
+      }
+
       if (res && Object.keys(res).length > 0) {
         last = res;
         const st = String(res.status || '').toLowerCase();
+        if (typeof onProgress === 'function') {
+          onProgress({ elapsedSec, status: res.status || 'inProgress', bizCode: poll.bizCode, bizMsg: poll.bizMsg });
+        }
+        // For location, finish immediately as soon as valid coordinates arrive!
+        if (cmd === CMD_LOCATION && (this.parseLocation(res) || this.parseLocation(poll.rawData))) {
+          const finalRes = this.parseLocation(res) ? res : { ...res, status: res.status || 'success', body: { ...(res.body || {}), location: poll.rawData.location } };
+          this.lastResult = {
+            cmd,
+            status: finalRes.status || 'success',
+            message: finalRes.errorMessage || finalRes.message || '',
+            time: new Date().toISOString(),
+          };
+          return { requestId, completed: true, commandResponse: finalRes, bizCode: lastBizCode, bizMsg: lastBizMsg };
+        }
         if (st && !IN_PROGRESS_STATUSES.has(st)) {
           this.lastResult = {
             cmd,
@@ -455,8 +531,10 @@ export class NativeOnStarChinaClient {
             message: res.errorMessage || res.message || '',
             time: new Date().toISOString(),
           };
-          return { requestId, completed: true, commandResponse: res };
+          return { requestId, completed: true, commandResponse: res, bizCode: lastBizCode, bizMsg: lastBizMsg };
         }
+      } else if (typeof onProgress === 'function') {
+        onProgress({ elapsedSec, status: lastBizCode || 'waiting', bizCode: lastBizCode, bizMsg: lastBizMsg });
       }
       if (Date.now() + intervalMs < deadline) {
         await sleep(intervalMs);
@@ -465,18 +543,18 @@ export class NativeOnStarChinaClient {
       }
     }
 
+    const diagNote = [last.status || 'timeout', lastBizCode && lastBizCode !== 'E0000' ? `${lastBizCode} ${lastBizMsg}`.trim() : ''].filter(Boolean).join(' / ');
     this.lastResult = {
       cmd,
       status: last.status || 'timeout',
-      message: '等待车辆回执超时',
+      message: `等待车辆回执超时 (${diagNote})`,
       time: new Date().toISOString(),
     };
-    return { requestId, completed: false, commandResponse: last };
+    return { requestId, completed: false, commandResponse: last, bizCode: lastBizCode, bizMsg: lastBizMsg, diagNote };
   }
 
   async getLastDiagnostics() {
-    await this.ensureToken();
-    const d = await this._post(
+    const d = await this._postWithAuthRetry(
       '/sos/vehoa/v1/remote/result/lastDiagnostics',
       { vin: this.vin },
       {
@@ -512,9 +590,9 @@ export class NativeOnStarChinaClient {
 
   parseLocation(res) {
     const body = (res && res.body) || {};
-    const loc = body.location || {};
-    const lat = toNum(loc.lat);
-    const lon = toNum(loc.long);
+    const loc = body.location || (res && res.location) || {};
+    const lat = toNum(loc.lat ?? loc.latitude);
+    const lon = toNum(loc.long ?? loc.lon ?? loc.lng ?? loc.longitude);
     if (lat == null || lon == null) return null;
     if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
     const wgs = gcj02ToWgs84(lat, lon);
@@ -781,28 +859,30 @@ export class NativeOnStarChinaClient {
     return this.buildTelemetry(this.parseDiagnostics(diag));
   }
 
-  async sendCommand(action) {
+  async sendCommand(action, onProgress = null) {
     const cmd = ACTION_TO_CMD[action];
     if (!cmd) {
       throw new Error(`安吉星中国区接口暂不支持「${action}」`);
     }
     const label = ACTION_LABELS[action] || action;
-    const outcome = await this.runCommand(cmd, 90, 2500);
+    const outcome = await this.runCommand(cmd, 120, 3000, onProgress);
     if (!outcome.completed) {
+      const detail = outcome.diagNote ? ` [${outcome.diagNote}]` : '';
       return {
         ok: true,
         status: 'pending',
         action,
         cmd,
         requestId: outcome.requestId,
-        message: `「${label}」等待车辆确认超时，请稍后刷新车况`,
+        message: `「${label}」等待车辆确认超时${detail}，请稍后重试`,
       };
     }
 
     const res = outcome.commandResponse || {};
     const rawStatus = String(res.status || '').trim();
     const st = rawStatus.toLowerCase();
-    if (!SUCCESS_STATUSES.has(st)) {
+    const parsedLocEarly = action === 'location' ? this.parseLocation(res) : null;
+    if (!SUCCESS_STATUSES.has(st) && !parsedLocEarly) {
       const errDetail = res.errorMessage || res.message || `车辆返回状态 ${rawStatus || 'unknown'}`;
       throw new Error(`安吉星「${label}」执行失败：${errDetail}`);
     }

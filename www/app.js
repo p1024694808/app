@@ -3465,7 +3465,16 @@ async function dispatchGatewayCommand(action) {
   try {
     if (nativeDirect) {
       nativeOnStarClient.configure(gatewayConfig);
-      const data = await nativeOnStarClient.sendCommand(action);
+      const locStatusSub = document.querySelector('#locStatusSub');
+      const data = await nativeOnStarClient.sendCommand(action, prog => {
+        const stTxt = prog.bizCode && prog.bizCode !== 'E0000'
+          ? `${prog.bizCode}${prog.bizMsg ? ' ' + prog.bizMsg : ''}`
+          : (prog.status || 'inProgress');
+        setBanner(`正在等待「${label}」实车回执… 已等待 ${prog.elapsedSec}s (${stTxt})`, 'busy');
+        if (action === 'location' && locStatusSub) {
+          locStatusSub.textContent = `车机定位中… 已等待 ${prog.elapsedSec}s (${stTxt})`;
+        }
+      });
       if (nativeOnStarClient.permToken && nativeOnStarClient.permToken !== gatewayConfig.permToken) {
         gatewayConfig.permToken = nativeOnStarClient.permToken;
         localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
@@ -3773,6 +3782,11 @@ fetchLocationBtn?.addEventListener('click', async () => {
   const res = await dispatchGatewayCommand('location');
   if (res.ok && res.confirmed && res.data && res.data.location) {
     applyVehicleLocation(res.data.location);
+  } else {
+    const locSub = document.querySelector('#locStatusSub');
+    if (locSub) {
+      locSub.textContent = (res && res.data && res.data.message) || '未能获取实车位置，请稍后重试';
+    }
   }
 });
 
