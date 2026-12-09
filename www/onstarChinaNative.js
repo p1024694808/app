@@ -186,6 +186,137 @@ async function encryptOnStarBody(plaintext) {
   return typeof btoa === 'function' ? btoa(bin) : Buffer.from(out).toString('base64');
 }
 
+// Pure-JS SHA-256 + HMAC-SHA256 + JWT helpers (100% synchronous, works in all iOS WKWebView contexts)
+const SHA256_K = new Uint32Array([
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
+]);
+
+function sha256Bytes(msgBytes) {
+  const len = msgBytes.length;
+  const bitLenHi = Math.floor((len * 8) / 0x100000000);
+  const bitLenLo = (len * 8) >>> 0;
+  const paddedLen = ((len + 9 + 63) & ~63);
+  const padded = new Uint8Array(paddedLen);
+  padded.set(msgBytes, 0);
+  padded[len] = 0x80;
+  const dv = new DataView(padded.buffer);
+  dv.setUint32(paddedLen - 8, bitLenHi, false);
+  dv.setUint32(paddedLen - 4, bitLenLo, false);
+
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+
+  for (let off = 0; off < paddedLen; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
+      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ ((~e) & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+  }
+
+  const out = new Uint8Array(32);
+  const odv = new DataView(out.buffer);
+  odv.setUint32(0, h0, false); odv.setUint32(4, h1, false); odv.setUint32(8, h2, false); odv.setUint32(12, h3, false);
+  odv.setUint32(16, h4, false); odv.setUint32(20, h5, false); odv.setUint32(24, h6, false); odv.setUint32(28, h7, false);
+  return out;
+}
+
+function sha256HexUpper(str) {
+  const digest = sha256Bytes(new TextEncoder().encode(String(str)));
+  let hex = '';
+  for (let i = 0; i < digest.length; i++) {
+    hex += digest[i].toString(16).padStart(2, '0');
+  }
+  return hex.toUpperCase();
+}
+
+function hmacSha256Bytes(keyBytes, msgBytes) {
+  const k = keyBytes.length > 64 ? sha256Bytes(keyBytes) : keyBytes;
+  const ipad = new Uint8Array(64 + msgBytes.length);
+  const opad = new Uint8Array(64 + 32);
+  ipad.fill(0x36, 0, 64);
+  opad.fill(0x5c, 0, 64);
+  for (let i = 0; i < k.length; i++) {
+    ipad[i] ^= k[i];
+    opad[i] ^= k[i];
+  }
+  ipad.set(msgBytes, 64);
+  opad.set(sha256Bytes(ipad), 64);
+  return sha256Bytes(opad);
+}
+
+function base64UrlEncodeBytes(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const b64 = typeof btoa === 'function' ? btoa(bin) : Buffer.from(bytes).toString('base64');
+  return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function encodeOnStarJwt(payloadObj, secret = 'secret') {
+  const enc = new TextEncoder();
+  const h = base64UrlEncodeBytes(enc.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+  const p = base64UrlEncodeBytes(enc.encode(JSON.stringify(payloadObj)));
+  const sig = base64UrlEncodeBytes(hmacSha256Bytes(enc.encode(secret), enc.encode(`${h}.${p}`)));
+  return `${h}.${p}.${sig}`;
+}
+
+function decodeJwtPayload(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  let clean = raw.trim();
+  if ((clean.startsWith('"') && clean.endsWith('"')) || (clean.startsWith("'") && clean.endsWith("'"))) {
+    clean = clean.slice(1, -1).trim();
+  }
+  const parts = clean.split('.');
+  if (parts.length < 2) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+    const bin = typeof atob === 'function' ? atob(b64 + pad) : Buffer.from(b64 + pad, 'base64').toString('binary');
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const jsonStr = new TextDecoder('utf-8').decode(bytes);
+    return JSON.parse(jsonStr);
+  } catch {
+    return null;
+  }
+}
+
+function getPersistentOnStarDeviceId() {
+  const KEY = 'buick_onstar_native_device_id_v1';
+  try {
+    const existing = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : '';
+    if (existing && existing.length >= 16) return existing;
+    const rand = () => Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0');
+    const id = `${rand()}${rand()}-${rand()}-4${rand().slice(1)}-a${rand().slice(1)}-${rand()}${rand()}${rand()}`;
+    if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, id);
+    return id;
+  } catch {
+    return '00000000-a308-4e79-ae90-111111111111';
+  }
+}
+
 function findFieldDeep(obj, keyRegex, depth = 0) {
   if (!obj || typeof obj !== 'object' || depth > 5) return '';
   if (Array.isArray(obj)) {
@@ -1289,11 +1420,25 @@ export class NativeOnStarChinaClient {
   }
 
   async fetchLoginCaptcha() {
-    const d = await this._post('/sos/miniapp/v1/captcha/graphics/verificationCodeSlide', null, {}, false);
-    if (!d || d.bizCode !== 'E0000' || !d.bizData || !d.bizData.picId) {
-      throw new Error((d && d.bizMsg) || '获取安吉星安全拼图失败，请稍后重试');
+    let d = null;
+    for (const path of [
+      '/sos/login/api/graphics/verificationCodeSlide',
+      '/sos/miniapp/v1/captcha/graphics/verificationCodeSlide',
+    ]) {
+      try {
+        const res = await this._post(path, null, {}, false);
+        if (res && (res.bizCode === 'E0000' || res.picId || (res.bizData && res.bizData.picId) || (res.data && res.data.picId))) {
+          d = res;
+          break;
+        }
+      } catch {
+        // try next endpoint
+      }
     }
-    const b = d.bizData;
+    const b = (d && (d.bizData || d.data)) || d;
+    if (!b || !b.picId) {
+      throw new Error((d && (d.bizMsg || d.message)) || '获取安吉星安全拼图失败，请稍后重试');
+    }
     return {
       picId: String(b.picId),
       bgPicString: String(b.bgPicString || ''),
@@ -1304,49 +1449,161 @@ export class NativeOnStarChinaClient {
     };
   }
 
-  async loginWithPassword({ phone, password, pin = '', x, y, picId }) {
+  async loginWithPassword({ phone, password, pin = '', x = null, y = null, picId = '' }) {
     const cleanPhone = String(phone || '').trim();
     const cleanPwd = String(password || '');
     const cleanPin = String(pin || '').trim();
     if (!cleanPhone) throw new Error('请输入安吉星登录手机号或账号');
     if (!cleanPwd) throw new Error('请输入安吉星登录密码');
-    if (!picId) throw new Error('请先拖动完成拼图安全验证');
 
-    const encryptData = await encryptOnStarBody(
-      JSON.stringify({
-        username: cleanPhone,
-        password: cleanPwd,
-      })
-    );
-    const qs = `x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}`;
-    const d = await this._post(`/sos/miniapp/v1/oauth/token?${qs}`, { encryptData }, {}, false);
+    const httpPlugin = getNativeHttpPlugin();
+    if (!httpPlugin) {
+      throw new Error('当前环境未检测到 CapacitorHttp 原生网络插件，请在 iPhone App 内登录');
+    }
 
-    if (!d || d.bizCode !== 'E0000') {
-      const msg = (d && (d.bizMsg || d.message)) || `登录失败 (${(d && d.bizCode) || 'ERR'})`;
-      const err = new Error(msg);
-      err.bizCode = d && d.bizCode;
-      err.isCaptchaError = /(验证|滑块|拼图|图形|过期|captcha|slide|pic)/i.test(msg);
+    const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0')}`;
+    const jwtBody = encodeOnStarJwt({
+      username: cleanPhone,
+      password: sha256HexUpper(cleanPwd),
+      device_id: getPersistentOnStarDeviceId(),
+      scope: 'msso onstar mag_subscriber mag_visitor',
+      grant_type: 'password',
+      timestamp: String(Date.now()),
+      client_id: 'ONSTAR_CHINA_MOBILE_AND_80',
+      nonce,
+      assertion: null,
+    });
+
+    const qs = picId
+      ? `?x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}`
+      : '';
+    const url = `${BASE_URL}/api/v1/oauth/token${qs}`;
+
+    const reqHeaders = {
+      'Content-Type': 'application/json;charset=UTF-8',
+      Accept: 'text/plain, */*;q=0.8',
+      'Accept-Language': 'zh-CN',
+      APPLICANT: 'ONSTAR_IOS',
+      'CLIENT-INFO': 'IPHONE_LARGE_27.200001_110201_zh-CN_iPhone 16 Pro Max_HcbwonOQaoTlrMgzDEicog==',
+      'CLIENT-VERSION': '11.2.1',
+      'User-Agent': 'SOSMAPP_onstar-ios_V.11.2.1__release/11.2.1 (iPhone; iOS 27.2.1; Scale/3.00)',
+    };
+    const cookieHeader = this._buildCookieHeader();
+    if (cookieHeader) reqHeaders.Cookie = cookieHeader;
+
+    let res;
+    try {
+      res = await httpPlugin.request({
+        url,
+        method: 'POST',
+        headers: reqHeaders,
+        data: jwtBody,
+        responseType: 'text',
+        connectTimeout: HTTP_TIMEOUT_MS,
+        readTimeout: HTTP_TIMEOUT_MS,
+      });
+    } catch (err) {
+      const msg = (err && (err.message || err.errorMessage)) || String(err || '网络请求失败');
+      throw new Error(`本机直连安吉星登录失败：${msg}`);
+    }
+
+    this._storeCookiesFromHeaders(res.headers);
+
+    // Parse response: may be raw JWT string, JSON-wrapped JWT, or JSON object/error
+    let outer = null;
+    const rawData = res.data;
+    if (typeof rawData === 'string') {
+      const trimmed = rawData.trim();
+      const jwtDecoded = decodeJwtPayload(trimmed);
+      if (jwtDecoded && typeof jwtDecoded === 'object') {
+        outer = jwtDecoded;
+      } else {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (typeof parsed === 'string') {
+            outer = decodeJwtPayload(parsed) || { message: parsed };
+          } else if (parsed && typeof parsed === 'object') {
+            outer = parsed;
+          }
+        } catch {
+          outer = { _rawText: trimmed };
+        }
+      }
+    } else if (rawData && typeof rawData === 'object') {
+      outer = rawData;
+    }
+
+    if (outer && typeof outer.data === 'string') {
+      const nested = decodeJwtPayload(outer.data);
+      if (nested && typeof nested === 'object') outer = nested;
+    } else if (outer && outer.bizData && typeof outer.bizData === 'object') {
+      outer = outer.bizData.data && typeof outer.bizData.data === 'object' ? outer.bizData.data : outer.bizData;
+    }
+
+    if (res.status < 200 || res.status >= 300 || (outer && outer.error && !outer.access_token)) {
+      const errCode = String((outer && (outer.error || outer.bizCode || outer.code)) || `HTTP_${res.status}`);
+      const errDesc = String((outer && (outer.error_description || outer.bizMsg || outer.message || outer._rawText)) || '').trim();
+      let friendly = errDesc || errCode;
+      if (/invalid_user_credentials|invalid_grant|bad_credentials/i.test(`${errCode} ${errDesc}`)) {
+        friendly = '安吉星账号或密码错误，请核对后重试';
+      } else if (/user_locked|locked/i.test(`${errCode} ${errDesc}`)) {
+        friendly = '安吉星账号错误次数过多已被临时锁定，请稍后再试';
+      }
+      const err = new Error(`登录失败：${friendly}`);
+      err.code = errCode;
+      err.needCaptcha = /(captcha|slide|verify|verification|图形|滑块|拼图|人机)/i.test(`${errCode} ${errDesc}`);
+      err.isCaptchaError = err.needCaptcha;
       throw err;
     }
 
-    const biz = d.bizData || {};
-    const inner = (biz.data && typeof biz.data === 'object') ? biz.data : biz;
-    if (biz.statusCode != null && String(biz.statusCode) !== '200' && biz.message && !inner.access_token) {
-      const err = new Error(`登录失败: ${biz.subStatusCode || biz.statusCode} ${biz.message}`);
-      err.isCaptchaError = /(验证|滑块|拼图|图形|captcha|slide)/i.test(String(biz.message));
-      throw err;
+    if (!outer || typeof outer !== 'object') {
+      throw new Error(`安吉星登录返回格式异常 (HTTP ${res.status})`);
     }
 
-    const idpUserId = String(inner.username || biz.username || '').trim();
-    const accessToken = String(inner.access_token || '').trim();
-    const permToken = String(inner.perm_token || '').trim();
-    if (!idpUserId || !accessToken || !permToken) {
-      throw new Error('安吉星登录响应缺少凭据字段，请重试');
+    const idTokenPayload = typeof outer.id_token === 'string' ? decodeJwtPayload(outer.id_token) : null;
+    const accessToken = String(outer.access_token || outer.accessToken || '').trim();
+    if (!accessToken) {
+      const ct = (res.headers && (res.headers['content-type'] || res.headers['Content-Type'])) || '';
+      const sample = String(outer._rawText || JSON.stringify(outer)).slice(0, 100);
+      throw new Error(`安吉星登录响应缺少 access_token (HTTP ${res.status} ${ct} ${sample})`);
     }
+
+    const idpUserId = String(
+      outer.idpUserId ||
+      outer.idp_user_id ||
+      (outer.user_info && outer.user_info.idpUserId) ||
+      (outer.onstar_account_info && outer.onstar_account_info.idpUserId) ||
+      (idTokenPayload && (idTokenPayload.idpUserId || idTokenPayload.idp_user_id || idTokenPayload.sub || idTokenPayload.username)) ||
+      outer.username ||
+      outer.sub ||
+      `N${cleanPhone}`
+    ).trim();
+
+    const permToken = String(
+      outer.perm_token ||
+      outer.permToken ||
+      (idTokenPayload && (
+        idTokenPayload.perm_token ||
+        idTokenPayload.permToken ||
+        idTokenPayload.permtoken ||
+        findFieldDeep(idTokenPayload, /^perm[_]?token$/i) ||
+        idTokenPayload.refresh_token ||
+        idTokenPayload.refreshToken
+      )) ||
+      outer.refresh_token ||
+      outer.refreshToken ||
+      outer.id_token ||
+      ''
+    ).trim();
+
+    const rawExp = Number(outer.expires_in || 1800);
+    const expiresInSec = Number.isFinite(rawExp) && rawExp > 0
+      ? (rawExp > 86400 ? Math.floor(rawExp / 1000) : Math.floor(rawExp))
+      : 1800;
 
     this.configure({ username: idpUserId, permToken, vin: '', pin: cleanPin });
     this.accessToken = accessToken;
-    this.expiresIn = Math.floor(Number(inner.expires_in || 1800000) / 1000);
+    this.expiresIn = Math.max(60, expiresInSec);
     this.expiresAt = Date.now() / 1000 + this.expiresIn;
 
     let vehicle = {};

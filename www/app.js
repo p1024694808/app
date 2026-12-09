@@ -4160,6 +4160,33 @@ async function loadFreshCaptcha() {
   }
 }
 
+async function finishPasswordLoginSuccess(data, pin) {
+  gatewayConfig.mode = 'gateway';
+  gatewayConfig.driver = 'onstar_china';
+  gatewayConfig.username = data.username || '';
+  gatewayConfig.permToken = data.permToken || '';
+  gatewayConfig.pin = pin;
+  gatewayConfig.url = '';
+  if (data.vin) gatewayConfig.vin = data.vin;
+  if (data.modelName || data.telemetry?.modelName) {
+    gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
+  }
+
+  // 绑定车辆后立即向授权服务器登记/核验当前 VIN，防跨车共用序列码
+  await appLicense.verify(true);
+
+  gatewayConfig.token = data.token || 'native-direct';
+  localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+  if (onstarPwdInput) onstarPwdInput.value = '';
+  if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+  syncGatewayUI();
+  if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+  autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
+  setBanner(`安吉星账号登录成功 · VIN ${gatewayConfig.vin || ''} · 已同步实车数据`);
+  showToast('安吉星账号密码登录成功！已自动同步爱车');
+  addActionLog(`安吉星账号密码直登成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
+}
+
 async function submitPasswordLoginWithSlider() {
   if (!captchaState.picId || captchaState.submitting) return;
   captchaState.submitting = true;
@@ -4187,30 +4214,7 @@ async function submitPasswordLoginWithSlider() {
       y: yCoord,
       picId: captchaState.picId,
     });
-    gatewayConfig.mode = 'gateway';
-    gatewayConfig.driver = 'onstar_china';
-    gatewayConfig.username = data.username || '';
-    gatewayConfig.permToken = data.permToken || '';
-    gatewayConfig.pin = pin;
-    gatewayConfig.url = '';
-    if (data.vin) gatewayConfig.vin = data.vin;
-    if (data.modelName || data.telemetry?.modelName) {
-      gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
-    }
-
-    // 绑定车辆后立即向授权服务器登记/核验当前 VIN，防跨车共用序列码
-    await appLicense.verify(true);
-
-    gatewayConfig.token = data.token || 'native-direct';
-    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-    if (onstarPwdInput) onstarPwdInput.value = '';
-    if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
-    syncGatewayUI();
-    if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-    autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
-    setBanner(`安吉星账号登录成功 · VIN ${gatewayConfig.vin || ''} · 已同步实车数据`);
-    showToast('安吉星账号密码登录成功！已自动同步爱车');
-    addActionLog(`安吉星账号密码直登成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
+    await finishPasswordLoginSuccess(data, pin);
   } catch (err) {
     captchaState.submitting = false;
     if (isLicenseError(err)) {
@@ -4247,17 +4251,44 @@ pwdLoginBtn?.addEventListener('click', async () => {
     return;
   }
   const phone = (onstarPhoneInput?.value || '').trim();
-  const pwd = onstarPwdInput?.value || '';
+  const password = onstarPwdInput?.value || '';
+  const pin = (onstarLoginPinInput?.value || gwPin?.value || gatewayConfig.pin || '').trim();
   if (!phone) {
     showToast('请输入安吉星注册手机号或账号');
     return;
   }
-  if (!pwd) {
+  if (!password) {
     showToast('请输入安吉星登录密码');
     return;
   }
-  if (onstarCaptchaModal) onstarCaptchaModal.hidden = false;
-  await loadFreshCaptcha();
+
+  const origText = pwdLoginBtn.textContent;
+  pwdLoginBtn.disabled = true;
+  pwdLoginBtn.textContent = '正在直连安吉星登录…';
+  try {
+    const data = await nativeOnStarClient.loginWithPassword({
+      phone,
+      password,
+      pin,
+    });
+    await finishPasswordLoginSuccess(data, pin);
+  } catch (err) {
+    if (isLicenseError(err)) {
+      gatewayConfig.token = '';
+      openLicenseGateModal(err.message);
+      return;
+    }
+    if (err && err.needCaptcha) {
+      if (onstarCaptchaModal) onstarCaptchaModal.hidden = false;
+      await loadFreshCaptcha();
+      return;
+    }
+    showToast(err.message || '安吉星登录失败，请检查账号密码');
+    addActionLog(`安吉星直登失败：${err.message || '未知错误'}`, 'warn');
+  } finally {
+    pwdLoginBtn.disabled = false;
+    pwdLoginBtn.textContent = origText;
+  }
 });
 
 captchaRefreshBtn?.addEventListener('click', loadFreshCaptcha);

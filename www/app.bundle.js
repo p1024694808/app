@@ -27784,6 +27784,199 @@ void main() {
     for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
     return typeof btoa === "function" ? btoa(bin) : Buffer.from(out).toString("base64");
   }
+  var SHA256_K = new Uint32Array([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+  function sha256Bytes(msgBytes) {
+    const len = msgBytes.length;
+    const bitLenHi = Math.floor(len * 8 / 4294967296);
+    const bitLenLo = len * 8 >>> 0;
+    const paddedLen = len + 9 + 63 & ~63;
+    const padded = new Uint8Array(paddedLen);
+    padded.set(msgBytes, 0);
+    padded[len] = 128;
+    const dv = new DataView(padded.buffer);
+    dv.setUint32(paddedLen - 8, bitLenHi, false);
+    dv.setUint32(paddedLen - 4, bitLenLo, false);
+    let h0 = 1779033703, h1 = 3144134277, h2 = 1013904242, h3 = 2773480762;
+    let h4 = 1359893119, h5 = 2600822924, h6 = 528734635, h7 = 1541459225;
+    const w = new Uint32Array(64);
+    for (let off = 0; off < paddedLen; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = (w[i - 15] >>> 7 | w[i - 15] << 25) ^ (w[i - 15] >>> 18 | w[i - 15] << 14) ^ w[i - 15] >>> 3;
+        const s1 = (w[i - 2] >>> 17 | w[i - 2] << 15) ^ (w[i - 2] >>> 19 | w[i - 2] << 13) ^ w[i - 2] >>> 10;
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
+        const ch = e & f ^ ~e & g;
+        const temp1 = h + S1 + ch + SHA256_K[i] + w[i] >>> 0;
+        const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
+        const maj = a & b ^ a & c ^ b & c;
+        const temp2 = S0 + maj >>> 0;
+        h = g;
+        g = f;
+        f = e;
+        e = d + temp1 >>> 0;
+        d = c;
+        c = b;
+        b = a;
+        a = temp1 + temp2 >>> 0;
+      }
+      h0 = h0 + a >>> 0;
+      h1 = h1 + b >>> 0;
+      h2 = h2 + c >>> 0;
+      h3 = h3 + d >>> 0;
+      h4 = h4 + e >>> 0;
+      h5 = h5 + f >>> 0;
+      h6 = h6 + g >>> 0;
+      h7 = h7 + h >>> 0;
+    }
+    const out = new Uint8Array(32);
+    const odv = new DataView(out.buffer);
+    odv.setUint32(0, h0, false);
+    odv.setUint32(4, h1, false);
+    odv.setUint32(8, h2, false);
+    odv.setUint32(12, h3, false);
+    odv.setUint32(16, h4, false);
+    odv.setUint32(20, h5, false);
+    odv.setUint32(24, h6, false);
+    odv.setUint32(28, h7, false);
+    return out;
+  }
+  function sha256HexUpper(str) {
+    const digest = sha256Bytes(new TextEncoder().encode(String(str)));
+    let hex = "";
+    for (let i = 0; i < digest.length; i++) {
+      hex += digest[i].toString(16).padStart(2, "0");
+    }
+    return hex.toUpperCase();
+  }
+  function hmacSha256Bytes(keyBytes, msgBytes) {
+    const k = keyBytes.length > 64 ? sha256Bytes(keyBytes) : keyBytes;
+    const ipad = new Uint8Array(64 + msgBytes.length);
+    const opad = new Uint8Array(64 + 32);
+    ipad.fill(54, 0, 64);
+    opad.fill(92, 0, 64);
+    for (let i = 0; i < k.length; i++) {
+      ipad[i] ^= k[i];
+      opad[i] ^= k[i];
+    }
+    ipad.set(msgBytes, 64);
+    opad.set(sha256Bytes(ipad), 64);
+    return sha256Bytes(opad);
+  }
+  function base64UrlEncodeBytes(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const b64 = typeof btoa === "function" ? btoa(bin) : Buffer.from(bytes).toString("base64");
+    return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+  function encodeOnStarJwt(payloadObj, secret = "secret") {
+    const enc = new TextEncoder();
+    const h = base64UrlEncodeBytes(enc.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+    const p = base64UrlEncodeBytes(enc.encode(JSON.stringify(payloadObj)));
+    const sig = base64UrlEncodeBytes(hmacSha256Bytes(enc.encode(secret), enc.encode(`${h}.${p}`)));
+    return `${h}.${p}.${sig}`;
+  }
+  function decodeJwtPayload(raw) {
+    if (!raw || typeof raw !== "string") return null;
+    let clean = raw.trim();
+    if (clean.startsWith('"') && clean.endsWith('"') || clean.startsWith("'") && clean.endsWith("'")) {
+      clean = clean.slice(1, -1).trim();
+    }
+    const parts = clean.split(".");
+    if (parts.length < 2) return null;
+    try {
+      const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - b64.length % 4);
+      const bin = typeof atob === "function" ? atob(b64 + pad) : Buffer.from(b64 + pad, "base64").toString("binary");
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const jsonStr = new TextDecoder("utf-8").decode(bytes);
+      return JSON.parse(jsonStr);
+    } catch {
+      return null;
+    }
+  }
+  function getPersistentOnStarDeviceId() {
+    const KEY = "buick_onstar_native_device_id_v1";
+    try {
+      const existing = typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : "";
+      if (existing && existing.length >= 16) return existing;
+      const rand = () => Math.floor(Math.random() * 65536).toString(16).padStart(4, "0");
+      const id = `${rand()}${rand()}-${rand()}-4${rand().slice(1)}-a${rand().slice(1)}-${rand()}${rand()}${rand()}`;
+      if (typeof localStorage !== "undefined") localStorage.setItem(KEY, id);
+      return id;
+    } catch {
+      return "00000000-a308-4e79-ae90-111111111111";
+    }
+  }
   function findFieldDeep(obj, keyRegex, depth = 0) {
     if (!obj || typeof obj !== "object" || depth > 5) return "";
     if (Array.isArray(obj)) {
@@ -28784,11 +28977,24 @@ void main() {
       };
     }
     async fetchLoginCaptcha() {
-      const d = await this._post("/sos/miniapp/v1/captcha/graphics/verificationCodeSlide", null, {}, false);
-      if (!d || d.bizCode !== "E0000" || !d.bizData || !d.bizData.picId) {
-        throw new Error(d && d.bizMsg || "\u83B7\u53D6\u5B89\u5409\u661F\u5B89\u5168\u62FC\u56FE\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      let d = null;
+      for (const path of [
+        "/sos/login/api/graphics/verificationCodeSlide",
+        "/sos/miniapp/v1/captcha/graphics/verificationCodeSlide"
+      ]) {
+        try {
+          const res = await this._post(path, null, {}, false);
+          if (res && (res.bizCode === "E0000" || res.picId || res.bizData && res.bizData.picId || res.data && res.data.picId)) {
+            d = res;
+            break;
+          }
+        } catch {
+        }
       }
-      const b = d.bizData;
+      const b = d && (d.bizData || d.data) || d;
+      if (!b || !b.picId) {
+        throw new Error(d && (d.bizMsg || d.message) || "\u83B7\u53D6\u5B89\u5409\u661F\u5B89\u5168\u62FC\u56FE\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      }
       return {
         picId: String(b.picId),
         bgPicString: String(b.bgPicString || ""),
@@ -28798,44 +29004,121 @@ void main() {
         bgPicHeight: Number(b.bgPicHeight || 338)
       };
     }
-    async loginWithPassword({ phone, password, pin = "", x, y, picId }) {
+    async loginWithPassword({ phone, password, pin = "", x = null, y = null, picId = "" }) {
       const cleanPhone = String(phone || "").trim();
       const cleanPwd = String(password || "");
       const cleanPin = String(pin || "").trim();
       if (!cleanPhone) throw new Error("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u624B\u673A\u53F7\u6216\u8D26\u53F7");
       if (!cleanPwd) throw new Error("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u5BC6\u7801");
-      if (!picId) throw new Error("\u8BF7\u5148\u62D6\u52A8\u5B8C\u6210\u62FC\u56FE\u5B89\u5168\u9A8C\u8BC1");
-      const encryptData = await encryptOnStarBody(
-        JSON.stringify({
-          username: cleanPhone,
-          password: cleanPwd
-        })
-      );
-      const qs = `x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}`;
-      const d = await this._post(`/sos/miniapp/v1/oauth/token?${qs}`, { encryptData }, {}, false);
-      if (!d || d.bizCode !== "E0000") {
-        const msg = d && (d.bizMsg || d.message) || `\u767B\u5F55\u5931\u8D25 (${d && d.bizCode || "ERR"})`;
-        const err = new Error(msg);
-        err.bizCode = d && d.bizCode;
-        err.isCaptchaError = /(验证|滑块|拼图|图形|过期|captcha|slide|pic)/i.test(msg);
+      const httpPlugin = getNativeHttpPlugin();
+      if (!httpPlugin) {
+        throw new Error("\u5F53\u524D\u73AF\u5883\u672A\u68C0\u6D4B\u5230 CapacitorHttp \u539F\u751F\u7F51\u7EDC\u63D2\u4EF6\uFF0C\u8BF7\u5728 iPhone App \u5185\u767B\u5F55");
+      }
+      const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 65535).toString(16).padStart(4, "0")}`;
+      const jwtBody = encodeOnStarJwt({
+        username: cleanPhone,
+        password: sha256HexUpper(cleanPwd),
+        device_id: getPersistentOnStarDeviceId(),
+        scope: "msso onstar mag_subscriber mag_visitor",
+        grant_type: "password",
+        timestamp: String(Date.now()),
+        client_id: "ONSTAR_CHINA_MOBILE_AND_80",
+        nonce,
+        assertion: null
+      });
+      const qs = picId ? `?x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}` : "";
+      const url = `${BASE_URL}/api/v1/oauth/token${qs}`;
+      const reqHeaders = {
+        "Content-Type": "application/json;charset=UTF-8",
+        Accept: "text/plain, */*;q=0.8",
+        "Accept-Language": "zh-CN",
+        APPLICANT: "ONSTAR_IOS",
+        "CLIENT-INFO": "IPHONE_LARGE_27.200001_110201_zh-CN_iPhone 16 Pro Max_HcbwonOQaoTlrMgzDEicog==",
+        "CLIENT-VERSION": "11.2.1",
+        "User-Agent": "SOSMAPP_onstar-ios_V.11.2.1__release/11.2.1 (iPhone; iOS 27.2.1; Scale/3.00)"
+      };
+      const cookieHeader = this._buildCookieHeader();
+      if (cookieHeader) reqHeaders.Cookie = cookieHeader;
+      let res;
+      try {
+        res = await httpPlugin.request({
+          url,
+          method: "POST",
+          headers: reqHeaders,
+          data: jwtBody,
+          responseType: "text",
+          connectTimeout: HTTP_TIMEOUT_MS,
+          readTimeout: HTTP_TIMEOUT_MS
+        });
+      } catch (err) {
+        const msg = err && (err.message || err.errorMessage) || String(err || "\u7F51\u7EDC\u8BF7\u6C42\u5931\u8D25");
+        throw new Error(`\u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F\u767B\u5F55\u5931\u8D25\uFF1A${msg}`);
+      }
+      this._storeCookiesFromHeaders(res.headers);
+      let outer = null;
+      const rawData = res.data;
+      if (typeof rawData === "string") {
+        const trimmed = rawData.trim();
+        const jwtDecoded = decodeJwtPayload(trimmed);
+        if (jwtDecoded && typeof jwtDecoded === "object") {
+          outer = jwtDecoded;
+        } else {
+          try {
+            const parsed = JSON.parse(trimmed);
+            if (typeof parsed === "string") {
+              outer = decodeJwtPayload(parsed) || { message: parsed };
+            } else if (parsed && typeof parsed === "object") {
+              outer = parsed;
+            }
+          } catch {
+            outer = { _rawText: trimmed };
+          }
+        }
+      } else if (rawData && typeof rawData === "object") {
+        outer = rawData;
+      }
+      if (outer && typeof outer.data === "string") {
+        const nested = decodeJwtPayload(outer.data);
+        if (nested && typeof nested === "object") outer = nested;
+      } else if (outer && outer.bizData && typeof outer.bizData === "object") {
+        outer = outer.bizData.data && typeof outer.bizData.data === "object" ? outer.bizData.data : outer.bizData;
+      }
+      if (res.status < 200 || res.status >= 300 || outer && outer.error && !outer.access_token) {
+        const errCode = String(outer && (outer.error || outer.bizCode || outer.code) || `HTTP_${res.status}`);
+        const errDesc = String(outer && (outer.error_description || outer.bizMsg || outer.message || outer._rawText) || "").trim();
+        let friendly = errDesc || errCode;
+        if (/invalid_user_credentials|invalid_grant|bad_credentials/i.test(`${errCode} ${errDesc}`)) {
+          friendly = "\u5B89\u5409\u661F\u8D26\u53F7\u6216\u5BC6\u7801\u9519\u8BEF\uFF0C\u8BF7\u6838\u5BF9\u540E\u91CD\u8BD5";
+        } else if (/user_locked|locked/i.test(`${errCode} ${errDesc}`)) {
+          friendly = "\u5B89\u5409\u661F\u8D26\u53F7\u9519\u8BEF\u6B21\u6570\u8FC7\u591A\u5DF2\u88AB\u4E34\u65F6\u9501\u5B9A\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5";
+        }
+        const err = new Error(`\u767B\u5F55\u5931\u8D25\uFF1A${friendly}`);
+        err.code = errCode;
+        err.needCaptcha = /(captcha|slide|verify|verification|图形|滑块|拼图|人机)/i.test(`${errCode} ${errDesc}`);
+        err.isCaptchaError = err.needCaptcha;
         throw err;
       }
-      const biz = d.bizData || {};
-      const inner = biz.data && typeof biz.data === "object" ? biz.data : biz;
-      if (biz.statusCode != null && String(biz.statusCode) !== "200" && biz.message && !inner.access_token) {
-        const err = new Error(`\u767B\u5F55\u5931\u8D25: ${biz.subStatusCode || biz.statusCode} ${biz.message}`);
-        err.isCaptchaError = /(验证|滑块|拼图|图形|captcha|slide)/i.test(String(biz.message));
-        throw err;
+      if (!outer || typeof outer !== "object") {
+        throw new Error(`\u5B89\u5409\u661F\u767B\u5F55\u8FD4\u56DE\u683C\u5F0F\u5F02\u5E38 (HTTP ${res.status})`);
       }
-      const idpUserId = String(inner.username || biz.username || "").trim();
-      const accessToken = String(inner.access_token || "").trim();
-      const permToken = String(inner.perm_token || "").trim();
-      if (!idpUserId || !accessToken || !permToken) {
-        throw new Error("\u5B89\u5409\u661F\u767B\u5F55\u54CD\u5E94\u7F3A\u5C11\u51ED\u636E\u5B57\u6BB5\uFF0C\u8BF7\u91CD\u8BD5");
+      const idTokenPayload = typeof outer.id_token === "string" ? decodeJwtPayload(outer.id_token) : null;
+      const accessToken = String(outer.access_token || outer.accessToken || "").trim();
+      if (!accessToken) {
+        const ct = res.headers && (res.headers["content-type"] || res.headers["Content-Type"]) || "";
+        const sample = String(outer._rawText || JSON.stringify(outer)).slice(0, 100);
+        throw new Error(`\u5B89\u5409\u661F\u767B\u5F55\u54CD\u5E94\u7F3A\u5C11 access_token (HTTP ${res.status} ${ct} ${sample})`);
       }
+      const idpUserId = String(
+        outer.idpUserId || outer.idp_user_id || outer.user_info && outer.user_info.idpUserId || outer.onstar_account_info && outer.onstar_account_info.idpUserId || idTokenPayload && (idTokenPayload.idpUserId || idTokenPayload.idp_user_id || idTokenPayload.sub || idTokenPayload.username) || outer.username || outer.sub || `N${cleanPhone}`
+      ).trim();
+      const permToken = String(
+        outer.perm_token || outer.permToken || idTokenPayload && (idTokenPayload.perm_token || idTokenPayload.permToken || idTokenPayload.permtoken || findFieldDeep(idTokenPayload, /^perm[_]?token$/i) || idTokenPayload.refresh_token || idTokenPayload.refreshToken) || outer.refresh_token || outer.refreshToken || outer.id_token || ""
+      ).trim();
+      const rawExp = Number(outer.expires_in || 1800);
+      const expiresInSec = Number.isFinite(rawExp) && rawExp > 0 ? rawExp > 86400 ? Math.floor(rawExp / 1e3) : Math.floor(rawExp) : 1800;
       this.configure({ username: idpUserId, permToken, vin: "", pin: cleanPin });
       this.accessToken = accessToken;
-      this.expiresIn = Math.floor(Number(inner.expires_in || 18e5) / 1e3);
+      this.expiresIn = Math.max(60, expiresInSec);
       this.expiresAt = Date.now() / 1e3 + this.expiresIn;
       let vehicle = {};
       try {
@@ -29287,7 +29570,7 @@ void main() {
     for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
     return out;
   }
-  var SHA256_K = new Uint32Array([
+  var SHA256_K2 = new Uint32Array([
     1116352408,
     1899447441,
     3049323471,
@@ -29381,7 +29664,7 @@ void main() {
       for (let i = 0; i < 64; i++) {
         const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
         const ch = e & f ^ ~e & g;
-        const t1 = h + S1 + ch + SHA256_K[i] + W[i] >>> 0;
+        const t1 = h + S1 + ch + SHA256_K2[i] + W[i] >>> 0;
         const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
         const maj = a & b ^ a & c ^ b & c;
         const t2 = S0 + maj >>> 0;
@@ -34079,6 +34362,29 @@ void main() {
       }
     }
   }
+  async function finishPasswordLoginSuccess(data, pin) {
+    gatewayConfig.mode = "gateway";
+    gatewayConfig.driver = "onstar_china";
+    gatewayConfig.username = data.username || "";
+    gatewayConfig.permToken = data.permToken || "";
+    gatewayConfig.pin = pin;
+    gatewayConfig.url = "";
+    if (data.vin) gatewayConfig.vin = data.vin;
+    if (data.modelName || data.telemetry?.modelName) {
+      gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
+    }
+    await appLicense.verify(true);
+    gatewayConfig.token = data.token || "native-direct";
+    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    if (onstarPwdInput) onstarPwdInput.value = "";
+    if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+    syncGatewayUI();
+    if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+    autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
+    setBanner(`\u5B89\u5409\u661F\u8D26\u53F7\u767B\u5F55\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E`);
+    showToast("\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u6210\u529F\uFF01\u5DF2\u81EA\u52A8\u540C\u6B65\u7231\u8F66");
+    addActionLog(`\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u76F4\u767B\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
+  }
   async function submitPasswordLoginWithSlider() {
     if (!captchaState.picId || captchaState.submitting) return;
     captchaState.submitting = true;
@@ -34104,27 +34410,7 @@ void main() {
         y: yCoord,
         picId: captchaState.picId
       });
-      gatewayConfig.mode = "gateway";
-      gatewayConfig.driver = "onstar_china";
-      gatewayConfig.username = data.username || "";
-      gatewayConfig.permToken = data.permToken || "";
-      gatewayConfig.pin = pin;
-      gatewayConfig.url = "";
-      if (data.vin) gatewayConfig.vin = data.vin;
-      if (data.modelName || data.telemetry?.modelName) {
-        gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
-      }
-      await appLicense.verify(true);
-      gatewayConfig.token = data.token || "native-direct";
-      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-      if (onstarPwdInput) onstarPwdInput.value = "";
-      if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
-      syncGatewayUI();
-      if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-      autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
-      setBanner(`\u5B89\u5409\u661F\u8D26\u53F7\u767B\u5F55\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E`);
-      showToast("\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u6210\u529F\uFF01\u5DF2\u81EA\u52A8\u540C\u6B65\u7231\u8F66");
-      addActionLog(`\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u76F4\u767B\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
+      await finishPasswordLoginSuccess(data, pin);
     } catch (err) {
       captchaState.submitting = false;
       if (isLicenseError(err)) {
@@ -34160,17 +34446,43 @@ void main() {
       return;
     }
     const phone = (onstarPhoneInput?.value || "").trim();
-    const pwd = onstarPwdInput?.value || "";
+    const password = onstarPwdInput?.value || "";
+    const pin = (onstarLoginPinInput?.value || gwPin?.value || gatewayConfig.pin || "").trim();
     if (!phone) {
       showToast("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u6CE8\u518C\u624B\u673A\u53F7\u6216\u8D26\u53F7");
       return;
     }
-    if (!pwd) {
+    if (!password) {
       showToast("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u5BC6\u7801");
       return;
     }
-    if (onstarCaptchaModal) onstarCaptchaModal.hidden = false;
-    await loadFreshCaptcha();
+    const origText = pwdLoginBtn.textContent;
+    pwdLoginBtn.disabled = true;
+    pwdLoginBtn.textContent = "\u6B63\u5728\u76F4\u8FDE\u5B89\u5409\u661F\u767B\u5F55\u2026";
+    try {
+      const data = await nativeOnStarClient2.loginWithPassword({
+        phone,
+        password,
+        pin
+      });
+      await finishPasswordLoginSuccess(data, pin);
+    } catch (err) {
+      if (isLicenseError(err)) {
+        gatewayConfig.token = "";
+        openLicenseGateModal(err.message);
+        return;
+      }
+      if (err && err.needCaptcha) {
+        if (onstarCaptchaModal) onstarCaptchaModal.hidden = false;
+        await loadFreshCaptcha();
+        return;
+      }
+      showToast(err.message || "\u5B89\u5409\u661F\u767B\u5F55\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u8D26\u53F7\u5BC6\u7801");
+      addActionLog(`\u5B89\u5409\u661F\u76F4\u767B\u5931\u8D25\uFF1A${err.message || "\u672A\u77E5\u9519\u8BEF"}`, "warn");
+    } finally {
+      pwdLoginBtn.disabled = false;
+      pwdLoginBtn.textContent = origText;
+    }
   });
   captchaRefreshBtn?.addEventListener("click", loadFreshCaptcha);
   closeCaptchaBtn?.addEventListener("click", () => {
