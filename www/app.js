@@ -2171,13 +2171,88 @@ async function loadVehicleModelById(modelId, isInitialBoot = false) {
   }
 }
 
+// ---------- Automatic 3D Model Matching from OnStar Vehicle Metadata (perm_token -> real car) ----------
+const MODEL_MANUAL_VIN_KEY = 'buick_car_model_manual_vin_v1';
+
+function matchCarModelFromOnStar({ modelName = '', vin = '' } = {}) {
+  const txt = String(modelName || '').trim().toLowerCase();
+  const v = String(vin || '').trim().toUpperCase();
+  if (txt) {
+    if (/(君威|regal)/i.test(txt)) return 'buick-regal-2024';
+    if (/(君越|lacrosse)/i.test(txt)) return 'buick-lacrosse-2025';
+  }
+  if (/^[A-HJ-NPR-Z0-9]{17}$/.test(v)) {
+    // SAIC-GM China VIN platform prefix fallback when modelName hasn't loaded yet
+    if (/^LSGZ[EFM]/.test(v)) return 'buick-regal-2024';
+    if (/^LSGZJ/.test(v)) return 'buick-lacrosse-2025';
+  }
+  return null;
+}
+
+async function autoSelectVehicleModelByOnStar({ modelName = '', vin = '' } = {}, forceOnLogin = false) {
+  const matchedId = matchCarModelFromOnStar({ modelName, vin });
+  if (!matchedId || !MODEL_RIGS[matchedId]) return false;
+
+  const cleanVin = String(vin || '').trim().toUpperCase();
+  const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || '';
+  // Respect user's manual Garage pick for the same vehicle; reset when logging in with a new perm_token/VIN
+  if (!forceOnLogin && manualVin && (manualVin === cleanVin || (!cleanVin && manualVin === 'manual'))) {
+    return false;
+  }
+  if (forceOnLogin) {
+    try { localStorage.removeItem(MODEL_MANUAL_VIN_KEY); } catch {}
+  }
+
+  if (matchedId === currentModelId && activeRig && activeRig.id === matchedId) {
+    return false;
+  }
+
+  const meta = CAR_MODELS.find(m => m.id === matchedId);
+  const ok = await loadVehicleModelById(matchedId, false);
+  if (ok) {
+    currentModelId = matchedId;
+    try { localStorage.setItem(MODEL_STORAGE_KEY, matchedId); } catch {}
+    syncModelHeaderLabels();
+    renderGarageModels();
+    if (meta) {
+      showToast(`已根据安吉星车型自动匹配：${meta.name}`);
+      addActionLog(`按安吉星车型自动切换 3D 车模：${meta.name}`, 'ok');
+    }
+    return true;
+  }
+  return false;
+}
+
 // ---------- Initial 3D Vehicle Boot ----------
 (async () => {
-  const savedModel = localStorage.getItem('buick_car_model_v1') || 'buick-lacrosse-2025';
-  const targetId = MODEL_RIGS[savedModel] ? savedModel : 'buick-lacrosse-2025';
-  // Only auto-boot cloud model if already cached offline; otherwise boot built-in instantly
-  const useCloudOnBoot = targetId !== 'buick-lacrosse-2025' && (await hasCachedModelGlb(targetId));
-  await loadVehicleModelById(useCloudOnBoot ? targetId : 'buick-lacrosse-2025', true);
+  await Promise.resolve(); // Wait for top-level declarations (currentModelId / CAR_MODELS) to finish initializing
+  let savedGw = {};
+  try { savedGw = JSON.parse(localStorage.getItem('buick_onstar_gateway_v1') || '{}') || {}; } catch {}
+  const autoMatched = matchCarModelFromOnStar({ modelName: savedGw.modelName, vin: savedGw.vin });
+  const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || '';
+  const savedModel = localStorage.getItem('buick_car_model_v1') || '';
+
+  let targetId = 'buick-lacrosse-2025';
+  if (manualVin && savedModel && MODEL_RIGS[savedModel]) {
+    targetId = savedModel;
+  } else if (autoMatched && MODEL_RIGS[autoMatched]) {
+    targetId = autoMatched;
+    currentModelId = targetId;
+    try { localStorage.setItem('buick_car_model_v1', targetId); } catch {}
+  } else if (savedModel && MODEL_RIGS[savedModel]) {
+    targetId = savedModel;
+  }
+  syncModelHeaderLabels();
+
+  // Boot cloud model immediately if cached; if not cached yet, boot built-in first then auto-download & swap
+  const needCloud = targetId !== 'buick-lacrosse-2025';
+  const cachedCloud = needCloud && (await hasCachedModelGlb(targetId));
+  await loadVehicleModelById(cachedCloud ? targetId : 'buick-lacrosse-2025', true);
+  if (needCloud && !cachedCloud) {
+    setTimeout(() => {
+      autoSelectVehicleModelByOnStar({ modelName: savedGw.modelName, vin: savedGw.vin }, true);
+    }, 1800);
+  }
 })();
 
 // ---------- Vehicle Control Actions (Real-Time 3D Linkage) ----------
@@ -3118,6 +3193,13 @@ function applyRemoteTelemetry(data, persist = true) {
     const meModelEl = document.querySelector('#meVehicleModel');
     if (titleEl) titleEl.textContent = cleanModelName;
     if (meModelEl) meModelEl.textContent = cleanModelName;
+    if (gatewayConfig && gatewayConfig.modelName !== cleanModelName) {
+      gatewayConfig.modelName = cleanModelName;
+      try { localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig)); } catch {}
+    }
+    autoSelectVehicleModelByOnStar({ modelName: cleanModelName, vin: data.vin || gatewayConfig?.vin }, false);
+  } else if (data.vin) {
+    autoSelectVehicleModelByOnStar({ modelName: gatewayConfig?.modelName, vin: data.vin }, false);
   }
   if (data.vin) {
     const subEl = document.querySelector('#carSubtitle');
@@ -3901,9 +3983,13 @@ async function connectOnStarDirect() {
       await appLicense.verify(true);
       gatewayConfig.token = data.token || 'native-direct';
       if (data.permToken) gatewayConfig.permToken = data.permToken;
+      if (data.modelName || data.telemetry?.modelName) {
+        gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
+      }
       localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
       syncGatewayUI();
       if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+      autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
       setBanner(`安吉星本机直连成功 · VIN ${gatewayConfig.vin || ''} · 实车数据已同步`);
       showToast('安吉星本机直连成功！已同步实车数据');
       addActionLog(`安吉星直连登录成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
@@ -3943,9 +4029,13 @@ async function connectOnStarDirect() {
     await appLicense.verify(true);
     gatewayConfig.token = data.token || '';
     if (data.permToken) gatewayConfig.permToken = data.permToken;
+    if (data.modelName || data.telemetry?.modelName) {
+      gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
+    }
     localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
     syncGatewayUI();
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+    autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
     setBanner(`安吉星连接成功 · VIN ${gatewayConfig.vin || ''} · 实车数据已同步`);
     showToast('中国区安吉星连接成功！已同步实车数据');
     addActionLog(`安吉星连接成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
@@ -5031,6 +5121,7 @@ async function renderGarageModels() {
       if (ok) {
         currentModelId = m.id;
         localStorage.setItem(MODEL_STORAGE_KEY, m.id);
+        try { localStorage.setItem(MODEL_MANUAL_VIN_KEY, (gatewayConfig?.vin || 'manual').toUpperCase()); } catch {}
         syncModelHeaderLabels();
         renderGarageModels();
         showToast(`已切换为：${m.name}`);

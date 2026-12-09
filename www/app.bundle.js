@@ -32129,11 +32129,87 @@ void main() {
       modelLoadBusy = false;
     }
   }
+  var MODEL_MANUAL_VIN_KEY = "buick_car_model_manual_vin_v1";
+  function matchCarModelFromOnStar({ modelName = "", vin = "" } = {}) {
+    const txt = String(modelName || "").trim().toLowerCase();
+    const v = String(vin || "").trim().toUpperCase();
+    if (txt) {
+      if (/(君威|regal)/i.test(txt)) return "buick-regal-2024";
+      if (/(君越|lacrosse)/i.test(txt)) return "buick-lacrosse-2025";
+    }
+    if (/^[A-HJ-NPR-Z0-9]{17}$/.test(v)) {
+      if (/^LSGZ[EFM]/.test(v)) return "buick-regal-2024";
+      if (/^LSGZJ/.test(v)) return "buick-lacrosse-2025";
+    }
+    return null;
+  }
+  async function autoSelectVehicleModelByOnStar({ modelName = "", vin = "" } = {}, forceOnLogin = false) {
+    const matchedId = matchCarModelFromOnStar({ modelName, vin });
+    if (!matchedId || !MODEL_RIGS[matchedId]) return false;
+    const cleanVin = String(vin || "").trim().toUpperCase();
+    const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || "";
+    if (!forceOnLogin && manualVin && (manualVin === cleanVin || !cleanVin && manualVin === "manual")) {
+      return false;
+    }
+    if (forceOnLogin) {
+      try {
+        localStorage.removeItem(MODEL_MANUAL_VIN_KEY);
+      } catch {
+      }
+    }
+    if (matchedId === currentModelId && activeRig && activeRig.id === matchedId) {
+      return false;
+    }
+    const meta = CAR_MODELS.find((m) => m.id === matchedId);
+    const ok = await loadVehicleModelById(matchedId, false);
+    if (ok) {
+      currentModelId = matchedId;
+      try {
+        localStorage.setItem(MODEL_STORAGE_KEY, matchedId);
+      } catch {
+      }
+      syncModelHeaderLabels();
+      renderGarageModels();
+      if (meta) {
+        showToast(`\u5DF2\u6839\u636E\u5B89\u5409\u661F\u8F66\u578B\u81EA\u52A8\u5339\u914D\uFF1A${meta.name}`);
+        addActionLog(`\u6309\u5B89\u5409\u661F\u8F66\u578B\u81EA\u52A8\u5207\u6362 3D \u8F66\u6A21\uFF1A${meta.name}`, "ok");
+      }
+      return true;
+    }
+    return false;
+  }
   (async () => {
-    const savedModel = localStorage.getItem("buick_car_model_v1") || "buick-lacrosse-2025";
-    const targetId = MODEL_RIGS[savedModel] ? savedModel : "buick-lacrosse-2025";
-    const useCloudOnBoot = targetId !== "buick-lacrosse-2025" && await hasCachedModelGlb(targetId);
-    await loadVehicleModelById(useCloudOnBoot ? targetId : "buick-lacrosse-2025", true);
+    await Promise.resolve();
+    let savedGw = {};
+    try {
+      savedGw = JSON.parse(localStorage.getItem("buick_onstar_gateway_v1") || "{}") || {};
+    } catch {
+    }
+    const autoMatched = matchCarModelFromOnStar({ modelName: savedGw.modelName, vin: savedGw.vin });
+    const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || "";
+    const savedModel = localStorage.getItem("buick_car_model_v1") || "";
+    let targetId = "buick-lacrosse-2025";
+    if (manualVin && savedModel && MODEL_RIGS[savedModel]) {
+      targetId = savedModel;
+    } else if (autoMatched && MODEL_RIGS[autoMatched]) {
+      targetId = autoMatched;
+      currentModelId = targetId;
+      try {
+        localStorage.setItem("buick_car_model_v1", targetId);
+      } catch {
+      }
+    } else if (savedModel && MODEL_RIGS[savedModel]) {
+      targetId = savedModel;
+    }
+    syncModelHeaderLabels();
+    const needCloud = targetId !== "buick-lacrosse-2025";
+    const cachedCloud = needCloud && await hasCachedModelGlb(targetId);
+    await loadVehicleModelById(cachedCloud ? targetId : "buick-lacrosse-2025", true);
+    if (needCloud && !cachedCloud) {
+      setTimeout(() => {
+        autoSelectVehicleModelByOnStar({ modelName: savedGw.modelName, vin: savedGw.vin }, true);
+      }, 1800);
+    }
   })();
   function triggerSignalFlash(pulses = 2) {
     state.signalPulsePeriod = 340;
@@ -32985,6 +33061,16 @@ void main() {
       const meModelEl = document.querySelector("#meVehicleModel");
       if (titleEl) titleEl.textContent = cleanModelName;
       if (meModelEl) meModelEl.textContent = cleanModelName;
+      if (gatewayConfig && gatewayConfig.modelName !== cleanModelName) {
+        gatewayConfig.modelName = cleanModelName;
+        try {
+          localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+        } catch {
+        }
+      }
+      autoSelectVehicleModelByOnStar({ modelName: cleanModelName, vin: data.vin || gatewayConfig?.vin }, false);
+    } else if (data.vin) {
+      autoSelectVehicleModelByOnStar({ modelName: gatewayConfig?.modelName, vin: data.vin }, false);
     }
     if (data.vin) {
       const subEl = document.querySelector("#carSubtitle");
@@ -33730,9 +33816,13 @@ void main() {
         await appLicense.verify(true);
         gatewayConfig.token = data.token || "native-direct";
         if (data.permToken) gatewayConfig.permToken = data.permToken;
+        if (data.modelName || data.telemetry?.modelName) {
+          gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
+        }
         localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
         syncGatewayUI();
         if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+        autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
         setBanner(`\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5B9E\u8F66\u6570\u636E\u5DF2\u540C\u6B65`);
         showToast("\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E");
         addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u767B\u5F55\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
@@ -33771,9 +33861,13 @@ void main() {
       await appLicense.verify(true);
       gatewayConfig.token = data.token || "";
       if (data.permToken) gatewayConfig.permToken = data.permToken;
+      if (data.modelName || data.telemetry?.modelName) {
+        gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
+      }
       localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
       syncGatewayUI();
       if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+      autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
       setBanner(`\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5B9E\u8F66\u6570\u636E\u5DF2\u540C\u6B65`);
       showToast("\u4E2D\u56FD\u533A\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E");
       addActionLog(`\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
@@ -34669,6 +34763,10 @@ void main() {
         if (ok) {
           currentModelId = m.id;
           localStorage.setItem(MODEL_STORAGE_KEY, m.id);
+          try {
+            localStorage.setItem(MODEL_MANUAL_VIN_KEY, (gatewayConfig?.vin || "manual").toUpperCase());
+          } catch {
+          }
           syncModelHeaderLabels();
           renderGarageModels();
           showToast(`\u5DF2\u5207\u6362\u4E3A\uFF1A${m.name}`);
