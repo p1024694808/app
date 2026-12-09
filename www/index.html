@@ -2361,37 +2361,41 @@
         </div>
         <div class="section-card">
           <div class="section-head">
-            <span class="section-title">安吉星直连配置</span>
+            <span class="section-title">安吉星账号登录（免抓包直连）</span>
             <span class="badge-ok" id="connModeBadge" style="background:rgba(245,165,36,0.18);color:var(--warning)">未绑定</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px">
-            <button class="chip-btn active" id="openBindWizardBtn" type="button" style="width:100%;padding:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent">
-              🚀 傻瓜一键去获取并绑定车辆（跳转微信）
-            </button>
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
-              <button class="mini-pill-btn" id="pasteCredBtn" type="button">粘贴解析</button>
-              <button class="mini-pill-btn" id="importConfigBtn" type="button">导入配置</button>
-              <button class="mini-pill-btn" id="exportConfigBtn" type="button">导出配置</button>
-              <input id="importConfigInput" type="file" accept=".json,application/json,text/plain" hidden>
-            </div>
-            <input id="gwUser" type="text" placeholder="用户 ID / idpUserId（如 IDPCE... 或 LADPA...）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-            <textarea id="gwPermToken" rows="3" placeholder="perm_token（安吉星微信小程序抓包获取；也可直接复制登录 JSON 点「粘贴解析」）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical"></textarea>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-              <input id="gwPin" type="password" maxlength="12" placeholder="服务密码 PIN（6位，控车必填）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-              <input id="gwVin" type="text" maxlength="17" placeholder="17位车架号 VIN（留空自动识别）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-            </div>
-            <details style="font-size:11.5px;color:var(--text-secondary)">
-              <summary style="cursor:pointer;padding:4px 0;color:var(--accent)">如何抓包获取 perm_token / 配置文件免重填说明</summary>
-              <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border);line-height:1.55">
-                <input id="gwUrl" type="url" placeholder="可选自定义网关地址（iPhone App 内留空即本机直连安吉星）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
-                <div><strong>1. 首次获取凭据</strong>：抓包微信「安吉星」小程序重新登录，搜 <code>oauth</code> 找到登录响应 JSON，复制整段点「<strong>粘贴解析</strong>」即可自动填入 <code>username</code> 与 <code>perm_token</code>。</div>
-                <div><strong>2. 下次重装免抓包</strong>：点「<strong>导出配置</strong>」保存 <code>onstar-config.json</code> 到手机「文件」，下次安装后点「<strong>导入配置</strong>」1 秒恢复。</div>
-              </div>
-            </details>
+            <input id="onstarPhoneInput" type="tel" autocomplete="username" placeholder="安吉星注册手机号 / 账号" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
+            <input id="onstarPwdInput" type="password" autocomplete="current-password" placeholder="安吉星登录密码" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
+            <input id="onstarLoginPinInput" type="password" maxlength="12" placeholder="6位安吉星服务密码 PIN（控车/定位用，可同步填入）" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
             <div style="display:flex;gap:8px">
-              <button class="chip-btn active" id="saveGatewayBtn" style="flex:1;padding:11px">连接安吉星并同步实车</button>
+              <button class="chip-btn active" id="pwdLoginBtn" type="button" style="flex:1;padding:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent;font-weight:600">
+                账号密码直接登录（免抓包）
+              </button>
               <button class="chip-btn" id="unbindGatewayBtn" type="button" hidden style="padding:11px 14px">解绑</button>
             </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+              <button class="mini-pill-btn" id="importConfigBtn" type="button">导入备份配置</button>
+              <button class="mini-pill-btn" id="exportConfigBtn" type="button">导出备份配置</button>
+              <input id="importConfigInput" type="file" accept=".json,application/json,text/plain" hidden>
+            </div>
+            <details style="font-size:11.5px;color:var(--text-secondary)">
+              <summary style="cursor:pointer;padding:4px 0;color:var(--accent)">高级方式：手动填写 perm_token / 微信抓包导入</summary>
+              <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border);line-height:1.55">
+                <div style="display:grid;grid-template-columns:1.3fr 0.7fr;gap:6px">
+                  <button class="mini-pill-btn active" id="openBindWizardBtn" type="button">微信抓包绑定向导</button>
+                  <button class="mini-pill-btn" id="pasteCredBtn" type="button">粘贴解析</button>
+                </div>
+                <input id="gwUser" type="text" placeholder="用户 ID / idpUserId（如 IDPCE...）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+                <textarea id="gwPermToken" rows="3" placeholder="perm_token（登录成功后会自动填入此处）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical"></textarea>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                  <input id="gwPin" type="password" maxlength="12" placeholder="服务密码 PIN（6位）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+                  <input id="gwVin" type="text" maxlength="17" placeholder="17位车架号 VIN（自动识别）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+                </div>
+                <input id="gwUrl" type="url" placeholder="可选自定义网关地址（iPhone App 内留空即本机直连安吉星）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
+                <button class="chip-btn active" id="saveGatewayBtn" type="button" style="width:100%;padding:10px">使用 perm_token 连接并同步实车</button>
+              </div>
+            </details>
           </div>
         </div>
         <div class="section-card">
@@ -2674,6 +2678,29 @@
           <button class="chip-btn active" id="saveEditShareBtn" type="button" style="padding:11px">保存并开启授权</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Official OnStar Human-Interactive Puzzle Captcha Modal -->
+  <div class="wizard-backdrop" id="onstarCaptchaModal" hidden>
+    <div class="wizard-sheet" style="gap:10px">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="section-title" style="font-size:15.5px">安吉星安全验证</span>
+        <div style="display:flex;gap:6px">
+          <button class="mini-pill-btn" id="captchaRefreshBtn" type="button">换一张</button>
+          <button class="mini-pill-btn" id="closeCaptchaBtn" type="button">关闭</button>
+        </div>
+      </div>
+      <div id="captchaStage" style="position:relative;width:100%;aspect-ratio:600/338;border-radius:12px;overflow:hidden;background:#0d121d;border:1px solid var(--border-strong);user-select:none;-webkit-user-select:none">
+        <img id="captchaBgImg" alt="安全拼图背景" draggable="false" style="width:100%;height:100%;display:block;pointer-events:none;user-select:none;-webkit-user-drag:none">
+        <img id="captchaBlockImg" alt="拼图滑块" draggable="false" style="position:absolute;left:0;top:0;width:16.6667%;height:29.5858%;pointer-events:none;user-select:none;-webkit-user-drag:none;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.75))">
+      </div>
+      <div id="captchaSliderTrack" style="position:relative;height:44px;border-radius:22px;background:var(--surface-elevated);border:1px solid var(--border-strong);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none">
+        <div id="captchaSliderFill" style="position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,rgba(37,99,235,0.45),rgba(14,165,233,0.45));pointer-events:none"></div>
+        <div id="captchaTrackHint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12.5px;color:var(--text-secondary);pointer-events:none">向右拖动滑块对齐拼图</div>
+        <div id="captchaSliderThumb" style="position:absolute;left:2px;top:2px;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#3b82f6,#0ea5e9);color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;box-shadow:0 3px 10px rgba(37,99,235,0.45);cursor:grab;touch-action:none">➜</div>
+      </div>
+      <div id="captchaStatusText" style="font-size:11.5px;color:var(--text-secondary);text-align:center;min-height:16px">请手动拖动上方滑块完成拼图验证</div>
     </div>
   </div>
 

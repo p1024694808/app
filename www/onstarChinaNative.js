@@ -1288,6 +1288,114 @@ export class NativeOnStarChinaClient {
     };
   }
 
+  async fetchLoginCaptcha() {
+    const d = await this._post('/sos/miniapp/v1/captcha/graphics/verificationCodeSlide', null, {}, false);
+    if (!d || d.bizCode !== 'E0000' || !d.bizData || !d.bizData.picId) {
+      throw new Error((d && d.bizMsg) || '获取安吉星安全拼图失败，请稍后重试');
+    }
+    const b = d.bizData;
+    return {
+      picId: String(b.picId),
+      bgPicString: String(b.bgPicString || ''),
+      blockPicString: String(b.blockPicString || ''),
+      blockPicY: Number(b.blockPicY || 0),
+      bgPicWidth: Number(b.bgPicWidth || 600),
+      bgPicHeight: Number(b.bgPicHeight || 338),
+    };
+  }
+
+  async loginWithPassword({ phone, password, pin = '', x, y, picId }) {
+    const cleanPhone = String(phone || '').trim();
+    const cleanPwd = String(password || '');
+    const cleanPin = String(pin || '').trim();
+    if (!cleanPhone) throw new Error('请输入安吉星登录手机号或账号');
+    if (!cleanPwd) throw new Error('请输入安吉星登录密码');
+    if (!picId) throw new Error('请先拖动完成拼图安全验证');
+
+    const encryptData = await encryptOnStarBody(
+      JSON.stringify({
+        username: cleanPhone,
+        password: cleanPwd,
+      })
+    );
+    const qs = `x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}`;
+    const d = await this._post(`/sos/miniapp/v1/oauth/token?${qs}`, { encryptData }, {}, false);
+
+    if (!d || d.bizCode !== 'E0000') {
+      const msg = (d && (d.bizMsg || d.message)) || `登录失败 (${(d && d.bizCode) || 'ERR'})`;
+      const err = new Error(msg);
+      err.bizCode = d && d.bizCode;
+      err.isCaptchaError = /(验证|滑块|拼图|图形|过期|captcha|slide|pic)/i.test(msg);
+      throw err;
+    }
+
+    const biz = d.bizData || {};
+    const inner = (biz.data && typeof biz.data === 'object') ? biz.data : biz;
+    if (biz.statusCode != null && String(biz.statusCode) !== '200' && biz.message && !inner.access_token) {
+      const err = new Error(`登录失败: ${biz.subStatusCode || biz.statusCode} ${biz.message}`);
+      err.isCaptchaError = /(验证|滑块|拼图|图形|captcha|slide)/i.test(String(biz.message));
+      throw err;
+    }
+
+    const idpUserId = String(inner.username || biz.username || '').trim();
+    const accessToken = String(inner.access_token || '').trim();
+    const permToken = String(inner.perm_token || '').trim();
+    if (!idpUserId || !accessToken || !permToken) {
+      throw new Error('安吉星登录响应缺少凭据字段，请重试');
+    }
+
+    this.configure({ username: idpUserId, permToken, vin: '', pin: cleanPin });
+    this.accessToken = accessToken;
+    this.expiresIn = Math.floor(Number(inner.expires_in || 1800000) / 1000);
+    this.expiresAt = Date.now() / 1000 + this.expiresIn;
+
+    let vehicle = {};
+    try {
+      vehicle = await this.getVehicleInfo();
+      if (vehicle && vehicle.vin) {
+        this.vin = String(vehicle.vin).trim().toUpperCase();
+      }
+    } catch (e) {
+      // ignore non-critical
+    }
+
+    if (this.pin && this.vin) {
+      try {
+        await this.verifyPin();
+      } catch (e) {
+        // Let login finish so token is saved; user can still fix PIN later
+      }
+    }
+
+    const modelName = formatVehicleModel(vehicle) || undefined;
+    let telemetry = {
+      vin: this.vin,
+      driver: 'onstar_china',
+      modelName,
+      vehicle,
+      updatedAt: new Date().toISOString(),
+    };
+    if (this.vin) {
+      try {
+        const diag = await this.getLastDiagnostics();
+        telemetry = this.buildTelemetry(this.parseDiagnostics(diag));
+      } catch (e) {
+        // ignore initial diag failure
+      }
+    }
+
+    return {
+      ok: true,
+      token: 'native-direct',
+      username: this.username,
+      permToken: this.permToken,
+      vin: this.vin,
+      modelName,
+      vehicle,
+      telemetry,
+    };
+  }
+
   async login({ username, permToken, vin, pin }) {
     this.configure({ username, permToken, vin, pin });
     if (!this.username) throw new Error('请输入用户 ID (idpUserId)');

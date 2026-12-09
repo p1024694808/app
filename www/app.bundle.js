@@ -28783,6 +28783,100 @@ void main() {
         updatedAt: p._meta && p._meta.updated || (/* @__PURE__ */ new Date()).toISOString()
       };
     }
+    async fetchLoginCaptcha() {
+      const d = await this._post("/sos/miniapp/v1/captcha/graphics/verificationCodeSlide", null, {}, false);
+      if (!d || d.bizCode !== "E0000" || !d.bizData || !d.bizData.picId) {
+        throw new Error(d && d.bizMsg || "\u83B7\u53D6\u5B89\u5409\u661F\u5B89\u5168\u62FC\u56FE\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      }
+      const b = d.bizData;
+      return {
+        picId: String(b.picId),
+        bgPicString: String(b.bgPicString || ""),
+        blockPicString: String(b.blockPicString || ""),
+        blockPicY: Number(b.blockPicY || 0),
+        bgPicWidth: Number(b.bgPicWidth || 600),
+        bgPicHeight: Number(b.bgPicHeight || 338)
+      };
+    }
+    async loginWithPassword({ phone, password, pin = "", x, y, picId }) {
+      const cleanPhone = String(phone || "").trim();
+      const cleanPwd = String(password || "");
+      const cleanPin = String(pin || "").trim();
+      if (!cleanPhone) throw new Error("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u624B\u673A\u53F7\u6216\u8D26\u53F7");
+      if (!cleanPwd) throw new Error("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u5BC6\u7801");
+      if (!picId) throw new Error("\u8BF7\u5148\u62D6\u52A8\u5B8C\u6210\u62FC\u56FE\u5B89\u5168\u9A8C\u8BC1");
+      const encryptData = await encryptOnStarBody(
+        JSON.stringify({
+          username: cleanPhone,
+          password: cleanPwd
+        })
+      );
+      const qs = `x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}`;
+      const d = await this._post(`/sos/miniapp/v1/oauth/token?${qs}`, { encryptData }, {}, false);
+      if (!d || d.bizCode !== "E0000") {
+        const msg = d && (d.bizMsg || d.message) || `\u767B\u5F55\u5931\u8D25 (${d && d.bizCode || "ERR"})`;
+        const err = new Error(msg);
+        err.bizCode = d && d.bizCode;
+        err.isCaptchaError = /(验证|滑块|拼图|图形|过期|captcha|slide|pic)/i.test(msg);
+        throw err;
+      }
+      const biz = d.bizData || {};
+      const inner = biz.data && typeof biz.data === "object" ? biz.data : biz;
+      if (biz.statusCode != null && String(biz.statusCode) !== "200" && biz.message && !inner.access_token) {
+        const err = new Error(`\u767B\u5F55\u5931\u8D25: ${biz.subStatusCode || biz.statusCode} ${biz.message}`);
+        err.isCaptchaError = /(验证|滑块|拼图|图形|captcha|slide)/i.test(String(biz.message));
+        throw err;
+      }
+      const idpUserId = String(inner.username || biz.username || "").trim();
+      const accessToken = String(inner.access_token || "").trim();
+      const permToken = String(inner.perm_token || "").trim();
+      if (!idpUserId || !accessToken || !permToken) {
+        throw new Error("\u5B89\u5409\u661F\u767B\u5F55\u54CD\u5E94\u7F3A\u5C11\u51ED\u636E\u5B57\u6BB5\uFF0C\u8BF7\u91CD\u8BD5");
+      }
+      this.configure({ username: idpUserId, permToken, vin: "", pin: cleanPin });
+      this.accessToken = accessToken;
+      this.expiresIn = Math.floor(Number(inner.expires_in || 18e5) / 1e3);
+      this.expiresAt = Date.now() / 1e3 + this.expiresIn;
+      let vehicle = {};
+      try {
+        vehicle = await this.getVehicleInfo();
+        if (vehicle && vehicle.vin) {
+          this.vin = String(vehicle.vin).trim().toUpperCase();
+        }
+      } catch (e) {
+      }
+      if (this.pin && this.vin) {
+        try {
+          await this.verifyPin();
+        } catch (e) {
+        }
+      }
+      const modelName = formatVehicleModel(vehicle) || void 0;
+      let telemetry = {
+        vin: this.vin,
+        driver: "onstar_china",
+        modelName,
+        vehicle,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      if (this.vin) {
+        try {
+          const diag = await this.getLastDiagnostics();
+          telemetry = this.buildTelemetry(this.parseDiagnostics(diag));
+        } catch (e) {
+        }
+      }
+      return {
+        ok: true,
+        token: "native-direct",
+        username: this.username,
+        permToken: this.permToken,
+        vin: this.vin,
+        modelName,
+        vehicle,
+        telemetry
+      };
+    }
     async login({ username, permToken, vin, pin }) {
       this.configure({ username, permToken, vin, pin });
       if (!this.username) throw new Error("\u8BF7\u8F93\u5165\u7528\u6237 ID (idpUserId)");
@@ -33897,6 +33991,224 @@ void main() {
     }
   }
   saveGatewayBtn?.addEventListener("click", connectOnStarDirect);
+  var onstarPhoneInput = document.querySelector("#onstarPhoneInput");
+  var onstarPwdInput = document.querySelector("#onstarPwdInput");
+  var onstarLoginPinInput = document.querySelector("#onstarLoginPinInput");
+  var pwdLoginBtn = document.querySelector("#pwdLoginBtn");
+  var onstarCaptchaModal = document.querySelector("#onstarCaptchaModal");
+  var captchaRefreshBtn = document.querySelector("#captchaRefreshBtn");
+  var closeCaptchaBtn = document.querySelector("#closeCaptchaBtn");
+  var captchaStage = document.querySelector("#captchaStage");
+  var captchaBgImg = document.querySelector("#captchaBgImg");
+  var captchaBlockImg = document.querySelector("#captchaBlockImg");
+  var captchaSliderTrack = document.querySelector("#captchaSliderTrack");
+  var captchaSliderFill = document.querySelector("#captchaSliderFill");
+  var captchaSliderThumb = document.querySelector("#captchaSliderThumb");
+  var captchaTrackHint = document.querySelector("#captchaTrackHint");
+  var captchaStatusText = document.querySelector("#captchaStatusText");
+  var captchaState = {
+    picId: "",
+    blockPicY: 0,
+    bgPicWidth: 600,
+    bgPicHeight: 338,
+    dragging: false,
+    submitting: false,
+    startClientX: 0,
+    thumbOffset: 0,
+    maxThumbOffset: 240
+  };
+  if (onstarLoginPinInput && gatewayConfig.pin) {
+    onstarLoginPinInput.value = gatewayConfig.pin;
+  }
+  function setCaptchaSliderOffset(px2) {
+    const clamped = Math.max(0, Math.min(captchaState.maxThumbOffset, px2));
+    captchaState.thumbOffset = clamped;
+    const ratio = captchaState.maxThumbOffset > 0 ? clamped / captchaState.maxThumbOffset : 0;
+    if (captchaSliderThumb) captchaSliderThumb.style.left = `${2 + clamped}px`;
+    if (captchaSliderFill) captchaSliderFill.style.width = `${Math.round(clamped + 22)}px`;
+    if (captchaTrackHint) captchaTrackHint.style.opacity = ratio > 0.08 ? "0.15" : "1";
+    if (captchaStage && captchaBlockImg) {
+      const stageW = captchaStage.clientWidth || 300;
+      const blockW = captchaBlockImg.clientWidth || stageW * (100 / captchaState.bgPicWidth);
+      const maxBlockLeft = Math.max(0, stageW - blockW);
+      captchaBlockImg.style.left = `${ratio * maxBlockLeft}px`;
+    }
+  }
+  async function loadFreshCaptcha() {
+    if (captchaStatusText) {
+      captchaStatusText.style.color = "var(--text-secondary)";
+      captchaStatusText.textContent = "\u6B63\u5728\u5411\u5B89\u5409\u661F\u83B7\u53D6\u5B98\u65B9\u5B89\u5168\u62FC\u56FE\u2026";
+    }
+    captchaState.picId = "";
+    captchaState.submitting = false;
+    if (captchaSliderTrack && captchaSliderThumb) {
+      captchaState.maxThumbOffset = Math.max(80, captchaSliderTrack.clientWidth - captchaSliderThumb.clientWidth - 4);
+    }
+    setCaptchaSliderOffset(0);
+    try {
+      const cap = await nativeOnStarClient2.fetchLoginCaptcha();
+      captchaState.picId = cap.picId;
+      captchaState.blockPicY = cap.blockPicY;
+      captchaState.bgPicWidth = cap.bgPicWidth || 600;
+      captchaState.bgPicHeight = cap.bgPicHeight || 338;
+      if (captchaBgImg) captchaBgImg.src = `data:image/png;base64,${cap.bgPicString}`;
+      if (captchaBlockImg) {
+        captchaBlockImg.src = `data:image/png;base64,${cap.blockPicString}`;
+        captchaBlockImg.style.top = `${cap.blockPicY / captchaState.bgPicHeight * 100}%`;
+      }
+      if (captchaSliderTrack && captchaSliderThumb) {
+        captchaState.maxThumbOffset = Math.max(80, captchaSliderTrack.clientWidth - captchaSliderThumb.clientWidth - 4);
+      }
+      setCaptchaSliderOffset(0);
+      if (captchaStatusText) {
+        captchaStatusText.style.color = "var(--text-secondary)";
+        captchaStatusText.textContent = "\u8BF7\u5411\u53F3\u62D6\u52A8\u6ED1\u5757\uFF0C\u5C06\u62FC\u56FE\u5757\u5BF9\u9F50\u7F3A\u53E3\u540E\u677E\u624B";
+      }
+    } catch (err) {
+      if (isLicenseError(err)) {
+        if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+        openLicenseGateModal(err.message);
+        return;
+      }
+      if (captchaStatusText) {
+        captchaStatusText.style.color = "var(--danger)";
+        captchaStatusText.textContent = `\u83B7\u53D6\u62FC\u56FE\u5931\u8D25\uFF1A${err.message}`;
+      }
+    }
+  }
+  async function submitPasswordLoginWithSlider() {
+    if (!captchaState.picId || captchaState.submitting) return;
+    captchaState.submitting = true;
+    const stageW = captchaStage && captchaStage.clientWidth || 300;
+    const blockW = captchaBlockImg && captchaBlockImg.clientWidth || stageW * (100 / captchaState.bgPicWidth);
+    const maxBlockLeft = Math.max(1, stageW - blockW);
+    const ratio = captchaState.maxThumbOffset > 0 ? captchaState.thumbOffset / captchaState.maxThumbOffset : 0;
+    const xCoord = ratio * maxBlockLeft / stageW * captchaState.bgPicWidth;
+    const yCoord = captchaState.blockPicY;
+    if (captchaStatusText) {
+      captchaStatusText.style.color = "var(--accent)";
+      captchaStatusText.textContent = "\u6B63\u5728\u6821\u9A8C\u62FC\u56FE\u5E76\u767B\u5F55\u5B89\u5409\u661F\u2026";
+    }
+    const phone = (onstarPhoneInput?.value || "").trim();
+    const password = onstarPwdInput?.value || "";
+    const pin = (onstarLoginPinInput?.value || gwPin?.value || gatewayConfig.pin || "").trim();
+    try {
+      const data = await nativeOnStarClient2.loginWithPassword({
+        phone,
+        password,
+        pin,
+        x: xCoord,
+        y: yCoord,
+        picId: captchaState.picId
+      });
+      gatewayConfig.mode = "gateway";
+      gatewayConfig.driver = "onstar_china";
+      gatewayConfig.username = data.username || "";
+      gatewayConfig.permToken = data.permToken || "";
+      gatewayConfig.pin = pin;
+      gatewayConfig.url = "";
+      if (data.vin) gatewayConfig.vin = data.vin;
+      if (data.modelName || data.telemetry?.modelName) {
+        gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
+      }
+      await appLicense.verify(true);
+      gatewayConfig.token = data.token || "native-direct";
+      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+      if (onstarPwdInput) onstarPwdInput.value = "";
+      if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+      syncGatewayUI();
+      if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+      autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
+      setBanner(`\u5B89\u5409\u661F\u8D26\u53F7\u767B\u5F55\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E`);
+      showToast("\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u6210\u529F\uFF01\u5DF2\u81EA\u52A8\u540C\u6B65\u7231\u8F66");
+      addActionLog(`\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u76F4\u767B\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
+    } catch (err) {
+      captchaState.submitting = false;
+      if (isLicenseError(err)) {
+        gatewayConfig.token = "";
+        if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+        openLicenseGateModal(err.message);
+        return;
+      }
+      if (captchaStatusText) {
+        captchaStatusText.style.color = "var(--danger)";
+        captchaStatusText.textContent = err.message || "\u9A8C\u8BC1\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5";
+      }
+      if (err.isCaptchaError) {
+        setTimeout(() => loadFreshCaptcha(), 700);
+      } else {
+        showToast(err.message || "\u5B89\u5409\u661F\u767B\u5F55\u5931\u8D25");
+        setTimeout(() => loadFreshCaptcha(), 1100);
+      }
+    }
+  }
+  pwdLoginBtn?.addEventListener("click", async () => {
+    try {
+      await appLicense.verify(false);
+    } catch (err) {
+      if (isLicenseError(err)) {
+        openLicenseGateModal(err.message);
+        return;
+      }
+      throw err;
+    }
+    if (!hasNativeOnStarHttp()) {
+      showToast("\u8D26\u53F7\u5BC6\u7801\u514D\u6293\u5305\u76F4\u767B\u8BF7\u5728 iPhone App \u5185\u4F7F\u7528");
+      return;
+    }
+    const phone = (onstarPhoneInput?.value || "").trim();
+    const pwd = onstarPwdInput?.value || "";
+    if (!phone) {
+      showToast("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u6CE8\u518C\u624B\u673A\u53F7\u6216\u8D26\u53F7");
+      return;
+    }
+    if (!pwd) {
+      showToast("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u5BC6\u7801");
+      return;
+    }
+    if (onstarCaptchaModal) onstarCaptchaModal.hidden = false;
+    await loadFreshCaptcha();
+  });
+  captchaRefreshBtn?.addEventListener("click", loadFreshCaptcha);
+  closeCaptchaBtn?.addEventListener("click", () => {
+    if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+  });
+  function onCaptchaDragStart(clientX) {
+    if (!captchaState.picId || captchaState.submitting) return;
+    if (captchaSliderTrack && captchaSliderThumb) {
+      captchaState.maxThumbOffset = Math.max(80, captchaSliderTrack.clientWidth - captchaSliderThumb.clientWidth - 4);
+    }
+    captchaState.dragging = true;
+    captchaState.startClientX = clientX - captchaState.thumbOffset;
+  }
+  function onCaptchaDragMove(clientX) {
+    if (!captchaState.dragging) return;
+    setCaptchaSliderOffset(clientX - captchaState.startClientX);
+  }
+  function onCaptchaDragEnd() {
+    if (!captchaState.dragging) return;
+    captchaState.dragging = false;
+    if (captchaState.thumbOffset < 8) {
+      setCaptchaSliderOffset(0);
+      return;
+    }
+    submitPasswordLoginWithSlider();
+  }
+  captchaSliderThumb?.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    captchaSliderThumb.setPointerCapture?.(e.pointerId);
+    onCaptchaDragStart(e.clientX);
+  });
+  captchaSliderThumb?.addEventListener("pointermove", (e) => {
+    if (!captchaState.dragging) return;
+    e.preventDefault();
+    onCaptchaDragMove(e.clientX);
+  });
+  captchaSliderThumb?.addEventListener("pointerup", () => onCaptchaDragEnd());
+  captchaSliderThumb?.addEventListener("pointercancel", () => {
+    captchaState.dragging = false;
+    setCaptchaSliderOffset(0);
+  });
   autoLoadBundledConfig();
   var openBindWizardBtn = document.querySelector("#openBindWizardBtn");
   var bindWizardModal = document.querySelector("#bindWizardModal");

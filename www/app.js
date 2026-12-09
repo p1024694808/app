@@ -4065,6 +4065,241 @@ async function connectOnStarDirect() {
 }
 
 saveGatewayBtn?.addEventListener('click', connectOnStarDirect);
+
+// ---------- Zero-Capture OnStar Password Login + Official Interactive Slider Captcha ----------
+const onstarPhoneInput = document.querySelector('#onstarPhoneInput');
+const onstarPwdInput = document.querySelector('#onstarPwdInput');
+const onstarLoginPinInput = document.querySelector('#onstarLoginPinInput');
+const pwdLoginBtn = document.querySelector('#pwdLoginBtn');
+const onstarCaptchaModal = document.querySelector('#onstarCaptchaModal');
+const captchaRefreshBtn = document.querySelector('#captchaRefreshBtn');
+const closeCaptchaBtn = document.querySelector('#closeCaptchaBtn');
+const captchaStage = document.querySelector('#captchaStage');
+const captchaBgImg = document.querySelector('#captchaBgImg');
+const captchaBlockImg = document.querySelector('#captchaBlockImg');
+const captchaSliderTrack = document.querySelector('#captchaSliderTrack');
+const captchaSliderFill = document.querySelector('#captchaSliderFill');
+const captchaSliderThumb = document.querySelector('#captchaSliderThumb');
+const captchaTrackHint = document.querySelector('#captchaTrackHint');
+const captchaStatusText = document.querySelector('#captchaStatusText');
+
+const captchaState = {
+  picId: '',
+  blockPicY: 0,
+  bgPicWidth: 600,
+  bgPicHeight: 338,
+  dragging: false,
+  submitting: false,
+  startClientX: 0,
+  thumbOffset: 0,
+  maxThumbOffset: 240,
+};
+
+if (onstarLoginPinInput && gatewayConfig.pin) {
+  onstarLoginPinInput.value = gatewayConfig.pin;
+}
+
+function setCaptchaSliderOffset(px) {
+  const clamped = Math.max(0, Math.min(captchaState.maxThumbOffset, px));
+  captchaState.thumbOffset = clamped;
+  const ratio = captchaState.maxThumbOffset > 0 ? clamped / captchaState.maxThumbOffset : 0;
+  if (captchaSliderThumb) captchaSliderThumb.style.left = `${2 + clamped}px`;
+  if (captchaSliderFill) captchaSliderFill.style.width = `${Math.round(clamped + 22)}px`;
+  if (captchaTrackHint) captchaTrackHint.style.opacity = ratio > 0.08 ? '0.15' : '1';
+  if (captchaStage && captchaBlockImg) {
+    const stageW = captchaStage.clientWidth || 300;
+    const blockW = captchaBlockImg.clientWidth || (stageW * (100 / captchaState.bgPicWidth));
+    const maxBlockLeft = Math.max(0, stageW - blockW);
+    captchaBlockImg.style.left = `${ratio * maxBlockLeft}px`;
+  }
+}
+
+async function loadFreshCaptcha() {
+  if (captchaStatusText) {
+    captchaStatusText.style.color = 'var(--text-secondary)';
+    captchaStatusText.textContent = '正在向安吉星获取官方安全拼图…';
+  }
+  captchaState.picId = '';
+  captchaState.submitting = false;
+  if (captchaSliderTrack && captchaSliderThumb) {
+    captchaState.maxThumbOffset = Math.max(80, captchaSliderTrack.clientWidth - captchaSliderThumb.clientWidth - 4);
+  }
+  setCaptchaSliderOffset(0);
+  try {
+    const cap = await nativeOnStarClient.fetchLoginCaptcha();
+    captchaState.picId = cap.picId;
+    captchaState.blockPicY = cap.blockPicY;
+    captchaState.bgPicWidth = cap.bgPicWidth || 600;
+    captchaState.bgPicHeight = cap.bgPicHeight || 338;
+    if (captchaBgImg) captchaBgImg.src = `data:image/png;base64,${cap.bgPicString}`;
+    if (captchaBlockImg) {
+      captchaBlockImg.src = `data:image/png;base64,${cap.blockPicString}`;
+      captchaBlockImg.style.top = `${(cap.blockPicY / captchaState.bgPicHeight) * 100}%`;
+    }
+    if (captchaSliderTrack && captchaSliderThumb) {
+      captchaState.maxThumbOffset = Math.max(80, captchaSliderTrack.clientWidth - captchaSliderThumb.clientWidth - 4);
+    }
+    setCaptchaSliderOffset(0);
+    if (captchaStatusText) {
+      captchaStatusText.style.color = 'var(--text-secondary)';
+      captchaStatusText.textContent = '请向右拖动滑块，将拼图块对齐缺口后松手';
+    }
+  } catch (err) {
+    if (isLicenseError(err)) {
+      if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+      openLicenseGateModal(err.message);
+      return;
+    }
+    if (captchaStatusText) {
+      captchaStatusText.style.color = 'var(--danger)';
+      captchaStatusText.textContent = `获取拼图失败：${err.message}`;
+    }
+  }
+}
+
+async function submitPasswordLoginWithSlider() {
+  if (!captchaState.picId || captchaState.submitting) return;
+  captchaState.submitting = true;
+  const stageW = (captchaStage && captchaStage.clientWidth) || 300;
+  const blockW = (captchaBlockImg && captchaBlockImg.clientWidth) || (stageW * (100 / captchaState.bgPicWidth));
+  const maxBlockLeft = Math.max(1, stageW - blockW);
+  const ratio = captchaState.maxThumbOffset > 0 ? captchaState.thumbOffset / captchaState.maxThumbOffset : 0;
+  const xCoord = (ratio * maxBlockLeft / stageW) * captchaState.bgPicWidth;
+  const yCoord = captchaState.blockPicY;
+
+  if (captchaStatusText) {
+    captchaStatusText.style.color = 'var(--accent)';
+    captchaStatusText.textContent = '正在校验拼图并登录安吉星…';
+  }
+  const phone = (onstarPhoneInput?.value || '').trim();
+  const password = onstarPwdInput?.value || '';
+  const pin = (onstarLoginPinInput?.value || gwPin?.value || gatewayConfig.pin || '').trim();
+
+  try {
+    const data = await nativeOnStarClient.loginWithPassword({
+      phone,
+      password,
+      pin,
+      x: xCoord,
+      y: yCoord,
+      picId: captchaState.picId,
+    });
+    gatewayConfig.mode = 'gateway';
+    gatewayConfig.driver = 'onstar_china';
+    gatewayConfig.username = data.username || '';
+    gatewayConfig.permToken = data.permToken || '';
+    gatewayConfig.pin = pin;
+    gatewayConfig.url = '';
+    if (data.vin) gatewayConfig.vin = data.vin;
+    if (data.modelName || data.telemetry?.modelName) {
+      gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
+    }
+
+    // 绑定车辆后立即向授权服务器登记/核验当前 VIN，防跨车共用序列码
+    await appLicense.verify(true);
+
+    gatewayConfig.token = data.token || 'native-direct';
+    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    if (onstarPwdInput) onstarPwdInput.value = '';
+    if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+    syncGatewayUI();
+    if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+    autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
+    setBanner(`安吉星账号登录成功 · VIN ${gatewayConfig.vin || ''} · 已同步实车数据`);
+    showToast('安吉星账号密码登录成功！已自动同步爱车');
+    addActionLog(`安吉星账号密码直登成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
+  } catch (err) {
+    captchaState.submitting = false;
+    if (isLicenseError(err)) {
+      gatewayConfig.token = '';
+      if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+      openLicenseGateModal(err.message);
+      return;
+    }
+    if (captchaStatusText) {
+      captchaStatusText.style.color = 'var(--danger)';
+      captchaStatusText.textContent = err.message || '验证失败，请重试';
+    }
+    if (err.isCaptchaError) {
+      setTimeout(() => loadFreshCaptcha(), 700);
+    } else {
+      showToast(err.message || '安吉星登录失败');
+      setTimeout(() => loadFreshCaptcha(), 1100);
+    }
+  }
+}
+
+pwdLoginBtn?.addEventListener('click', async () => {
+  try {
+    await appLicense.verify(false);
+  } catch (err) {
+    if (isLicenseError(err)) {
+      openLicenseGateModal(err.message);
+      return;
+    }
+    throw err;
+  }
+  if (!hasNativeOnStarHttp()) {
+    showToast('账号密码免抓包直登请在 iPhone App 内使用');
+    return;
+  }
+  const phone = (onstarPhoneInput?.value || '').trim();
+  const pwd = onstarPwdInput?.value || '';
+  if (!phone) {
+    showToast('请输入安吉星注册手机号或账号');
+    return;
+  }
+  if (!pwd) {
+    showToast('请输入安吉星登录密码');
+    return;
+  }
+  if (onstarCaptchaModal) onstarCaptchaModal.hidden = false;
+  await loadFreshCaptcha();
+});
+
+captchaRefreshBtn?.addEventListener('click', loadFreshCaptcha);
+closeCaptchaBtn?.addEventListener('click', () => {
+  if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+});
+
+function onCaptchaDragStart(clientX) {
+  if (!captchaState.picId || captchaState.submitting) return;
+  if (captchaSliderTrack && captchaSliderThumb) {
+    captchaState.maxThumbOffset = Math.max(80, captchaSliderTrack.clientWidth - captchaSliderThumb.clientWidth - 4);
+  }
+  captchaState.dragging = true;
+  captchaState.startClientX = clientX - captchaState.thumbOffset;
+}
+function onCaptchaDragMove(clientX) {
+  if (!captchaState.dragging) return;
+  setCaptchaSliderOffset(clientX - captchaState.startClientX);
+}
+function onCaptchaDragEnd() {
+  if (!captchaState.dragging) return;
+  captchaState.dragging = false;
+  if (captchaState.thumbOffset < 8) {
+    setCaptchaSliderOffset(0);
+    return;
+  }
+  submitPasswordLoginWithSlider();
+}
+
+captchaSliderThumb?.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  captchaSliderThumb.setPointerCapture?.(e.pointerId);
+  onCaptchaDragStart(e.clientX);
+});
+captchaSliderThumb?.addEventListener('pointermove', e => {
+  if (!captchaState.dragging) return;
+  e.preventDefault();
+  onCaptchaDragMove(e.clientX);
+});
+captchaSliderThumb?.addEventListener('pointerup', () => onCaptchaDragEnd());
+captchaSliderThumb?.addEventListener('pointercancel', () => {
+  captchaState.dragging = false;
+  setCaptchaSliderOffset(0);
+});
+
 autoLoadBundledConfig();
 
 // ---------- Foolproof 3-Step WeChat Binding Wizard ----------
