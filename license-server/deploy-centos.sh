@@ -56,9 +56,19 @@ if [[ -z "$NODE_BIN" ]]; then
 fi
 
 echo "==> 1. 复制服务端代码到 $APP_DIR 并创建按 VIN 分目录的数据区 $DATA_DIR"
-mkdir -p "$APP_DIR" "$DATA_DIR"
+mkdir -p "$APP_DIR" "$DATA_DIR" "/root/buick-license/models"
 chmod 700 "$DATA_DIR"
 cp "$SCRIPT_DIR/server.js" "$SCRIPT_DIR/licenseCore.js" "$APP_DIR/"
+if [[ -d "$SCRIPT_DIR/models" ]]; then
+  cp -f "$SCRIPT_DIR/models/"*.glb "/root/buick-license/models/" 2>/dev/null || true
+  for f in /root/buick-license/models/*.glb; do
+    [[ -f "$f" ]] || continue
+    if [[ ! -f "${f}.gz" || "$f" -nt "${f}.gz" ]]; then
+      gzip -c -6 "$f" > "${f}.gz" || true
+    fi
+  done
+  echo "已同步云端 3D 车型库到 /root/buick-license/models/"
+fi
 
 # 自动把旧目录 /var/lib/buick-license 里的已有记录按 VIN 分文件夹迁移到 /root/buick-license/序列号/
 if [[ -d "$LEGACY_DATA_DIR" ]]; then

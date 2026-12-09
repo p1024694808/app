@@ -10,6 +10,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_KEY = (process.env.LICENSE_PUBLIC_KEY || '').trim();
 const DATA_DIR = process.env.LICENSE_DATA_DIR || path.resolve(__dirname, 'data');
 const OTA_DIR = process.env.OTA_DATA_DIR || path.join(path.dirname(DATA_DIR), 'ota');
+const MODELS_DIR = process.env.MODELS_DATA_DIR || path.join(path.dirname(DATA_DIR), 'models');
 const ADMIN_SECRET = (process.env.LICENSE_ADMIN_SECRET || '').trim();
 const RECEIPT_PRIVATE_KEY_RAW = (process.env.RECEIPT_PRIVATE_KEY || '').trim();
 
@@ -180,6 +181,50 @@ function publishOtaRelease({ version, notes = '', styleCss = '', bodyHtml = '', 
   return manifest;
 }
 
+function listCloudModels() {
+  if (!fs.existsSync(MODELS_DIR)) return [];
+  const out = [];
+  for (const fname of fs.readdirSync(MODELS_DIR)) {
+    if (!/^[a-z0-9-]{2,64}\.glb$/i.test(fname)) continue;
+    const full = path.join(MODELS_DIR, fname);
+    try {
+      const st = fs.statSync(full);
+      if (!st.isFile()) continue;
+      const id = fname.slice(0, -4).toLowerCase();
+      out.push({
+        id,
+        file: fname,
+        size: st.size,
+        updatedAt: Math.round(st.mtimeMs),
+        url: `/api/models/${fname}`,
+      });
+    } catch {}
+  }
+  return out;
+}
+
+function readRawBody(req, maxBytes = 40 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    let failed = false;
+    req.on('data', chunk => {
+      if (failed) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        failed = true;
+        reject(Object.assign(new Error('文件体积超过限制'), { code: 'BODY_TOO_LARGE', httpStatus: 413 }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!failed) resolve(Buffer.concat(chunks));
+    });
+    req.on('error', reject);
+  });
+}
+
 function rollbackOtaRelease() {
   for (const name of ['latest.json', 'bundle.json', 'bundle.json.gz']) {
     const p = path.join(OTA_DIR, name);
@@ -247,6 +292,43 @@ const server = http.createServer(async (req, res) => {
         otaVersion: ota ? ota.version : null,
         serverNow: Date.now(),
       });
+    }
+
+    // ---- Cloud 3D Model Delivery Endpoints (On-Demand GLB + IndexedDB Cache) ----
+    if (req.method === 'GET' && pathname === '/api/models/catalog') {
+      return sendJson(res, 200, { ok: true, models: listCloudModels() });
+    }
+
+    if (req.method === 'GET' && pathname.startsWith('/api/models/')) {
+      const fname = pathname.slice('/api/models/'.length);
+      if (!/^[a-z0-9-]{2,64}\.glb$/i.test(fname)) {
+        return sendJson(res, 400, { ok: false, code: 'INVALID_MODEL_NAME', message: '无效模型文件名' });
+      }
+      const full = path.join(MODELS_DIR, fname);
+      if (!fs.existsSync(full)) {
+        return sendJson(res, 404, { ok: false, code: 'MODEL_NOT_FOUND', message: '服务器尚未上传该 3D 车型文件' });
+      }
+      const gzFull = `${full}.gz`;
+      const acceptGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+      if (acceptGzip && fs.existsSync(gzFull)) {
+        const st = fs.statSync(gzFull);
+        res.writeHead(200, {
+          'Content-Type': 'model/gltf-binary',
+          'Content-Encoding': 'gzip',
+          'Content-Length': st.size,
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=86400',
+        });
+        return fs.createReadStream(gzFull).pipe(res);
+      }
+      const st = fs.statSync(full);
+      res.writeHead(200, {
+        'Content-Type': 'model/gltf-binary',
+        'Content-Length': st.size,
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=86400',
+      });
+      return fs.createReadStream(full).pipe(res);
     }
 
     // ---- Signed OTA Hot-Update Endpoints ----
@@ -353,6 +435,23 @@ const server = http.createServer(async (req, res) => {
       requireAdmin(req);
       rollbackOtaRelease();
       return sendJson(res, 200, { ok: true, rolledBack: true });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/models/upload') {
+      requireAdmin(req);
+      const id = String(url.searchParams.get('id') || '').trim().toLowerCase();
+      if (!/^[a-z0-9-]{2,64}$/.test(id)) {
+        return sendJson(res, 400, { ok: false, code: 'INVALID_MODEL_ID', message: '模型 ID 仅支持小写字母、数字和连字符' });
+      }
+      const raw = await readRawBody(req, 40 * 1024 * 1024);
+      if (raw.length < 1024 || raw.readUInt32LE(0) !== 0x46546c67) {
+        return sendJson(res, 400, { ok: false, code: 'INVALID_GLB', message: '上传的文件不是有效的 glTF Binary (.glb) 3D 模型' });
+      }
+      const target = path.join(MODELS_DIR, `${id}.glb`);
+      const gz = zlib.gzipSync(raw, { level: 6 });
+      writeFileAtomic(target, raw);
+      writeFileAtomic(`${target}.gz`, gz);
+      return sendJson(res, 200, { ok: true, id, size: raw.length, gzipSize: gz.length, url: `/api/models/${id}.glb` });
     }
 
     return sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Not Found' });

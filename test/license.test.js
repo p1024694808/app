@@ -646,6 +646,34 @@ test('5. Signed Delta OTA Hot-Update E2E: Python www extractor -> Server Ed25519
     const afterRb = await updater.checkAndDownload();
     assert.equal(afterRb.status, 'rolled_back');
     assert.equal(savedBundle, null);
+
+    // 7. Cloud 3D GLB model upload, catalog & binary download check
+    const fakeGlb = Buffer.alloc(2048);
+    fakeGlb.writeUInt32LE(0x46546c67, 0);
+    fakeGlb.writeUInt32LE(2, 4);
+    const upRes = await new Promise((resolve, reject) => {
+      const u = new URL(`${baseUrl}/api/admin/models/upload?id=buick-regal-2024`);
+      const req = http.request(
+        {
+          hostname: u.hostname, port: u.port, path: u.pathname + u.search, method: 'POST',
+          headers: { 'X-Admin-Secret': adminSecret, 'Content-Length': fakeGlb.length },
+        },
+        res => {
+          let raw = '';
+          res.on('data', c => { raw += c; });
+          res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(raw) }));
+        }
+      );
+      req.on('error', reject);
+      req.write(fakeGlb);
+      req.end();
+    });
+    assert.equal(upRes.status, 200);
+    assert.equal(upRes.data.id, 'buick-regal-2024');
+    const cat = await httpJson(`${baseUrl}/api/models/catalog`, 'GET');
+    assert.equal(cat.status, 200);
+    assert.equal(cat.data.models.length, 1);
+    assert.equal(cat.data.models[0].id, 'buick-regal-2024');
   } finally {
     proc.kill('SIGTERM');
     fs.rmSync(dataDir, { recursive: true, force: true });

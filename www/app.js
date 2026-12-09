@@ -7,6 +7,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { hasNativeOnStarHttp, nativeOnStarClient as rawNativeOnStarClient } from './onstarChinaNative.js';
 import { createAppLicense, gateNativeRequests, isLicenseError } from './license.js';
 import { createOtaUpdater, markOtaBootSuccess, getActiveVersion, isRunningOta } from './ota.js';
+import { fetchOrLoadCloudModelGlb, hasCachedModelGlb } from './modelStore.js';
 
 let getLicenseVin = () => '';
 const appLicense = createAppLicense({
@@ -1135,18 +1136,80 @@ for (const side of [-1, 1]) {
   signalGroup.add(rearSig);
 }
 
-// ---------- Exact Mechanical Rigging Definitions ----------
-const doorDefs = {
-  lf: { x: -0.77, z: -0.85, sign: -1, ids: [41, 44, 45, 69, 72, 85, 108, 132, 144], windowId: 144, mirrorIds: [67, 145, 12, 40], mirrorPivot: [-0.80, 0.27, -0.70] },
-  rf: { x: 0.77, z: -0.85, sign: 1, ids: [28, 29, 30, 61, 62, 79, 100, 125, 152], windowId: 152, mirrorIds: [58, 153, 9, 27], mirrorPivot: [0.80, 0.27, -0.70] },
-  lr: { x: -0.77, z: 0.29, sign: -1, ids: [48, 49, 74, 75, 90, 114, 136, 143, 47], windowId: 143 },
-  rr: { x: 0.77, z: 0.29, sign: 1, ids: [34, 35, 64, 65, 80, 102, 128, 151, 33], windowId: 151 },
+// ---------- Multi-Model Mechanical Rigging Definitions ----------
+const MODEL_RIGS = {
+  'buick-lacrosse-2025': {
+    id: 'buick-lacrosse-2025',
+    source: 'builtin-obj',
+    customLightBars: true,
+    paintMat: 'mesh_8_57_nr.0',
+    lampMat: 'mesh_6_11_nr.1',
+    tireMat: 'mesh_7_22_nr.2',
+    rimMat: 'mesh_7_21_nr.0',
+    glossMat: 'mesh_6_8_nr.0',
+    interiorExtra: 'mesh_9_81_nr.0',
+    wheelRegex: /^mesh_7_22_nr/,
+    hoodPivotPos: [0, 0.25, -1.01],
+    trunkPivotPos: [0, 0.37, 2.02],
+    sunroofBasePos: [0, 0.66, -0.02],
+    wheelDefs: {
+      rr: { prefix: 'mesh_7_22_nr_', pos: [0.769, -0.328, 1.468] },
+      rf: { prefix: 'mesh_7_22_nr.001_', pos: [0.769, -0.324, -1.320] },
+      lr: { prefix: 'mesh_7_22_nr.002_', pos: [-0.778, -0.328, 1.468] },
+      lf: { prefix: 'mesh_7_22_nr.003_', pos: [-0.776, -0.324, -1.320] },
+    },
+    doorDefs: {
+      lf: { x: -0.77, z: -0.85, sign: -1, ids: [41, 44, 45, 69, 72, 85, 108, 132, 144], windowId: 144, mirrorIds: [67, 145, 12, 40], mirrorPivot: [-0.80, 0.27, -0.70] },
+      rf: { x: 0.77, z: -0.85, sign: 1, ids: [28, 29, 30, 61, 62, 79, 100, 125, 152], windowId: 152, mirrorIds: [58, 153, 9, 27], mirrorPivot: [0.80, 0.27, -0.70] },
+      lr: { x: -0.77, z: 0.29, sign: -1, ids: [48, 49, 74, 75, 90, 114, 136, 143, 47], windowId: 143 },
+      rr: { x: 0.77, z: 0.29, sign: 1, ids: [34, 35, 64, 65, 80, 102, 128, 151, 33], windowId: 151 },
+    },
+    trunkIds: new Set([15, 16, 17, 50, 51, 53, 77, 78, 91, 137, 142]),
+    hoodIds: new Set([59]),
+    sunroofIds: new Set([150, 36]),
+    clearLensIds: new Set([142, 149]),
+    mirrorLensIds: new Set([145, 153]),
+  },
+  'buick-regal-2024': {
+    id: 'buick-regal-2024',
+    source: 'cloud-glb',
+    customLightBars: false,
+    paintMat: 'mesh_7_31_nr.0',
+    lampMat: 'mesh_6_10_nr.1',
+    tireMat: 'wheel.5',
+    rimMat: 'wheel.6',
+    glossMat: 'mesh_6_6_nr.1',
+    interiorExtra: 'mesh_10_97_nr.0',
+    wheelRegex: /^wheel(\.00[123])?_/,
+    hoodPivotPos: [0, 0.32, -1.10],
+    trunkPivotPos: [0, 0.42, 1.99],
+    sunroofBasePos: [0, 0.78, 0.12],
+    wheelDefs: {
+      rr: { prefix: 'wheel_', pos: [0.868, -0.299, 1.517] },
+      rf: { prefix: 'wheel.001_', pos: [0.837, -0.302, -1.487] },
+      lr: { prefix: 'wheel.002_', pos: [-0.852, -0.299, 1.518] },
+      lf: { prefix: 'wheel.003_', pos: [-0.833, -0.302, -1.487] },
+    },
+    doorDefs: {
+      lf: { x: -0.955, z: -0.96, sign: -1, ids: [44, 46, 73, 75, 77, 94, 118, 131, 143], windowId: 143, mirrorIds: [43, 72, 142], mirrorPivot: [-0.82, 0.34, -0.77] },
+      rf: { x: 0.965, z: -0.96, sign: 1, ids: [32, 34, 60, 61, 62, 86, 107, 123, 149], windowId: 149, mirrorIds: [30, 55, 150], mirrorPivot: [0.83, 0.34, -0.77] },
+      lr: { x: -0.955, z: 0.24, sign: -1, ids: [47, 51, 78, 79, 84, 96, 121, 134, 140], windowId: 140 },
+      rr: { x: 0.965, z: 0.24, sign: 1, ids: [36, 37, 63, 64, 65, 87, 109, 125, 148], windowId: 148 },
+    },
+    trunkIds: new Set([14, 15, 49, 50, 81, 83, 106, 139]),
+    hoodIds: new Set([33]),
+    sunroofIds: new Set([70, 71, 99, 145]),
+    clearLensIds: new Set([138, 139, 146]),
+    mirrorLensIds: new Set([142, 150]),
+  },
 };
-const trunkIds = new Set([15, 16, 17, 50, 51, 53, 77, 78, 91, 137, 142]);
-const hoodIds = new Set([59]);
-const sunroofIds = new Set([150, 36]);
-const clearLensIds = new Set([142, 149]);
-const mirrorLensIds = new Set([145, 153]);
+let activeRig = MODEL_RIGS['buick-lacrosse-2025'];
+const doorDefs = activeRig.doorDefs;
+const trunkIds = activeRig.trunkIds;
+const hoodIds = activeRig.hoodIds;
+const sunroofIds = activeRig.sunroofIds;
+const clearLensIds = activeRig.clearLensIds;
+const mirrorLensIds = activeRig.mirrorLensIds;
 
 // Engine Hood Pivot (hinged near windshield cowl so front nose lifts smoothly upward)
 const hoodPivot = new THREE.Group();
@@ -1746,13 +1809,16 @@ const plateHitMeshes = [];
 let originalPlateMap = null;
 let customPlateTexture = null;
 
-function mapMaterial(material, mesh, id) {
-  if (material.name === 'mesh_8_57_nr.0') {
+const mountedCarMeshes = [];
+
+function mapMaterial(material, mesh, id, rig = activeRig) {
+  const matName = (material && material.name) || '';
+  if (matName === rig.paintMat) {
     return paint;
   }
 
-  if (material.name === 'glass') {
-    if (clearLensIds.has(id)) {
+  if (matName === 'glass') {
+    if (rig.clearLensIds.has(id)) {
       return new THREE.MeshPhysicalMaterial({
         name: 'clear_lens',
         color: 0xffffff,
@@ -1767,7 +1833,7 @@ function mapMaterial(material, mesh, id) {
         side: THREE.DoubleSide,
       });
     }
-    if (mirrorLensIds.has(id)) {
+    if (rig.mirrorLensIds.has(id)) {
       const m = new THREE.MeshPhysicalMaterial({
         name: 'mirror_signal_lens',
         color: 0xffe4b8,
@@ -1801,10 +1867,10 @@ function mapMaterial(material, mesh, id) {
     return tinted;
   }
 
-  const isWheelMesh = /^mesh_7_22_nr/.test(mesh.name);
-  const mapped = material.name === 'mesh_6_8_nr.0'
+  const isWheelMesh = rig.wheelRegex.test(mesh.name);
+  const mapped = matName === rig.glossMat
     ? new THREE.MeshPhysicalMaterial({
-        name: material.name,
+        name: matName,
         color: 0xdce2ec,
         map: material.map || null,
         roughness: 0.14,
@@ -1815,8 +1881,8 @@ function mapMaterial(material, mesh, id) {
         side: THREE.DoubleSide,
       })
     : new THREE.MeshStandardMaterial({
-        name: material.name,
-        color: material.map ? 0xffffff : material.color,
+        name: matName,
+        color: material.map ? 0xffffff : (material.color || new THREE.Color(0xcccccc)),
         map: material.map || null,
         roughness: 0.48,
         metalness: 0.14,
@@ -1831,13 +1897,13 @@ function mapMaterial(material, mesh, id) {
     mapped.map.needsUpdate = true;
   }
 
-  if (material.name === 'mesh_7_22_nr.2') {
+  if (matName === rig.tireMat) {
     // Deep matte rubber tires & brake rotor atlas (never metallic plastic!)
     mapped.color.set(0x8c929a);
     mapped.metalness = 0.08;
     mapped.roughness = 0.82;
     mapped.envMapIntensity = 0.32;
-  } else if (material.name === 'mesh_7_21_nr.0') {
+  } else if (matName === rig.rimMat) {
     if (isWheelMesh) {
       // CNC machined multi-spoke silver-gunmetal alloy wheels
       mapped.color.set(0xb2bac6);
@@ -1851,23 +1917,23 @@ function mapMaterial(material, mesh, id) {
       mapped.roughness = 0.26;
       mapped.envMapIntensity = 0.95;
     }
-  } else if (material.name.startsWith('mesh_11_') || material.name === 'mesh_9_81_nr.0') {
+  } else if (matName.startsWith('mesh_11_') || matName === rig.interiorExtra) {
     // Rich matte-satin cabin leather & trim
     mapped.color.set(0xc8cdd6);
     mapped.metalness = 0.04;
     mapped.roughness = 0.76;
     mapped.envMapIntensity = 0.4;
-  } else if (material.name === 'zeekr.0' || material.name === 'zeekr.1') {
+  } else if (matName === 'zeekr.0' || matName === 'zeekr.1') {
     // License plate crisp matte enamel
     mapped.color.set(0xdde2ea);
     mapped.metalness = 0.1;
     mapped.roughness = 0.42;
     mapped.envMapIntensity = 0.65;
-    if (material.name === 'zeekr.1') {
+    if (matName === 'zeekr.1') {
       if (!originalPlateMap && mapped.map) originalPlateMap = mapped.map;
       plateMaterials.push(mapped);
     }
-  } else if (material.name === 'mesh_6_11_nr.1') {
+  } else if (matName === rig.lampMat) {
     mesh.geometry.computeBoundingBox();
     const front = mesh.geometry.boundingBox.max.z < 0;
     mapped.roughness = 0.18;
@@ -1881,126 +1947,238 @@ function mapMaterial(material, mesh, id) {
   return mapped;
 }
 
-// ---------- Load 3D Buick Model ----------
-new MTLLoader().setPath('./assets/').load(
-  '1.mtl',
-  mtl => {
-    mtl.preload();
-    new OBJLoader().setMaterials(mtl).setPath('./assets/').load(
-      '1.obj',
-      obj => {
-        const meshes = [];
-        obj.traverse(o => {
-          if (o.isMesh) meshes.push(o);
-        });
-
-        for (const mesh of meshes) {
-          const match = mesh.name.match(/^mesh_\d+_(\d+)_nr/);
-          const id = match ? Number(match[1]) : -1;
-          const isGlass = Array.isArray(mesh.material)
-            ? mesh.material.some(m => m.name === 'glass')
-            : mesh.material && mesh.material.name === 'glass';
-          mesh.material = Array.isArray(mesh.material)
-            ? mesh.material.map(mat => mapMaterial(mat, mesh, id))
-            : mapMaterial(mesh.material, mesh, id);
-          mesh.castShadow = !isGlass;
-          mesh.receiveShadow = !isGlass;
-          if (/^zeekr/.test(mesh.name)) {
-            plateHitMeshes.push(mesh);
-          }
-
-          // 1. Check 4 wheels (group tire + alloy rim + center cap on exact axle pivot for zero-wobble rolling)
-          let wheelAttached = false;
-          for (const [wk, wdef] of Object.entries(wheelDefs)) {
-            if (mesh.name.startsWith(wdef.prefix)) {
-              const wp = wheelPivots[wk];
-              wp.add(mesh);
-              mesh.position.sub(wp.position);
-              wheelAttached = true;
-              break;
-            }
-          }
-          if (wheelAttached) continue;
-
-          // 2. Check engine hood
-          if (hoodIds.has(id)) {
-            hoodPivot.add(mesh);
-            mesh.position.sub(hoodPivot.position);
-            continue;
-          }
-
-          // 3. Check trunk lid
-          if (trunkIds.has(id)) {
-            trunkPivot.add(mesh);
-            mesh.position.sub(trunkPivot.position);
-            continue;
-          }
-
-          // 4. Check panoramic sunroof
-          if (sunroofIds.has(id)) {
-            sunroofPivot.add(mesh);
-            mesh.position.sub(sunroofPivot.position);
-            continue;
-          }
-
-          // 3. Check side mirrors (child of front doors)
-          let attached = false;
-          for (const [k, def] of Object.entries(doorDefs)) {
-            if (def.mirrorIds && def.mirrorIds.includes(id)) {
-              const mp = mirrors[k].p;
-              mp.add(mesh);
-              mesh.position.set(-def.mirrorPivot[0], -def.mirrorPivot[1], -def.mirrorPivot[2]);
-              attached = true;
-              break;
-            }
-          }
-          if (attached) continue;
-
-          // 4. Check 4 doors & door windows
-          for (const [k, def] of Object.entries(doorDefs)) {
-            if (def.ids.includes(id)) {
-              doors[k].p.add(mesh);
-              mesh.position.sub(doors[k].p.position);
-              if (def.windowId === id) {
-                windows.push({
-                  key: k,
-                  mesh,
-                  sign: def.sign,
-                  basePos: mesh.position.clone(),
-                  currentDrop: 0,
-                });
-              }
-              attached = true;
-              break;
-            }
-          }
-          if (!attached) {
-            root.add(mesh);
-          }
-        }
-
-        state.ready = true;
-        renderer.shadowMap.needsUpdate = true;
-        if (loadingOverlay) loadingOverlay.hidden = true;
-        applyCustomPlate(loadSavedPlateConfig(), false);
-        buildInteractiveHotspots();
-        syncUIState();
-        // Start REAL 3D welcome-light ignition & drive-in right away as soon as 3D car is ready!
-        setTimeout(() => startIntroReveal(), 120);
-      },
-      () => {},
-      err => {
-        statusEl.textContent = '模型加载失败，请通过本地服务打开页面';
-        console.error(err);
-      }
-    );
-  },
-  undefined,
-  err => {
-    statusEl.textContent = '材质加载失败';
-    console.error(err);
+function clearMountedVehicle() {
+  while (mountedCarMeshes.length) {
+    const m = mountedCarMeshes.pop();
+    if (m.parent) m.parent.remove(m);
+    if (m.geometry) m.geometry.dispose();
   }
-);
+  lamps.length = 0;
+  mirrorSignalMats.length = 0;
+  tintedGlassMats.length = 0;
+  plateMaterials.length = 0;
+  plateHitMeshes.length = 0;
+  windows.length = 0;
+  originalPlateMap = null;
+}
+
+function reconfigureRigPivots(rig) {
+  activeRig = rig;
+  hoodPivot.position.set(...rig.hoodPivotPos);
+  hoodPivot.rotation.set(0, 0, 0);
+  trunkPivot.position.set(...rig.trunkPivotPos);
+  trunkPivot.rotation.set(0, 0, 0);
+  sunroofBasePos.set(...rig.sunroofBasePos);
+  sunroofPivot.position.copy(sunroofBasePos);
+  for (const [wk, wdef] of Object.entries(rig.wheelDefs)) {
+    if (wheelPivots[wk]) {
+      wheelPivots[wk].position.set(...wdef.pos);
+      wheelPivots[wk].rotation.set(0, 0, 0);
+    }
+  }
+  for (const [k, d] of Object.entries(rig.doorDefs)) {
+    if (doors[k]) {
+      doors[k].p.position.set(d.x, 0, d.z);
+      doors[k].p.rotation.set(0, 0, 0);
+      doors[k].sign = d.sign;
+    }
+    if (d.mirrorPivot && mirrors[k]) {
+      mirrors[k].p.position.set(d.mirrorPivot[0] - d.x, d.mirrorPivot[1], d.mirrorPivot[2] - d.z);
+    }
+  }
+  // Update TPMS 3D wheel marker positions for current car wheelbase
+  const tMap = { lf: rig.wheelDefs.lf.pos, rf: rig.wheelDefs.rf.pos, lr: rig.wheelDefs.lr.pos, rr: rig.wheelDefs.rr.pos };
+  for (const t of tpms3dDefs) {
+    const wp = tMap[t.key];
+    if (wp) t.pos.set(wp[0] * 1.04, wp[1] + 0.1, wp[2]);
+  }
+}
+
+function mountVehicleObject(obj, rig, isInitialBoot = false) {
+  clearMountedVehicle();
+  reconfigureRigPivots(rig);
+
+  const meshes = [];
+  obj.traverse(o => {
+    if (o.isMesh) meshes.push(o);
+  });
+
+  for (const mesh of meshes) {
+    const rawName = mesh.name || (mesh.parent && mesh.parent.name) || '';
+    const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
+    const id = match ? Number(match[1]) : -1;
+    const isGlass = Array.isArray(mesh.material)
+      ? mesh.material.some(m => m && m.name === 'glass')
+      : mesh.material && mesh.material.name === 'glass';
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(mat => mapMaterial(mat, mesh, id, rig))
+      : mapMaterial(mesh.material, mesh, id, rig);
+    mesh.castShadow = !isGlass;
+    mesh.receiveShadow = !isGlass;
+    mesh.position.set(0, 0, 0);
+    mesh.rotation.set(0, 0, 0);
+    mesh.scale.set(1, 1, 1);
+    mountedCarMeshes.push(mesh);
+
+    if (/^zeekr/.test(rawName)) {
+      plateHitMeshes.push(mesh);
+    }
+
+    // 1. Check 4 wheels
+    let wheelAttached = false;
+    for (const [wk, wdef] of Object.entries(rig.wheelDefs)) {
+      if (rawName.startsWith(wdef.prefix)) {
+        const wp = wheelPivots[wk];
+        wp.add(mesh);
+        mesh.position.sub(wp.position);
+        wheelAttached = true;
+        break;
+      }
+    }
+    if (wheelAttached) continue;
+
+    // 2. Check engine hood
+    if (rig.hoodIds.has(id)) {
+      hoodPivot.add(mesh);
+      mesh.position.sub(hoodPivot.position);
+      continue;
+    }
+
+    // 3. Check trunk lid
+    if (rig.trunkIds.has(id)) {
+      trunkPivot.add(mesh);
+      mesh.position.sub(trunkPivot.position);
+      continue;
+    }
+
+    // 4. Check panoramic sunroof
+    if (rig.sunroofIds.has(id)) {
+      sunroofPivot.add(mesh);
+      mesh.position.sub(sunroofPivot.position);
+      continue;
+    }
+
+    // 5. Check side mirrors (child of front doors)
+    let attached = false;
+    for (const [k, def] of Object.entries(rig.doorDefs)) {
+      if (def.mirrorIds && def.mirrorIds.includes(id)) {
+        const mp = mirrors[k].p;
+        mp.add(mesh);
+        mesh.position.set(-def.mirrorPivot[0], -def.mirrorPivot[1], -def.mirrorPivot[2]);
+        attached = true;
+        break;
+      }
+    }
+    if (attached) continue;
+
+    // 6. Check 4 doors & door windows
+    for (const [k, def] of Object.entries(rig.doorDefs)) {
+      if (def.ids.includes(id)) {
+        doors[k].p.add(mesh);
+        mesh.position.sub(doors[k].p.position);
+        if (def.windowId === id) {
+          windows.push({
+            key: k,
+            mesh,
+            sign: def.sign,
+            basePos: mesh.position.clone(),
+            currentDrop: 0,
+          });
+        }
+        attached = true;
+        break;
+      }
+    }
+    if (!attached) {
+      root.add(mesh);
+    }
+  }
+
+  state.ready = true;
+  renderer.shadowMap.needsUpdate = true;
+  if (loadingOverlay) loadingOverlay.hidden = true;
+  applyCustomPlate(loadSavedPlateConfig(), false);
+  buildInteractiveHotspots();
+  syncUIState();
+  if (isInitialBoot) {
+    setTimeout(() => startIntroReveal(), 120);
+  }
+}
+
+function loadBuiltInLaCrosseObj() {
+  return new Promise((resolve, reject) => {
+    new MTLLoader().setPath('./assets/').load(
+      '1.mtl',
+      mtl => {
+        mtl.preload();
+        new OBJLoader().setMaterials(mtl).setPath('./assets/').load('1.obj', resolve, undefined, reject);
+      },
+      undefined,
+      reject
+    );
+  });
+}
+
+function parseGlbArrayBuffer(arrayBuffer) {
+  return new Promise((resolve, reject) => {
+    new GLTFLoader().parse(arrayBuffer, '', gltf => resolve(gltf.scene), reject);
+  });
+}
+
+let modelLoadBusy = false;
+async function loadVehicleModelById(modelId, isInitialBoot = false) {
+  if (modelLoadBusy) return false;
+  const rig = MODEL_RIGS[modelId] || MODEL_RIGS['buick-lacrosse-2025'];
+  modelLoadBusy = true;
+  try {
+    if (rig.source === 'builtin-obj') {
+      if (!isInitialBoot && loadingOverlay) {
+        loadingOverlay.hidden = false;
+        const lt = loadingOverlay.querySelector('.loader-text');
+        if (lt) lt.textContent = '正在切换 2025款君越…';
+      }
+      const obj = await loadBuiltInLaCrosseObj();
+      mountVehicleObject(obj, rig, isInitialBoot);
+      return true;
+    }
+
+    if (loadingOverlay) {
+      loadingOverlay.hidden = false;
+      const lt = loadingOverlay.querySelector('.loader-text');
+      if (lt) lt.textContent = '正在准备云端 3D 车型…';
+    }
+    const buf = await fetchOrLoadCloudModelGlb(rig.id, (pct, fromCache) => {
+      if (!loadingOverlay) return;
+      const lt = loadingOverlay.querySelector('.loader-text');
+      if (lt) lt.textContent = fromCache ? '正在从本地秒载 2024款君威…' : `正在下载 2024款君威 3D 模型 ${pct}%…`;
+    });
+    const gltfScene = await parseGlbArrayBuffer(buf);
+    mountVehicleObject(gltfScene, rig, isInitialBoot);
+    return true;
+  } catch (err) {
+    console.error('[ModelLoader]', err);
+    if (isInitialBoot && rig.id !== 'buick-lacrosse-2025') {
+      // Fallback safely to built-in LaCrosse so App always boots even offline
+      const fallbackObj = await loadBuiltInLaCrosseObj();
+      mountVehicleObject(fallbackObj, MODEL_RIGS['buick-lacrosse-2025'], true);
+      return false;
+    }
+    if (loadingOverlay) loadingOverlay.hidden = true;
+    showToast(`模型切换失败：${err?.message || '请检查网络'}`);
+    return false;
+  } finally {
+    modelLoadBusy = false;
+  }
+}
+
+// ---------- Initial 3D Vehicle Boot ----------
+(async () => {
+  const savedModel = localStorage.getItem('buick_car_model_v1') || 'buick-lacrosse-2025';
+  const targetId = MODEL_RIGS[savedModel] ? savedModel : 'buick-lacrosse-2025';
+  // Only auto-boot cloud model if already cached offline; otherwise boot built-in instantly
+  const useCloudOnBoot = targetId !== 'buick-lacrosse-2025' && (await hasCachedModelGlb(targetId));
+  await loadVehicleModelById(useCloudOnBoot ? targetId : 'buick-lacrosse-2025', true);
+})();
 
 // ---------- Vehicle Control Actions (Real-Time 3D Linkage) ----------
 function triggerSignalFlash(pulses = 2) {
@@ -4801,41 +4979,74 @@ const CAR_MODELS = [
   {
     id: 'buick-lacrosse-2025',
     shortName: '2025款君越',
+    titleName: '君越白金款',
     name: '2025款 别克君越 白金款',
-    desc: 'Avenir 艾维亚 · 2.0T 可变缸涡轮增压 · 实车 3D 精模',
+    desc: 'Avenir 艾维亚 · 2.0T · 内置离线精模',
+    cloud: false,
+    available: true,
+  },
+  {
+    id: 'buick-regal-2024',
+    shortName: '2024款君威',
+    titleName: '别克君威',
+    name: '2024款 别克君威 GS / 纵享版',
+    desc: '全新飞檐展翼前脸 · 云端按需下载 · 本地永久缓存',
+    cloud: true,
     available: true,
   },
 ];
 let currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || CAR_MODELS[0].id;
+if (!CAR_MODELS.some(m => m.id === currentModelId)) currentModelId = CAR_MODELS[0].id;
 
-function renderGarageModels() {
+function syncModelHeaderLabels() {
+  const cur = CAR_MODELS.find(m => m.id === currentModelId) || CAR_MODELS[0];
+  if (modelSwitchLabel) modelSwitchLabel.textContent = cur.shortName;
+  const titleEl = document.querySelector('#carTitle');
+  if (titleEl && !gatewayConfig?.modelName) {
+    titleEl.textContent = cur.titleName;
+  }
+}
+
+async function renderGarageModels() {
   if (!garageModelList) return;
   garageModelList.innerHTML = '';
   for (const m of CAR_MODELS) {
     const active = m.id === currentModelId;
+    const cached = m.cloud ? await hasCachedModelGlb(m.id) : true;
+    const badgeText = active ? '当前车型' : cached ? '已缓存 · 秒切' : '云端下载';
     const card = document.createElement('div');
     card.className = 'garage-model-card' + (active ? ' active' : '');
     card.innerHTML =
       `<div><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">${m.name}</div>` +
       `<div style="font-size:11px;color:var(--text-secondary);margin-top:2px">${m.desc}</div></div>` +
-      `<span class="badge-ok" style="flex-shrink:0">${active ? '当前车型' : '切换'}</span>`;
-    card.addEventListener('click', () => {
-      currentModelId = m.id;
-      localStorage.setItem(MODEL_STORAGE_KEY, m.id);
-      if (modelSwitchLabel) modelSwitchLabel.textContent = m.shortName;
-      renderGarageModels();
-      showToast(`已选择车型：${m.name}`);
+      `<span class="badge-ok" style="flex-shrink:0">${badgeText}</span>`;
+    card.addEventListener('click', async () => {
+      if (m.id === currentModelId) {
+        if (garageModal) garageModal.hidden = true;
+        return;
+      }
+      if (garageModal) garageModal.hidden = true;
+      showToast(cached ? `正在切换：${m.name}…` : `正在从云端下载 ${m.name}（首次约 4.5MB，之后离线秒切）…`);
+      const ok = await loadVehicleModelById(m.id, false);
+      if (ok) {
+        currentModelId = m.id;
+        localStorage.setItem(MODEL_STORAGE_KEY, m.id);
+        syncModelHeaderLabels();
+        renderGarageModels();
+        showToast(`已切换为：${m.name}`);
+      }
     });
     garageModelList.appendChild(card);
   }
   const upcoming = document.createElement('div');
   upcoming.className = 'garage-model-card upcoming';
   upcoming.innerHTML =
-    `<div><div style="font-size:12.5px;font-weight:600;color:var(--text-secondary)">+ 更多 3D 车型持续扩充中</div>` +
-    `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px">已预留多车型切换接口，后续导入新模型即可直接切换</div></div>` +
-    `<span style="font-size:11px;color:var(--text-muted);flex-shrink:0">敬请期待</span>`;
+    `<div><div style="font-size:12.5px;font-weight:600;color:var(--text-secondary)">+ 更多 3D 车型云端持续扩充</div>` +
+    `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px">支持服务器免重装上架新车型，按需下载并本地缓存</div></div>` +
+    `<span style="font-size:11px;color:var(--text-muted);flex-shrink:0">OTA 云展库</span>`;
   garageModelList.appendChild(upcoming);
 }
+syncModelHeaderLabels();
 
 function applyPaintColor(hex, save = true) {
   if (!hex) return;
@@ -5862,9 +6073,10 @@ renderer.setAnimationLoop(() => {
 
   if (lightsVisible !== renderedLights || introAnim.active) {
     renderedLights = lightsVisible;
-    frontDRLGroup.visible = lightsVisible;
-    rearFenderTailGroup.visible = lightsVisible;
-    rearTrunkTailGroup.visible = lightsVisible;
+    const showCustomBars = Boolean(activeRig && activeRig.customLightBars);
+    frontDRLGroup.visible = lightsVisible && showCustomBars;
+    rearFenderTailGroup.visible = lightsVisible && showCustomBars;
+    rearTrunkTailGroup.visible = lightsVisible && showCustomBars;
     const scale = introAnim.active ? introLampScale : 1;
     if (!introAnim.active) {
       for (const g of drlUpperTubeGeos) g.setDrawRange(0, Infinity);
