@@ -124,11 +124,11 @@
       -webkit-backdrop-filter: blur(14px);
     }
 
-    /* Cinematic Boot State: Pure Pitch Black (#000) -> Bottom-to-Top Headlight Ignition -> 3D Car Drives In -> Showroom UI Fade-In */
+    /* Cinematic Boot State: Exact App Obsidian (#080a0f) -> Real LaCrosse Welcome Light Choreography -> 3D Drive-In -> Seamless UI Fade-In */
     html.boot-dark,
     html.boot-dark body,
     html.boot-dark .app-shell {
-      background: #000000 !important;
+      background: var(--bg-solid) !important;
       box-shadow: none !important;
     }
     html.boot-dark .diy-bg-layer,
@@ -482,12 +482,12 @@
       user-select: none;
     }
 
-    /* Pure Pitch-Black Bottom-to-Top 2025 Buick LaCrosse Headlight Ignition (Zero Text, Zero Logo) */
+    /* Real 2025 Buick LaCrosse Welcome Light Ignition on Exact App Obsidian (#080a0f) — Zero Seam */
     .intro-overlay {
       position: fixed;
       inset: 0;
       z-index: 999;
-      background: #000000;
+      background: var(--bg-solid);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -498,8 +498,8 @@
     .intro-overlay.reveal { opacity: 0; pointer-events: none; }
     .intro-stage {
       position: relative;
-      width: min(92vw, 410px);
-      height: 200px;
+      width: min(94vw, 420px);
+      height: 190px;
       display: grid;
       place-items: center;
     }
@@ -510,44 +510,52 @@
     }
     .intro-lights-svg {
       width: 100%;
-      max-width: 376px;
+      max-width: 386px;
       height: auto;
-      filter: drop-shadow(0 0 14px rgba(235, 246, 255, 0.88)) drop-shadow(0 0 36px rgba(147, 197, 253, 0.42));
+      filter: drop-shadow(0 0 12px rgba(240, 248, 255, 0.92)) drop-shadow(0 0 32px rgba(186, 224, 255, 0.38));
     }
-    /* Bottom-to-Top Sequential LED Illumination (Fang Tip -> Outer Bend -> Upper Wing Blade) */
+    /* Real LaCrosse Welcome Sequence: Bottom->Top Matrix LED Stack -> Outer->Inner Razor Wing-Blade DRL -> Welcome Bloom */
     .led-beam-halo {
       opacity: 0;
-      transition: opacity 1.9s cubic-bezier(0.25, 0.1, 0.25, 1) 0.45s;
+      transition: opacity 1.5s cubic-bezier(0.25, 0.1, 0.25, 1) 0.75s;
     }
     .intro-overlay.lights-ignite .led-beam-halo { opacity: 1; }
+    .led-rear-ambient {
+      opacity: 0;
+      transition: opacity 1.4s ease 0.9s;
+    }
+    .intro-overlay.lights-ignite .led-rear-ambient { opacity: 0.32; }
+    .led-pod {
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      transform: scale(0.75);
+      transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1), transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .intro-overlay.lights-ignite .led-pod-1 { opacity: 1; transform: scale(1); transition-delay: 0.15s; }
+    .intro-overlay.lights-ignite .led-pod-2 { opacity: 1; transform: scale(1); transition-delay: 0.45s; }
+    .intro-overlay.lights-ignite .led-pod-3 { opacity: 1; transform: scale(1); transition-delay: 0.75s; }
     .led-blade-main {
-      stroke-dasharray: 220;
-      stroke-dashoffset: 220;
+      stroke-dasharray: 150;
+      stroke-dashoffset: 150;
       opacity: 0;
       transition:
-        stroke-dashoffset 2.05s cubic-bezier(0.22, 0.61, 0.36, 1),
-        opacity 0.35s ease;
+        stroke-dashoffset 1.25s cubic-bezier(0.22, 0.61, 0.36, 1) 0.85s,
+        opacity 0.25s ease 0.85s;
     }
     .led-blade-inner {
-      stroke-dasharray: 180;
-      stroke-dashoffset: 180;
+      stroke-dasharray: 130;
+      stroke-dashoffset: 130;
       opacity: 0;
       transition:
-        stroke-dashoffset 1.95s cubic-bezier(0.22, 0.61, 0.36, 1) 0.15s,
-        opacity 0.35s ease 0.15s;
+        stroke-dashoffset 1.15s cubic-bezier(0.22, 0.61, 0.36, 1) 0.95s,
+        opacity 0.25s ease 0.95s;
     }
     .intro-overlay.lights-ignite .led-blade-main,
     .intro-overlay.lights-ignite .led-blade-inner {
       stroke-dashoffset: 0;
       opacity: 1;
     }
-    .led-pod {
-      opacity: 0;
-      transition: opacity 0.65s ease;
-    }
-    .intro-overlay.lights-ignite .led-pod-1 { opacity: 1; transition-delay: 0.32s; }
-    .intro-overlay.lights-ignite .led-pod-2 { opacity: 1; transition-delay: 0.72s; }
-    .intro-overlay.lights-ignite .led-pod-3 { opacity: 1; transition-delay: 1.12s; }
 
     /* Live 3D State Badges on Stage (Only shown when bound / moving) */
     .stage-badges {
@@ -1593,42 +1601,46 @@
   <!-- Global DIY Uploaded Image Background Layer (Independent from 3D Car Scene) -->
   <div class="diy-bg-layer" id="diyBgLayer"></div>
 
-  <!-- Pure Pitch-Black Bottom-to-Top 2025 Buick LaCrosse Headlight Ignition Intro (No Text, No Logo) -->
+  <!-- Real 2025 Buick LaCrosse Welcome Light Choreography on Exact App Obsidian (#080a0f) -->
   <div class="intro-overlay" id="introOverlay">
     <div class="intro-stage">
       <div class="intro-lights-group" id="introLightsGroup">
         <svg class="intro-lights-svg" viewBox="0 0 420 150" fill="none">
           <defs>
-            <radialGradient id="pureBeamL" cx="22%" cy="48%" r="36%">
-              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88"/>
-              <stop offset="42%" stop-color="#dbeafe" stop-opacity="0.34"/>
+            <radialGradient id="pureBeamL" cx="20%" cy="46%" r="34%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.90"/>
+              <stop offset="38%" stop-color="#e2eeff" stop-opacity="0.34"/>
               <stop offset="100%" stop-color="#60a5fa" stop-opacity="0"/>
             </radialGradient>
-            <radialGradient id="pureBeamR" cx="78%" cy="48%" r="36%">
-              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88"/>
-              <stop offset="42%" stop-color="#dbeafe" stop-opacity="0.34"/>
+            <radialGradient id="pureBeamR" cx="80%" cy="46%" r="34%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.90"/>
+              <stop offset="38%" stop-color="#e2eeff" stop-opacity="0.34"/>
               <stop offset="100%" stop-color="#60a5fa" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="rearWelcomeGlow" cx="50%" cy="32%" r="48%">
+              <stop offset="0%" stop-color="#ef4444" stop-opacity="0.55"/>
+              <stop offset="100%" stop-color="#ef4444" stop-opacity="0"/>
             </radialGradient>
           </defs>
+          <!-- Subtle Rear Taillight Red Welcome Glow (Matching Real Garage Video!) -->
+          <ellipse class="led-rear-ambient" cx="210" cy="48" rx="175" ry="44" fill="url(#rearWelcomeGlow)"/>
           <!-- Soft Automotive White Headlight Aura -->
-          <ellipse class="led-beam-halo" cx="92" cy="70" rx="88" ry="48" fill="url(#pureBeamL)"/>
-          <ellipse class="led-beam-halo" cx="328" cy="70" rx="88" ry="48" fill="url(#pureBeamR)"/>
+          <ellipse class="led-beam-halo" cx="82" cy="70" rx="84" ry="44" fill="url(#pureBeamL)"/>
+          <ellipse class="led-beam-halo" cx="338" cy="70" rx="84" ry="44" fill="url(#pureBeamR)"/>
 
-          <!-- Left 2025 LaCrosse 7-Shape Headlight (Path Drawn Strictly BOTTOM -> TOP -> INWARD!) -->
-          <path class="led-blade-main" d="M36 114 L40 66 Q42 50 58 50 L150 58" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-          <path class="led-blade-inner" d="M49 104 L52 72 Q54 60 66 60 L140 66" stroke="#dbeafe" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-          <!-- 3 Matrix LED Projector Pods Lighting Bottom -> Middle -> Top -->
-          <rect class="led-pod led-pod-1" x="60" y="92" width="12" height="6" rx="2.2" fill="#e0f2fe"/>
-          <rect class="led-pod led-pod-2" x="62" y="80" width="13" height="6.5" rx="2.2" fill="#f0f9ff"/>
-          <rect class="led-pod led-pod-3" x="64" y="68" width="14" height="7" rx="2.2" fill="#ffffff"/>
+          <!-- Left Real 2025 LaCrosse Headlight: Stacked Vertical Matrix LEDs (Bottom->Top) + Sweeping Upper Razor Blade (Outer->Inner) -->
+          <rect class="led-pod led-pod-1" x="48" y="95" width="13" height="8" rx="2.4" transform="rotate(8 54 99)" fill="#e0f2fe"/>
+          <rect class="led-pod led-pod-2" x="45" y="81" width="16" height="9" rx="2.6" transform="rotate(6 53 85)" fill="#f4faff"/>
+          <rect class="led-pod led-pod-3" x="42" y="66" width="19" height="9.5" rx="2.8" transform="rotate(4 51 71)" fill="#ffffff"/>
+          <path class="led-blade-main" d="M26 52 L54 54 L148 68" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path class="led-blade-inner" d="M32 58 L62 60 L134 71" stroke="#dbeafe" stroke-width="1.7" stroke-linecap="round" opacity="0.88"/>
 
-          <!-- Right 2025 LaCrosse 7-Shape Headlight (Exact Mirror, Drawn Strictly BOTTOM -> TOP -> INWARD!) -->
-          <path class="led-blade-main" d="M384 114 L380 66 Q378 50 362 50 L270 58" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-          <path class="led-blade-inner" d="M371 104 L368 72 Q366 60 354 60 L280 66" stroke="#dbeafe" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-          <!-- 3 Matrix LED Projector Pods Lighting Bottom -> Middle -> Top -->
-          <rect class="led-pod led-pod-1" x="348" y="92" width="12" height="6" rx="2.2" fill="#e0f2fe"/>
-          <rect class="led-pod led-pod-2" x="345" y="80" width="13" height="6.5" rx="2.2" fill="#f0f9ff"/>
-          <rect class="led-pod led-pod-3" x="342" y="68" width="14" height="7" rx="2.2" fill="#ffffff"/>
+          <!-- Right Real 2025 LaCrosse Headlight (Exact Mirror!) -->
+          <rect class="led-pod led-pod-1" x="359" y="95" width="13" height="8" rx="2.4" transform="rotate(-8 365 99)" fill="#e0f2fe"/>
+          <rect class="led-pod led-pod-2" x="359" y="81" width="16" height="9" rx="2.6" transform="rotate(-6 367 85)" fill="#f4faff"/>
+          <rect class="led-pod led-pod-3" x="359" y="66" width="19" height="9.5" rx="2.8" transform="rotate(-4 368 71)" fill="#ffffff"/>
+          <path class="led-blade-main" d="M394 52 L366 54 L272 68" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path class="led-blade-inner" d="M388 58 L358 60 L286 71" stroke="#dbeafe" stroke-width="1.7" stroke-linecap="round" opacity="0.88"/>
         </svg>
       </div>
     </div>

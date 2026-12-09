@@ -29052,27 +29052,35 @@ void main() {
     [0.72, 0.093, -1.91],
     [0.793, 0.101, -1.78]
   ];
-  var fangEdge = [
-    [0.793, 0.101, -1.78],
-    [0.806, 0.068, -1.828],
-    [0.816, 0.028, -1.852],
-    [0.795, -0.025, -1.904],
-    [0.798, -0.088, -1.884],
-    [0.805, -0.132, -1.872]
-  ];
-  var matrixPodGeo = new BoxGeometry(0.055, 0.022, 0.022);
+  var matrixPodGeoTop = new BoxGeometry(0.066, 0.028, 0.024);
+  var matrixPodGeoMid = new BoxGeometry(0.056, 0.026, 0.022);
+  var matrixPodGeoBot = new BoxGeometry(0.046, 0.022, 0.02);
+  var matrixPodHaloMat = new MeshBasicMaterial({
+    color: 14216447,
+    transparent: true,
+    opacity: 0.34,
+    blending: AdditiveBlending,
+    depthWrite: false
+  });
   for (const side of [-1, 1]) {
     const upperPath = new CatmullRomCurve3(lensEdge.map(([x, y, z]) => new Vector3(side * x, y + 4e-3, z - 9e-3)));
-    frontDRLGroup.add(new Mesh(new TubeGeometry(upperPath, 24, 0.011, 8), stripMaterial));
-    frontDRLGroup.add(new Mesh(new TubeGeometry(upperPath, 24, 0.025, 8), haloMaterial));
-    const fangPath = new CatmullRomCurve3(fangEdge.map(([x, y, z]) => new Vector3(side * x, y, z - 8e-3)));
-    frontDRLGroup.add(new Mesh(new TubeGeometry(fangPath, 18, 95e-4, 8), stripMaterial));
-    frontDRLGroup.add(new Mesh(new TubeGeometry(fangPath, 18, 0.022, 8), haloMaterial));
-    for (const [px2, py2, pz2] of [[0.715, 0.015, -1.975], [0.71, -0.036, -1.985]]) {
-      const pod = new Mesh(matrixPodGeo, stripMaterial);
-      pod.position.set(side * px2, py2, pz2);
-      pod.rotation.y = side * -0.42;
+    frontDRLGroup.add(new Mesh(new TubeGeometry(upperPath, 24, 0.0115, 8), stripMaterial));
+    frontDRLGroup.add(new Mesh(new TubeGeometry(upperPath, 24, 0.026, 8), haloMaterial));
+    const tiers = [
+      { geo: matrixPodGeoTop, pos: [0.742, 0.02, -1.945] },
+      { geo: matrixPodGeoMid, pos: [0.736, -0.026, -1.968] },
+      { geo: matrixPodGeoBot, pos: [0.726, -0.07, -1.992] }
+    ];
+    for (const tier of tiers) {
+      const pod = new Mesh(tier.geo, stripMaterial);
+      pod.position.set(side * tier.pos[0], tier.pos[1], tier.pos[2]);
+      pod.rotation.y = side * -0.44;
       frontDRLGroup.add(pod);
+      const glow = new Mesh(tier.geo, matrixPodHaloMat);
+      glow.position.copy(pod.position);
+      glow.rotation.copy(pod.rotation);
+      glow.scale.set(1.5, 1.6, 1.4);
+      frontDRLGroup.add(glow);
     }
   }
   var rearStripMat = new MeshBasicMaterial({ color: 16725552, toneMapped: false });

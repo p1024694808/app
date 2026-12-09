@@ -967,7 +967,7 @@ const haloMaterial = new THREE.MeshBasicMaterial({
   depthWrite: false,
 });
 
-// Authentic 2025 Buick LaCrosse 7-Shape Wing-Blade DRL + Outer Vertical Boomerang Fang + Matrix LED Jewels
+// Authentic 2025 Buick LaCrosse Headlights (Exact Match to Real Vehicle Video: Upper Swept Razor DRL + Vertical 3-Tier Matrix LED Stack!)
 const lensEdge = [
   [0.43, 0.036, -2.206],
   [0.50, 0.048, -2.171],
@@ -976,30 +976,37 @@ const lensEdge = [
   [0.72, 0.093, -1.910],
   [0.793, 0.101, -1.780],
 ];
-const fangEdge = [
-  [0.793, 0.101, -1.780],
-  [0.806, 0.068, -1.828],
-  [0.816, 0.028, -1.852],
-  [0.795, -0.025, -1.904],
-  [0.798, -0.088, -1.884],
-  [0.805, -0.132, -1.872],
-];
-const matrixPodGeo = new THREE.BoxGeometry(0.055, 0.022, 0.022);
+const matrixPodGeoTop = new THREE.BoxGeometry(0.066, 0.028, 0.024);
+const matrixPodGeoMid = new THREE.BoxGeometry(0.056, 0.026, 0.022);
+const matrixPodGeoBot = new THREE.BoxGeometry(0.046, 0.022, 0.020);
+const matrixPodHaloMat = new THREE.MeshBasicMaterial({
+  color: 0xd8ecff,
+  transparent: true,
+  opacity: 0.34,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
 for (const side of [-1, 1]) {
-  // Upper horizontal swept wing blade
+  // Upper razor-sharp swept-back wing-blade DRL
   const upperPath = new THREE.CatmullRomCurve3(lensEdge.map(([x, y, z]) => new THREE.Vector3(side * x, y + 0.004, z - 0.009)));
-  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperPath, 24, 0.011, 8), stripMaterial));
-  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperPath, 24, 0.025, 8), haloMaterial));
-  // Lower outer vertical "7-shape" boomerang fang
-  const fangPath = new THREE.CatmullRomCurve3(fangEdge.map(([x, y, z]) => new THREE.Vector3(side * x, y, z - 0.008)));
-  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(fangPath, 18, 0.0095, 8), stripMaterial));
-  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(fangPath, 18, 0.022, 8), haloMaterial));
-  // 2 Crystal Matrix LED projector pods nested inside the 7-shape corner
-  for (const [px, py, pz] of [[0.715, 0.015, -1.975], [0.710, -0.036, -1.985]]) {
-    const pod = new THREE.Mesh(matrixPodGeo, stripMaterial);
-    pod.position.set(side * px, py, pz);
-    pod.rotation.y = side * -0.42;
+  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperPath, 24, 0.0115, 8), stripMaterial));
+  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperPath, 24, 0.026, 8), haloMaterial));
+  // Compact 3-tier vertical Matrix LED projector stack tucked right beneath outer cheek (matching real garage video!)
+  const tiers = [
+    { geo: matrixPodGeoTop, pos: [0.742, 0.020, -1.945] },
+    { geo: matrixPodGeoMid, pos: [0.736, -0.026, -1.968] },
+    { geo: matrixPodGeoBot, pos: [0.726, -0.070, -1.992] },
+  ];
+  for (const tier of tiers) {
+    const pod = new THREE.Mesh(tier.geo, stripMaterial);
+    pod.position.set(side * tier.pos[0], tier.pos[1], tier.pos[2]);
+    pod.rotation.y = side * -0.44;
     frontDRLGroup.add(pod);
+    const glow = new THREE.Mesh(tier.geo, matrixPodHaloMat);
+    glow.position.copy(pod.position);
+    glow.rotation.copy(pod.rotation);
+    glow.scale.set(1.5, 1.6, 1.4);
+    frontDRLGroup.add(glow);
   }
 }
 
