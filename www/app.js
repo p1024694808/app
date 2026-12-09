@@ -116,8 +116,8 @@ function startIntroReveal() {
   root.position.z = introAnim.startZ;
   controls.autoRotate = false;
   // Position camera DEAD FRONT-ON facing the real 3D Buick LaCrosse headlights in true obsidian darkness!
-  camera.position.set(0.0, 0.96, -5.85);
-  controls.target.set(0.0, 0.62, introAnim.startZ * 0.45);
+  camera.position.set(0.0, 1.12, -6.35);
+  controls.target.set(0.0, 0.48, introAnim.startZ * 0.45);
   controls.update();
   // True dark night (0 ambient!) so ONLY the real 3D headlights illuminate first!
   scene.environmentIntensity = 0.0;
@@ -774,23 +774,23 @@ for (let i = 0; i < 3; i++) {
   hornRings.push({ mesh: ring, mat, phaseOffset: i / 3 });
 }
 
-// ---------- Soft Feathered Dual Headlight Ground Beams (Attached to root — Zero Hard Edge / Zero Drift!) ----------
+// ---------- Soft Feathered Dual Headlight Ground Beams (56px Pure-Zero Margin on All 4 Sides — Zero Clip Ever!) ----------
 const headlightGlowCanvas = document.createElement('canvas');
 headlightGlowCanvas.width = headlightGlowCanvas.height = 256;
 const hctx = headlightGlowCanvas.getContext('2d');
 hctx.clearRect(0, 0, 256, 256);
-for (const bx of [86, 170]) {
+for (const bx of [94, 162]) {
   hctx.save();
-  hctx.translate(bx, 152);
-  hctx.scale(0.68, 1.32);
-  const g = hctx.createRadialGradient(0, 0, 4, 0, 0, 74);
-  g.addColorStop(0, 'rgba(225, 240, 255, 0.52)');
-  g.addColorStop(0.38, 'rgba(170, 208, 255, 0.20)');
-  g.addColorStop(0.75, 'rgba(120, 170, 240, 0.05)');
+  hctx.translate(bx, 128);
+  hctx.scale(0.75, 1.12);
+  const g = hctx.createRadialGradient(0, 0, 2, 0, 0, 62);
+  g.addColorStop(0, 'rgba(225, 240, 255, 0.44)');
+  g.addColorStop(0.40, 'rgba(170, 208, 255, 0.16)');
+  g.addColorStop(0.78, 'rgba(120, 170, 240, 0.03)');
   g.addColorStop(1, 'rgba(120, 170, 240, 0)');
   hctx.fillStyle = g;
   hctx.beginPath();
-  hctx.arc(0, 0, 74, 0, Math.PI * 2);
+  hctx.arc(0, 0, 62, 0, Math.PI * 2);
   hctx.fill();
   hctx.restore();
 }
@@ -801,10 +801,10 @@ const headlightPoolMat = new THREE.MeshBasicMaterial({
   depthWrite: false,
   blending: THREE.AdditiveBlending,
 });
-const headlightPool = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.6), headlightPoolMat);
+const headlightPool = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.65), headlightPoolMat);
 headlightPool.rotation.x = -Math.PI / 2;
-// Attached directly to root right in front of the bumper so beams travel WITH the car and never clip!
-headlightPool.position.set(0, -baseRootY + 0.004, -2.95);
+// Compactly tucked right under the front bumper so 100% stays well inside the canvas with zero edge clipping!
+headlightPool.position.set(0, -baseRootY + 0.004, -2.52);
 headlightPool.renderOrder = 3;
 root.add(headlightPool);
 
@@ -5132,8 +5132,8 @@ renderer.setAnimationLoop(time => {
       shadowMat.opacity = 0;
 
       // Hold steady dead-front camera during ignition
-      camera.position.set(0.0, 0.96, -5.85);
-      controls.target.set(0.0, 0.62, introAnim.startZ * 0.45);
+      camera.position.set(0.0, 1.12, -6.35);
+      controls.target.set(0.0, 0.48, introAnim.startZ * 0.45);
       introLightsOn = true;
     } else {
       // Phase 2: Full welcome lights lit -> Car drives smoothly forward from head-on while camera sweeps smoothly to side 3/4!
@@ -5166,14 +5166,14 @@ renderer.setAnimationLoop(time => {
       // Shortest arc from PI to -2.42 is via +PI -> +3.86 (moving to -X side!)
       const targetAz = endAz < 0 ? endAz + Math.PI * 2 : endAz;
       const curAz = THREE.MathUtils.lerp(startAz, targetAz, camEase);
-      const startR = 5.85;
+      const startR = 6.35;
       const endR = Math.hypot(cameraViews.home.pos.x, cameraViews.home.pos.z);
       const curR = THREE.MathUtils.lerp(startR, endR, camEase);
-      const curY = THREE.MathUtils.lerp(0.96, cameraViews.home.pos.y, camEase);
+      const curY = THREE.MathUtils.lerp(1.12, cameraViews.home.pos.y, camEase);
       camera.position.set(Math.sin(curAz) * curR, curY, Math.cos(curAz) * curR);
       controls.target.set(
         0,
-        THREE.MathUtils.lerp(0.62, cameraViews.home.target.y, camEase),
+        THREE.MathUtils.lerp(0.48, cameraViews.home.target.y, camEase),
         THREE.MathUtils.lerp(introAnim.startZ * 0.45, cameraViews.home.target.z, camEase)
       );
 

@@ -28228,8 +28228,8 @@ void main() {
     introAnim.prevZ = introAnim.startZ;
     root.position.z = introAnim.startZ;
     controls.autoRotate = false;
-    camera.position.set(0, 0.96, -5.85);
-    controls.target.set(0, 0.62, introAnim.startZ * 0.45);
+    camera.position.set(0, 1.12, -6.35);
+    controls.target.set(0, 0.48, introAnim.startZ * 0.45);
     controls.update();
     scene.environmentIntensity = 0;
     keyLight.intensity = 0;
@@ -28820,18 +28820,18 @@ void main() {
   headlightGlowCanvas.width = headlightGlowCanvas.height = 256;
   var hctx = headlightGlowCanvas.getContext("2d");
   hctx.clearRect(0, 0, 256, 256);
-  for (const bx of [86, 170]) {
+  for (const bx of [94, 162]) {
     hctx.save();
-    hctx.translate(bx, 152);
-    hctx.scale(0.68, 1.32);
-    const g = hctx.createRadialGradient(0, 0, 4, 0, 0, 74);
-    g.addColorStop(0, "rgba(225, 240, 255, 0.52)");
-    g.addColorStop(0.38, "rgba(170, 208, 255, 0.20)");
-    g.addColorStop(0.75, "rgba(120, 170, 240, 0.05)");
+    hctx.translate(bx, 128);
+    hctx.scale(0.75, 1.12);
+    const g = hctx.createRadialGradient(0, 0, 2, 0, 0, 62);
+    g.addColorStop(0, "rgba(225, 240, 255, 0.44)");
+    g.addColorStop(0.4, "rgba(170, 208, 255, 0.16)");
+    g.addColorStop(0.78, "rgba(120, 170, 240, 0.03)");
     g.addColorStop(1, "rgba(120, 170, 240, 0)");
     hctx.fillStyle = g;
     hctx.beginPath();
-    hctx.arc(0, 0, 74, 0, Math.PI * 2);
+    hctx.arc(0, 0, 62, 0, Math.PI * 2);
     hctx.fill();
     hctx.restore();
   }
@@ -28842,9 +28842,9 @@ void main() {
     depthWrite: false,
     blending: AdditiveBlending
   });
-  var headlightPool = new Mesh(new PlaneGeometry(2.5, 2.6), headlightPoolMat);
+  var headlightPool = new Mesh(new PlaneGeometry(2.1, 1.65), headlightPoolMat);
   headlightPool.rotation.x = -Math.PI / 2;
-  headlightPool.position.set(0, -baseRootY + 4e-3, -2.95);
+  headlightPool.position.set(0, -baseRootY + 4e-3, -2.52);
   headlightPool.renderOrder = 3;
   root.add(headlightPool);
   var aeroGroup = new Group();
@@ -32828,8 +32828,8 @@ void main() {
         rimLight.intensity = nightKiss * 0.14;
         fillLight.intensity = 0;
         shadowMat.opacity = 0;
-        camera.position.set(0, 0.96, -5.85);
-        controls.target.set(0, 0.62, introAnim.startZ * 0.45);
+        camera.position.set(0, 1.12, -6.35);
+        controls.target.set(0, 0.48, introAnim.startZ * 0.45);
         introLightsOn = true;
       } else {
         for (const g of drlUpperTubeGeos) g.setDrawRange(0, Infinity);
@@ -32857,14 +32857,14 @@ void main() {
         const endAz = Math.atan2(cameraViews.home.pos.x, cameraViews.home.pos.z);
         const targetAz = endAz < 0 ? endAz + Math.PI * 2 : endAz;
         const curAz = MathUtils.lerp(startAz, targetAz, camEase);
-        const startR = 5.85;
+        const startR = 6.35;
         const endR = Math.hypot(cameraViews.home.pos.x, cameraViews.home.pos.z);
         const curR = MathUtils.lerp(startR, endR, camEase);
-        const curY = MathUtils.lerp(0.96, cameraViews.home.pos.y, camEase);
+        const curY = MathUtils.lerp(1.12, cameraViews.home.pos.y, camEase);
         camera.position.set(Math.sin(curAz) * curR, curY, Math.cos(curAz) * curR);
         controls.target.set(
           0,
-          MathUtils.lerp(0.62, cameraViews.home.target.y, camEase),
+          MathUtils.lerp(0.48, cameraViews.home.target.y, camEase),
           MathUtils.lerp(introAnim.startZ * 0.45, cameraViews.home.target.z, camEase)
         );
         const litT = Math.min(1, rawT * 1.12);

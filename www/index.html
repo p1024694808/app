@@ -133,6 +133,11 @@
     }
     html.boot-dark .diy-bg-layer,
     html.boot-dark .stage-wrap::before { opacity: 0 !important; }
+    /* Soft perimeter alpha feather during dark intro so NO floor glow or shadow can ever show a hard canvas rectangle edge! */
+    html.boot-dark #stage {
+      -webkit-mask-image: radial-gradient(ellipse 92% 86% at 50% 48%, #000 58%, transparent 100%);
+      mask-image: radial-gradient(ellipse 92% 86% at 50% 48%, #000 58%, transparent 100%);
+    }
     .topbar,
     .hero-range-strip,
     .sync-banner,
