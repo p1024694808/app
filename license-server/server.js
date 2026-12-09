@@ -349,7 +349,8 @@ const server = http.createServer(async (req, res) => {
       if (acceptGzip && fs.existsSync(gzPath)) {
         const gz = fs.readFileSync(gzPath);
         res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
+          // Use text/plain so iOS CapacitorHttp returns the exact raw string without re-serializing JSON keys
+          'Content-Type': 'text/plain; charset=utf-8',
           'Content-Encoding': 'gzip',
           'Content-Length': gz.length,
           'Access-Control-Allow-Origin': '*',
@@ -359,7 +360,7 @@ const server = http.createServer(async (req, res) => {
       }
       const raw = fs.readFileSync(bundlePath);
       res.writeHead(200, {
-        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Type': 'text/plain; charset=utf-8',
         'Content-Length': raw.length,
         'Access-Control-Allow-Origin': '*',
         'Cache-Control': 'no-store',
