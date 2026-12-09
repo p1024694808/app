@@ -2432,16 +2432,17 @@ function syncUIState() {
 
   const anyWinOpen = Object.values(state.doorWindows).some(Boolean);
   const hhl1 = document.querySelector('#homeHealthLine1');
+  const hhd = document.querySelector('#homeHealthDot');
   if (hhl1) {
     if (!bound) {
-      hhl1.textContent = '● 待同步车况';
-      hhl1.style.color = 'var(--text-secondary)';
+      hhl1.textContent = '待同步车况';
+      if (hhd) hhd.style.background = 'var(--text-muted)';
     } else if (anyDoorOpen || anyWinOpen || state.trunkOpen) {
-      hhl1.textContent = '! 有门窗/尾门未关';
-      hhl1.style.color = 'var(--warning)';
+      hhl1.textContent = '有门窗/尾门未关';
+      if (hhd) hhd.style.background = 'var(--warning)';
     } else {
-      hhl1.textContent = '● 四门四窗全关';
-      hhl1.style.color = 'var(--success)';
+      hhl1.textContent = '四门四窗全关';
+      if (hhd) hhd.style.background = 'var(--success)';
     }
   }
 
@@ -4870,7 +4871,24 @@ function handleStageBodyTap(clientX, clientY) {
     return;
   }
   if (bodyRaycaster.intersectObject(root, true).length > 0) {
-    toggleTpmsMode(!state.showTpms);
+    // Clean 3-state tap cycle on the 3D car body:
+    // 1st tap: Clean Car -> Lock Pins (实车联动锁标)
+    // 2nd tap: Lock Pins -> 4-Wheel TPMS (四轮胎压)
+    // 3rd tap: 4-Wheel TPMS -> Clean Car (纯净展车)
+    if (state.pinMode !== 'doors' && !state.showTpms) {
+      state.pinMode = 'doors';
+      state.showTpms = false;
+      showToast('已切换：车身锁标（再点车身切换胎压）');
+    } else if (state.pinMode === 'doors' && !state.showTpms) {
+      state.pinMode = 'off';
+      state.showTpms = true;
+      showToast('已切换：四轮胎压（再点车身恢复纯净车模）');
+    } else {
+      state.pinMode = 'off';
+      state.showTpms = false;
+      showToast('已切换：纯净 3D 车模展示');
+    }
+    syncUIState();
   }
 }
 
@@ -5355,7 +5373,8 @@ renderer.setAnimationLoop(time => {
   if (state.ready && introAnim.done && hotspotLayer) {
     const sw = stage.clientWidth;
     const sh = stage.clientHeight;
-    const showUnifiedPins = !state.inCabin && !state.showTpms && (state.pinMode === 'doors' || time < state.dragRevealUntil);
+    // Only show lock pins when user tapped the car into Lock-Pin state (keeps Clean Car 100% uncluttered!)
+    const showUnifiedPins = !state.inCabin && !state.showTpms && state.pinMode === 'doors';
     const winFading = time < state.winAnimFadeUntil;
 
     for (const h of interactiveHotspotDefs) {

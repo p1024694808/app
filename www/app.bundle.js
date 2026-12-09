@@ -30351,16 +30351,17 @@ void main() {
     stageWrap?.classList.toggle("tpms-mode", state.showTpms && !state.inCabin);
     const anyWinOpen = Object.values(state.doorWindows).some(Boolean);
     const hhl1 = document.querySelector("#homeHealthLine1");
+    const hhd = document.querySelector("#homeHealthDot");
     if (hhl1) {
       if (!bound) {
-        hhl1.textContent = "\u25CF \u5F85\u540C\u6B65\u8F66\u51B5";
-        hhl1.style.color = "var(--text-secondary)";
+        hhl1.textContent = "\u5F85\u540C\u6B65\u8F66\u51B5";
+        if (hhd) hhd.style.background = "var(--text-muted)";
       } else if (anyDoorOpen || anyWinOpen || state.trunkOpen) {
-        hhl1.textContent = "! \u6709\u95E8\u7A97/\u5C3E\u95E8\u672A\u5173";
-        hhl1.style.color = "var(--warning)";
+        hhl1.textContent = "\u6709\u95E8\u7A97/\u5C3E\u95E8\u672A\u5173";
+        if (hhd) hhd.style.background = "var(--warning)";
       } else {
-        hhl1.textContent = "\u25CF \u56DB\u95E8\u56DB\u7A97\u5168\u5173";
-        hhl1.style.color = "var(--success)";
+        hhl1.textContent = "\u56DB\u95E8\u56DB\u7A97\u5168\u5173";
+        if (hhd) hhd.style.background = "var(--success)";
       }
     }
     const ribbon = document.querySelector("#healthStatusRibbon");
@@ -32599,7 +32600,20 @@ void main() {
       return;
     }
     if (bodyRaycaster.intersectObject(root, true).length > 0) {
-      toggleTpmsMode(!state.showTpms);
+      if (state.pinMode !== "doors" && !state.showTpms) {
+        state.pinMode = "doors";
+        state.showTpms = false;
+        showToast("\u5DF2\u5207\u6362\uFF1A\u8F66\u8EAB\u9501\u6807\uFF08\u518D\u70B9\u8F66\u8EAB\u5207\u6362\u80CE\u538B\uFF09");
+      } else if (state.pinMode === "doors" && !state.showTpms) {
+        state.pinMode = "off";
+        state.showTpms = true;
+        showToast("\u5DF2\u5207\u6362\uFF1A\u56DB\u8F6E\u80CE\u538B\uFF08\u518D\u70B9\u8F66\u8EAB\u6062\u590D\u7EAF\u51C0\u8F66\u6A21\uFF09");
+      } else {
+        state.pinMode = "off";
+        state.showTpms = false;
+        showToast("\u5DF2\u5207\u6362\uFF1A\u7EAF\u51C0 3D \u8F66\u6A21\u5C55\u793A");
+      }
+      syncUIState();
     }
   }
   var mouseDownTap = null;
@@ -33012,7 +33026,7 @@ void main() {
     if (state.ready && introAnim.done && hotspotLayer) {
       const sw = stage.clientWidth;
       const sh = stage.clientHeight;
-      const showUnifiedPins = !state.inCabin && !state.showTpms && (state.pinMode === "doors" || time < state.dragRevealUntil);
+      const showUnifiedPins = !state.inCabin && !state.showTpms && state.pinMode === "doors";
       const winFading = time < state.winAnimFadeUntil;
       for (const h of interactiveHotspotDefs) {
         const el = hotspotPinEls.get(h.id);
