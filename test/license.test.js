@@ -169,11 +169,12 @@ test('2. First-activation countdown, disk persistence across restarts, device li
     err => err && err.code === 'LICENSE_NOT_ACTIVATED'
   );
 
-  // Activate on device A without VIN first
+  // Activate on device A without VIN first -> stored under 未绑定VIN/<id>.json
   const act1 = svc1.activate(freeVinSerial.code, { deviceId: 'ios-device-aaa', deviceName: 'iPhone 16 Pro' });
   assert.equal(act1.activatedAt, fakeNow);
   assert.equal(act1.expiresAt, fakeNow + 7 * 86_400_000);
   assert.equal(act1.boundDevices, 1);
+  assert.equal(fs.existsSync(path.join(dataDir, '未绑定VIN', `${freeVinSerial.id}.json`)), true);
 
   // Second device MUST be rejected with LICENSE_DEVICE_LIMIT
   assert.throws(
@@ -181,9 +182,11 @@ test('2. First-activation countdown, disk persistence across restarts, device li
     err => err && err.code === 'LICENSE_DEVICE_LIMIT' && err.httpStatus === 403
   );
 
-  // First VIN submitted locks the code to that VIN
+  // First VIN submitted locks the code AND moves file into <VIN>/<id>.json automatically
   const chkVin1 = svc1.check(freeVinSerial.code, { deviceId: 'ios-device-aaa', vin: 'LSGZJ55L9SS006962' });
   assert.equal(chkVin1.boundVin, 'LSG******6962');
+  assert.equal(fs.existsSync(path.join(dataDir, 'LSGZJ55L9SS006962', `${freeVinSerial.id}.json`)), true);
+  assert.equal(fs.existsSync(path.join(dataDir, '未绑定VIN', `${freeVinSerial.id}.json`)), false);
 
   // Different VIN on same device MUST be rejected with LICENSE_VIN_MISMATCH
   assert.throws(
@@ -263,12 +266,16 @@ test('3. Remote admin operations: pre-revoke, revoke, unrevoke, extend, unbind',
   const extended = svc.check(sActive.code, { deviceId: 'ios-device-1', vin: 'LSGZJ55L9SS006962' });
   assert.equal(extended.remainingDays, 40);
 
-  // Unbind allows a brand-new phone & new VIN to take over without losing expiry
+  // Unbind allows a brand-new phone & new VIN to take over without losing expiry, moving folder cleanly
   svc.unbind(sActive.id);
+  assert.equal(fs.existsSync(path.join(dataDir, '未绑定VIN', `${sActive.id}.json`)), true);
+  assert.equal(fs.existsSync(path.join(dataDir, 'LSGZJ55L9SS006962')), false);
   const rebound = svc.activate(sActive.code, { deviceId: 'ios-device-new', vin: 'LSGZJ55L9SS888888' });
   assert.equal(rebound.boundDevices, 1);
   assert.equal(rebound.boundVin, 'LSG******8888');
   assert.equal(rebound.remainingDays, 40);
+  assert.equal(fs.existsSync(path.join(dataDir, 'LSGZJ55L9SS888888', `${sActive.id}.json`)), true);
+  assert.equal(svc.listAll().length, 2);
 
   fs.rmSync(dataDir, { recursive: true, force: true });
 });

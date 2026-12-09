@@ -9,7 +9,8 @@ set -euo pipefail
 #   ./deploy-centos.sh
 
 APP_DIR="/opt/buick-license-server"
-DATA_DIR="/var/lib/buick-license"
+DATA_DIR="${LICENSE_DATA_DIR:-/root/buick-license/序列号}"
+LEGACY_DATA_DIR="/var/lib/buick-license"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # 若本机已部署过，先读取旧 .env 中已有配置（外部显式传入的环境变量优先级更高）
@@ -54,10 +55,40 @@ if [[ -z "$NODE_BIN" ]]; then
   exit 1
 fi
 
-echo "==> 1. 复制服务端代码到 $APP_DIR 并确保持久化数据目录 $DATA_DIR"
+echo "==> 1. 复制服务端代码到 $APP_DIR 并创建按 VIN 分目录的数据区 $DATA_DIR"
 mkdir -p "$APP_DIR" "$DATA_DIR"
 chmod 700 "$DATA_DIR"
 cp "$SCRIPT_DIR/server.js" "$SCRIPT_DIR/licenseCore.js" "$APP_DIR/"
+
+# 自动把旧目录 /var/lib/buick-license 里的已有记录按 VIN 分文件夹迁移到 /root/buick-license/序列号/
+if [[ -d "$LEGACY_DATA_DIR" ]]; then
+  "$NODE_BIN" -e '
+const fs = require("fs");
+const path = require("path");
+const srcDir = process.argv[1];
+const dstDir = process.argv[2];
+const vinRe = /^[A-HJ-NPR-Z0-9]{17}$/;
+let migrated = 0;
+for (const f of fs.readdirSync(srcDir)) {
+  if (!/^[0-9a-f]{32}\.json$/.test(f)) continue;
+  const full = path.join(srcDir, f);
+  try {
+    const rec = JSON.parse(fs.readFileSync(full, "utf8"));
+    const v = String(rec.boundVin || rec.lockedVin || "").trim().toUpperCase();
+    const folder = vinRe.test(v) ? v : "未绑定VIN";
+    const outSub = path.join(dstDir, folder);
+    fs.mkdirSync(outSub, { recursive: true, mode: 0o700 });
+    const outFile = path.join(outSub, f);
+    if (!fs.existsSync(outFile)) {
+      fs.copyFileSync(full, outFile);
+      fs.chmodSync(outFile, 0o600);
+      migrated++;
+    }
+  } catch {}
+}
+if (migrated > 0) console.log("已自动从旧目录迁移 " + migrated + " 条序列码记录到 " + dstDir);
+' "$LEGACY_DATA_DIR" "$DATA_DIR"
+fi
 
 cat > "$APP_DIR/.env" <<EOF
 PORT=$PORT

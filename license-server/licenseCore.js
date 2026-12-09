@@ -94,13 +94,59 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
     };
   }
 
-  function recordPath(id) {
+  const UNBOUND_VIN_DIR = '未绑定VIN';
+  const idDirCache = new Map();
+
+  function vinFolderName(rec) {
+    const v = normalizeVin(rec && (rec.boundVin || rec.lockedVin));
+    return v || UNBOUND_VIN_DIR;
+  }
+
+  function validateId(id) {
     if (!CODE_ID_FORMAT.test(id)) throw licenseError('INVALID_ID', 400, '序列码 ID 格式不正确');
-    return path.join(dataRoot, `${id}.json`);
+    return id;
+  }
+
+  function findRecordFile(id) {
+    validateId(id);
+    const filename = `${id}.json`;
+
+    // 1. O(1) cache hit
+    const cachedDir = idDirCache.get(id);
+    if (cachedDir !== undefined) {
+      const candidate = cachedDir ? path.join(dataRoot, cachedDir, filename) : path.join(dataRoot, filename);
+      if (fs.existsSync(candidate)) return candidate;
+      idDirCache.delete(id);
+    }
+
+    // 2. Scan per-VIN subdirectories (e.g. /root/buick-license/序列号/LSGZJ55L9SS006962/<id>.json)
+    try {
+      const entries = fs.readdirSync(dataRoot, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          const p = path.join(dataRoot, entry.name, filename);
+          if (fs.existsSync(p)) {
+            idDirCache.set(id, entry.name);
+            return p;
+          }
+        }
+      }
+    } catch {
+      // fall through
+    }
+
+    // 3. Backward-compatible flat file fallback
+    const flat = path.join(dataRoot, filename);
+    if (fs.existsSync(flat)) {
+      idDirCache.set(id, '');
+      return flat;
+    }
+    return null;
   }
 
   function readRecord(id) {
-    const file = recordPath(id);
+    const file = findRecordFile(id);
+    if (!file) return null;
     try {
       const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!rec || typeof rec !== 'object') throw unavailable();
@@ -112,9 +158,14 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
   }
 
   function writeRecordAtomic(id, rec) {
-    const file = recordPath(id);
-    const temp = path.join(dataRoot, `.${id}.${crypto.randomUUID()}.tmp`);
+    validateId(id);
+    const prevFile = findRecordFile(id);
+    const folder = vinFolderName(rec);
+    const targetDir = path.join(dataRoot, folder);
+    const targetFile = path.join(targetDir, `${id}.json`);
+    const temp = path.join(targetDir, `.${id}.${crypto.randomUUID()}.tmp`);
     try {
+      fs.mkdirSync(targetDir, { recursive: true, mode: 0o700 });
       const fd = fs.openSync(temp, 'wx', 0o600);
       try {
         fs.writeFileSync(fd, JSON.stringify(rec, null, 2), 'utf8');
@@ -122,7 +173,19 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
       } finally {
         fs.closeSync(fd);
       }
-      fs.renameSync(temp, file);
+      fs.renameSync(temp, targetFile);
+      idDirCache.set(id, folder);
+
+      // Clean up old file if VIN folder changed (e.g. 未绑定VIN -> LSGZJ55L9SS006962, or flat -> VIN folder)
+      if (prevFile && path.resolve(prevFile) !== path.resolve(targetFile)) {
+        try { fs.unlinkSync(prevFile); } catch {}
+        const prevDir = path.dirname(prevFile);
+        if (path.resolve(prevDir) !== path.resolve(dataRoot)) {
+          try {
+            if (fs.readdirSync(prevDir).length === 0) fs.rmdirSync(prevDir);
+          } catch {}
+        }
+      }
     } catch {
       try { fs.unlinkSync(temp); } catch {}
       throw unavailable();
@@ -150,6 +213,7 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
       }
       rec = {
         id: parsed.id,
+        serial: String(code || '').trim(),
         days: parsed.days,
         maxDevices: parsed.maxDevices,
         lockedVin: parsed.lockedVin,
@@ -237,20 +301,38 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
   }
 
   function listAll() {
-    const files = fs.readdirSync(dataRoot).filter(f => /^[0-9a-f]{32}\.json$/.test(f));
+    const seen = new Set();
     const items = [];
     const now = clock();
-    for (const f of files) {
+
+    const loadFile = (fullPath, folderName) => {
       try {
-        const rec = JSON.parse(fs.readFileSync(path.join(dataRoot, f), 'utf8'));
+        const rec = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+        if (!rec || !rec.id || seen.has(rec.id)) return;
+        seen.add(rec.id);
         const expired = Number.isSafeInteger(rec.expiresAt) && now >= rec.expiresAt;
         const status = rec.revoked ? 'revoked' : !rec.activatedAt ? 'pending' : expired ? 'expired' : 'active';
         items.push({
           ...rec,
+          folder: folderName || vinFolderName(rec),
           status,
           remainingDays: rec.expiresAt ? Math.max(0, Math.ceil((rec.expiresAt - now) / DAY_MS)) : rec.days || 0,
         });
       } catch {}
+    };
+
+    const entries = fs.readdirSync(dataRoot, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        const subPath = path.join(dataRoot, entry.name);
+        try {
+          for (const f of fs.readdirSync(subPath)) {
+            if (/^[0-9a-f]{32}\.json$/.test(f)) loadFile(path.join(subPath, f), entry.name);
+          }
+        } catch {}
+      } else if (entry.isFile() && /^[0-9a-f]{32}\.json$/.test(entry.name)) {
+        loadFile(path.join(dataRoot, entry.name), '');
+      }
     }
     items.sort((a, b) => Number(b.activatedAt || b.revokedAt || 0) - Number(a.activatedAt || a.revokedAt || 0));
     return items;
