@@ -32888,13 +32888,6 @@ void main() {
     const speedMs = state.currentSpeedKmh / 3.6;
     const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
     worldEnvGroup.visible = introAnim.done && state.sceneMode !== "studio" && state.activeView !== "top";
-    if (!introAnim.done) {
-      rimLight.color.set(58879);
-      rimLight.intensity = 2.6;
-    } else if (rimLight.intensity > 1.7) {
-      rimLight.intensity += (1.55 - rimLight.intensity) * 0.08;
-      syncWorldEnvPalette();
-    }
     if (worldEnvGroup.visible && state.sceneMode !== "studio") {
       const cx = camera.position.x;
       const cz = camera.position.z;

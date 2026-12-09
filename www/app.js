@@ -5213,17 +5213,8 @@ renderer.setAnimationLoop(time => {
   const speedMs = state.currentSpeedKmh / 3.6;
   const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
 
-  // Keep outdoor 3D world (city/snow/desert) hidden during cyberpunk intro drive-in & overhead Health TPMS scan!
+  // Keep outdoor 3D world (city/snow/desert) strictly hidden during pure-black intro drive-in & overhead Health TPMS scan!
   worldEnvGroup.visible = introAnim.done && state.sceneMode !== 'studio' && state.activeView !== 'top';
-
-  // Cyberpunk neon cyan/magenta rim tint during dark-night drive-in -> smoothly restores studio white on arrival
-  if (!introAnim.done) {
-    rimLight.color.set(0x00e5ff);
-    rimLight.intensity = 2.6;
-  } else if (rimLight.intensity > 1.7) {
-    rimLight.intensity += (1.55 - rimLight.intensity) * 0.08;
-    syncWorldEnvPalette();
-  }
 
   // Hide any roadside building/tree/hill/pole that crosses between camera and car so ZERO occlusion ever occurs!
   if (worldEnvGroup.visible && state.sceneMode !== 'studio') {
