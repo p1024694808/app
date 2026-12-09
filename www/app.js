@@ -3199,10 +3199,14 @@ function applyRemoteTelemetry(data, persist = true) {
   }
 
   if (data.modelName) {
+    // Strip duplicate trailing year (e.g. "别克 君越2025白金款 2025" -> "别克 君越2025白金款") so header never truncates!
+    const cleanModelName = String(data.modelName).replace(/\s+(20\d{2})$/, (m, yr, idx, full) =>
+      full.slice(0, idx).includes(yr) ? '' : m
+    ).trim();
     const titleEl = document.querySelector('#carTitle');
     const meModelEl = document.querySelector('#meVehicleModel');
-    if (titleEl) titleEl.textContent = data.modelName;
-    if (meModelEl) meModelEl.textContent = data.modelName;
+    if (titleEl) titleEl.textContent = cleanModelName;
+    if (meModelEl) meModelEl.textContent = cleanModelName;
   }
   if (data.vin) {
     const subEl = document.querySelector('#carSubtitle');
@@ -3214,7 +3218,7 @@ function applyRemoteTelemetry(data, persist = true) {
     const odoEl = document.querySelector('#odoValue');
     if (odoEl) odoEl.textContent = nextOdo.toLocaleString();
     // Auto-detect vehicle movement when OnStar odometer increases between syncs
-    if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode === 'off') {
+    if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode !== 'gps' && state.driveMode !== 'gps_demo') {
       const deltaKm = Number((nextOdo - state.lastOdometer).toFixed(1));
       Object.keys(doors).forEach(k => updateDoorTarget(k, false));
       state.hoodOpen = false;
@@ -3222,7 +3226,8 @@ function applyRemoteTelemetry(data, persist = true) {
       state.driveMode = 'telemetry';
       state.telemetryDriving = false;
       state.targetSpeedKmh = 68;
-      state.telemetryDriveUntil = performance.now() + 25000;
+      state.currentSpeedKmh = Math.max(state.currentSpeedKmh, 18);
+      state.telemetryDriveUntil = performance.now() + 45000;
       setBanner(`检测到车辆行驶里程 +${deltaKm} km · 3D 实车动态行驶已联动`, 'busy');
       addActionLog(`安吉星里程变化 +${deltaKm} km，触发行驶联动`, 'info');
     }
@@ -3242,7 +3247,8 @@ function applyRemoteTelemetry(data, persist = true) {
     state.driveMode = 'telemetry';
     state.telemetryDriving = true;
     state.telemetryDriveUntil = 0; // Stay driving continuously while OnStar reports "行驶中"
-    state.targetSpeedKmh = reportedSpeed != null && reportedSpeed >= 2.5 ? Math.min(200, reportedSpeed) : 62;
+    state.targetSpeedKmh = reportedSpeed != null && reportedSpeed >= 2.5 ? Math.min(200, reportedSpeed) : 68;
+    state.currentSpeedKmh = Math.max(state.currentSpeedKmh, 18);
     setBanner(`实车状态：行驶中 · ${Math.round(state.targetSpeedKmh)} km/h · 3D 车模动态巡航中`, 'busy');
     if (persist) addActionLog(`车况同步：检测到实车行驶中 (${Math.round(state.targetSpeedKmh)} km/h)`, 'info');
   } else if (data.isDriving === false && state.driveMode === 'telemetry' && state.telemetryDriving) {
@@ -5081,11 +5087,14 @@ const hotspotTmpDir = new THREE.Vector3();
 let renderedLights = false;
 let prevAnimTime = 0;
 let lastHudSpeedDisplayed = -1;
-renderer.setAnimationLoop(time => {
+let wasDrivingLoop = false;
+renderer.setAnimationLoop(() => {
   if (document.hidden || !stageVisible) {
     prevAnimTime = 0;
     return;
   }
+  // CRITICAL: Always use performance.now() instead of rAF timestamp so iOS WKWebView clock offsets NEVER cancel timers!
+  const time = performance.now();
   const dt = prevAnimTime ? Math.min(0.05, Math.max(0.001, (time - prevAnimTime) / 1000)) : 0.016;
   prevAnimTime = time;
 
@@ -5221,8 +5230,13 @@ renderer.setAnimationLoop(time => {
     lastHudSpeedDisplayed = roundedSpd;
     if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
   }
-  // Hide HUD automatically when coasting back down to 0
-  if (speedHud && !speedHud.hidden && state.currentSpeedKmh < 2.5 && state.targetSpeedKmh < 2.5) {
+  // Keep "行驶中" badge & speed HUD 100% synchronized when starting or coasting back to a stop!
+  const isDrivingNow = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
+  if (isDrivingNow !== wasDrivingLoop) {
+    wasDrivingLoop = isDrivingNow;
+    syncUIState();
+  }
+  if (speedHud && !speedHud.hidden && !isDrivingNow) {
     speedHud.hidden = true;
   }
 

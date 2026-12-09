@@ -31059,10 +31059,14 @@ void main() {
       }
     }
     if (data.modelName) {
+      const cleanModelName = String(data.modelName).replace(
+        /\s+(20\d{2})$/,
+        (m, yr, idx, full) => full.slice(0, idx).includes(yr) ? "" : m
+      ).trim();
       const titleEl = document.querySelector("#carTitle");
       const meModelEl = document.querySelector("#meVehicleModel");
-      if (titleEl) titleEl.textContent = data.modelName;
-      if (meModelEl) meModelEl.textContent = data.modelName;
+      if (titleEl) titleEl.textContent = cleanModelName;
+      if (meModelEl) meModelEl.textContent = cleanModelName;
     }
     if (data.vin) {
       const subEl = document.querySelector("#carSubtitle");
@@ -31072,7 +31076,7 @@ void main() {
       const nextOdo = Number(data.odometer);
       const odoEl = document.querySelector("#odoValue");
       if (odoEl) odoEl.textContent = nextOdo.toLocaleString();
-      if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode === "off") {
+      if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode !== "gps" && state.driveMode !== "gps_demo") {
         const deltaKm = Number((nextOdo - state.lastOdometer).toFixed(1));
         Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
         state.hoodOpen = false;
@@ -31080,7 +31084,8 @@ void main() {
         state.driveMode = "telemetry";
         state.telemetryDriving = false;
         state.targetSpeedKmh = 68;
-        state.telemetryDriveUntil = performance.now() + 25e3;
+        state.currentSpeedKmh = Math.max(state.currentSpeedKmh, 18);
+        state.telemetryDriveUntil = performance.now() + 45e3;
         setBanner(`\u68C0\u6D4B\u5230\u8F66\u8F86\u884C\u9A76\u91CC\u7A0B +${deltaKm} km \xB7 3D \u5B9E\u8F66\u52A8\u6001\u884C\u9A76\u5DF2\u8054\u52A8`, "busy");
         addActionLog(`\u5B89\u5409\u661F\u91CC\u7A0B\u53D8\u5316 +${deltaKm} km\uFF0C\u89E6\u53D1\u884C\u9A76\u8054\u52A8`, "info");
       }
@@ -31095,7 +31100,8 @@ void main() {
       state.driveMode = "telemetry";
       state.telemetryDriving = true;
       state.telemetryDriveUntil = 0;
-      state.targetSpeedKmh = reportedSpeed != null && reportedSpeed >= 2.5 ? Math.min(200, reportedSpeed) : 62;
+      state.targetSpeedKmh = reportedSpeed != null && reportedSpeed >= 2.5 ? Math.min(200, reportedSpeed) : 68;
+      state.currentSpeedKmh = Math.max(state.currentSpeedKmh, 18);
       setBanner(`\u5B9E\u8F66\u72B6\u6001\uFF1A\u884C\u9A76\u4E2D \xB7 ${Math.round(state.targetSpeedKmh)} km/h \xB7 3D \u8F66\u6A21\u52A8\u6001\u5DE1\u822A\u4E2D`, "busy");
       if (persist) addActionLog(`\u8F66\u51B5\u540C\u6B65\uFF1A\u68C0\u6D4B\u5230\u5B9E\u8F66\u884C\u9A76\u4E2D (${Math.round(state.targetSpeedKmh)} km/h)`, "info");
     } else if (data.isDriving === false && state.driveMode === "telemetry" && state.telemetryDriving) {
@@ -32788,11 +32794,13 @@ void main() {
   var renderedLights = false;
   var prevAnimTime = 0;
   var lastHudSpeedDisplayed = -1;
-  renderer.setAnimationLoop((time) => {
+  var wasDrivingLoop = false;
+  renderer.setAnimationLoop(() => {
     if (document.hidden || !stageVisible) {
       prevAnimTime = 0;
       return;
     }
+    const time = performance.now();
     const dt = prevAnimTime ? Math.min(0.05, Math.max(1e-3, (time - prevAnimTime) / 1e3)) : 0.016;
     prevAnimTime = time;
     let introLightsOn = !introAnim.done;
@@ -32905,7 +32913,12 @@ void main() {
       lastHudSpeedDisplayed = roundedSpd;
       if (speedHudVal) speedHudVal.textContent = String(roundedSpd);
     }
-    if (speedHud && !speedHud.hidden && state.currentSpeedKmh < 2.5 && state.targetSpeedKmh < 2.5) {
+    const isDrivingNow = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
+    if (isDrivingNow !== wasDrivingLoop) {
+      wasDrivingLoop = isDrivingNow;
+      syncUIState();
+    }
+    if (speedHud && !speedHud.hidden && !isDrivingNow) {
       speedHud.hidden = true;
     }
     if (state.hornActive && time - state.hornStartedAt >= 5600) {
