@@ -30349,6 +30349,9 @@ void main() {
     if (typeof worldEnvGroup !== "undefined") {
       worldEnvGroup.visible = state.sceneMode !== "studio" && state.activeView !== "top";
     }
+    if (typeof enforceStartupLicenseGate === "function") {
+      enforceStartupLicenseGate();
+    }
   }
   function startIntroReveal() {
     if (introAnim.started) return;
@@ -36369,23 +36372,29 @@ void main() {
       clearLicenseBtn.hidden = !snap.hasCode;
     }
   }
-  function openLicenseGateModal(reason) {
+  var licenseGateMandatory = true;
+  function openLicenseGateModal(reason, { mandatory = true } = {}) {
     if (!licenseGateModal) return;
+    licenseGateMandatory = Boolean(mandatory);
+    if (closeLicenseGateBtn) {
+      closeLicenseGateBtn.hidden = licenseGateMandatory;
+    }
     if (licenseGateReason) {
-      licenseGateReason.textContent = reason || "\u5B9E\u8F66\u8FDC\u63A7\u3001\u8F66\u51B5\u5237\u65B0\u3001\u5B9A\u4F4D\u4E0E\u8F66\u8F86\u5171\u4EAB\u529F\u80FD\u9700\u8981\u6709\u6548\u6388\u6743\u5E8F\u5217\u7801\u3002";
+      licenseGateReason.textContent = reason || "\u8BF7\u8F93\u5165\u6709\u6548\u6388\u6743\u5E8F\u5217\u7801\u6FC0\u6D3B\u672C\u5E94\u7528\u540E\u7EE7\u7EED\u4F7F\u7528\u3002";
     }
     if (licenseGateErr) licenseGateErr.hidden = true;
-    if (licenseGateInput && !licenseGateInput.value) {
-      licenseGateInput.value = appLicense.getStoredCode() || "";
+    if (licenseGateInput) {
+      licenseGateInput.value = licenseGateMandatory ? appLicense.getStoredCode() || "" : "";
     }
     licenseGateModal.hidden = false;
   }
-  function closeLicenseGateModal() {
+  function closeLicenseGateModal(force = false) {
+    if (!force && licenseGateMandatory) return;
     if (licenseGateModal) licenseGateModal.hidden = true;
   }
-  closeLicenseGateBtn?.addEventListener("click", closeLicenseGateModal);
+  closeLicenseGateBtn?.addEventListener("click", () => closeLicenseGateModal(false));
   licenseGateModal?.addEventListener("click", (e) => {
-    if (e.target === licenseGateModal) closeLicenseGateModal();
+    if (e.target === licenseGateModal && !licenseGateMandatory) closeLicenseGateModal(false);
   });
   licenseGatePasteBtn?.addEventListener("click", async () => {
     try {
@@ -36411,7 +36420,8 @@ void main() {
       if (licenseCodeInput) licenseCodeInput.value = appLicense.getStoredCode();
       if (licenseGateInput) licenseGateInput.value = appLicense.getStoredCode();
       renderLicenseUI(summary);
-      closeLicenseGateModal();
+      licenseGateMandatory = false;
+      closeLicenseGateModal(true);
       const okTxt = `\u5E94\u7528\u6388\u6743\u6FC0\u6D3B\u6210\u529F\uFF01\u6709\u6548\u671F\u81F3 ${formatLicenseDate(summary.expiresAt)}\uFF08\u5269 ${summary.remainingDays} \u5929\uFF09`;
       showToast(okTxt);
       addActionLog(okTxt, "ok");
@@ -36447,25 +36457,43 @@ void main() {
       showToast(`\u6388\u6743\u6B63\u5E38 \xB7 \u5269\u4F59 ${summary.remainingDays} \u5929`);
     } catch (err) {
       renderLicenseUI();
-      showToast(err?.message || "\u5728\u7EBF\u6838\u9A8C\u5931\u8D25");
+      openLicenseGateModal(err?.message || "\u6388\u6743\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u8F93\u5165\u6709\u6548\u5E8F\u5217\u7801", { mandatory: true });
     } finally {
       if (refreshLicenseBtn) {
         refreshLicenseBtn.disabled = false;
-        refreshLicenseBtn.textContent = "\u5728\u7EBF\u6838\u9A8C";
+        refreshLicenseBtn.textContent = "\u5728\u7EBF\u6838\u9A8C\u6388\u6743";
       }
     }
   });
   clearLicenseBtn?.addEventListener("click", () => {
-    appLicense.clear();
-    if (licenseCodeInput) licenseCodeInput.value = "";
-    if (licenseGateInput) licenseGateInput.value = "";
-    renderLicenseUI();
-    showToast("\u5DF2\u6E05\u9664\u672C\u673A\u5E8F\u5217\u7801\uFF0C\u53EF\u7C98\u8D34\u65B0\u7801\u6FC0\u6D3B");
+    const isActive = appLicense.getSummary().active;
+    openLicenseGateModal("\u8BF7\u8F93\u5165\u65B0\u7684 B3D2 \u6388\u6743\u5E8F\u5217\u7801\uFF08\u9A8C\u8BC1\u901A\u8FC7\u540E\u5C06\u81EA\u52A8\u66FF\u6362\u5F53\u524D\u6388\u6743\uFF09", { mandatory: !isActive });
   });
+  var startupGateChecked = false;
+  async function enforceStartupLicenseGate() {
+    if (startupGateChecked) return;
+    startupGateChecked = true;
+    if (!appLicense.getStoredCode()) {
+      openLicenseGateModal("\u6B22\u8FCE\u4F7F\u7528\uFF01\u8BF7\u5148\u8F93\u5165\u6709\u6548\u6388\u6743\u5E8F\u5217\u7801\u6FC0\u6D3B\u672C\u5E94\u7528\u3002", { mandatory: true });
+      return;
+    }
+    try {
+      const snap = await appLicense.verify(true);
+      renderLicenseUI(snap);
+    } catch (err) {
+      renderLicenseUI();
+      openLicenseGateModal(err?.message || "\u6388\u6743\u5DF2\u5931\u6548\u6216\u88AB\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u8F93\u5165\u6709\u6548\u5E8F\u5217\u7801", { mandatory: true });
+    }
+  }
   appLicense.onChange(renderLicenseUI);
   renderLicenseUI();
   if (appLicense.getStoredCode()) {
-    appLicense.verify(true).then(renderLicenseUI).catch(() => renderLicenseUI());
+    appLicense.verify(true).then(renderLicenseUI).catch((err) => {
+      renderLicenseUI();
+      if (introAnim.done) {
+        openLicenseGateModal(err?.message || "\u6388\u6743\u5DF2\u5931\u6548\u6216\u88AB\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u8F93\u5165\u6709\u6548\u5E8F\u5217\u7801", { mandatory: true });
+      }
+    });
   }
   var otaUpdater = createOtaUpdater();
   var otaVersionText = document.querySelector("#otaVersionText");

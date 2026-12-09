@@ -2330,25 +2330,23 @@
       <section data-panel="me" hidden>
         <div class="section-card" id="licenseSectionCard">
           <div class="section-head">
-            <span class="section-title">应用授权激活</span>
+            <span class="section-title">应用授权与版本</span>
             <span class="badge-ok" id="licenseStatusBadge" style="background:rgba(245,165,36,0.18);color:var(--warning)">未激活</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px">
             <div class="diag-list" style="margin-bottom:2px">
-              <div class="diag-row"><span>授权到期时间</span><strong id="licenseExpiryText">未激活（首次激活起算）</strong></div>
+              <div class="diag-row"><span>授权到期时间</span><strong id="licenseExpiryText">未激活</strong></div>
               <div class="diag-row"><span>本机设备标识</span><strong id="licenseDeviceText" style="font-family:ui-monospace,monospace">--</strong></div>
               <div class="diag-row" id="licenseBindRow" hidden><span>绑定限制</span><strong id="licenseBindText">--</strong></div>
             </div>
             <div id="licenseErrorHint" hidden style="font-size:11.5px;color:var(--danger);background:rgba(240,82,82,0.12);border:1px solid rgba(240,82,82,0.32);border-radius:10px;padding:8px 10px;line-height:1.45"></div>
-            <textarea id="licenseCodeInput" rows="2" placeholder="粘贴 B3D2. 开头的授权序列码（一码一机，首次激活开始计时）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:none"></textarea>
             <div style="display:flex;gap:8px">
-              <button class="chip-btn active" id="activateLicenseBtn" type="button" style="flex:1.4;padding:10px">立即激活</button>
-              <button class="chip-btn" id="refreshLicenseBtn" type="button" style="flex:0.9;padding:10px">在线核验</button>
-              <button class="chip-btn" id="clearLicenseBtn" type="button" hidden style="padding:10px 12px">换码</button>
+              <button class="chip-btn" id="refreshLicenseBtn" type="button" style="flex:1;padding:9px">在线核验授权</button>
+              <button class="chip-btn" id="clearLicenseBtn" type="button" style="flex:1;padding:9px">更换序列码</button>
             </div>
             <div class="diag-row" style="margin-top:2px;padding-top:10px;border-top:1px solid var(--border)">
               <div>
-                <div style="font-size:12px;color:var(--text-secondary)">应用版本（支持免重装热更新）</div>
+                <div style="font-size:12px;color:var(--text-secondary)">应用版本（免重装热更新）</div>
                 <strong id="otaVersionText" style="font-size:12.5px">v1.0.0（内置基础版）</strong>
               </div>
               <div style="display:flex;gap:6px">
@@ -2361,41 +2359,24 @@
         </div>
         <div class="section-card">
           <div class="section-head">
-            <span class="section-title">安吉星账号登录（免抓包直连）</span>
+            <span class="section-title">安吉星账号登录</span>
             <span class="badge-ok" id="connModeBadge" style="background:rgba(245,165,36,0.18);color:var(--warning)">未绑定</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px">
             <input id="onstarPhoneInput" type="tel" autocomplete="username" placeholder="安吉星注册手机号 / 账号" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
             <input id="onstarPwdInput" type="password" autocomplete="current-password" placeholder="安吉星登录密码" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
-            <input id="onstarLoginPinInput" type="password" maxlength="12" placeholder="6位安吉星服务密码 PIN（控车/定位用，可同步填入）" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
+            <input id="onstarLoginPinInput" type="password" maxlength="12" placeholder="6位安吉星服务密码 PIN（控车/定位用）" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
             <div style="display:flex;gap:8px">
               <button class="chip-btn active" id="pwdLoginBtn" type="button" style="flex:1;padding:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent;font-weight:600">
-                账号密码直接登录（免抓包）
+                账号密码登录安吉星
               </button>
-              <button class="chip-btn" id="unbindGatewayBtn" type="button" hidden style="padding:11px 14px">解绑</button>
+              <button class="chip-btn" id="unbindGatewayBtn" type="button" hidden style="padding:11px 14px">退出登录</button>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
               <button class="mini-pill-btn" id="importConfigBtn" type="button">导入备份配置</button>
               <button class="mini-pill-btn" id="exportConfigBtn" type="button">导出备份配置</button>
               <input id="importConfigInput" type="file" accept=".json,application/json,text/plain" hidden>
             </div>
-            <details style="font-size:11.5px;color:var(--text-secondary)">
-              <summary style="cursor:pointer;padding:4px 0;color:var(--accent)">高级方式：手动填写 perm_token / 微信抓包导入</summary>
-              <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--surface-elevated);border:1px solid var(--border);line-height:1.55">
-                <div style="display:grid;grid-template-columns:1.3fr 0.7fr;gap:6px">
-                  <button class="mini-pill-btn active" id="openBindWizardBtn" type="button">微信抓包绑定向导</button>
-                  <button class="mini-pill-btn" id="pasteCredBtn" type="button">粘贴解析</button>
-                </div>
-                <input id="gwUser" type="text" placeholder="用户 ID / idpUserId（如 IDPCE...）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-                <textarea id="gwPermToken" rows="3" placeholder="perm_token（登录成功后会自动填入此处）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical"></textarea>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                  <input id="gwPin" type="password" maxlength="12" placeholder="服务密码 PIN（6位）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-                  <input id="gwVin" type="text" maxlength="17" placeholder="17位车架号 VIN（自动识别）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-                </div>
-                <input id="gwUrl" type="url" placeholder="可选自定义网关地址（iPhone App 内留空即本机直连安吉星）" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px">
-                <button class="chip-btn active" id="saveGatewayBtn" type="button" style="width:100%;padding:10px">使用 perm_token 连接并同步实车</button>
-              </div>
-            </details>
           </div>
         </div>
         <div class="section-card">
@@ -2704,51 +2685,23 @@
     </div>
   </div>
 
-  <!-- App License Activation Gate Modal -->
-  <div class="wizard-backdrop" id="licenseGateModal" hidden>
-    <div class="wizard-sheet" style="gap:10px">
+  <!-- Mandatory App License Activation Gate Modal -->
+  <div class="wizard-backdrop" id="licenseGateModal" hidden style="z-index:999">
+    <div class="wizard-sheet" style="gap:11px">
       <div class="section-head" style="margin-bottom:0">
-        <span class="section-title" style="font-size:15.5px">需要有效应用授权</span>
-        <button class="mini-pill-btn" id="closeLicenseGateBtn" type="button">关闭</button>
+        <span class="section-title" style="font-size:16px">请输入授权序列码</span>
+        <button class="mini-pill-btn" id="closeLicenseGateBtn" type="button" hidden>取消</button>
       </div>
       <div id="licenseGateReason" style="font-size:12.5px;color:var(--warning);background:rgba(245,165,36,0.12);border:1px solid rgba(245,165,36,0.32);border-radius:10px;padding:9px 11px;line-height:1.5">
-        实车远控、车况刷新、定位与车辆共享功能需要激活序列码后使用。
+        请输入有效授权序列码激活本应用后继续使用。
       </div>
-      <textarea id="licenseGateInput" rows="3" placeholder="请粘贴您的 B3D2. 授权序列码" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:none"></textarea>
+      <textarea id="licenseGateInput" rows="3" placeholder="请粘贴 B3D2. 开头的授权序列码" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:none"></textarea>
       <div id="licenseGateErr" hidden style="font-size:11.5px;color:var(--danger);line-height:1.45"></div>
       <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px">
         <button class="chip-btn" id="licenseGatePasteBtn" type="button" style="padding:11px">粘贴剪贴板</button>
         <button class="chip-btn active" id="licenseGateSubmitBtn" type="button" style="padding:11px">验证并激活</button>
       </div>
-      <div style="font-size:11px;color:var(--text-muted);text-align:center">首次激活开始计算有效期 · 绑定当前设备与车辆</div>
-    </div>
-  </div>
-
-  <!-- Foolproof 3-Step OnStar Binding Wizard Modal -->
-  <div class="wizard-backdrop" id="bindWizardModal" hidden>
-    <div class="wizard-sheet">
-      <div class="section-head" style="margin-bottom:2px">
-        <span class="section-title" style="font-size:15px">一键获取安吉星凭据并绑定车辆</span>
-        <button class="mini-pill-btn" id="closeBindWizardBtn" type="button">关闭</button>
-      </div>
-      <div class="wizard-step">
-        <span class="wizard-num">1</span>
-        <div><strong style="color:var(--text-primary)">开启手机抓包（如 Stream / Reqable）</strong><br>先打开抓包软件开启 HTTPS 抓包，确保已信任根证书。</div>
-      </div>
-      <div class="wizard-step">
-        <span class="wizard-num">2</span>
-        <div><strong style="color:var(--text-primary)">跳转微信登录「安吉星」小程序</strong><br>点下方按钮自动复制「安吉星」并跳转微信 → 搜索进入「安吉星」小程序退出并重新登录 → 在抓包工具搜 <code>oauth</code> 复制登录响应 JSON。</div>
-      </div>
-      <div class="wizard-step">
-        <span class="wizard-num">3</span>
-        <div><strong style="color:var(--text-primary)">回到本 App 自动解析并完成绑定</strong><br>切回本页面会自动识别剪贴板；也可直接填好下方 6 位服务密码后点「一键解析并绑定」。</div>
-      </div>
-      <input id="wizardPinInput" type="password" maxlength="12" placeholder="先填 6 位安吉星服务密码 PIN（选填，控车/定位用）" style="width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--border-strong);background:var(--surface-elevated);color:var(--text-primary);font-size:12.5px">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <button class="chip-btn" id="wizardGoWechatBtn" type="button" style="padding:11px;border-color:rgba(34,211,122,0.5);color:var(--success)">1. 复制并打开微信</button>
-        <button class="chip-btn active" id="wizardAutoBindBtn" type="button" style="padding:11px">2. 粘贴解析并绑定</button>
-      </div>
-      <div id="wizardStatusHint" style="font-size:11px;color:var(--text-muted);text-align:center">受 iOS 沙盒限制无法静默读取微信，复制登录 JSON 切回后即可 1 秒自动解析绑定</div>
+      <div style="font-size:11px;color:var(--text-muted);text-align:center">首次激活起算有效期 · 一码一机绑定</div>
     </div>
   </div>
 

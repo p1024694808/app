@@ -108,6 +108,9 @@ function finishBootShowroomReveal() {
   if (typeof worldEnvGroup !== 'undefined') {
     worldEnvGroup.visible = state.sceneMode !== 'studio' && state.activeView !== 'top';
   }
+  if (typeof enforceStartupLicenseGate === 'function') {
+    enforceStartupLicenseGate();
+  }
 }
 
 function startIntroReveal() {
@@ -6817,25 +6820,32 @@ function renderLicenseUI(snap = appLicense.getSummary()) {
   }
 }
 
-function openLicenseGateModal(reason) {
+let licenseGateMandatory = true;
+
+function openLicenseGateModal(reason, { mandatory = true } = {}) {
   if (!licenseGateModal) return;
+  licenseGateMandatory = Boolean(mandatory);
+  if (closeLicenseGateBtn) {
+    closeLicenseGateBtn.hidden = licenseGateMandatory;
+  }
   if (licenseGateReason) {
-    licenseGateReason.textContent = reason || '实车远控、车况刷新、定位与车辆共享功能需要有效授权序列码。';
+    licenseGateReason.textContent = reason || '请输入有效授权序列码激活本应用后继续使用。';
   }
   if (licenseGateErr) licenseGateErr.hidden = true;
-  if (licenseGateInput && !licenseGateInput.value) {
-    licenseGateInput.value = appLicense.getStoredCode() || '';
+  if (licenseGateInput) {
+    licenseGateInput.value = licenseGateMandatory ? (appLicense.getStoredCode() || '') : '';
   }
   licenseGateModal.hidden = false;
 }
 
-function closeLicenseGateModal() {
+function closeLicenseGateModal(force = false) {
+  if (!force && licenseGateMandatory) return;
   if (licenseGateModal) licenseGateModal.hidden = true;
 }
 
-closeLicenseGateBtn?.addEventListener('click', closeLicenseGateModal);
+closeLicenseGateBtn?.addEventListener('click', () => closeLicenseGateModal(false));
 licenseGateModal?.addEventListener('click', e => {
-  if (e.target === licenseGateModal) closeLicenseGateModal();
+  if (e.target === licenseGateModal && !licenseGateMandatory) closeLicenseGateModal(false);
 });
 
 licenseGatePasteBtn?.addEventListener('click', async () => {
@@ -6863,7 +6873,8 @@ async function handleActivateSerial(rawCode, fromModal = false) {
     if (licenseCodeInput) licenseCodeInput.value = appLicense.getStoredCode();
     if (licenseGateInput) licenseGateInput.value = appLicense.getStoredCode();
     renderLicenseUI(summary);
-    closeLicenseGateModal();
+    licenseGateMandatory = false;
+    closeLicenseGateModal(true);
     const okTxt = `应用授权激活成功！有效期至 ${formatLicenseDate(summary.expiresAt)}（剩 ${summary.remainingDays} 天）`;
     showToast(okTxt);
     addActionLog(okTxt, 'ok');
@@ -6902,29 +6913,50 @@ refreshLicenseBtn?.addEventListener('click', async () => {
     showToast(`授权正常 · 剩余 ${summary.remainingDays} 天`);
   } catch (err) {
     renderLicenseUI();
-    showToast(err?.message || '在线核验失败');
+    openLicenseGateModal(err?.message || '授权校验未通过，请输入有效序列码', { mandatory: true });
   } finally {
     if (refreshLicenseBtn) {
       refreshLicenseBtn.disabled = false;
-      refreshLicenseBtn.textContent = '在线核验';
+      refreshLicenseBtn.textContent = '在线核验授权';
     }
   }
 });
 
 clearLicenseBtn?.addEventListener('click', () => {
-  appLicense.clear();
-  if (licenseCodeInput) licenseCodeInput.value = '';
-  if (licenseGateInput) licenseGateInput.value = '';
-  renderLicenseUI();
-  showToast('已清除本机序列码，可粘贴新码激活');
+  const isActive = appLicense.getSummary().active;
+  openLicenseGateModal('请输入新的 B3D2 授权序列码（验证通过后将自动替换当前授权）', { mandatory: !isActive });
 });
+
+let startupGateChecked = false;
+async function enforceStartupLicenseGate() {
+  if (startupGateChecked) return;
+  startupGateChecked = true;
+  if (!appLicense.getStoredCode()) {
+    openLicenseGateModal('欢迎使用！请先输入有效授权序列码激活本应用。', { mandatory: true });
+    return;
+  }
+  try {
+    const snap = await appLicense.verify(true);
+    renderLicenseUI(snap);
+  } catch (err) {
+    renderLicenseUI();
+    openLicenseGateModal(err?.message || '授权已失效或被吊销，请重新输入有效序列码', { mandatory: true });
+  }
+}
 
 appLicense.onChange(renderLicenseUI);
 renderLicenseUI();
 
-// 冷启动自动在线核验已保存序列码（不阻塞 3D 迎宾开场；若被远程吊销或到期立即锁定状态）
+// 冷启动即刻后台核验（若未激活或已吊销，迎宾加载完立刻强制弹出不可关闭的激活弹窗）
 if (appLicense.getStoredCode()) {
-  appLicense.verify(true).then(renderLicenseUI).catch(() => renderLicenseUI());
+  appLicense.verify(true)
+    .then(renderLicenseUI)
+    .catch(err => {
+      renderLicenseUI();
+      if (introAnim.done) {
+        openLicenseGateModal(err?.message || '授权已失效或被吊销，请重新输入有效序列码', { mandatory: true });
+      }
+    });
 }
 
 // ---------- Signed Delta OTA Hot-Update UI & Auto-Check ----------
