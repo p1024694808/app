@@ -28911,7 +28911,406 @@ void main() {
   };
   var nativeOnStarClient = new NativeOnStarChinaClient();
 
+  // www/license.js
+  var LICENSE_SERVER_URL = "http://47.97.90.134:19188";
+  var SERIAL_REGEX = /^B3D2\.[A-Za-z0-9_-]{50}\.[A-Za-z0-9_-]{86}$/;
+  var STORAGE_CODE_KEY = "buick_activation_code_v2";
+  var STORAGE_DEVICE_KEY = "buick_license_device_id_v1";
+  var STORAGE_META_KEY = "buick_license_meta_v2";
+  var LEASE_TTL_MS = 5 * 60 * 1e3;
+  var HTTP_TIMEOUT_MS2 = 12e3;
+  function getStorage(customStorage) {
+    if (customStorage) return customStorage;
+    try {
+      if (typeof localStorage !== "undefined") return localStorage;
+    } catch {
+    }
+    const mem = /* @__PURE__ */ new Map();
+    return {
+      getItem: (k) => mem.has(k) ? mem.get(k) : null,
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k)
+    };
+  }
+  function generateDeviceId() {
+    try {
+      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        return `ios-${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+      }
+      if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+        const bytes = new Uint8Array(12);
+        crypto.getRandomValues(bytes);
+        const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        return `ios-${hex}`;
+      }
+    } catch {
+    }
+    return `ios-${Date.now().toString(16)}${Math.random().toString(16).slice(2, 12)}`;
+  }
+  function detectDeviceName() {
+    try {
+      const ua = typeof navigator !== "undefined" ? String(navigator.userAgent || "") : "";
+      const iosMatch = ua.match(/iPhone OS ([\d_]+)/i);
+      if (iosMatch) return `iPhone (iOS ${iosMatch[1].replace(/_/g, ".")})`;
+      if (/iPad/i.test(ua)) return "iPad";
+      if (/iPhone/i.test(ua)) return "iPhone";
+      if (/Android/i.test(ua)) return "Android";
+      if (/Windows/i.test(ua)) return "Windows Browser";
+      if (/Mac OS X/i.test(ua)) return "macOS Browser";
+    } catch {
+    }
+    return "Buick3D Client";
+  }
+  function getNativeHttpPlugin2() {
+    try {
+      const cap = typeof window !== "undefined" ? window.Capacitor : null;
+      if (!cap) return null;
+      const isNative = typeof cap.isNativePlatform === "function" ? cap.isNativePlatform() : !!cap.isNative;
+      if (!isNative) return null;
+      return cap.Plugins && cap.Plugins.CapacitorHttp || null;
+    } catch {
+      return null;
+    }
+  }
+  async function defaultHttpPostJson(url, headers, body, timeoutMs = HTTP_TIMEOUT_MS2) {
+    const nativeHttp = getNativeHttpPlugin2();
+    if (nativeHttp) {
+      let res;
+      try {
+        res = await nativeHttp.request({
+          url,
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...headers },
+          data: body,
+          connectTimeout: timeoutMs,
+          readTimeout: timeoutMs
+        });
+      } catch (err) {
+        const e = new Error(`\u65E0\u6CD5\u8FDE\u63A5\u6388\u6743\u670D\u52A1\u5668\uFF08${err?.message || "\u7F51\u7EDC\u8D85\u65F6"}\uFF09`);
+        e.code = "LICENSE_NETWORK_ERROR";
+        e.isLicenseError = true;
+        throw e;
+      }
+      let data = res?.data;
+      if (typeof data === "string") {
+        try {
+          data = JSON.parse(data);
+        } catch {
+          data = { ok: false, message: data };
+        }
+      }
+      return { status: Number(res?.status || 0), data: data && typeof data === "object" ? data : {} };
+    }
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+        signal: controller ? controller.signal : void 0
+      });
+      const data = await resp.json().catch(() => ({}));
+      return { status: resp.status, data };
+    } catch (err) {
+      const isAbort = err && err.name === "AbortError";
+      const e = new Error(isAbort ? "\u6388\u6743\u670D\u52A1\u5668\u8FDE\u63A5\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5" : `\u65E0\u6CD5\u8FDE\u63A5\u6388\u6743\u670D\u52A1\u5668\uFF08${err?.message || "\u7F51\u7EDC\u5F02\u5E38"}\uFF09`);
+      e.code = "LICENSE_NETWORK_ERROR";
+      e.isLicenseError = true;
+      throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  function normalizeSerialCode(raw) {
+    return String(raw || "").trim().replace(/\s+/g, "");
+  }
+  function isValidSerialFormat(raw) {
+    return SERIAL_REGEX.test(normalizeSerialCode(raw));
+  }
+  function isLicenseError(err) {
+    if (!err) return false;
+    if (err.isLicenseError) return true;
+    const code = String(err.code || "");
+    return code.startsWith("LICENSE_");
+  }
+  function makeLicenseError(message, code = "LICENSE_REQUIRED", extra = {}) {
+    const err = new Error(message || "\u5E94\u7528\u5C1A\u672A\u6FC0\u6D3B\uFF0C\u8BF7\u5148\u8F93\u5165\u6709\u6548\u6388\u6743\u5E8F\u5217\u7801");
+    err.code = code;
+    err.isLicenseError = true;
+    Object.assign(err, extra);
+    return err;
+  }
+  function createAppLicense(options = {}) {
+    const serverBase = String(options._testServerUrl || LICENSE_SERVER_URL).replace(/\/+$/, "");
+    const storage = getStorage(options.storage);
+    const httpPost = options.httpPost || defaultHttpPostJson;
+    const getVin = typeof options.getVin === "function" ? options.getVin : () => "";
+    const getDeviceName = typeof options.getDeviceName === "function" ? options.getDeviceName : detectDeviceName;
+    const nowFn = typeof options.now === "function" ? options.now : () => Date.now();
+    const leaseTtlMs = Number(options.leaseTtlMs || LEASE_TTL_MS);
+    let deviceId = (storage.getItem(STORAGE_DEVICE_KEY) || "").trim();
+    if (!deviceId || deviceId.length < 8) {
+      deviceId = generateDeviceId();
+      try {
+        storage.setItem(STORAGE_DEVICE_KEY, deviceId);
+      } catch {
+      }
+    }
+    let storedCode = normalizeSerialCode(storage.getItem(STORAGE_CODE_KEY) || "");
+    let cachedMeta = null;
+    try {
+      const rawMeta = storage.getItem(STORAGE_META_KEY);
+      if (rawMeta) cachedMeta = JSON.parse(rawMeta);
+    } catch {
+      cachedMeta = null;
+    }
+    let leaseUntil = 0;
+    let leaseVin = "";
+    let leaseExpiresAtLocal = 0;
+    let lastState = storedCode ? "pending" : "unactivated";
+    let lastErrorMsg = "";
+    let lastServerInfo = cachedMeta || null;
+    let inflightPromise = null;
+    const listeners = /* @__PURE__ */ new Set();
+    function notify() {
+      const snap = getSummary();
+      for (const fn of listeners) {
+        try {
+          fn(snap);
+        } catch {
+        }
+      }
+    }
+    function clearLease() {
+      leaseUntil = 0;
+      leaseVin = "";
+      leaseExpiresAtLocal = 0;
+    }
+    function saveMeta(info) {
+      lastServerInfo = info;
+      try {
+        if (info) storage.setItem(STORAGE_META_KEY, JSON.stringify(info));
+        else storage.removeItem(STORAGE_META_KEY);
+      } catch {
+      }
+    }
+    function applyVerifiedInfo(info, currentVin) {
+      const now = nowFn();
+      const remMs = Number.isFinite(Number(info.remainingMs)) && Number(info.remainingMs) > 0 ? Number(info.remainingMs) : Math.max(0, Number(info.expiresAt || 0) - Number(info.checkedAt || now));
+      lastState = "active";
+      lastErrorMsg = "";
+      leaseVin = currentVin;
+      leaseExpiresAtLocal = now + Math.max(0, remMs);
+      leaseUntil = Math.min(now + leaseTtlMs, leaseExpiresAtLocal);
+      saveMeta({
+        id: info.id || "",
+        days: info.days || 0,
+        maxDevices: info.maxDevices || 1,
+        boundDevices: info.boundDevices || info.deviceCount || 1,
+        lockedVin: info.lockedVin || "",
+        boundVin: info.boundVin || "",
+        activatedAt: info.activatedAt || 0,
+        expiresAt: info.expiresAt || 0,
+        remainingMs: remMs,
+        verifiedAt: now
+      });
+      notify();
+    }
+    function handleServerFailure(status, data) {
+      clearLease();
+      const code = String(data?.code || (status === 403 ? "LICENSE_INVALID" : "LICENSE_SERVER_ERROR"));
+      const msg = String(data?.message || `\u6388\u6743\u6821\u9A8C\u5931\u8D25 (HTTP ${status || "ERR"})`);
+      if (code === "LICENSE_REVOKED") lastState = "revoked";
+      else if (code === "LICENSE_EXPIRED") lastState = "expired";
+      else if (code === "LICENSE_DEVICE_LIMIT" || code === "LICENSE_VIN_MISMATCH") lastState = "blocked";
+      else if (code === "LICENSE_INVALID" || code === "LICENSE_REQUIRED" || code === "LICENSE_NOT_ACTIVATED") lastState = "invalid";
+      else lastState = "error";
+      lastErrorMsg = msg;
+      notify();
+      throw makeLicenseError(msg, code, { httpStatus: status });
+    }
+    async function activate(rawCode) {
+      const code = normalizeSerialCode(rawCode);
+      if (!isValidSerialFormat(code)) {
+        throw makeLicenseError("\u5E8F\u5217\u7801\u683C\u5F0F\u4E0D\u6B63\u786E\uFF0C\u5E94\u4E3A B3D2.xxx.xxx \u683C\u5F0F", "LICENSE_INVALID");
+      }
+      const vin = String(getVin() || "").trim().toUpperCase();
+      const { status, data } = await httpPost(
+        `${serverBase}/api/license/activate`,
+        {
+          "X-App-License": code,
+          "X-Device-Id": deviceId,
+          ...vin ? { "X-Vehicle-Vin": vin } : {}
+        },
+        {
+          code,
+          deviceId,
+          vin,
+          deviceName: getDeviceName()
+        }
+      );
+      if (status < 200 || status >= 300 || !data || data.ok !== true) {
+        handleServerFailure(status, data);
+      }
+      storedCode = code;
+      try {
+        storage.setItem(STORAGE_CODE_KEY, code);
+      } catch {
+      }
+      applyVerifiedInfo(data, vin);
+      return getSummary();
+    }
+    async function verify(force = false) {
+      if (!storedCode) {
+        clearLease();
+        lastState = "unactivated";
+        lastErrorMsg = "\u5E94\u7528\u5C1A\u672A\u6FC0\u6D3B\uFF0C\u8BF7\u5148\u5728\u300C\u6211\u7684 \u2192 \u5E94\u7528\u6388\u6743\u6FC0\u6D3B\u300D\u8F93\u5165\u5E8F\u5217\u7801";
+        notify();
+        throw makeLicenseError(lastErrorMsg, "LICENSE_REQUIRED");
+      }
+      if (!isValidSerialFormat(storedCode)) {
+        clearLease();
+        lastState = "invalid";
+        lastErrorMsg = "\u672C\u5730\u4FDD\u5B58\u7684\u5E8F\u5217\u7801\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u91CD\u65B0\u6FC0\u6D3B";
+        notify();
+        throw makeLicenseError(lastErrorMsg, "LICENSE_INVALID");
+      }
+      const vin = String(getVin() || "").trim().toUpperCase();
+      const now = nowFn();
+      const vinChanged = Boolean(vin && leaseVin && vin !== leaseVin);
+      const vinNewlyBound = Boolean(vin && !leaseVin && !(lastServerInfo && lastServerInfo.boundVin));
+      if (!force && !vinChanged && !vinNewlyBound && now < leaseUntil && now < leaseExpiresAtLocal) {
+        return getSummary();
+      }
+      if (inflightPromise && !force) {
+        return inflightPromise;
+      }
+      inflightPromise = (async () => {
+        try {
+          const { status, data } = await httpPost(
+            `${serverBase}/api/license/status`,
+            {
+              "X-App-License": storedCode,
+              "X-Device-Id": deviceId,
+              ...vin ? { "X-Vehicle-Vin": vin } : {}
+            },
+            {
+              code: storedCode,
+              deviceId,
+              vin,
+              deviceName: getDeviceName()
+            }
+          );
+          if (status < 200 || status >= 300 || !data || data.ok !== true) {
+            handleServerFailure(status, data);
+          }
+          applyVerifiedInfo(data, vin);
+          return getSummary();
+        } catch (err) {
+          if (!isLicenseError(err)) {
+            clearLease();
+            lastState = "error";
+            lastErrorMsg = err?.message || "\u6388\u6743\u6821\u9A8C\u5931\u8D25";
+            notify();
+            throw makeLicenseError(lastErrorMsg, "LICENSE_NETWORK_ERROR");
+          }
+          if (err.code === "LICENSE_NETWORK_ERROR") {
+            clearLease();
+            lastState = "offline";
+            lastErrorMsg = err.message;
+            notify();
+          }
+          throw err;
+        } finally {
+          inflightPromise = null;
+        }
+      })();
+      return inflightPromise;
+    }
+    function clear() {
+      storedCode = "";
+      clearLease();
+      lastState = "unactivated";
+      lastErrorMsg = "";
+      saveMeta(null);
+      try {
+        storage.removeItem(STORAGE_CODE_KEY);
+      } catch {
+      }
+      notify();
+    }
+    function getSummary() {
+      const now = nowFn();
+      let remainingMs = 0;
+      if (leaseExpiresAtLocal > 0) {
+        remainingMs = Math.max(0, leaseExpiresAtLocal - now);
+      } else if (lastServerInfo && lastServerInfo.expiresAt) {
+        remainingMs = Math.max(0, Number(lastServerInfo.expiresAt) - now);
+      }
+      const remainingDays = remainingMs > 0 ? Math.max(1, Math.ceil(remainingMs / 864e5)) : 0;
+      const active = lastState === "active" && (leaseExpiresAtLocal === 0 || now < leaseExpiresAtLocal);
+      return {
+        serverUrl: serverBase,
+        hasCode: Boolean(storedCode),
+        maskedCode: storedCode ? `${storedCode.slice(0, 12)}\u2026${storedCode.slice(-8)}` : "",
+        deviceId,
+        deviceShort: deviceId.slice(-8).toUpperCase(),
+        state: lastState,
+        active,
+        error: lastErrorMsg,
+        remainingMs,
+        remainingDays,
+        expiresAt: lastServerInfo?.expiresAt || 0,
+        activatedAt: lastServerInfo?.activatedAt || 0,
+        days: lastServerInfo?.days || 0,
+        maxDevices: lastServerInfo?.maxDevices || 1,
+        boundDevices: lastServerInfo?.boundDevices || 0,
+        boundVin: lastServerInfo?.boundVin || lastServerInfo?.lockedVin || "",
+        codeId: lastServerInfo?.id || ""
+      };
+    }
+    function onChange(fn) {
+      if (typeof fn === "function") listeners.add(fn);
+      return () => listeners.delete(fn);
+    }
+    return {
+      serverUrl: serverBase,
+      deviceId,
+      activate,
+      verify,
+      clear,
+      getSummary,
+      onChange,
+      getStoredCode: () => storedCode
+    };
+  }
+  var PASSTHROUGH_METHODS = /* @__PURE__ */ new Set(["configure"]);
+  function gateNativeRequests(client, ensureValid) {
+    if (!client || typeof ensureValid !== "function") return client;
+    return new Proxy(client, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, target);
+        if (typeof value !== "function" || PASSTHROUGH_METHODS.has(String(prop))) {
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return async (...args) => {
+          await ensureValid();
+          return value.apply(target, args);
+        };
+      },
+      set(target, prop, value) {
+        return Reflect.set(target, prop, value, target);
+      }
+    });
+  }
+
   // www/app.js
+  var getLicenseVin = () => "";
+  var appLicense = createAppLicense({
+    getVin: () => getLicenseVin()
+  });
+  var nativeOnStarClient2 = gateNativeRequests(nativeOnStarClient, () => appLicense.verify(false));
   var stage = document.querySelector("#stage");
   var stageWrap = document.querySelector("#stageWrap");
   var hotspotLayer = document.querySelector("#hotspotLayer");
@@ -31838,7 +32237,7 @@ void main() {
     if (gwVin) gwVin.value = gatewayConfig.vin || "";
     if (gwPin) gwPin.value = gatewayConfig.pin || "";
     if (useNativeChinaDirect() && gatewayConfig.username && gatewayConfig.permToken) {
-      nativeOnStarClient.configure(gatewayConfig);
+      nativeOnStarClient2.configure(gatewayConfig);
     }
     if (syncBanner) syncBanner.hidden = true;
     if (bound && gatewayConfig.lastLocation) {
@@ -32123,6 +32522,16 @@ void main() {
   };
   var commandBusy = false;
   async function dispatchGatewayCommand(action) {
+    try {
+      await appLicense.verify(false);
+    } catch (err) {
+      if (isLicenseError(err)) {
+        setBanner(`\u6388\u6743\u672A\u901A\u8FC7\uFF1A${err.message}`, "alert");
+        openLicenseGateModal(err.message);
+        return { ok: false };
+      }
+      throw err;
+    }
     if (!isBound()) {
       setBanner("\u5C1A\u672A\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F \xB7 \u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u767B\u5F55\u5B89\u5409\u661F", "alert");
       showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5B89\u5409\u661F\u540E\u518D\u64CD\u4F5C\u5B9E\u8F66");
@@ -32140,17 +32549,17 @@ void main() {
     showToast(`\u6B63\u5728\u53D1\u9001\u300C${label}\u300D\uFF0C\u7B49\u5F85\u5B9E\u8F66\u56DE\u6267\u2026`);
     try {
       if (nativeDirect) {
-        nativeOnStarClient.configure(gatewayConfig);
+        nativeOnStarClient2.configure(gatewayConfig);
         const locStatusSub = document.querySelector("#locStatusSub");
-        const data2 = await nativeOnStarClient.sendCommand(action, (prog) => {
+        const data2 = await nativeOnStarClient2.sendCommand(action, (prog) => {
           const stTxt = prog.bizCode && prog.bizCode !== "E0000" ? `${prog.bizCode}${prog.bizMsg ? " " + prog.bizMsg : ""}` : prog.status || "inProgress";
           setBanner(`\u6B63\u5728\u7B49\u5F85\u300C${label}\u300D\u5B9E\u8F66\u56DE\u6267\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})`, "busy");
           if (action === "location" && locStatusSub) {
             locStatusSub.textContent = `\u8F66\u673A\u5B9A\u4F4D\u4E2D\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})`;
           }
         });
-        if (nativeOnStarClient.permToken && nativeOnStarClient.permToken !== gatewayConfig.permToken) {
-          gatewayConfig.permToken = nativeOnStarClient.permToken;
+        if (nativeOnStarClient2.permToken && nativeOnStarClient2.permToken !== gatewayConfig.permToken) {
+          gatewayConfig.permToken = nativeOnStarClient2.permToken;
           localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
         }
         if (data2.status === "pending") {
@@ -32215,6 +32624,11 @@ void main() {
       addActionLog(okMsg, "ok");
       return { ok: true, confirmed: true, data };
     } catch (err) {
+      if (isLicenseError(err)) {
+        setBanner(`\u6388\u6743\u672A\u901A\u8FC7\uFF1A${err.message}`, "alert");
+        openLicenseGateModal(err.message);
+        return { ok: false };
+      }
       setBanner(`\u300C${label}\u300D\u6267\u884C\u5931\u8D25\uFF1A${err.message}`, "alert");
       showToast(`\u6267\u884C\u5931\u8D25\uFF1A${err.message}`);
       addActionLog(`\u300C${label}\u300D\u5931\u8D25\uFF1A${err.message}`, "err");
@@ -32224,14 +32638,15 @@ void main() {
     }
   }
   async function syncGatewayTelemetry(live = false) {
+    await appLicense.verify(false);
     if (!isBound()) {
       throw new Error("\u5C1A\u672A\u7ED1\u5B9A\u5B89\u5409\u661F\u8F66\u8F86\uFF0C\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u8FDE\u63A5");
     }
     if (useNativeChinaDirect()) {
-      nativeOnStarClient.configure(gatewayConfig);
-      const data2 = await nativeOnStarClient.getTelemetry(live);
-      if (nativeOnStarClient.permToken && nativeOnStarClient.permToken !== gatewayConfig.permToken) {
-        gatewayConfig.permToken = nativeOnStarClient.permToken;
+      nativeOnStarClient2.configure(gatewayConfig);
+      const data2 = await nativeOnStarClient2.getTelemetry(live);
+      if (nativeOnStarClient2.permToken && nativeOnStarClient2.permToken !== gatewayConfig.permToken) {
+        gatewayConfig.permToken = nativeOnStarClient2.permToken;
         localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
       }
       applyRemoteTelemetry(data2);
@@ -32260,6 +32675,16 @@ void main() {
     return data;
   }
   async function connectOnStarDirect() {
+    try {
+      await appLicense.verify(false);
+    } catch (err) {
+      if (isLicenseError(err)) {
+        setBanner(`\u6388\u6743\u672A\u901A\u8FC7\uFF1A${err.message}`, "alert");
+        openLicenseGateModal(err.message);
+        return;
+      }
+      throw err;
+    }
     gatewayConfig.mode = "gateway";
     gatewayConfig.driver = "onstar_china";
     gatewayConfig.username = (gwUser?.value || "").trim();
@@ -32274,14 +32699,15 @@ void main() {
     if (hasNativeOnStarHttp() && !gatewayConfig.url) {
       setBanner("\u6B63\u5728\u901A\u8FC7 iPhone \u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F (api.shanghaionstar.com)\u2026", "busy");
       try {
-        const data = await nativeOnStarClient.login({
+        const data = await nativeOnStarClient2.login({
           username: gatewayConfig.username,
           permToken: gatewayConfig.permToken,
           vin: gatewayConfig.vin,
           pin: gatewayConfig.pin
         });
-        gatewayConfig.token = data.token || "native-direct";
         if (data.vin) gatewayConfig.vin = data.vin;
+        await appLicense.verify(true);
+        gatewayConfig.token = data.token || "native-direct";
         if (data.permToken) gatewayConfig.permToken = data.permToken;
         localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
         syncGatewayUI();
@@ -32290,6 +32716,12 @@ void main() {
         showToast("\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E");
         addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u767B\u5F55\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
       } catch (err) {
+        if (isLicenseError(err)) {
+          gatewayConfig.token = "";
+          setBanner(`\u6388\u6743\u6821\u9A8C\u672A\u901A\u8FC7\uFF1A${err.message}`, "alert");
+          openLicenseGateModal(err.message);
+          return;
+        }
         setBanner(`\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`, "alert");
         showToast(`\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`);
         addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`, "err");
@@ -32314,8 +32746,9 @@ void main() {
       if (!resp.ok || !data.ok) {
         throw new Error(data.message || `HTTP ${resp.status}`);
       }
-      gatewayConfig.token = data.token || "";
       if (data.vin) gatewayConfig.vin = data.vin;
+      await appLicense.verify(true);
+      gatewayConfig.token = data.token || "";
       if (data.permToken) gatewayConfig.permToken = data.permToken;
       localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
       syncGatewayUI();
@@ -32324,6 +32757,12 @@ void main() {
       showToast("\u4E2D\u56FD\u533A\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E");
       addActionLog(`\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
     } catch (err) {
+      if (isLicenseError(err)) {
+        gatewayConfig.token = "";
+        setBanner(`\u6388\u6743\u6821\u9A8C\u672A\u901A\u8FC7\uFF1A${err.message}`, "alert");
+        openLicenseGateModal(err.message);
+        return;
+      }
       setBanner(`\u8FDE\u63A5\u5931\u8D25\uFF1A${err.message}`, "alert");
       showToast(`\u8FDE\u63A5\u5931\u8D25\uFF1A${err.message}`);
       addActionLog(`\u5B89\u5409\u661F\u8FDE\u63A5\u5931\u8D25\uFF1A${err.message}`, "err");
@@ -32533,8 +32972,8 @@ void main() {
         if (!ok) return;
         btn.disabled = true;
         try {
-          nativeOnStarClient.configure(gatewayConfig);
-          await nativeOnStarClient.updateDriverAuthorization({
+          nativeOnStarClient2.configure(gatewayConfig);
+          await nativeOnStarClient2.updateDriverAuthorization({
             driverSubscriberId: item.driverSubscriberId,
             phone: item.context || item.phone || "",
             enable: nextEnable,
@@ -32567,8 +33006,8 @@ void main() {
         btn.disabled = true;
         btn.textContent = "\u751F\u6210\u4E2D\u2026";
         try {
-          nativeOnStarClient.configure(gatewayConfig);
-          const res = await nativeOnStarClient.reinviteSharedDriver(item.applyId);
+          nativeOnStarClient2.configure(gatewayConfig);
+          const res = await nativeOnStarClient2.reinviteSharedDriver(item.applyId);
           if (res && res.url) {
             showShareInviteLink(res.url, res.shareTime || "");
             showToast("\u5DF2\u5237\u65B0\u9080\u8BF7\u94FE\u63A5\uFF0C\u53EF\u4E00\u952E\u53D1\u9001\u5FAE\u4FE1\u597D\u53CB");
@@ -32601,8 +33040,8 @@ void main() {
       shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">\u6B63\u5728\u540C\u6B65\u5B89\u5409\u661F\u8F66\u8F86\u5171\u4EAB\u5217\u8868\u2026</div>`;
     }
     try {
-      nativeOnStarClient.configure(gatewayConfig);
-      const data = await nativeOnStarClient.getSharedDrivers();
+      nativeOnStarClient2.configure(gatewayConfig);
+      const data = await nativeOnStarClient2.getSharedDrivers();
       shareState.myShared = data.myShared || [];
       shareState.received = data.received || [];
       if (data.modelDTO && data.modelDTO.maskVin && shareCarVin) {
@@ -32610,6 +33049,9 @@ void main() {
       }
       renderShareDriverCards();
     } catch (err) {
+      if (isLicenseError(err)) {
+        openLicenseGateModal(err.message);
+      }
       if (shareDriverList) {
         shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--danger);text-align:center;padding:16px 8px;line-height:1.5">\u540C\u6B65\u5931\u8D25\uFF1A${err.message}</div>`;
       }
@@ -32670,8 +33112,8 @@ void main() {
     if (saveEditShareBtn) saveEditShareBtn.disabled = true;
     if (revokeEditShareBtn) revokeEditShareBtn.disabled = true;
     try {
-      nativeOnStarClient.configure(gatewayConfig);
-      await nativeOnStarClient.updateDriverAuthorization({
+      nativeOnStarClient2.configure(gatewayConfig);
+      await nativeOnStarClient2.updateDriverAuthorization({
         driverSubscriberId: drv.driverSubscriberId,
         phone: drv.context || drv.phone || "",
         enable,
@@ -32768,8 +33210,8 @@ void main() {
     submitAddShareBtn.disabled = true;
     submitAddShareBtn.textContent = "\u6B63\u5728\u6821\u9A8C\u5E76\u751F\u6210\u5171\u4EAB\u94FE\u63A5\u2026";
     try {
-      nativeOnStarClient.configure(gatewayConfig);
-      const data = await nativeOnStarClient.addSharedDriver({
+      nativeOnStarClient2.configure(gatewayConfig);
+      const data = await nativeOnStarClient2.addSharedDriver({
         phone,
         familyName,
         givenName,
@@ -32957,8 +33399,8 @@ void main() {
         btn.disabled = true;
         btn.textContent = "\u52A0\u8F7D\u4E2D\u2026";
         try {
-          nativeOnStarClient.configure(gatewayConfig);
-          const pts = await nativeOnStarClient.getTripTrack(trip.tripID);
+          nativeOnStarClient2.configure(gatewayConfig);
+          const pts = await nativeOnStarClient2.getTripTrack(trip.tripID);
           showTrackOnAmap(pts, `${trip.ignitionPOI || ""}\u2192${trip.parkPOI || ""}`);
           showToast(`\u5DF2\u5728\u5730\u56FE\u7ED8\u5236\u8BE5\u8D9F\u771F\u5B9E\u8F68\u8FF9\uFF08${pts.length} \u4E2A\u5B9A\u4F4D\u70B9\uFF09`);
         } catch (err) {
@@ -33029,8 +33471,8 @@ void main() {
       tripRefreshBtn.textContent = "\u540C\u6B65\u4E2D\u2026";
     }
     try {
-      nativeOnStarClient.configure(gatewayConfig);
-      const all = await nativeOnStarClient.getAllDrivingReports();
+      nativeOnStarClient2.configure(gatewayConfig);
+      const all = await nativeOnStarClient2.getAllDrivingReports();
       cloudReportState.loaded = true;
       cloudReportState.tripsData = all.trips;
       cloudReportState.tripsError = all.tripsError;
@@ -33047,7 +33489,11 @@ void main() {
         addActionLog("\u5DF2\u540C\u6B65\u4E91\u7AEF\u884C\u8F66\u62A5\u544A\uFF08\u884C\u7A0B/\u6CB9\u8017/\u9A7E\u9A76\u8BC4\u4EF7\uFF09", "ok");
       }
     } catch (err) {
-      if (!silent) showToast(`\u4E91\u7AEF\u62A5\u544A\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`);
+      if (isLicenseError(err) && !silent) {
+        openLicenseGateModal(err.message);
+      } else if (!silent) {
+        showToast(`\u4E91\u7AEF\u62A5\u544A\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`);
+      }
     } finally {
       cloudReportState.loading = false;
       if (tripRefreshBtn) {
@@ -33674,6 +34120,11 @@ void main() {
       showToast(msg);
       addActionLog(msg, "ok");
     } catch (err) {
+      if (isLicenseError(err)) {
+        setBanner(`\u6388\u6743\u672A\u901A\u8FC7\uFF1A${err.message}`, "alert");
+        openLicenseGateModal(err.message);
+        return;
+      }
       setBanner(`\u5B9E\u8F66\u8F66\u51B5\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`, "alert");
       showToast(`\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`);
       addActionLog(`\u8F66\u51B5\u540C\u6B65\u5931\u8D25\uFF1A${err.message}`, "err");
@@ -34361,6 +34812,184 @@ void main() {
       }
     }
   });
+  getLicenseVin = () => (gatewayConfig?.vin || (gwVin?.value || "")).trim().toUpperCase();
+  var licenseStatusBadge = document.querySelector("#licenseStatusBadge");
+  var licenseExpiryText = document.querySelector("#licenseExpiryText");
+  var licenseDeviceText = document.querySelector("#licenseDeviceText");
+  var licenseBindRow = document.querySelector("#licenseBindRow");
+  var licenseBindText = document.querySelector("#licenseBindText");
+  var licenseErrorHint = document.querySelector("#licenseErrorHint");
+  var licenseCodeInput = document.querySelector("#licenseCodeInput");
+  var activateLicenseBtn = document.querySelector("#activateLicenseBtn");
+  var refreshLicenseBtn = document.querySelector("#refreshLicenseBtn");
+  var clearLicenseBtn = document.querySelector("#clearLicenseBtn");
+  var licenseGateModal = document.querySelector("#licenseGateModal");
+  var closeLicenseGateBtn = document.querySelector("#closeLicenseGateBtn");
+  var licenseGateReason = document.querySelector("#licenseGateReason");
+  var licenseGateInput = document.querySelector("#licenseGateInput");
+  var licenseGateErr = document.querySelector("#licenseGateErr");
+  var licenseGatePasteBtn = document.querySelector("#licenseGatePasteBtn");
+  var licenseGateSubmitBtn = document.querySelector("#licenseGateSubmitBtn");
+  function formatLicenseDate(ts) {
+    if (!ts) return "\u672A\u6FC0\u6D3B\uFF08\u9996\u6B21\u6FC0\u6D3B\u8D77\u7B97\uFF09";
+    const d = new Date(Number(ts));
+    if (Number.isNaN(d.getTime())) return "--";
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  function renderLicenseUI(snap = appLicense.getSummary()) {
+    if (licenseDeviceText) licenseDeviceText.textContent = snap.deviceShort || "--";
+    if (licenseStatusBadge) {
+      if (snap.active) {
+        licenseStatusBadge.textContent = `\u5DF2\u6FC0\u6D3B \xB7 \u5269 ${snap.remainingDays} \u5929`;
+        licenseStatusBadge.style.background = "rgba(34,211,122,0.18)";
+        licenseStatusBadge.style.color = "var(--success)";
+      } else if (snap.state === "revoked") {
+        licenseStatusBadge.textContent = "\u5DF2\u540A\u9500";
+        licenseStatusBadge.style.background = "rgba(240,82,82,0.20)";
+        licenseStatusBadge.style.color = "var(--danger)";
+      } else if (snap.state === "expired") {
+        licenseStatusBadge.textContent = "\u5DF2\u5230\u671F";
+        licenseStatusBadge.style.background = "rgba(240,82,82,0.20)";
+        licenseStatusBadge.style.color = "var(--danger)";
+      } else if (snap.state === "blocked" || snap.state === "invalid") {
+        licenseStatusBadge.textContent = "\u6821\u9A8C\u53D7\u9650";
+        licenseStatusBadge.style.background = "rgba(240,82,82,0.20)";
+        licenseStatusBadge.style.color = "var(--danger)";
+      } else if (snap.hasCode && snap.state === "pending") {
+        licenseStatusBadge.textContent = "\u6838\u9A8C\u4E2D\u2026";
+        licenseStatusBadge.style.background = "rgba(59,130,246,0.18)";
+        licenseStatusBadge.style.color = "var(--accent)";
+      } else {
+        licenseStatusBadge.textContent = "\u672A\u6FC0\u6D3B";
+        licenseStatusBadge.style.background = "rgba(245,165,36,0.18)";
+        licenseStatusBadge.style.color = "var(--warning)";
+      }
+    }
+    if (licenseExpiryText) {
+      licenseExpiryText.textContent = snap.expiresAt ? `${formatLicenseDate(snap.expiresAt)}${snap.active ? `\uFF08\u5269\u4F59 ${snap.remainingDays} \u5929\uFF09` : ""}` : "\u672A\u6FC0\u6D3B\uFF08\u9996\u6B21\u6FC0\u6D3B\u8D77\u7B97\uFF09";
+    }
+    if (licenseBindRow && licenseBindText) {
+      const showBind = Boolean(snap.hasCode && (snap.boundDevices || snap.boundVin));
+      licenseBindRow.hidden = !showBind;
+      if (showBind) {
+        const vinTxt = snap.boundVin ? `VIN \u2026${snap.boundVin.slice(-6)}` : "\u5F85\u9996\u6B21\u7ED1\u8F66\u9501\u5B9A";
+        licenseBindText.textContent = `${snap.boundDevices || 1}/${snap.maxDevices || 1} \u53F0\u8BBE\u5907 \xB7 ${vinTxt}`;
+      }
+    }
+    if (licenseErrorHint) {
+      if (snap.error && !snap.active) {
+        licenseErrorHint.textContent = snap.error;
+        licenseErrorHint.hidden = false;
+      } else {
+        licenseErrorHint.hidden = true;
+      }
+    }
+    if (licenseCodeInput && !licenseCodeInput.value && snap.hasCode) {
+      licenseCodeInput.value = appLicense.getStoredCode();
+    }
+    if (clearLicenseBtn) {
+      clearLicenseBtn.hidden = !snap.hasCode;
+    }
+  }
+  function openLicenseGateModal(reason) {
+    if (!licenseGateModal) return;
+    if (licenseGateReason) {
+      licenseGateReason.textContent = reason || "\u5B9E\u8F66\u8FDC\u63A7\u3001\u8F66\u51B5\u5237\u65B0\u3001\u5B9A\u4F4D\u4E0E\u8F66\u8F86\u5171\u4EAB\u529F\u80FD\u9700\u8981\u6709\u6548\u6388\u6743\u5E8F\u5217\u7801\u3002";
+    }
+    if (licenseGateErr) licenseGateErr.hidden = true;
+    if (licenseGateInput && !licenseGateInput.value) {
+      licenseGateInput.value = appLicense.getStoredCode() || "";
+    }
+    licenseGateModal.hidden = false;
+  }
+  function closeLicenseGateModal() {
+    if (licenseGateModal) licenseGateModal.hidden = true;
+  }
+  closeLicenseGateBtn?.addEventListener("click", closeLicenseGateModal);
+  licenseGateModal?.addEventListener("click", (e) => {
+    if (e.target === licenseGateModal) closeLicenseGateModal();
+  });
+  licenseGatePasteBtn?.addEventListener("click", async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && licenseGateInput) {
+        licenseGateInput.value = text.trim();
+        showToast("\u5DF2\u7C98\u8D34\u526A\u8D34\u677F\u5185\u5BB9");
+      }
+    } catch {
+      showToast("\u8BF7\u957F\u6309\u8F93\u5165\u6846\u624B\u52A8\u7C98\u8D34\u5E8F\u5217\u7801");
+    }
+  });
+  async function handleActivateSerial(rawCode, fromModal = false) {
+    const btn = fromModal ? licenseGateSubmitBtn : activateLicenseBtn;
+    const origLabel = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "\u6B63\u5728\u8054\u7F51\u6FC0\u6D3B\u2026";
+    }
+    if (licenseGateErr) licenseGateErr.hidden = true;
+    try {
+      const summary = await appLicense.activate(rawCode);
+      if (licenseCodeInput) licenseCodeInput.value = appLicense.getStoredCode();
+      if (licenseGateInput) licenseGateInput.value = appLicense.getStoredCode();
+      renderLicenseUI(summary);
+      closeLicenseGateModal();
+      const okTxt = `\u5E94\u7528\u6388\u6743\u6FC0\u6D3B\u6210\u529F\uFF01\u6709\u6548\u671F\u81F3 ${formatLicenseDate(summary.expiresAt)}\uFF08\u5269 ${summary.remainingDays} \u5929\uFF09`;
+      showToast(okTxt);
+      addActionLog(okTxt, "ok");
+    } catch (err) {
+      const msg = err?.message || "\u6FC0\u6D3B\u5931\u8D25";
+      if (fromModal && licenseGateErr) {
+        licenseGateErr.textContent = msg;
+        licenseGateErr.hidden = false;
+      }
+      showToast(msg);
+      addActionLog(`\u6388\u6743\u6FC0\u6D3B\u5931\u8D25\uFF1A${msg}`, "err");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origLabel;
+      }
+    }
+  }
+  activateLicenseBtn?.addEventListener("click", () => {
+    handleActivateSerial(licenseCodeInput?.value || "", false);
+  });
+  licenseGateSubmitBtn?.addEventListener("click", () => {
+    handleActivateSerial(licenseGateInput?.value || "", true);
+  });
+  refreshLicenseBtn?.addEventListener("click", async () => {
+    if (refreshLicenseBtn) {
+      refreshLicenseBtn.disabled = true;
+      refreshLicenseBtn.textContent = "\u6838\u9A8C\u4E2D\u2026";
+    }
+    try {
+      const summary = await appLicense.verify(true);
+      renderLicenseUI(summary);
+      showToast(`\u6388\u6743\u6B63\u5E38 \xB7 \u5269\u4F59 ${summary.remainingDays} \u5929`);
+    } catch (err) {
+      renderLicenseUI();
+      showToast(err?.message || "\u5728\u7EBF\u6838\u9A8C\u5931\u8D25");
+    } finally {
+      if (refreshLicenseBtn) {
+        refreshLicenseBtn.disabled = false;
+        refreshLicenseBtn.textContent = "\u5728\u7EBF\u6838\u9A8C";
+      }
+    }
+  });
+  clearLicenseBtn?.addEventListener("click", () => {
+    appLicense.clear();
+    if (licenseCodeInput) licenseCodeInput.value = "";
+    if (licenseGateInput) licenseGateInput.value = "";
+    renderLicenseUI();
+    showToast("\u5DF2\u6E05\u9664\u672C\u673A\u5E8F\u5217\u7801\uFF0C\u53EF\u7C98\u8D34\u65B0\u7801\u6FC0\u6D3B");
+  });
+  appLicense.onChange(renderLicenseUI);
+  renderLicenseUI();
+  if (appLicense.getStoredCode()) {
+    appLicense.verify(true).then(renderLicenseUI).catch(() => renderLicenseUI());
+  }
   syncUIState();
 })();
 /*! Bundled license information:

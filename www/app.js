@@ -4,7 +4,14 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { hasNativeOnStarHttp, nativeOnStarClient } from './onstarChinaNative.js';
+import { hasNativeOnStarHttp, nativeOnStarClient as rawNativeOnStarClient } from './onstarChinaNative.js';
+import { createAppLicense, gateNativeRequests, isLicenseError } from './license.js';
+
+let getLicenseVin = () => '';
+const appLicense = createAppLicense({
+  getVin: () => getLicenseVin(),
+});
+const nativeOnStarClient = gateNativeRequests(rawNativeOnStarClient, () => appLicense.verify(false));
 
 // ---------- DOM References ----------
 const stage = document.querySelector('#stage');
@@ -3511,6 +3518,16 @@ const ACTION_NAME_CN = {
 
 let commandBusy = false;
 async function dispatchGatewayCommand(action) {
+  try {
+    await appLicense.verify(false);
+  } catch (err) {
+    if (isLicenseError(err)) {
+      setBanner(`授权未通过：${err.message}`, 'alert');
+      openLicenseGateModal(err.message);
+      return { ok: false };
+    }
+    throw err;
+  }
   if (!isBound()) {
     setBanner('尚未绑定车辆信息 · 请先在「我的」登录安吉星', 'alert');
     showToast('请先在「我的」绑定安吉星后再操作实车');
@@ -3612,6 +3629,11 @@ async function dispatchGatewayCommand(action) {
     addActionLog(okMsg, 'ok');
     return { ok: true, confirmed: true, data };
   } catch (err) {
+    if (isLicenseError(err)) {
+      setBanner(`授权未通过：${err.message}`, 'alert');
+      openLicenseGateModal(err.message);
+      return { ok: false };
+    }
     setBanner(`「${label}」执行失败：${err.message}`, 'alert');
     showToast(`执行失败：${err.message}`);
     addActionLog(`「${label}」失败：${err.message}`, 'err');
@@ -3622,6 +3644,7 @@ async function dispatchGatewayCommand(action) {
 }
 
 async function syncGatewayTelemetry(live = false) {
+  await appLicense.verify(false);
   if (!isBound()) {
     throw new Error('尚未绑定安吉星车辆，请先在「我的」连接');
   }
@@ -3661,6 +3684,16 @@ async function syncGatewayTelemetry(live = false) {
 }
 
 async function connectOnStarDirect() {
+  try {
+    await appLicense.verify(false);
+  } catch (err) {
+    if (isLicenseError(err)) {
+      setBanner(`授权未通过：${err.message}`, 'alert');
+      openLicenseGateModal(err.message);
+      return;
+    }
+    throw err;
+  }
   gatewayConfig.mode = 'gateway';
   gatewayConfig.driver = 'onstar_china';
   gatewayConfig.username = (gwUser?.value || '').trim();
@@ -3684,8 +3717,10 @@ async function connectOnStarDirect() {
         vin: gatewayConfig.vin,
         pin: gatewayConfig.pin,
       });
-      gatewayConfig.token = data.token || 'native-direct';
       if (data.vin) gatewayConfig.vin = data.vin;
+      // 绑定车辆后立即向授权服务器登记/核验当前 VIN，防止跨车共用序列码
+      await appLicense.verify(true);
+      gatewayConfig.token = data.token || 'native-direct';
       if (data.permToken) gatewayConfig.permToken = data.permToken;
       localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
       syncGatewayUI();
@@ -3694,6 +3729,12 @@ async function connectOnStarDirect() {
       showToast('安吉星本机直连成功！已同步实车数据');
       addActionLog(`安吉星直连登录成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
     } catch (err) {
+      if (isLicenseError(err)) {
+        gatewayConfig.token = '';
+        setBanner(`授权校验未通过：${err.message}`, 'alert');
+        openLicenseGateModal(err.message);
+        return;
+      }
       setBanner(`直连失败：${err.message}`, 'alert');
       showToast(`直连失败：${err.message}`);
       addActionLog(`安吉星直连失败：${err.message}`, 'err');
@@ -3719,8 +3760,9 @@ async function connectOnStarDirect() {
     if (!resp.ok || !data.ok) {
       throw new Error(data.message || `HTTP ${resp.status}`);
     }
-    gatewayConfig.token = data.token || '';
     if (data.vin) gatewayConfig.vin = data.vin;
+    await appLicense.verify(true);
+    gatewayConfig.token = data.token || '';
     if (data.permToken) gatewayConfig.permToken = data.permToken;
     localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
     syncGatewayUI();
@@ -3729,6 +3771,12 @@ async function connectOnStarDirect() {
     showToast('中国区安吉星连接成功！已同步实车数据');
     addActionLog(`安吉星连接成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
   } catch (err) {
+    if (isLicenseError(err)) {
+      gatewayConfig.token = '';
+      setBanner(`授权校验未通过：${err.message}`, 'alert');
+      openLicenseGateModal(err.message);
+      return;
+    }
     setBanner(`连接失败：${err.message}`, 'alert');
     showToast(`连接失败：${err.message}`);
     addActionLog(`安吉星连接失败：${err.message}`, 'err');
@@ -4061,6 +4109,9 @@ async function loadShareDrivers() {
     }
     renderShareDriverCards();
   } catch (err) {
+    if (isLicenseError(err)) {
+      openLicenseGateModal(err.message);
+    }
     if (shareDriverList) {
       shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--danger);text-align:center;padding:16px 8px;line-height:1.5">同步失败：${err.message}</div>`;
     }
@@ -4618,7 +4669,11 @@ async function loadCloudDrivingReports(silent = false) {
       addActionLog('已同步云端行车报告（行程/油耗/驾驶评价）', 'ok');
     }
   } catch (err) {
-    if (!silent) showToast(`云端报告同步失败：${err.message}`);
+    if (isLicenseError(err) && !silent) {
+      openLicenseGateModal(err.message);
+    } else if (!silent) {
+      showToast(`云端报告同步失败：${err.message}`);
+    }
   } finally {
     cloudReportState.loading = false;
     if (tripRefreshBtn) {
@@ -5322,6 +5377,11 @@ async function refreshTelemetry(live = false) {
     showToast(msg);
     addActionLog(msg, 'ok');
   } catch (err) {
+    if (isLicenseError(err)) {
+      setBanner(`授权未通过：${err.message}`, 'alert');
+      openLicenseGateModal(err.message);
+      return;
+    }
     setBanner(`实车车况同步失败：${err.message}`, 'alert');
     showToast(`同步失败：${err.message}`);
     addActionLog(`车况同步失败：${err.message}`, 'err');
@@ -6117,5 +6177,203 @@ renderer.setAnimationLoop(() => {
     }
   }
 });
+
+// ---------- Hardcoded CentOS Online License UI & Activation Gate ----------
+getLicenseVin = () => (gatewayConfig?.vin || (gwVin?.value || '')).trim().toUpperCase();
+
+const licenseStatusBadge = document.querySelector('#licenseStatusBadge');
+const licenseExpiryText = document.querySelector('#licenseExpiryText');
+const licenseDeviceText = document.querySelector('#licenseDeviceText');
+const licenseBindRow = document.querySelector('#licenseBindRow');
+const licenseBindText = document.querySelector('#licenseBindText');
+const licenseErrorHint = document.querySelector('#licenseErrorHint');
+const licenseCodeInput = document.querySelector('#licenseCodeInput');
+const activateLicenseBtn = document.querySelector('#activateLicenseBtn');
+const refreshLicenseBtn = document.querySelector('#refreshLicenseBtn');
+const clearLicenseBtn = document.querySelector('#clearLicenseBtn');
+
+const licenseGateModal = document.querySelector('#licenseGateModal');
+const closeLicenseGateBtn = document.querySelector('#closeLicenseGateBtn');
+const licenseGateReason = document.querySelector('#licenseGateReason');
+const licenseGateInput = document.querySelector('#licenseGateInput');
+const licenseGateErr = document.querySelector('#licenseGateErr');
+const licenseGatePasteBtn = document.querySelector('#licenseGatePasteBtn');
+const licenseGateSubmitBtn = document.querySelector('#licenseGateSubmitBtn');
+
+function formatLicenseDate(ts) {
+  if (!ts) return '未激活（首次激活起算）';
+  const d = new Date(Number(ts));
+  if (Number.isNaN(d.getTime())) return '--';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function renderLicenseUI(snap = appLicense.getSummary()) {
+  if (licenseDeviceText) licenseDeviceText.textContent = snap.deviceShort || '--';
+  if (licenseStatusBadge) {
+    if (snap.active) {
+      licenseStatusBadge.textContent = `已激活 · 剩 ${snap.remainingDays} 天`;
+      licenseStatusBadge.style.background = 'rgba(34,211,122,0.18)';
+      licenseStatusBadge.style.color = 'var(--success)';
+    } else if (snap.state === 'revoked') {
+      licenseStatusBadge.textContent = '已吊销';
+      licenseStatusBadge.style.background = 'rgba(240,82,82,0.20)';
+      licenseStatusBadge.style.color = 'var(--danger)';
+    } else if (snap.state === 'expired') {
+      licenseStatusBadge.textContent = '已到期';
+      licenseStatusBadge.style.background = 'rgba(240,82,82,0.20)';
+      licenseStatusBadge.style.color = 'var(--danger)';
+    } else if (snap.state === 'blocked' || snap.state === 'invalid') {
+      licenseStatusBadge.textContent = '校验受限';
+      licenseStatusBadge.style.background = 'rgba(240,82,82,0.20)';
+      licenseStatusBadge.style.color = 'var(--danger)';
+    } else if (snap.hasCode && snap.state === 'pending') {
+      licenseStatusBadge.textContent = '核验中…';
+      licenseStatusBadge.style.background = 'rgba(59,130,246,0.18)';
+      licenseStatusBadge.style.color = 'var(--accent)';
+    } else {
+      licenseStatusBadge.textContent = '未激活';
+      licenseStatusBadge.style.background = 'rgba(245,165,36,0.18)';
+      licenseStatusBadge.style.color = 'var(--warning)';
+    }
+  }
+  if (licenseExpiryText) {
+    licenseExpiryText.textContent = snap.expiresAt
+      ? `${formatLicenseDate(snap.expiresAt)}${snap.active ? `（剩余 ${snap.remainingDays} 天）` : ''}`
+      : '未激活（首次激活起算）';
+  }
+  if (licenseBindRow && licenseBindText) {
+    const showBind = Boolean(snap.hasCode && (snap.boundDevices || snap.boundVin));
+    licenseBindRow.hidden = !showBind;
+    if (showBind) {
+      const vinTxt = snap.boundVin ? `VIN …${snap.boundVin.slice(-6)}` : '待首次绑车锁定';
+      licenseBindText.textContent = `${snap.boundDevices || 1}/${snap.maxDevices || 1} 台设备 · ${vinTxt}`;
+    }
+  }
+  if (licenseErrorHint) {
+    if (snap.error && !snap.active) {
+      licenseErrorHint.textContent = snap.error;
+      licenseErrorHint.hidden = false;
+    } else {
+      licenseErrorHint.hidden = true;
+    }
+  }
+  if (licenseCodeInput && !licenseCodeInput.value && snap.hasCode) {
+    licenseCodeInput.value = appLicense.getStoredCode();
+  }
+  if (clearLicenseBtn) {
+    clearLicenseBtn.hidden = !snap.hasCode;
+  }
+}
+
+function openLicenseGateModal(reason) {
+  if (!licenseGateModal) return;
+  if (licenseGateReason) {
+    licenseGateReason.textContent = reason || '实车远控、车况刷新、定位与车辆共享功能需要有效授权序列码。';
+  }
+  if (licenseGateErr) licenseGateErr.hidden = true;
+  if (licenseGateInput && !licenseGateInput.value) {
+    licenseGateInput.value = appLicense.getStoredCode() || '';
+  }
+  licenseGateModal.hidden = false;
+}
+
+function closeLicenseGateModal() {
+  if (licenseGateModal) licenseGateModal.hidden = true;
+}
+
+closeLicenseGateBtn?.addEventListener('click', closeLicenseGateModal);
+licenseGateModal?.addEventListener('click', e => {
+  if (e.target === licenseGateModal) closeLicenseGateModal();
+});
+
+licenseGatePasteBtn?.addEventListener('click', async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text && licenseGateInput) {
+      licenseGateInput.value = text.trim();
+      showToast('已粘贴剪贴板内容');
+    }
+  } catch {
+    showToast('请长按输入框手动粘贴序列码');
+  }
+});
+
+async function handleActivateSerial(rawCode, fromModal = false) {
+  const btn = fromModal ? licenseGateSubmitBtn : activateLicenseBtn;
+  const origLabel = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '正在联网激活…';
+  }
+  if (licenseGateErr) licenseGateErr.hidden = true;
+  try {
+    const summary = await appLicense.activate(rawCode);
+    if (licenseCodeInput) licenseCodeInput.value = appLicense.getStoredCode();
+    if (licenseGateInput) licenseGateInput.value = appLicense.getStoredCode();
+    renderLicenseUI(summary);
+    closeLicenseGateModal();
+    const okTxt = `应用授权激活成功！有效期至 ${formatLicenseDate(summary.expiresAt)}（剩 ${summary.remainingDays} 天）`;
+    showToast(okTxt);
+    addActionLog(okTxt, 'ok');
+  } catch (err) {
+    const msg = err?.message || '激活失败';
+    if (fromModal && licenseGateErr) {
+      licenseGateErr.textContent = msg;
+      licenseGateErr.hidden = false;
+    }
+    showToast(msg);
+    addActionLog(`授权激活失败：${msg}`, 'err');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origLabel;
+    }
+  }
+}
+
+activateLicenseBtn?.addEventListener('click', () => {
+  handleActivateSerial(licenseCodeInput?.value || '', false);
+});
+
+licenseGateSubmitBtn?.addEventListener('click', () => {
+  handleActivateSerial(licenseGateInput?.value || '', true);
+});
+
+refreshLicenseBtn?.addEventListener('click', async () => {
+  if (refreshLicenseBtn) {
+    refreshLicenseBtn.disabled = true;
+    refreshLicenseBtn.textContent = '核验中…';
+  }
+  try {
+    const summary = await appLicense.verify(true);
+    renderLicenseUI(summary);
+    showToast(`授权正常 · 剩余 ${summary.remainingDays} 天`);
+  } catch (err) {
+    renderLicenseUI();
+    showToast(err?.message || '在线核验失败');
+  } finally {
+    if (refreshLicenseBtn) {
+      refreshLicenseBtn.disabled = false;
+      refreshLicenseBtn.textContent = '在线核验';
+    }
+  }
+});
+
+clearLicenseBtn?.addEventListener('click', () => {
+  appLicense.clear();
+  if (licenseCodeInput) licenseCodeInput.value = '';
+  if (licenseGateInput) licenseGateInput.value = '';
+  renderLicenseUI();
+  showToast('已清除本机序列码，可粘贴新码激活');
+});
+
+appLicense.onChange(renderLicenseUI);
+renderLicenseUI();
+
+// 冷启动自动在线核验已保存序列码（不阻塞 3D 迎宾开场；若被远程吊销或到期立即锁定状态）
+if (appLicense.getStoredCode()) {
+  appLicense.verify(true).then(renderLicenseUI).catch(() => renderLicenseUI());
+}
 
 syncUIState();

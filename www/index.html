@@ -2327,6 +2327,26 @@
 
       <!-- TAB 4: 我的 -->
       <section data-panel="me" hidden>
+        <div class="section-card" id="licenseSectionCard">
+          <div class="section-head">
+            <span class="section-title">应用授权激活</span>
+            <span class="badge-ok" id="licenseStatusBadge" style="background:rgba(245,165,36,0.18);color:var(--warning)">未激活</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div class="diag-list" style="margin-bottom:2px">
+              <div class="diag-row"><span>授权到期时间</span><strong id="licenseExpiryText">未激活（首次激活起算）</strong></div>
+              <div class="diag-row"><span>本机设备标识</span><strong id="licenseDeviceText" style="font-family:ui-monospace,monospace">--</strong></div>
+              <div class="diag-row" id="licenseBindRow" hidden><span>绑定限制</span><strong id="licenseBindText">--</strong></div>
+            </div>
+            <div id="licenseErrorHint" hidden style="font-size:11.5px;color:var(--danger);background:rgba(240,82,82,0.12);border:1px solid rgba(240,82,82,0.32);border-radius:10px;padding:8px 10px;line-height:1.45"></div>
+            <textarea id="licenseCodeInput" rows="2" placeholder="粘贴 B3D2. 开头的授权序列码（一码一机，首次激活开始计时）" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:none"></textarea>
+            <div style="display:flex;gap:8px">
+              <button class="chip-btn active" id="activateLicenseBtn" type="button" style="flex:1.4;padding:10px">立即激活</button>
+              <button class="chip-btn" id="refreshLicenseBtn" type="button" style="flex:0.9;padding:10px">在线核验</button>
+              <button class="chip-btn" id="clearLicenseBtn" type="button" hidden style="padding:10px 12px">换码</button>
+            </div>
+          </div>
+        </div>
         <div class="section-card">
           <div class="section-head">
             <span class="section-title">安吉星直连配置</span>
@@ -2642,6 +2662,26 @@
           <button class="chip-btn active" id="saveEditShareBtn" type="button" style="padding:11px">保存并开启授权</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- App License Activation Gate Modal -->
+  <div class="wizard-backdrop" id="licenseGateModal" hidden>
+    <div class="wizard-sheet" style="gap:10px">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="section-title" style="font-size:15.5px">需要有效应用授权</span>
+        <button class="mini-pill-btn" id="closeLicenseGateBtn" type="button">关闭</button>
+      </div>
+      <div id="licenseGateReason" style="font-size:12.5px;color:var(--warning);background:rgba(245,165,36,0.12);border:1px solid rgba(245,165,36,0.32);border-radius:10px;padding:9px 11px;line-height:1.5">
+        实车远控、车况刷新、定位与车辆共享功能需要激活序列码后使用。
+      </div>
+      <textarea id="licenseGateInput" rows="3" placeholder="请粘贴您的 B3D2. 授权序列码" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:none"></textarea>
+      <div id="licenseGateErr" hidden style="font-size:11.5px;color:var(--danger);line-height:1.45"></div>
+      <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px">
+        <button class="chip-btn" id="licenseGatePasteBtn" type="button" style="padding:11px">粘贴剪贴板</button>
+        <button class="chip-btn active" id="licenseGateSubmitBtn" type="button" style="padding:11px">验证并激活</button>
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);text-align:center">首次激活开始计算有效期 · 绑定当前设备与车辆</div>
     </div>
   </div>
 

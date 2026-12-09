@@ -1,0 +1,351 @@
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const DAY_MS = 86_400_000;
+const SERIAL_FORMAT = /^B3D2\.([A-Za-z0-9_-]{50})\.([A-Za-z0-9_-]{86})$/;
+const VIN_FORMAT = /^[A-HJ-NPR-Z0-9]{17}$/;
+const CODE_ID_FORMAT = /^[0-9a-f]{32}$/;
+
+function licenseError(code, status, message) {
+  return Object.assign(new Error(message), { code: 'LICENSE_' + code, httpStatus: status });
+}
+
+function unavailable() {
+  return licenseError('UNAVAILABLE', 503, '授权服务尚未配置完成，请联系管理员');
+}
+
+function maskVin(v) {
+  const s = String(v || '').trim().toUpperCase();
+  if (s.length >= 10) return `${s.slice(0, 3)}******${s.slice(-4)}`;
+  return s || '';
+}
+
+function normalizeVin(vin) {
+  const s = String(vin || '').trim().toUpperCase();
+  return VIN_FORMAT.test(s) ? s : '';
+}
+
+function normalizeDeviceId(deviceId) {
+  const s = String(deviceId || '').trim();
+  if (!/^[A-Za-z0-9._:-]{12,128}$/.test(s)) return '';
+  return s;
+}
+
+function createLicenseService({ publicKey, directory, clock = Date.now }) {
+  let key;
+  let dataRoot;
+  try {
+    if (!publicKey || !directory) throw unavailable();
+    key = crypto.createPublicKey({ key: Buffer.from(String(publicKey).trim(), 'base64'), format: 'der', type: 'spki' });
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    dataRoot = fs.realpathSync(directory);
+    const publicRoot = path.resolve(__dirname, '..', 'www');
+    const relative = path.relative(publicRoot, dataRoot);
+    if (
+      key.asymmetricKeyType !== 'ed25519' ||
+      !fs.statSync(dataRoot).isDirectory() ||
+      (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))
+    ) {
+      throw unavailable();
+    }
+  } catch {
+    const fail = () => { throw unavailable(); };
+    return {
+      ready: false,
+      activate: fail,
+      check: fail,
+      listAll: fail,
+      revoke: fail,
+      unrevoke: fail,
+      extend: fail,
+      unbind: fail,
+    };
+  }
+
+  function validateSerial(code) {
+    if (!code) throw licenseError('REQUIRED', 403, '请先输入序列码并激活');
+    const match = typeof code === 'string' && SERIAL_FORMAT.exec(code.trim());
+    const invalid = () => licenseError('INVALID', 403, '序列码无效，请核对后重试');
+    if (!match) throw invalid();
+    const [, encodedPayload, encodedSignature] = match;
+    const payload = Buffer.from(encodedPayload, 'base64url');
+    const signature = Buffer.from(encodedSignature, 'base64url');
+    if (payload.length !== 37 || signature.length !== 64) throw invalid();
+    if (payload.toString('base64url') !== encodedPayload || signature.toString('base64url') !== encodedSignature) {
+      throw invalid();
+    }
+    if (!crypto.verify(null, Buffer.from('B3D2.' + encodedPayload, 'ascii'), key, signature)) {
+      throw invalid();
+    }
+    const days = payload.readUInt16BE(0);
+    const maxDevices = payload.readUInt8(2);
+    const flags = payload.readUInt8(3);
+    const id = payload.subarray(4, 20).toString('hex');
+    const vinLocked = (flags & 1) === 1;
+    const rawVin = payload.subarray(20, 37).toString('ascii').replace(/\0+$/, '').trim().toUpperCase();
+    if (days < 1 || days > 3650 || maxDevices < 1 || maxDevices > 20) throw invalid();
+    if (vinLocked && !VIN_FORMAT.test(rawVin)) throw invalid();
+    return {
+      id,
+      days,
+      maxDevices,
+      lockedVin: vinLocked ? rawVin : '',
+    };
+  }
+
+  function recordPath(id) {
+    if (!CODE_ID_FORMAT.test(id)) throw licenseError('INVALID_ID', 400, '序列码 ID 格式不正确');
+    return path.join(dataRoot, `${id}.json`);
+  }
+
+  function readRecord(id) {
+    const file = recordPath(id);
+    try {
+      const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!rec || typeof rec !== 'object') throw unavailable();
+      return rec;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return null;
+      throw unavailable();
+    }
+  }
+
+  function writeRecordAtomic(id, rec) {
+    const file = recordPath(id);
+    const temp = path.join(dataRoot, `.${id}.${crypto.randomUUID()}.tmp`);
+    try {
+      const fd = fs.openSync(temp, 'wx', 0o600);
+      try {
+        fs.writeFileSync(fd, JSON.stringify(rec, null, 2), 'utf8');
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(temp, file);
+    } catch {
+      try { fs.unlinkSync(temp); } catch {}
+      throw unavailable();
+    }
+  }
+
+  function resolve(code, { activate = false, deviceId = '', vin = '', deviceName = '' } = {}) {
+    const parsed = validateSerial(code);
+    const cleanDev = normalizeDeviceId(deviceId);
+    if (!cleanDev) {
+      throw licenseError('DEVICE_REQUIRED', 400, '缺少有效设备标识，请升级或重启 App 后重试');
+    }
+    const cleanVin = normalizeVin(vin);
+    const now = clock();
+
+    let rec = readRecord(parsed.id);
+    let dirty = false;
+
+    if (!rec) {
+      if (!activate) {
+        throw licenseError('NOT_ACTIVATED', 403, '序列码尚未激活，请先点击激活');
+      }
+      if (parsed.lockedVin && cleanVin && cleanVin !== parsed.lockedVin) {
+        throw licenseError('VIN_MISMATCH', 403, `该序列码已锁定车辆 ${maskVin(parsed.lockedVin)}，无法用于当前车辆`);
+      }
+      rec = {
+        id: parsed.id,
+        days: parsed.days,
+        maxDevices: parsed.maxDevices,
+        lockedVin: parsed.lockedVin,
+        boundVin: parsed.lockedVin || cleanVin || '',
+        devices: [cleanDev],
+        deviceNames: deviceName ? { [cleanDev]: String(deviceName).slice(0, 60) } : {},
+        activatedAt: now,
+        expiresAt: now + parsed.days * DAY_MS,
+        revoked: false,
+        revokedAt: null,
+        note: '',
+        lastSeenAt: now,
+      };
+      writeRecordAtomic(parsed.id, rec);
+    } else {
+      // Pre-revoked tombstone or revoked active record
+      if (rec.revoked) {
+        throw licenseError('REVOKED', 403, rec.note ? `序列码已被吊销：${rec.note}` : '该序列码已被管理员吊销，请联系管理员');
+      }
+      if (!Number.isSafeInteger(rec.activatedAt) || !Number.isSafeInteger(rec.expiresAt)) {
+        if (!activate) throw licenseError('NOT_ACTIVATED', 403, '序列码尚未激活');
+        rec.activatedAt = now;
+        rec.expiresAt = now + parsed.days * DAY_MS;
+        dirty = true;
+      }
+
+      // Enforce device binding limit (1 code -> maxDevices phones)
+      const devices = Array.isArray(rec.devices) ? rec.devices : [];
+      if (!devices.includes(cleanDev)) {
+        const cap = Number(rec.maxDevices || parsed.maxDevices || 1);
+        if (devices.length >= cap) {
+          throw licenseError('DEVICE_LIMIT', 403, `该序列码已在其他设备激活（上限 ${cap} 台），无法重复使用`);
+        }
+        devices.push(cleanDev);
+        rec.devices = devices;
+        dirty = true;
+      }
+      if (deviceName) {
+        rec.deviceNames = rec.deviceNames || {};
+        const trimmedName = String(deviceName).slice(0, 60);
+        if (rec.deviceNames[cleanDev] !== trimmedName) {
+          rec.deviceNames[cleanDev] = trimmedName;
+          dirty = true;
+        }
+      }
+
+      // Enforce strict single-vehicle VIN lock
+      const effectiveLockedVin = rec.lockedVin || parsed.lockedVin || rec.boundVin || '';
+      if (cleanVin) {
+        if (effectiveLockedVin && cleanVin !== effectiveLockedVin) {
+          throw licenseError('VIN_MISMATCH', 403, `该序列码已绑定车辆 ${maskVin(effectiveLockedVin)}，无法用于其他车辆`);
+        }
+        if (!rec.boundVin) {
+          rec.boundVin = cleanVin;
+          dirty = true;
+        }
+      }
+
+      if (now >= rec.expiresAt) {
+        throw licenseError('EXPIRED', 403, '序列码已到期，请联系管理员续期或输入新序列码');
+      }
+
+      // Throttle lastSeenAt disk writes to at most once every 5 minutes unless state changed
+      if (dirty || now - Number(rec.lastSeenAt || 0) >= 300_000) {
+        rec.lastSeenAt = now;
+        writeRecordAtomic(parsed.id, rec);
+      }
+    }
+
+    const remainingMs = Math.max(0, rec.expiresAt - now);
+    return {
+      id: rec.id,
+      days: rec.days,
+      maxDevices: rec.maxDevices,
+      deviceCount: (rec.devices || []).length,
+      boundDevices: (rec.devices || []).length,
+      lockedVin: rec.lockedVin ? maskVin(rec.lockedVin) : '',
+      boundVin: rec.boundVin ? maskVin(rec.boundVin) : '',
+      activatedAt: rec.activatedAt,
+      expiresAt: rec.expiresAt,
+      remainingMs,
+      remainingDays: remainingMs > 0 ? Math.max(1, Math.ceil(remainingMs / DAY_MS)) : 0,
+      checkedAt: now,
+    };
+  }
+
+  function listAll() {
+    const files = fs.readdirSync(dataRoot).filter(f => /^[0-9a-f]{32}\.json$/.test(f));
+    const items = [];
+    const now = clock();
+    for (const f of files) {
+      try {
+        const rec = JSON.parse(fs.readFileSync(path.join(dataRoot, f), 'utf8'));
+        const expired = Number.isSafeInteger(rec.expiresAt) && now >= rec.expiresAt;
+        const status = rec.revoked ? 'revoked' : !rec.activatedAt ? 'pending' : expired ? 'expired' : 'active';
+        items.push({
+          ...rec,
+          status,
+          remainingDays: rec.expiresAt ? Math.max(0, Math.ceil((rec.expiresAt - now) / DAY_MS)) : rec.days || 0,
+        });
+      } catch {}
+    }
+    items.sort((a, b) => Number(b.activatedAt || b.revokedAt || 0) - Number(a.activatedAt || a.revokedAt || 0));
+    return items;
+  }
+
+  function extractIdFromInput(idOrCode) {
+    const raw = String(idOrCode || '').trim();
+    if (CODE_ID_FORMAT.test(raw)) return raw;
+    if (raw.startsWith('B3D2.')) {
+      return validateSerial(raw).id;
+    }
+    throw licenseError('INVALID_ID', 400, '请输入有效的 32 位序列码 ID 或完整 B3D2 序列码');
+  }
+
+  function revoke(idOrCode, note = '') {
+    const id = extractIdFromInput(idOrCode);
+    const now = clock();
+    let rec = readRecord(id);
+    if (!rec) {
+      // Allow pre-revoking an unactivated code before the user ever activates it!
+      rec = {
+        id,
+        days: 0,
+        maxDevices: 1,
+        lockedVin: '',
+        boundVin: '',
+        devices: [],
+        deviceNames: {},
+        activatedAt: null,
+        expiresAt: null,
+        revoked: true,
+        revokedAt: now,
+        note: String(note || '').slice(0, 120),
+        lastSeenAt: now,
+      };
+    } else {
+      rec.revoked = true;
+      rec.revokedAt = now;
+      if (note) rec.note = String(note).slice(0, 120);
+    }
+    writeRecordAtomic(id, rec);
+    return rec;
+  }
+
+  function unrevoke(idOrCode) {
+    const id = extractIdFromInput(idOrCode);
+    const rec = readRecord(id);
+    if (!rec) throw licenseError('NOT_FOUND', 404, '未找到该序列码记录');
+    rec.revoked = false;
+    rec.revokedAt = null;
+    rec.note = '';
+    writeRecordAtomic(id, rec);
+    return rec;
+  }
+
+  function extend(idOrCode, addDays) {
+    const id = extractIdFromInput(idOrCode);
+    const daysNum = Number(addDays);
+    if (!Number.isInteger(daysNum) || daysNum < 1 || daysNum > 3650) {
+      throw licenseError('INVALID_DAYS', 400, '续期天数必须是 1 ~ 3650 之间的整数');
+    }
+    const rec = readRecord(id);
+    if (!rec) throw licenseError('NOT_FOUND', 404, '未找到该序列码记录（需先激活后才可续期）');
+    const now = clock();
+    const base = Math.max(now, Number(rec.expiresAt || now));
+    rec.expiresAt = base + daysNum * DAY_MS;
+    rec.days = Number(rec.days || 0) + daysNum;
+    rec.revoked = false;
+    rec.revokedAt = null;
+    writeRecordAtomic(id, rec);
+    return rec;
+  }
+
+  function unbind(idOrCode) {
+    const id = extractIdFromInput(idOrCode);
+    const rec = readRecord(id);
+    if (!rec) throw licenseError('NOT_FOUND', 404, '未找到该序列码记录');
+    rec.devices = [];
+    rec.deviceNames = {};
+    if (!rec.lockedVin) rec.boundVin = '';
+    writeRecordAtomic(id, rec);
+    return rec;
+  }
+
+  return {
+    ready: true,
+    validateSerial,
+    activate: (code, ctx) => resolve(code, { ...ctx, activate: true }),
+    check: (code, ctx) => resolve(code, { ...ctx, activate: false }),
+    listAll,
+    revoke,
+    unrevoke,
+    extend,
+    unbind,
+  };
+}
+
+module.exports = { createLicenseService, SERIAL_FORMAT, DAY_MS };
