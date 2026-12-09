@@ -2137,13 +2137,18 @@ function syncUIState() {
   const anyDoorOpen = Object.values(state.doors).some(Boolean);
   const bound = isBound();
 
-  // Stage badges (restored: show confirmed vehicle states only when bound, plus driving chip)
+  // Driving Speed HUD: strictly hidden when parked (0 km/h) so stage stays completely clean!
+  const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
+
+  // Stage badges: switch lock badge to "行驶中" whenever vehicle is moving!
   const badgeLock = document.querySelector('#badgeLock');
   const badgeLockText = document.querySelector('#badgeLockText');
   if (badgeLock) {
-    badgeLock.hidden = !bound;
-    if (badgeLockText) badgeLockText.textContent = state.locked ? '已上锁' : '已解锁';
-    badgeLock.classList.toggle('on', !state.locked);
+    badgeLock.hidden = !bound && !isDrivingActive;
+    if (badgeLockText) {
+      badgeLockText.textContent = isDrivingActive ? '行驶中' : (state.locked ? '已上锁' : '已解锁');
+    }
+    badgeLock.classList.toggle('on', isDrivingActive || !state.locked);
   }
   const setHidden = (sel, show, active = true) => {
     const el = document.querySelector(sel);
@@ -2157,8 +2162,6 @@ function syncUIState() {
   setHidden('#badgeTrunk', bound && state.trunkOpen);
   setHidden('#badgeHorn', bound && state.hornActive, false);
 
-  // Driving Speed HUD: strictly hidden when parked (0 km/h) so stage stays completely clean!
-  const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
   if (speedHud) {
     speedHud.hidden = !isDrivingActive;
     if (speedHudVal) speedHudVal.textContent = String(Math.round(state.currentSpeedKmh));
@@ -3392,6 +3395,10 @@ async function pollPendingCommandResult(base, requestId, action) {
 const ACTION_NAME_CN = {
   lock: '车门上锁',
   unlock: '车门解锁',
+  openWindows: '车窗开启',
+  closeWindows: '车窗关闭',
+  openTrunk: '后备箱解锁',
+  closeTrunk: '后备箱上锁',
   start: '远程启动',
   cancelStart: '取消启动',
   horn: '闪灯鸣笛',
@@ -3751,12 +3758,25 @@ document.querySelectorAll('[data-act]').forEach(btn => {
       if (rawAct === 'toggleLock') resolvedAct = state.locked ? 'unlock' : 'lock';
       if (rawAct === 'toggleStart') resolvedAct = state.engineOn ? 'cancelStart' : 'start';
       if (rawAct === 'toggleHorn') resolvedAct = state.hornActive ? 'stopHorn' : 'horn';
+      if (rawAct === 'toggleWindows') resolvedAct = state.windowsOpen ? 'closeWindows' : 'openWindows';
+      if (rawAct === 'toggleTrunk') resolvedAct = state.trunkOpen ? 'closeTrunk' : 'openTrunk';
 
-      const chinaSupported = ['lock', 'unlock', 'start', 'cancelStart', 'horn', 'stopHorn'];
+      const chinaSupported = [
+        'lock',
+        'unlock',
+        'openWindows',
+        'closeWindows',
+        'openTrunk',
+        'closeTrunk',
+        'start',
+        'cancelStart',
+        'horn',
+        'stopHorn',
+      ];
       if (!chinaSupported.includes(resolvedAct)) {
-        const msg = '中国区安吉星暂不支持远程控制车窗/天窗/后备箱（支持：上锁/解锁/远程启动/取消启动/闪灯鸣笛/定位/车况）';
+        const msg = '当前车辆安吉星暂不支持远程控制全景天窗（可在「安吉星 → 全车3D开合演示」本地演示）';
         setBanner(msg, 'alert');
-        showToast('安吉星暂不支持此指令');
+        showToast('安吉星暂不支持远程天窗');
         addActionLog(`拦截不支持指令：${resolvedAct}`, 'err');
         return;
       }

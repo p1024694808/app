@@ -29,6 +29,10 @@ const CMD_START = 'start';
 const CMD_CANCEL_START = 'cancelStart';
 const CMD_LOCK = 'lockDoor';
 const CMD_UNLOCK = 'unlockDoor';
+const CMD_OPEN_WINDOWS = 'openWindows';
+const CMD_CLOSE_WINDOWS = 'closeWindows';
+const CMD_UNLOCK_TRUNK = 'unlockTrunk';
+const CMD_LOCK_TRUNK = 'lockTrunk';
 const CMD_FLASH = 'alert';
 const CMD_CANCEL_FLASH = 'cancelAlert';
 const CMD_LOCATION = 'location';
@@ -37,6 +41,10 @@ const CMD_DIAGNOSTICS = 'diagnostics';
 const CMDS_NEED_PIN = new Set([
   CMD_LOCK,
   CMD_UNLOCK,
+  CMD_OPEN_WINDOWS,
+  CMD_CLOSE_WINDOWS,
+  CMD_UNLOCK_TRUNK,
+  CMD_LOCK_TRUNK,
   CMD_START,
   CMD_CANCEL_START,
   CMD_FLASH,
@@ -47,6 +55,10 @@ const CMDS_NEED_PIN = new Set([
 const ACTION_TO_CMD = {
   lock: CMD_LOCK,
   unlock: CMD_UNLOCK,
+  openWindows: CMD_OPEN_WINDOWS,
+  closeWindows: CMD_CLOSE_WINDOWS,
+  openTrunk: CMD_UNLOCK_TRUNK,
+  closeTrunk: CMD_LOCK_TRUNK,
   start: CMD_START,
   cancelStart: CMD_CANCEL_START,
   horn: CMD_FLASH,

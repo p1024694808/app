@@ -27311,13 +27311,24 @@ void main() {
   var CMD_CANCEL_START = "cancelStart";
   var CMD_LOCK = "lockDoor";
   var CMD_UNLOCK = "unlockDoor";
+  var CMD_OPEN_WINDOWS = "openWindows";
+  var CMD_CLOSE_WINDOWS = "closeWindows";
+  var CMD_UNLOCK_TRUNK = "unlockTrunk";
+  var CMD_LOCK_TRUNK = "lockTrunk";
   var CMD_FLASH = "alert";
   var CMD_CANCEL_FLASH = "cancelAlert";
   var CMD_LOCATION = "location";
   var CMD_DIAGNOSTICS = "diagnostics";
+  var CMD_REQUEST_CHANNELS = {
+    [CMD_CANCEL_FLASH]: "microService"
+  };
   var CMDS_NEED_PIN = /* @__PURE__ */ new Set([
     CMD_LOCK,
     CMD_UNLOCK,
+    CMD_OPEN_WINDOWS,
+    CMD_CLOSE_WINDOWS,
+    CMD_UNLOCK_TRUNK,
+    CMD_LOCK_TRUNK,
     CMD_START,
     CMD_CANCEL_START,
     CMD_FLASH,
@@ -27327,6 +27338,10 @@ void main() {
   var ACTION_TO_CMD = {
     lock: CMD_LOCK,
     unlock: CMD_UNLOCK,
+    openWindows: CMD_OPEN_WINDOWS,
+    closeWindows: CMD_CLOSE_WINDOWS,
+    openTrunk: CMD_UNLOCK_TRUNK,
+    closeTrunk: CMD_LOCK_TRUNK,
     start: CMD_START,
     cancelStart: CMD_CANCEL_START,
     horn: CMD_FLASH,
@@ -27338,6 +27353,10 @@ void main() {
   var ACTION_LABELS = {
     lock: "\u8F66\u95E8\u4E0A\u9501",
     unlock: "\u8F66\u95E8\u89E3\u9501",
+    openWindows: "\u8F66\u7A97\u5F00\u542F",
+    closeWindows: "\u8F66\u7A97\u5173\u95ED",
+    openTrunk: "\u540E\u5907\u7BB1\u89E3\u9501",
+    closeTrunk: "\u540E\u5907\u7BB1\u4E0A\u9501",
     start: "\u8FDC\u7A0B\u542F\u52A8",
     cancelStart: "\u53D6\u6D88\u542F\u52A8",
     horn: "\u95EA\u706F\u9E23\u7B1B",
@@ -27620,13 +27639,14 @@ void main() {
       await this.ensureToken();
       const needPin = CMDS_NEED_PIN.has(cmd);
       let lastMsg = "";
+      const reqChannel = CMD_REQUEST_CHANNELS[cmd] || "legacy";
       for (const attempt of [1, 2]) {
         if (needPin && (attempt === 2 || !this._pinFresh())) {
           await this.verifyPin();
         }
         const d = await this._post(
           "/sos/vehoa/v2/remote/control",
-          { type: cmd, vin: this.vin, requestChannel: "legacy" },
+          { type: cmd, vin: this.vin, requestChannel: reqChannel },
           { "client-user-id": this.username, channel: "SOSWMP" }
         );
         const code = d.bizCode;
@@ -27645,11 +27665,12 @@ void main() {
       }
       throw new Error(`\u6307\u4EE4 ${cmd} \u4E0B\u53D1\u5931\u8D25: ${lastMsg}`);
     }
-    async getResult(requestId) {
+    async getResult(requestId, cmd = "") {
       await this.ensureToken();
+      const reqChannel = CMD_REQUEST_CHANNELS[cmd] || "legacy";
       const d = await this._post(
         "/sos/vehoa/v2/remote/result",
-        { requestChannel: "legacy", vin: this.vin, requestId },
+        { requestChannel: reqChannel, vin: this.vin, requestId },
         { "client-user-id": this.username, channel: "SOSWMP" }
       );
       return d.data && d.data.commandResponse || {};
@@ -27670,7 +27691,7 @@ void main() {
       const deadline = Date.now() + timeoutSec * 1e3;
       let last = {};
       while (Date.now() < deadline) {
-        const res = await this.getResult(requestId);
+        const res = await this.getResult(requestId, cmd);
         if (res && Object.keys(res).length > 0) {
           last = res;
           const st = String(res.status || "").toLowerCase();
@@ -27778,12 +27799,49 @@ void main() {
       const lastTripDistanceKm = getVal("LAST TRIP TOTAL DISTANCE");
       const lastTripEcon = normalizeFuelEconomyL100(p["LAST TRIP FUEL ECON"]);
       const avgConsumption = normalizeFuelEconomyL100(p["LIFETIME FUEL ECON"]);
+      const airFilterLifePct = getVal("ENGINE AIR FILTER LIFE REMAINING");
+      const parseStateByPattern = (keyRegex, trueRegex, falseRegex) => {
+        let matched = void 0;
+        for (const [k, item] of Object.entries(p)) {
+          if (k === "_meta" || !item || !keyRegex.test(k.toUpperCase())) continue;
+          const txt = `${item.value ?? ""} ${item.message ?? ""}`.toUpperCase().trim();
+          if (!txt || txt === "NA" || txt === "UNKNOWN") continue;
+          if (trueRegex.test(txt)) return true;
+          if (falseRegex.test(txt)) matched = false;
+        }
+        return matched;
+      };
+      const lockedState = parseStateByPattern(
+        /DOOR.*LOCK/i,
+        /(^|\b)(LOCKED|LOCK|TRUE|1)(\b|$)/,
+        /(^|\b)(UNLOCKED|UNLOCK|OPEN|FALSE|0)(\b|$)/
+      );
+      const windowsOpenState = parseStateByPattern(
+        /WINDOW.*POSITION|WINDOW.*STATUS/i,
+        /(OPEN|PARTIAL|AJAR|DOWN|VENT|TRUE|1)/,
+        /(CLOSED|CLOSE|UP|FALSE|0)/
+      );
+      const trunkOpenState = parseStateByPattern(
+        /REAR\s*CLOSURE|TRUNK/i,
+        /(UNLOCKED|UNLOCK|OPEN|AJAR)/,
+        /(LOCKED|LOCK|CLOSED|CLOSE)/
+      );
+      const remoteStartOn = parseStateByPattern(
+        /REMOTE\s*START/i,
+        /(ACTIVE|ON|RUNNING|STARTED|TRUE|1)/,
+        /(INACTIVE|OFF|STOPPED|CANCEL|FALSE|0)/
+      );
+      const hazardActive = parseStateByPattern(
+        /HAZARD/i,
+        /(ACTIVE|ON|TRUE|1)/,
+        /(INACTIVE|OFF|FALSE|0)/
+      );
       const rawSpeed = getVal("VEHICLE SPEED") ?? getVal("CURRENT SPEED") ?? getVal("SPEED") ?? (this.lastLocation && this.lastLocation.raw ? toNum(this.lastLocation.raw.speed) : null);
       let drivingHint = null;
       for (const [key, item] of Object.entries(p)) {
         if (key === "_meta" || !item) continue;
         const kUp = key.toUpperCase();
-        if (/(DRIV|MOTION|IGNITION|ENGINE|POWER\s*MODE|VEHICLE\s*STATUS|GEAR|RUN)/i.test(kUp)) {
+        if (/(DRIV|MOTION|IGNITION|ENGINE\s*STATUS|POWER\s*MODE|VEHICLE\s*STATUS|GEAR|RUN)/i.test(kUp)) {
           const txt = `${item.value ?? ""} ${item.message ?? ""}`.toUpperCase();
           if (/(DRIVING|MOVING|IN_MOTION|RUNNING|STARTED|DRIVE|行驶中)/.test(txt)) {
             drivingHint = true;
@@ -27806,6 +27864,12 @@ void main() {
         vehicleSpeedKmh,
         isDriving,
         drivingStatusText: isDriving === true ? "\u884C\u9A76\u4E2D" : isDriving === false ? "\u9A7B\u8F66" : void 0,
+        locked: lockedState,
+        windowsOpen: windowsOpenState,
+        trunkOpen: trunkOpenState,
+        engineOn: remoteStartOn,
+        hornActive: hazardActive,
+        airFilterLifePct: airFilterLifePct != null ? Math.round(airFilterLifePct) : void 0,
         fuelPct: fuelPct != null ? Math.round(fuelPct) : void 0,
         fuelAmountL: fuelAmountL != null ? Number(fuelAmountL.toFixed(2)) : void 0,
         fuelCapacityL: fuelCapacityL != null ? Number(fuelCapacityL.toFixed(1)) : void 0,
@@ -27932,6 +27996,10 @@ void main() {
       if (action === "cancelStart") telemetryPatch.engineOn = false;
       if (action === "lock") telemetryPatch.locked = true;
       if (action === "unlock") telemetryPatch.locked = false;
+      if (action === "openWindows") telemetryPatch.windowsOpen = true;
+      if (action === "closeWindows") telemetryPatch.windowsOpen = false;
+      if (action === "openTrunk") telemetryPatch.trunkOpen = true;
+      if (action === "closeTrunk") telemetryPatch.trunkOpen = false;
       if (action === "horn") telemetryPatch.hornActive = true;
       if (action === "stopHorn") telemetryPatch.hornActive = false;
       return {
@@ -29904,12 +29972,15 @@ void main() {
   function syncUIState() {
     const anyDoorOpen = Object.values(state.doors).some(Boolean);
     const bound = isBound();
+    const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
     const badgeLock = document.querySelector("#badgeLock");
     const badgeLockText = document.querySelector("#badgeLockText");
     if (badgeLock) {
-      badgeLock.hidden = !bound;
-      if (badgeLockText) badgeLockText.textContent = state.locked ? "\u5DF2\u4E0A\u9501" : "\u5DF2\u89E3\u9501";
-      badgeLock.classList.toggle("on", !state.locked);
+      badgeLock.hidden = !bound && !isDrivingActive;
+      if (badgeLockText) {
+        badgeLockText.textContent = isDrivingActive ? "\u884C\u9A76\u4E2D" : state.locked ? "\u5DF2\u4E0A\u9501" : "\u5DF2\u89E3\u9501";
+      }
+      badgeLock.classList.toggle("on", isDrivingActive || !state.locked);
     }
     const setHidden = (sel, show, active = true) => {
       const el = document.querySelector(sel);
@@ -29922,7 +29993,6 @@ void main() {
     setHidden("#badgeSunroof", bound && state.sunroofOpen);
     setHidden("#badgeTrunk", bound && state.trunkOpen);
     setHidden("#badgeHorn", bound && state.hornActive, false);
-    const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
     if (speedHud) {
       speedHud.hidden = !isDrivingActive;
       if (speedHudVal) speedHudVal.textContent = String(Math.round(state.currentSpeedKmh));
@@ -31088,6 +31158,10 @@ void main() {
   var ACTION_NAME_CN = {
     lock: "\u8F66\u95E8\u4E0A\u9501",
     unlock: "\u8F66\u95E8\u89E3\u9501",
+    openWindows: "\u8F66\u7A97\u5F00\u542F",
+    closeWindows: "\u8F66\u7A97\u5173\u95ED",
+    openTrunk: "\u540E\u5907\u7BB1\u89E3\u9501",
+    closeTrunk: "\u540E\u5907\u7BB1\u4E0A\u9501",
     start: "\u8FDC\u7A0B\u542F\u52A8",
     cancelStart: "\u53D6\u6D88\u542F\u52A8",
     horn: "\u95EA\u706F\u9E23\u7B1B",
@@ -31417,11 +31491,24 @@ void main() {
         if (rawAct === "toggleLock") resolvedAct = state.locked ? "unlock" : "lock";
         if (rawAct === "toggleStart") resolvedAct = state.engineOn ? "cancelStart" : "start";
         if (rawAct === "toggleHorn") resolvedAct = state.hornActive ? "stopHorn" : "horn";
-        const chinaSupported = ["lock", "unlock", "start", "cancelStart", "horn", "stopHorn"];
+        if (rawAct === "toggleWindows") resolvedAct = state.windowsOpen ? "closeWindows" : "openWindows";
+        if (rawAct === "toggleTrunk") resolvedAct = state.trunkOpen ? "closeTrunk" : "openTrunk";
+        const chinaSupported = [
+          "lock",
+          "unlock",
+          "openWindows",
+          "closeWindows",
+          "openTrunk",
+          "closeTrunk",
+          "start",
+          "cancelStart",
+          "horn",
+          "stopHorn"
+        ];
         if (!chinaSupported.includes(resolvedAct)) {
-          const msg = "\u4E2D\u56FD\u533A\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u8FDC\u7A0B\u63A7\u5236\u8F66\u7A97/\u5929\u7A97/\u540E\u5907\u7BB1\uFF08\u652F\u6301\uFF1A\u4E0A\u9501/\u89E3\u9501/\u8FDC\u7A0B\u542F\u52A8/\u53D6\u6D88\u542F\u52A8/\u95EA\u706F\u9E23\u7B1B/\u5B9A\u4F4D/\u8F66\u51B5\uFF09";
+          const msg = "\u5F53\u524D\u8F66\u8F86\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u8FDC\u7A0B\u63A7\u5236\u5168\u666F\u5929\u7A97\uFF08\u53EF\u5728\u300C\u5B89\u5409\u661F \u2192 \u5168\u8F663D\u5F00\u5408\u6F14\u793A\u300D\u672C\u5730\u6F14\u793A\uFF09";
           setBanner(msg, "alert");
-          showToast("\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u6B64\u6307\u4EE4");
+          showToast("\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u8FDC\u7A0B\u5929\u7A97");
           addActionLog(`\u62E6\u622A\u4E0D\u652F\u6301\u6307\u4EE4\uFF1A${resolvedAct}`, "err");
           return;
         }

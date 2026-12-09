@@ -16,14 +16,26 @@ const CMD_START = 'start';
 const CMD_CANCEL_START = 'cancelStart';
 const CMD_LOCK = 'lockDoor';
 const CMD_UNLOCK = 'unlockDoor';
+const CMD_OPEN_WINDOWS = 'openWindows';
+const CMD_CLOSE_WINDOWS = 'closeWindows';
+const CMD_UNLOCK_TRUNK = 'unlockTrunk';
+const CMD_LOCK_TRUNK = 'lockTrunk';
 const CMD_FLASH = 'alert';
 const CMD_CANCEL_FLASH = 'cancelAlert';
 const CMD_LOCATION = 'location';
 const CMD_DIAGNOSTICS = 'diagnostics';
 
+const CMD_REQUEST_CHANNELS = {
+  [CMD_CANCEL_FLASH]: 'microService',
+};
+
 const CMDS_NEED_PIN = new Set([
   CMD_LOCK,
   CMD_UNLOCK,
+  CMD_OPEN_WINDOWS,
+  CMD_CLOSE_WINDOWS,
+  CMD_UNLOCK_TRUNK,
+  CMD_LOCK_TRUNK,
   CMD_START,
   CMD_CANCEL_START,
   CMD_FLASH,
@@ -34,6 +46,10 @@ const CMDS_NEED_PIN = new Set([
 const ACTION_TO_CMD = {
   lock: CMD_LOCK,
   unlock: CMD_UNLOCK,
+  openWindows: CMD_OPEN_WINDOWS,
+  closeWindows: CMD_CLOSE_WINDOWS,
+  openTrunk: CMD_UNLOCK_TRUNK,
+  closeTrunk: CMD_LOCK_TRUNK,
   start: CMD_START,
   cancelStart: CMD_CANCEL_START,
   horn: CMD_FLASH,
@@ -46,6 +62,10 @@ const ACTION_TO_CMD = {
 const ACTION_LABELS = {
   lock: '车门上锁',
   unlock: '车门解锁',
+  openWindows: '车窗开启',
+  closeWindows: '车窗关闭',
+  openTrunk: '后备箱解锁',
+  closeTrunk: '后备箱上锁',
   start: '远程启动',
   cancelStart: '取消启动',
   horn: '闪灯鸣笛',
@@ -369,13 +389,14 @@ export class NativeOnStarChinaClient {
     const needPin = CMDS_NEED_PIN.has(cmd);
     let lastMsg = '';
 
+    const reqChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
     for (const attempt of [1, 2]) {
       if (needPin && (attempt === 2 || !this._pinFresh())) {
         await this.verifyPin();
       }
       const d = await this._post(
         '/sos/vehoa/v2/remote/control',
-        { type: cmd, vin: this.vin, requestChannel: 'legacy' },
+        { type: cmd, vin: this.vin, requestChannel: reqChannel },
         { 'client-user-id': this.username, channel: 'SOSWMP' }
       );
       const code = d.bizCode;
@@ -395,11 +416,12 @@ export class NativeOnStarChinaClient {
     throw new Error(`指令 ${cmd} 下发失败: ${lastMsg}`);
   }
 
-  async getResult(requestId) {
+  async getResult(requestId, cmd = '') {
     await this.ensureToken();
+    const reqChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
     const d = await this._post(
       '/sos/vehoa/v2/remote/result',
-      { requestChannel: 'legacy', vin: this.vin, requestId },
+      { requestChannel: reqChannel, vin: this.vin, requestId },
       { 'client-user-id': this.username, channel: 'SOSWMP' }
     );
     return (d.data && d.data.commandResponse) || {};
@@ -422,7 +444,7 @@ export class NativeOnStarChinaClient {
     const deadline = Date.now() + timeoutSec * 1000;
     let last = {};
     while (Date.now() < deadline) {
-      const res = await this.getResult(requestId);
+      const res = await this.getResult(requestId, cmd);
       if (res && Object.keys(res).length > 0) {
         last = res;
         const st = String(res.status || '').toLowerCase();
@@ -537,6 +559,46 @@ export class NativeOnStarChinaClient {
     const lastTripDistanceKm = getVal('LAST TRIP TOTAL DISTANCE');
     const lastTripEcon = normalizeFuelEconomyL100(p['LAST TRIP FUEL ECON']);
     const avgConsumption = normalizeFuelEconomyL100(p['LIFETIME FUEL ECON']);
+    const airFilterLifePct = getVal('ENGINE AIR FILTER LIFE REMAINING');
+
+    // Parse real vehicle body states supported by 2025 LaCrosse (DOOR LAST REMOTE LOCK STATUS, WINDOW POSITION STATUS, REAR CLOSURE LOCK STATUS, REMOTE START STATUS, HAZARD REQUEST ACTIVE, DOOR AJAR STATUS)
+    const parseStateByPattern = (keyRegex, trueRegex, falseRegex) => {
+      let matched = undefined;
+      for (const [k, item] of Object.entries(p)) {
+        if (k === '_meta' || !item || !keyRegex.test(k.toUpperCase())) continue;
+        const txt = `${item.value ?? ''} ${item.message ?? ''}`.toUpperCase().trim();
+        if (!txt || txt === 'NA' || txt === 'UNKNOWN') continue;
+        if (trueRegex.test(txt)) return true;
+        if (falseRegex.test(txt)) matched = false;
+      }
+      return matched;
+    };
+
+    const lockedState = parseStateByPattern(
+      /DOOR.*LOCK/i,
+      /(^|\b)(LOCKED|LOCK|TRUE|1)(\b|$)/,
+      /(^|\b)(UNLOCKED|UNLOCK|OPEN|FALSE|0)(\b|$)/
+    );
+    const windowsOpenState = parseStateByPattern(
+      /WINDOW.*POSITION|WINDOW.*STATUS/i,
+      /(OPEN|PARTIAL|AJAR|DOWN|VENT|TRUE|1)/,
+      /(CLOSED|CLOSE|UP|FALSE|0)/
+    );
+    const trunkOpenState = parseStateByPattern(
+      /REAR\s*CLOSURE|TRUNK/i,
+      /(UNLOCKED|UNLOCK|OPEN|AJAR)/,
+      /(LOCKED|LOCK|CLOSED|CLOSE)/
+    );
+    const remoteStartOn = parseStateByPattern(
+      /REMOTE\s*START/i,
+      /(ACTIVE|ON|RUNNING|STARTED|TRUE|1)/,
+      /(INACTIVE|OFF|STOPPED|CANCEL|FALSE|0)/
+    );
+    const hazardActive = parseStateByPattern(
+      /HAZARD/i,
+      /(ACTIVE|ON|TRUE|1)/,
+      /(INACTIVE|OFF|FALSE|0)/
+    );
 
     // Detect real-time driving status from OnStar diagnostics / vehicle / location payloads
     const rawSpeed =
@@ -548,7 +610,7 @@ export class NativeOnStarChinaClient {
     for (const [key, item] of Object.entries(p)) {
       if (key === '_meta' || !item) continue;
       const kUp = key.toUpperCase();
-      if (/(DRIV|MOTION|IGNITION|ENGINE|POWER\s*MODE|VEHICLE\s*STATUS|GEAR|RUN)/i.test(kUp)) {
+      if (/(DRIV|MOTION|IGNITION|ENGINE\s*STATUS|POWER\s*MODE|VEHICLE\s*STATUS|GEAR|RUN)/i.test(kUp)) {
         const txt = `${item.value ?? ''} ${item.message ?? ''}`.toUpperCase();
         if (/(DRIVING|MOVING|IN_MOTION|RUNNING|STARTED|DRIVE|行驶中)/.test(txt)) {
           drivingHint = true;
@@ -577,6 +639,12 @@ export class NativeOnStarChinaClient {
       vehicleSpeedKmh,
       isDriving,
       drivingStatusText: isDriving === true ? '行驶中' : isDriving === false ? '驻车' : undefined,
+      locked: lockedState,
+      windowsOpen: windowsOpenState,
+      trunkOpen: trunkOpenState,
+      engineOn: remoteStartOn,
+      hornActive: hazardActive,
+      airFilterLifePct: airFilterLifePct != null ? Math.round(airFilterLifePct) : undefined,
       fuelPct: fuelPct != null ? Math.round(fuelPct) : undefined,
       fuelAmountL: fuelAmountL != null ? Number(fuelAmountL.toFixed(2)) : undefined,
       fuelCapacityL: fuelCapacityL != null ? Number(fuelCapacityL.toFixed(1)) : undefined,
@@ -720,6 +788,10 @@ export class NativeOnStarChinaClient {
     if (action === 'cancelStart') telemetryPatch.engineOn = false;
     if (action === 'lock') telemetryPatch.locked = true;
     if (action === 'unlock') telemetryPatch.locked = false;
+    if (action === 'openWindows') telemetryPatch.windowsOpen = true;
+    if (action === 'closeWindows') telemetryPatch.windowsOpen = false;
+    if (action === 'openTrunk') telemetryPatch.trunkOpen = true;
+    if (action === 'closeTrunk') telemetryPatch.trunkOpen = false;
     if (action === 'horn') telemetryPatch.hornActive = true;
     if (action === 'stopHorn') telemetryPatch.hornActive = false;
 
