@@ -72,17 +72,17 @@ if (barEl) {
   barEl.innerHTML = Array.from({ length: 21 }, () => '<i></i>').join('');
 }
 
-// ---------- Real 3D Welcome Light Ignition -> Smooth 3D Drive-In -> Seamless Obsidian Showroom Reveal ----------
+// ---------- Cinematic Front-On Dark-Night Real 3D Welcome Light -> Front Drive-In -> Orbit Sweep to Showroom ----------
 const pageBootAt = performance.now();
 const introAnim = {
   started: false,
   active: false,
   done: false,
   startedAt: 0,
-  igniteMs: 1450, // Phase 1: Real 3D bottom->top matrix LED + upper razor DRL ignition in obsidian darkness
-  driveMs: 2350,  // Phase 2: Real 3D car glides smoothly forward into showroom as studio lights rise
-  startZ: 3.1,
-  prevZ: 3.1,
+  igniteMs: 2100, // Phase 1: Pitch-dark FRONT-ON view, real 3D DRL sweeps outer->inner + 3D matrix pods ignite bottom->top + optical bloom!
+  driveMs: 2700,  // Phase 2: Car drives forward from head-on while camera smoothly orbits around to side 3/4 showroom pose!
+  startZ: 2.9,
+  prevZ: 2.9,
 };
 
 function finishBootShowroomReveal() {
@@ -93,6 +93,9 @@ function finishBootShowroomReveal() {
   rimLight.intensity = 0.95;
   fillLight.intensity = 0.24;
   shadowMat.opacity = 0.95;
+  camera.position.copy(cameraViews.home.pos);
+  controls.target.copy(cameraViews.home.target);
+  controls.update();
   if (typeof worldEnvGroup !== 'undefined') {
     worldEnvGroup.visible = state.sceneMode !== 'studio' && state.activeView !== 'top';
   }
@@ -101,24 +104,27 @@ function finishBootShowroomReveal() {
 function startIntroReveal() {
   if (introAnim.started) return;
   introAnim.started = true;
-  // Dissolve pure obsidian veil immediately into the REAL 3D Buick LaCrosse waking up in obsidian darkness
   if (introOverlay) {
     introOverlay.classList.add('reveal');
     setTimeout(() => {
       if (introOverlay) introOverlay.hidden = true;
-    }, 700);
+    }, 600);
   }
   introAnim.active = true;
   introAnim.startedAt = performance.now();
   introAnim.prevZ = introAnim.startZ;
   root.position.z = introAnim.startZ;
   controls.autoRotate = false;
-  // Start in deep obsidian night so ONLY the real 3D welcome lights illuminate first!
-  scene.environmentIntensity = 0.04;
-  keyLight.intensity = 0.06;
-  hemiLight.intensity = 0.03;
-  rimLight.intensity = 0.08;
-  fillLight.intensity = 0.02;
+  // Position camera DEAD FRONT-ON facing the real 3D Buick LaCrosse headlights in true obsidian darkness!
+  camera.position.set(0.0, 0.96, -5.85);
+  controls.target.set(0.0, 0.62, introAnim.startZ * 0.45);
+  controls.update();
+  // True dark night (0 ambient!) so ONLY the real 3D headlights illuminate first!
+  scene.environmentIntensity = 0.0;
+  keyLight.intensity = 0.0;
+  hemiLight.intensity = 0.0;
+  rimLight.intensity = 0.0;
+  fillLight.intensity = 0.0;
   shadowMat.opacity = 0;
   renderer.shadowMap.needsUpdate = true;
 }
@@ -986,19 +992,19 @@ const haloMaterial = new THREE.MeshBasicMaterial({
   depthWrite: false,
 });
 
-// Authentic 2025 Buick LaCrosse Headlights (Exact Match to Real Vehicle Video: Upper Swept Razor DRL + Vertical 3-Tier Matrix LED Stack!)
-const lensEdge = [
-  [0.43, 0.036, -2.206],
-  [0.50, 0.048, -2.171],
-  [0.57, 0.066, -2.114],
-  [0.64, 0.081, -2.003],
-  [0.72, 0.093, -1.910],
+// Authentic 2025 Buick LaCrosse Headlights (Exact Match to Real Vehicle Video: Sweeping Outer->Inner Razor DRL + 3-Tier Matrix LED Stack + Real Optical Flare Sprites!)
+const lensEdgeOuterToInner = [
   [0.793, 0.101, -1.780],
+  [0.72, 0.093, -1.910],
+  [0.64, 0.081, -2.003],
+  [0.57, 0.066, -2.114],
+  [0.50, 0.048, -2.171],
+  [0.43, 0.036, -2.206],
 ];
 const matrixPodGeoTop = new THREE.BoxGeometry(0.066, 0.028, 0.024);
 const matrixPodGeoMid = new THREE.BoxGeometry(0.056, 0.026, 0.022);
 const matrixPodGeoBot = new THREE.BoxGeometry(0.046, 0.022, 0.020);
-// Separate materials per tier (bottom -> middle -> top) for real 3D sequential bottom-to-top welcome ignition!
+// Separate materials per tier (bottom -> middle -> top) + animated drawRange on upper DRL tubes!
 const drlTierMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: 0xf4faff, toneMapped: false, transparent: true, opacity: 1 }));
 const drlTierHaloMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({
   color: 0xd8ecff,
@@ -1007,11 +1013,30 @@ const drlTierHaloMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({
   blending: THREE.AdditiveBlending,
   depthWrite: false,
 }));
+const drlUpperTubeGeos = [];
+const drlOpticalFlares = [];
+
+// Photorealistic soft radial automotive headlight optical flare texture
+const flareCanvas = document.createElement('canvas');
+flareCanvas.width = flareCanvas.height = 128;
+const fctx = flareCanvas.getContext('2d');
+const fgrad = fctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+fgrad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+fgrad.addColorStop(0.22, 'rgba(225, 242, 255, 0.55)');
+fgrad.addColorStop(0.55, 'rgba(155, 200, 255, 0.16)');
+fgrad.addColorStop(1, 'rgba(120, 175, 255, 0)');
+fctx.fillStyle = fgrad;
+fctx.fillRect(0, 0, 128, 128);
+const headlightFlareTex = new THREE.CanvasTexture(flareCanvas);
+
 for (const side of [-1, 1]) {
-  // Upper razor-sharp swept-back wing-blade DRL
-  const upperPath = new THREE.CatmullRomCurve3(lensEdge.map(([x, y, z]) => new THREE.Vector3(side * x, y + 0.004, z - 0.009)));
-  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperPath, 24, 0.0115, 8), stripMaterial));
-  frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperPath, 24, 0.026, 8), haloMaterial));
+  // Upper razor-sharp swept-back wing-blade DRL (ordered outer->inner for real flowing sweep drawRange!)
+  const upperPath = new THREE.CatmullRomCurve3(lensEdgeOuterToInner.map(([x, y, z]) => new THREE.Vector3(side * x, y + 0.004, z - 0.009)));
+  const coreGeo = new THREE.TubeGeometry(upperPath, 32, 0.0115, 8);
+  const haloGeo = new THREE.TubeGeometry(upperPath, 32, 0.026, 8);
+  drlUpperTubeGeos.push(coreGeo, haloGeo);
+  frontDRLGroup.add(new THREE.Mesh(coreGeo, stripMaterial));
+  frontDRLGroup.add(new THREE.Mesh(haloGeo, haloMaterial));
   // Compact 3-tier vertical Matrix LED projector stack (index 0=bottom, 1=middle, 2=top)
   const tiers = [
     { idx: 0, geo: matrixPodGeoBot, pos: [0.726, -0.070, -1.992] },
@@ -1029,6 +1054,20 @@ for (const side of [-1, 1]) {
     glow.scale.set(1.5, 1.6, 1.4);
     frontDRLGroup.add(glow);
   }
+  // Soft camera lens optical bloom sprite on each headlight cluster
+  const flareMat = new THREE.SpriteMaterial({
+    map: headlightFlareTex,
+    color: 0xeef7ff,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const flare = new THREE.Sprite(flareMat);
+  flare.position.set(side * 0.72, 0.02, -1.98);
+  flare.scale.set(0.52, 0.36, 1);
+  frontDRLGroup.add(flare);
+  drlOpticalFlares.push(flareMat);
 }
 
 // Split rear贯穿尾灯: outer fender tips stay on body, center bar lifts with trunk!
@@ -5050,37 +5089,55 @@ renderer.setAnimationLoop(time => {
   const dt = prevAnimTime ? Math.min(0.05, Math.max(0.001, (time - prevAnimTime) / 1000)) : 0.016;
   prevAnimTime = time;
 
-  // 0. Real 3D Welcome Light Choreography (Bottom->Top Matrix LEDs -> Upper Razor Blade -> Smooth Drive-In -> Showroom Reveal)
+  // 0. Cinematic Front-On Dark-Night Real 3D Welcome Light -> Front Drive-In -> Smooth Orbit to Side 3/4 Showroom Pose
   let introLightsOn = !introAnim.done;
   let introLampScale = 1;
   if (introAnim.active) {
     const elapsedMs = time - introAnim.startedAt;
     if (elapsedMs < introAnim.igniteMs) {
-      // Phase 1: Real 3D car sits in obsidian darkness while its ACTUAL 3D headlights ignite bottom->top!
+      // Phase 1: Pitch-dark FRONT-ON view matching the real LaCrosse garage video!
+      // 1) Upper razor wing-blade DRLs physically sweep across from outer corner -> nose (real drawRange flow!)
+      // 2) Vertical 3-tier Matrix LED projector pods ignite sequentially bottom -> middle -> top with soft optical bloom!
       const p = elapsedMs / introAnim.igniteMs; // 0..1
-      const botP = THREE.MathUtils.clamp((p - 0.04) / 0.24, 0, 1);
-      const midP = THREE.MathUtils.clamp((p - 0.22) / 0.24, 0, 1);
-      const topP = THREE.MathUtils.clamp((p - 0.40) / 0.24, 0, 1);
-      const bladeP = THREE.MathUtils.clamp((p - 0.54) / 0.36, 0, 1);
+      const sweepP = THREE.MathUtils.clamp((p - 0.05) / 0.45, 0, 1);
+      const sweepEase = sweepP * sweepP * (3 - 2 * sweepP);
+      for (const g of drlUpperTubeGeos) {
+        const total = g.index ? g.index.count : g.attributes.position.count;
+        g.setDrawRange(0, Math.floor(total * sweepEase));
+      }
+      stripMaterial.opacity = Math.min(1, sweepP * 2.2);
+      haloMaterial.opacity = sweepEase * 0.28;
+
+      const botP = THREE.MathUtils.clamp((p - 0.42) / 0.18, 0, 1);
+      const midP = THREE.MathUtils.clamp((p - 0.56) / 0.18, 0, 1);
+      const topP = THREE.MathUtils.clamp((p - 0.70) / 0.18, 0, 1);
       drlTierMats[0].opacity = botP;
-      drlTierHaloMats[0].opacity = botP * 0.34;
+      drlTierHaloMats[0].opacity = botP * 0.38;
       drlTierMats[1].opacity = midP;
-      drlTierHaloMats[1].opacity = midP * 0.34;
+      drlTierHaloMats[1].opacity = midP * 0.38;
       drlTierMats[2].opacity = topP;
-      drlTierHaloMats[2].opacity = topP * 0.34;
-      stripMaterial.opacity = bladeP;
-      haloMaterial.opacity = bladeP * 0.24;
-      introLampScale = bladeP;
-      // Subtle silhouette kiss as headlights wake up
-      const envWake = 0.04 + p * 0.14;
-      scene.environmentIntensity = envWake;
-      keyLight.intensity = 0.06 + p * 0.20;
-      hemiLight.intensity = 0.03 + p * 0.05;
-      rimLight.intensity = 0.08 + p * 0.24;
-      shadowMat.opacity = p * 0.25;
+      drlTierHaloMats[2].opacity = topP * 0.38;
+
+      const bloomP = THREE.MathUtils.clamp((p - 0.48) / 0.42, 0, 1);
+      for (const fm of drlOpticalFlares) fm.opacity = bloomP * 0.78;
+      introLampScale = THREE.MathUtils.clamp((p - 0.25) / 0.65, 0, 1);
+
+      // Keep car in deep dark obsidian night so ONLY the real headlights shine vividly until drive-in begins!
+      const nightKiss = THREE.MathUtils.clamp((p - 0.65) / 0.35, 0, 1);
+      scene.environmentIntensity = nightKiss * 0.08;
+      keyLight.intensity = nightKiss * 0.10;
+      hemiLight.intensity = nightKiss * 0.04;
+      rimLight.intensity = nightKiss * 0.14;
+      fillLight.intensity = 0;
+      shadowMat.opacity = 0;
+
+      // Hold steady dead-front camera during ignition
+      camera.position.set(0.0, 0.96, -5.85);
+      controls.target.set(0.0, 0.62, introAnim.startZ * 0.45);
       introLightsOn = true;
     } else {
-      // Ensure all 3D headlight tiers are at 100% full brilliance during drive-in
+      // Phase 2: Full welcome lights lit -> Car drives smoothly forward from head-on while camera sweeps smoothly to side 3/4!
+      for (const g of drlUpperTubeGeos) g.setDrawRange(0, Infinity);
       for (let i = 0; i < 3; i++) {
         drlTierMats[i].opacity = 1;
         drlTierHaloMats[i].opacity = 0.34;
@@ -5090,7 +5147,7 @@ renderer.setAnimationLoop(time => {
       introLampScale = 1;
 
       const rawT = Math.min(1, (elapsedMs - introAnim.igniteMs) / introAnim.driveMs);
-      const easeOut = 1 - Math.pow(1 - rawT, 4);
+      const easeOut = 1 - Math.pow(1 - rawT, 3.6);
       const nextZ = introAnim.startZ * (1 - easeOut);
       const deltaForward = introAnim.prevZ - nextZ;
       introAnim.prevZ = nextZ;
@@ -5101,17 +5158,37 @@ renderer.setAnimationLoop(time => {
           wp.rotation.x -= introWheelDelta;
         }
       }
-      // Smoothly ramp studio lighting from dark night -> full obsidian showroom as the car glides in!
-      const litT = Math.min(1, rawT * 1.15);
-      const litEase = litT * litT * (3 - 2 * litT);
-      scene.environmentIntensity = 0.18 + litEase * 0.82;
-      keyLight.intensity = 0.26 + litEase * 1.09;
-      hemiLight.intensity = 0.08 + litEase * 0.20;
-      rimLight.intensity = 0.32 + litEase * 0.63;
-      fillLight.intensity = 0.02 + litEase * 0.22;
-      shadowMat.opacity = 0.25 + litEase * 0.70;
 
-      introLightsOn = rawT < 0.94;
+      // Smooth cinematic orbital camera sweep: Dead-Front (theta=PI) -> Showroom Side 3/4 (cameraViews.home)!
+      const camEase = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+      const startAz = Math.PI; // (0, z < 0) dead front
+      const endAz = Math.atan2(cameraViews.home.pos.x, cameraViews.home.pos.z); // ~ -2.42 rad (front-left 3/4)
+      // Shortest arc from PI to -2.42 is via +PI -> +3.86 (moving to -X side!)
+      const targetAz = endAz < 0 ? endAz + Math.PI * 2 : endAz;
+      const curAz = THREE.MathUtils.lerp(startAz, targetAz, camEase);
+      const startR = 5.85;
+      const endR = Math.hypot(cameraViews.home.pos.x, cameraViews.home.pos.z);
+      const curR = THREE.MathUtils.lerp(startR, endR, camEase);
+      const curY = THREE.MathUtils.lerp(0.96, cameraViews.home.pos.y, camEase);
+      camera.position.set(Math.sin(curAz) * curR, curY, Math.cos(curAz) * curR);
+      controls.target.set(
+        0,
+        THREE.MathUtils.lerp(0.62, cameraViews.home.target.y, camEase),
+        THREE.MathUtils.lerp(introAnim.startZ * 0.45, cameraViews.home.target.z, camEase)
+      );
+
+      // Smoothly ramp studio lighting from dark night -> full obsidian showroom as the car sweeps into view!
+      const litT = Math.min(1, rawT * 1.12);
+      const litEase = litT * litT * (3 - 2 * litT);
+      scene.environmentIntensity = 0.08 + litEase * 0.92;
+      keyLight.intensity = 0.10 + litEase * 1.25;
+      hemiLight.intensity = 0.04 + litEase * 0.24;
+      rimLight.intensity = 0.14 + litEase * 0.81;
+      fillLight.intensity = litEase * 0.24;
+      shadowMat.opacity = litEase * 0.95;
+      for (const fm of drlOpticalFlares) fm.opacity = THREE.MathUtils.lerp(0.75, 0.28, litEase);
+
+      introLightsOn = rawT < 0.95;
       if (rawT >= 1) {
         introAnim.active = false;
         introAnim.done = true;
@@ -5189,10 +5266,12 @@ renderer.setAnimationLoop(time => {
     rearTrunkTailGroup.visible = lightsVisible;
     const scale = introAnim.active ? introLampScale : 1;
     if (!introAnim.active) {
+      for (const g of drlUpperTubeGeos) g.setDrawRange(0, Infinity);
       for (let i = 0; i < 3; i++) {
         drlTierMats[i].opacity = 1;
         drlTierHaloMats[i].opacity = 0.34;
       }
+      for (const fm of drlOpticalFlares) fm.opacity = 0.32;
       stripMaterial.opacity = 1;
       haloMaterial.opacity = 0.24;
     }

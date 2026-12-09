@@ -28192,12 +28192,12 @@ void main() {
     active: false,
     done: false,
     startedAt: 0,
-    igniteMs: 1450,
-    // Phase 1: Real 3D bottom->top matrix LED + upper razor DRL ignition in obsidian darkness
-    driveMs: 2350,
-    // Phase 2: Real 3D car glides smoothly forward into showroom as studio lights rise
-    startZ: 3.1,
-    prevZ: 3.1
+    igniteMs: 2100,
+    // Phase 1: Pitch-dark FRONT-ON view, real 3D DRL sweeps outer->inner + 3D matrix pods ignite bottom->top + optical bloom!
+    driveMs: 2700,
+    // Phase 2: Car drives forward from head-on while camera smoothly orbits around to side 3/4 showroom pose!
+    startZ: 2.9,
+    prevZ: 2.9
   };
   function finishBootShowroomReveal() {
     document.documentElement.classList.remove("boot-dark");
@@ -28207,6 +28207,9 @@ void main() {
     rimLight.intensity = 0.95;
     fillLight.intensity = 0.24;
     shadowMat.opacity = 0.95;
+    camera.position.copy(cameraViews.home.pos);
+    controls.target.copy(cameraViews.home.target);
+    controls.update();
     if (typeof worldEnvGroup !== "undefined") {
       worldEnvGroup.visible = state.sceneMode !== "studio" && state.activeView !== "top";
     }
@@ -28218,18 +28221,21 @@ void main() {
       introOverlay.classList.add("reveal");
       setTimeout(() => {
         if (introOverlay) introOverlay.hidden = true;
-      }, 700);
+      }, 600);
     }
     introAnim.active = true;
     introAnim.startedAt = performance.now();
     introAnim.prevZ = introAnim.startZ;
     root.position.z = introAnim.startZ;
     controls.autoRotate = false;
-    scene.environmentIntensity = 0.04;
-    keyLight.intensity = 0.06;
-    hemiLight.intensity = 0.03;
-    rimLight.intensity = 0.08;
-    fillLight.intensity = 0.02;
+    camera.position.set(0, 0.96, -5.85);
+    controls.target.set(0, 0.62, introAnim.startZ * 0.45);
+    controls.update();
+    scene.environmentIntensity = 0;
+    keyLight.intensity = 0;
+    hemiLight.intensity = 0;
+    rimLight.intensity = 0;
+    fillLight.intensity = 0;
     shadowMat.opacity = 0;
     renderer.shadowMap.needsUpdate = true;
   }
@@ -29064,13 +29070,13 @@ void main() {
     blending: AdditiveBlending,
     depthWrite: false
   });
-  var lensEdge = [
-    [0.43, 0.036, -2.206],
-    [0.5, 0.048, -2.171],
-    [0.57, 0.066, -2.114],
-    [0.64, 0.081, -2.003],
+  var lensEdgeOuterToInner = [
+    [0.793, 0.101, -1.78],
     [0.72, 0.093, -1.91],
-    [0.793, 0.101, -1.78]
+    [0.64, 0.081, -2.003],
+    [0.57, 0.066, -2.114],
+    [0.5, 0.048, -2.171],
+    [0.43, 0.036, -2.206]
   ];
   var matrixPodGeoTop = new BoxGeometry(0.066, 0.028, 0.024);
   var matrixPodGeoMid = new BoxGeometry(0.056, 0.026, 0.022);
@@ -29083,10 +29089,26 @@ void main() {
     blending: AdditiveBlending,
     depthWrite: false
   }));
+  var drlUpperTubeGeos = [];
+  var drlOpticalFlares = [];
+  var flareCanvas = document.createElement("canvas");
+  flareCanvas.width = flareCanvas.height = 128;
+  var fctx = flareCanvas.getContext("2d");
+  var fgrad = fctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  fgrad.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+  fgrad.addColorStop(0.22, "rgba(225, 242, 255, 0.55)");
+  fgrad.addColorStop(0.55, "rgba(155, 200, 255, 0.16)");
+  fgrad.addColorStop(1, "rgba(120, 175, 255, 0)");
+  fctx.fillStyle = fgrad;
+  fctx.fillRect(0, 0, 128, 128);
+  var headlightFlareTex = new CanvasTexture(flareCanvas);
   for (const side of [-1, 1]) {
-    const upperPath = new CatmullRomCurve3(lensEdge.map(([x, y, z]) => new Vector3(side * x, y + 4e-3, z - 9e-3)));
-    frontDRLGroup.add(new Mesh(new TubeGeometry(upperPath, 24, 0.0115, 8), stripMaterial));
-    frontDRLGroup.add(new Mesh(new TubeGeometry(upperPath, 24, 0.026, 8), haloMaterial));
+    const upperPath = new CatmullRomCurve3(lensEdgeOuterToInner.map(([x, y, z]) => new Vector3(side * x, y + 4e-3, z - 9e-3)));
+    const coreGeo = new TubeGeometry(upperPath, 32, 0.0115, 8);
+    const haloGeo = new TubeGeometry(upperPath, 32, 0.026, 8);
+    drlUpperTubeGeos.push(coreGeo, haloGeo);
+    frontDRLGroup.add(new Mesh(coreGeo, stripMaterial));
+    frontDRLGroup.add(new Mesh(haloGeo, haloMaterial));
     const tiers = [
       { idx: 0, geo: matrixPodGeoBot, pos: [0.726, -0.07, -1.992] },
       { idx: 1, geo: matrixPodGeoMid, pos: [0.736, -0.026, -1.968] },
@@ -29103,6 +29125,19 @@ void main() {
       glow.scale.set(1.5, 1.6, 1.4);
       frontDRLGroup.add(glow);
     }
+    const flareMat = new SpriteMaterial({
+      map: headlightFlareTex,
+      color: 15661055,
+      transparent: true,
+      opacity: 0.55,
+      blending: AdditiveBlending,
+      depthWrite: false
+    });
+    const flare = new Sprite(flareMat);
+    flare.position.set(side * 0.72, 0.02, -1.98);
+    flare.scale.set(0.52, 0.36, 1);
+    frontDRLGroup.add(flare);
+    drlOpticalFlares.push(flareMat);
   }
   var rearStripMat = new MeshBasicMaterial({ color: 16725552, toneMapped: false });
   var rearHaloMat = new MeshBasicMaterial({
@@ -32766,27 +32801,38 @@ void main() {
       const elapsedMs = time - introAnim.startedAt;
       if (elapsedMs < introAnim.igniteMs) {
         const p = elapsedMs / introAnim.igniteMs;
-        const botP = MathUtils.clamp((p - 0.04) / 0.24, 0, 1);
-        const midP = MathUtils.clamp((p - 0.22) / 0.24, 0, 1);
-        const topP = MathUtils.clamp((p - 0.4) / 0.24, 0, 1);
-        const bladeP = MathUtils.clamp((p - 0.54) / 0.36, 0, 1);
+        const sweepP = MathUtils.clamp((p - 0.05) / 0.45, 0, 1);
+        const sweepEase = sweepP * sweepP * (3 - 2 * sweepP);
+        for (const g of drlUpperTubeGeos) {
+          const total = g.index ? g.index.count : g.attributes.position.count;
+          g.setDrawRange(0, Math.floor(total * sweepEase));
+        }
+        stripMaterial.opacity = Math.min(1, sweepP * 2.2);
+        haloMaterial.opacity = sweepEase * 0.28;
+        const botP = MathUtils.clamp((p - 0.42) / 0.18, 0, 1);
+        const midP = MathUtils.clamp((p - 0.56) / 0.18, 0, 1);
+        const topP = MathUtils.clamp((p - 0.7) / 0.18, 0, 1);
         drlTierMats[0].opacity = botP;
-        drlTierHaloMats[0].opacity = botP * 0.34;
+        drlTierHaloMats[0].opacity = botP * 0.38;
         drlTierMats[1].opacity = midP;
-        drlTierHaloMats[1].opacity = midP * 0.34;
+        drlTierHaloMats[1].opacity = midP * 0.38;
         drlTierMats[2].opacity = topP;
-        drlTierHaloMats[2].opacity = topP * 0.34;
-        stripMaterial.opacity = bladeP;
-        haloMaterial.opacity = bladeP * 0.24;
-        introLampScale = bladeP;
-        const envWake = 0.04 + p * 0.14;
-        scene.environmentIntensity = envWake;
-        keyLight.intensity = 0.06 + p * 0.2;
-        hemiLight.intensity = 0.03 + p * 0.05;
-        rimLight.intensity = 0.08 + p * 0.24;
-        shadowMat.opacity = p * 0.25;
+        drlTierHaloMats[2].opacity = topP * 0.38;
+        const bloomP = MathUtils.clamp((p - 0.48) / 0.42, 0, 1);
+        for (const fm of drlOpticalFlares) fm.opacity = bloomP * 0.78;
+        introLampScale = MathUtils.clamp((p - 0.25) / 0.65, 0, 1);
+        const nightKiss = MathUtils.clamp((p - 0.65) / 0.35, 0, 1);
+        scene.environmentIntensity = nightKiss * 0.08;
+        keyLight.intensity = nightKiss * 0.1;
+        hemiLight.intensity = nightKiss * 0.04;
+        rimLight.intensity = nightKiss * 0.14;
+        fillLight.intensity = 0;
+        shadowMat.opacity = 0;
+        camera.position.set(0, 0.96, -5.85);
+        controls.target.set(0, 0.62, introAnim.startZ * 0.45);
         introLightsOn = true;
       } else {
+        for (const g of drlUpperTubeGeos) g.setDrawRange(0, Infinity);
         for (let i = 0; i < 3; i++) {
           drlTierMats[i].opacity = 1;
           drlTierHaloMats[i].opacity = 0.34;
@@ -32795,7 +32841,7 @@ void main() {
         haloMaterial.opacity = 0.24;
         introLampScale = 1;
         const rawT = Math.min(1, (elapsedMs - introAnim.igniteMs) / introAnim.driveMs);
-        const easeOut = 1 - Math.pow(1 - rawT, 4);
+        const easeOut = 1 - Math.pow(1 - rawT, 3.6);
         const nextZ = introAnim.startZ * (1 - easeOut);
         const deltaForward = introAnim.prevZ - nextZ;
         introAnim.prevZ = nextZ;
@@ -32806,15 +32852,31 @@ void main() {
             wp.rotation.x -= introWheelDelta;
           }
         }
-        const litT = Math.min(1, rawT * 1.15);
+        const camEase = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+        const startAz = Math.PI;
+        const endAz = Math.atan2(cameraViews.home.pos.x, cameraViews.home.pos.z);
+        const targetAz = endAz < 0 ? endAz + Math.PI * 2 : endAz;
+        const curAz = MathUtils.lerp(startAz, targetAz, camEase);
+        const startR = 5.85;
+        const endR = Math.hypot(cameraViews.home.pos.x, cameraViews.home.pos.z);
+        const curR = MathUtils.lerp(startR, endR, camEase);
+        const curY = MathUtils.lerp(0.96, cameraViews.home.pos.y, camEase);
+        camera.position.set(Math.sin(curAz) * curR, curY, Math.cos(curAz) * curR);
+        controls.target.set(
+          0,
+          MathUtils.lerp(0.62, cameraViews.home.target.y, camEase),
+          MathUtils.lerp(introAnim.startZ * 0.45, cameraViews.home.target.z, camEase)
+        );
+        const litT = Math.min(1, rawT * 1.12);
         const litEase = litT * litT * (3 - 2 * litT);
-        scene.environmentIntensity = 0.18 + litEase * 0.82;
-        keyLight.intensity = 0.26 + litEase * 1.09;
-        hemiLight.intensity = 0.08 + litEase * 0.2;
-        rimLight.intensity = 0.32 + litEase * 0.63;
-        fillLight.intensity = 0.02 + litEase * 0.22;
-        shadowMat.opacity = 0.25 + litEase * 0.7;
-        introLightsOn = rawT < 0.94;
+        scene.environmentIntensity = 0.08 + litEase * 0.92;
+        keyLight.intensity = 0.1 + litEase * 1.25;
+        hemiLight.intensity = 0.04 + litEase * 0.24;
+        rimLight.intensity = 0.14 + litEase * 0.81;
+        fillLight.intensity = litEase * 0.24;
+        shadowMat.opacity = litEase * 0.95;
+        for (const fm of drlOpticalFlares) fm.opacity = MathUtils.lerp(0.75, 0.28, litEase);
+        introLightsOn = rawT < 0.95;
         if (rawT >= 1) {
           introAnim.active = false;
           introAnim.done = true;
@@ -32878,10 +32940,12 @@ void main() {
       rearTrunkTailGroup.visible = lightsVisible;
       const scale = introAnim.active ? introLampScale : 1;
       if (!introAnim.active) {
+        for (const g of drlUpperTubeGeos) g.setDrawRange(0, Infinity);
         for (let i = 0; i < 3; i++) {
           drlTierMats[i].opacity = 1;
           drlTierHaloMats[i].opacity = 0.34;
         }
+        for (const fm of drlOpticalFlares) fm.opacity = 0.32;
         stripMaterial.opacity = 1;
         haloMaterial.opacity = 0.24;
       }
