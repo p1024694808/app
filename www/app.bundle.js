@@ -28130,7 +28130,24 @@ void main() {
   var stageWrap = document.querySelector("#stageWrap");
   var hotspotLayer = document.querySelector("#hotspotLayer");
   var pinLockBtn = document.querySelector("#pinLockBtn");
-  var pinWinBtn = document.querySelector("#pinWinBtn");
+  var openGarageBtn = document.querySelector("#openGarageBtn");
+  var modelSwitchLabel = document.querySelector("#modelSwitchLabel");
+  var garageModal = document.querySelector("#garageModal");
+  var closeGarageBtn = document.querySelector("#closeGarageBtn");
+  var garageModelList = document.querySelector("#garageModelList");
+  var garagePaintHex = document.querySelector("#garagePaintHex");
+  var garagePaintPicker = document.querySelector("#garagePaintPicker");
+  var garagePlateSub = document.querySelector("#garagePlateSub");
+  var garageOpenPlateBtn = document.querySelector("#garageOpenPlateBtn");
+  var plateModal = document.querySelector("#plateModal");
+  var closePlateBtn = document.querySelector("#closePlateBtn");
+  var plateLivePreview = document.querySelector("#plateLivePreview");
+  var plateTextInput = document.querySelector("#plateTextInput");
+  var plateProvGrid = document.querySelector("#plateProvGrid");
+  var resetPlateBtn = document.querySelector("#resetPlateBtn");
+  var savePlateBtn = document.querySelector("#savePlateBtn");
+  var mePlateText = document.querySelector("#mePlateText");
+  var meEditPlateBtn = document.querySelector("#meEditPlateBtn");
   var cabinTopBtn = document.querySelector("#cabinTopBtn");
   var cabinPillBtn = document.querySelector("#cabinPillBtn");
   var cabinFloatBar = document.querySelector("#cabinFloatBar");
@@ -29930,6 +29947,10 @@ void main() {
   var lamps = [];
   var mirrorSignalMats = [];
   var tintedGlassMats = [];
+  var plateMaterials = [];
+  var plateHitMeshes = [];
+  var originalPlateMap = null;
+  var customPlateTexture = null;
   function mapMaterial(material, mesh, id) {
     if (material.name === "mesh_8_57_nr.0") {
       return paint;
@@ -30036,6 +30057,10 @@ void main() {
       mapped.metalness = 0.1;
       mapped.roughness = 0.42;
       mapped.envMapIntensity = 0.65;
+      if (material.name === "zeekr.1") {
+        if (!originalPlateMap && mapped.map) originalPlateMap = mapped.map;
+        plateMaterials.push(mapped);
+      }
     } else if (material.name === "mesh_6_11_nr.1") {
       mesh.geometry.computeBoundingBox();
       const front = mesh.geometry.boundingBox.max.z < 0;
@@ -30066,6 +30091,9 @@ void main() {
             mesh.material = Array.isArray(mesh.material) ? mesh.material.map((mat) => mapMaterial(mat, mesh, id)) : mapMaterial(mesh.material, mesh, id);
             mesh.castShadow = !isGlass;
             mesh.receiveShadow = !isGlass;
+            if (/^zeekr/.test(mesh.name)) {
+              plateHitMeshes.push(mesh);
+            }
             let wheelAttached = false;
             for (const [wk, wdef] of Object.entries(wheelDefs)) {
               if (mesh.name.startsWith(wdef.prefix)) {
@@ -30127,6 +30155,7 @@ void main() {
           state.ready = true;
           renderer.shadowMap.needsUpdate = true;
           if (loadingOverlay) loadingOverlay.hidden = true;
+          applyCustomPlate(loadSavedPlateConfig(), false);
           buildInteractiveHotspots();
           syncUIState();
           const elapsed = performance.now() - pageBootAt;
@@ -30287,7 +30316,6 @@ void main() {
       });
     }
     pinLockBtn?.classList.toggle("active", state.pinMode === "doors" && !state.inCabin);
-    pinWinBtn?.classList.toggle("active", state.pinMode === "windows" && !state.inCabin);
     cabinTopBtn?.classList.toggle("active", state.inCabin);
     cabinPillBtn?.classList.toggle("active", state.inCabin);
     if (cabinPillBtn) cabinPillBtn.textContent = state.inCabin ? "\u8F66\u5916" : "\u5EA7\u8231";
@@ -31820,12 +31848,64 @@ void main() {
       showToast(`\u5DF2\u5207\u6362\u81F3${btn.textContent}\u89C6\u89D2`);
     });
   });
-  function applyPaintColor(hex) {
-    paint.color.set(hex);
-    if (paintInput) paintInput.value = hex;
+  var PAINT_STORAGE_KEY = "buick_paint_hex_v1";
+  var PLATE_STORAGE_KEY = "buick_custom_plate_v1";
+  var MODEL_STORAGE_KEY = "buick_car_model_v1";
+  var CAR_MODELS = [
+    {
+      id: "buick-lacrosse-2025",
+      shortName: "2025\u6B3E\u541B\u8D8A",
+      name: "2025\u6B3E \u522B\u514B\u541B\u8D8A \u767D\u91D1\u6B3E",
+      desc: "Avenir \u827E\u7EF4\u4E9A \xB7 2.0T \u53EF\u53D8\u7F38\u6DA1\u8F6E\u589E\u538B \xB7 \u5B9E\u8F66 3D \u7CBE\u6A21",
+      available: true
+    }
+  ];
+  var currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || CAR_MODELS[0].id;
+  function renderGarageModels() {
+    if (!garageModelList) return;
+    garageModelList.innerHTML = "";
+    for (const m of CAR_MODELS) {
+      const active = m.id === currentModelId;
+      const card = document.createElement("div");
+      card.className = "garage-model-card" + (active ? " active" : "");
+      card.innerHTML = `<div><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">${m.name}</div><div style="font-size:11px;color:var(--text-secondary);margin-top:2px">${m.desc}</div></div><span class="badge-ok" style="flex-shrink:0">${active ? "\u5F53\u524D\u8F66\u578B" : "\u5207\u6362"}</span>`;
+      card.addEventListener("click", () => {
+        currentModelId = m.id;
+        localStorage.setItem(MODEL_STORAGE_KEY, m.id);
+        if (modelSwitchLabel) modelSwitchLabel.textContent = m.shortName;
+        renderGarageModels();
+        showToast(`\u5DF2\u9009\u62E9\u8F66\u578B\uFF1A${m.name}`);
+      });
+      garageModelList.appendChild(card);
+    }
+    const upcoming = document.createElement("div");
+    upcoming.className = "garage-model-card upcoming";
+    upcoming.innerHTML = `<div><div style="font-size:12.5px;font-weight:600;color:var(--text-secondary)">+ \u66F4\u591A 3D \u8F66\u578B\u6301\u7EED\u6269\u5145\u4E2D</div><div style="font-size:10.5px;color:var(--text-muted);margin-top:2px">\u5DF2\u9884\u7559\u591A\u8F66\u578B\u5207\u6362\u63A5\u53E3\uFF0C\u540E\u7EED\u5BFC\u5165\u65B0\u6A21\u578B\u5373\u53EF\u76F4\u63A5\u5207\u6362</div></div><span style="font-size:11px;color:var(--text-muted);flex-shrink:0">\u656C\u8BF7\u671F\u5F85</span>`;
+    garageModelList.appendChild(upcoming);
+  }
+  function applyPaintColor(hex, save = true) {
+    if (!hex) return;
+    const norm = String(hex).toLowerCase();
+    paint.color.set(norm);
+    if (paintInput) paintInput.value = norm;
+    if (garagePaintPicker) garagePaintPicker.value = norm;
+    if (garagePaintHex) garagePaintHex.textContent = norm.toUpperCase();
     document.querySelectorAll(".swatch").forEach((s) => {
-      s.classList.toggle("active", s.dataset.paint.toLowerCase() === hex.toLowerCase());
+      s.classList.toggle("active", (s.dataset.paint || "").toLowerCase() === norm);
     });
+    let matchedPreset = false;
+    document.querySelectorAll("[data-garage-paint]").forEach((el) => {
+      const on = (el.dataset.garagePaint || "").toLowerCase() === norm;
+      el.classList.toggle("active", on);
+      if (on) matchedPreset = true;
+    });
+    document.querySelector("#garageCustomColorCard")?.classList.toggle("active", !matchedPreset);
+    if (save) {
+      try {
+        localStorage.setItem(PAINT_STORAGE_KEY, norm);
+      } catch (e) {
+      }
+    }
   }
   document.querySelectorAll(".swatch").forEach((s) => {
     s.addEventListener("click", () => {
@@ -31833,9 +31913,255 @@ void main() {
       showToast(`\u8F66\u6F06\u5DF2\u5207\u6362\uFF1A${s.title}`);
     });
   });
+  document.querySelectorAll("[data-garage-paint]").forEach((el) => {
+    el.addEventListener("click", () => {
+      applyPaintColor(el.dataset.garagePaint);
+      showToast(`\u8F66\u6F06\u5DF2\u5207\u6362\uFF1A${el.dataset.name || el.dataset.garagePaint}`);
+    });
+  });
   if (paintInput) {
     paintInput.addEventListener("input", (e) => applyPaintColor(e.target.value));
   }
+  if (garagePaintPicker) {
+    garagePaintPicker.addEventListener("input", (e) => applyPaintColor(e.target.value));
+  }
+  try {
+    const savedPaint = localStorage.getItem(PAINT_STORAGE_KEY);
+    if (savedPaint && /^#[0-9a-f]{6}$/i.test(savedPaint)) {
+      applyPaintColor(savedPaint, false);
+    }
+  } catch (e) {
+  }
+  var DEFAULT_PLATE_CFG = { style: "showroom", text: "\u541B\u8D8A\u767D\u91D1\u6B3E" };
+  var currentPlateCfg = loadSavedPlateConfig();
+  var editingPlateStyle = currentPlateCfg.style;
+  function loadSavedPlateConfig() {
+    try {
+      const raw = localStorage.getItem(PLATE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.text === "string" && parsed.style) {
+          return { style: parsed.style, text: parsed.text.trim() || "\u541B\u8D8A\u767D\u91D1\u6B3E" };
+        }
+      }
+    } catch (e) {
+    }
+    return { ...DEFAULT_PLATE_CFG };
+  }
+  function buildPlateCanvasTexture(cfg) {
+    const w = 1024;
+    const h = 326;
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext("2d");
+    const style = cfg.style || "blue";
+    const rawText = (cfg.text || "\u541B\u8D8A\u767D\u91D1\u6B3E").trim().toUpperCase();
+    if (style === "blue") {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#1f6ae0");
+      g.addColorStop(0.5, "#1252bd");
+      g.addColorStop(1, "#0b3c96");
+      ctx.fillStyle = g;
+    } else if (style === "green") {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#f8fafc");
+      g.addColorStop(0.28, "#e2fce9");
+      g.addColorStop(0.65, "#6ee7a0");
+      g.addColorStop(1, "#22c55e");
+      ctx.fillStyle = g;
+    } else if (style === "black") {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#262d3d");
+      g.addColorStop(1, "#0a0d13");
+      ctx.fillStyle = g;
+    } else {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, "#f1f5f9");
+      g.addColorStop(0.5, "#dde3ec");
+      g.addColorStop(1, "#c5cedb");
+      ctx.fillStyle = g;
+    }
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    for (let y = 0; y < h; y += 6) {
+      ctx.fillRect(0, y, w, 2);
+    }
+    const borderColor = style === "green" ? "#14532d" : style === "showroom" ? "#64748b" : "rgba(255,255,255,0.92)";
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(16, 16, w - 32, h - 32, 22);
+    } else {
+      ctx.rect(16, 16, w - 32, h - 32);
+    }
+    ctx.stroke();
+    if (style !== "showroom") {
+      const rivetColor = style === "green" ? "rgba(15,23,42,0.35)" : "rgba(255,255,255,0.55)";
+      for (const [rx, ry] of [[210, 42], [w - 210, 42], [210, h - 42], [w - 210, h - 42]]) {
+        ctx.fillStyle = rivetColor;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const textColor = style === "green" ? "#0f172a" : style === "showroom" ? "#111827" : "#ffffff";
+    const charCount = rawText.length;
+    const fontSize = style === "showroom" ? charCount <= 5 ? 136 : 112 : charCount >= 9 ? 124 : charCount >= 8 ? 138 : 154;
+    ctx.font = `800 ${fontSize}px "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif`;
+    if (style !== "green" && style !== "showroom") {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 4;
+    }
+    ctx.fillStyle = textColor;
+    ctx.fillText(rawText, w / 2, style === "showroom" ? h * 0.44 : h * 0.53, w - 96);
+    if (style === "showroom") {
+      ctx.shadowColor = "transparent";
+      ctx.font = '600 44px "SF Pro Display", "PingFang SC", sans-serif';
+      ctx.fillStyle = "#334155";
+      ctx.fillText("AVENIR \u827E\u7EF4\u4E9A", w / 2, h * 0.78, w - 120);
+    }
+    const tex = new CanvasTexture(cv);
+    tex.colorSpace = SRGBColorSpace;
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    tex.needsUpdate = true;
+    return tex;
+  }
+  function updatePlateLabelsUI(cfg) {
+    const label = cfg.text || "\u541B\u8D8A\u767D\u91D1\u6B3E";
+    if (mePlateText) mePlateText.textContent = label;
+    if (garagePlateSub) garagePlateSub.textContent = `\u5F53\u524D\uFF1A${label}\uFF08\u70B9\u51FB\u8F66\u5934/\u8F66\u5C3E\u8F66\u724C\u53EF\u76F4\u63A5\u4FEE\u6539\uFF09`;
+  }
+  function applyCustomPlate(cfg, save = true) {
+    const next = {
+      style: cfg?.style || "showroom",
+      text: (cfg?.text || "").trim() || "\u541B\u8D8A\u767D\u91D1\u6B3E"
+    };
+    currentPlateCfg = next;
+    if (save) {
+      try {
+        localStorage.setItem(PLATE_STORAGE_KEY, JSON.stringify(next));
+      } catch (e) {
+      }
+    }
+    updatePlateLabelsUI(next);
+    if (!plateMaterials.length) return;
+    if (next.style === "showroom" && next.text === "\u541B\u8D8A\u767D\u91D1\u6B3E" && originalPlateMap) {
+      if (customPlateTexture) {
+        customPlateTexture.dispose();
+        customPlateTexture = null;
+      }
+      for (const m of plateMaterials) {
+        m.map = originalPlateMap;
+        m.color.set(14541546);
+        m.needsUpdate = true;
+      }
+      return;
+    }
+    if (customPlateTexture) customPlateTexture.dispose();
+    customPlateTexture = buildPlateCanvasTexture(next);
+    for (const m of plateMaterials) {
+      m.map = customPlateTexture;
+      m.color.set(16777215);
+      m.needsUpdate = true;
+    }
+  }
+  function syncPlateModalPreview() {
+    const txt = (plateTextInput?.value || "").trim().toUpperCase() || (editingPlateStyle === "showroom" ? "\u541B\u8D8A\u767D\u91D1\u6B3E" : "\u4EACA\xB788888");
+    if (plateLivePreview) {
+      plateLivePreview.className = `plate-preview-box style-${editingPlateStyle}`;
+      plateLivePreview.textContent = txt;
+    }
+    document.querySelectorAll("[data-plate-style]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.plateStyle === editingPlateStyle);
+    });
+  }
+  function openGarageModal() {
+    renderGarageModels();
+    updatePlateLabelsUI(currentPlateCfg);
+    if (garageModal) garageModal.hidden = false;
+  }
+  function closeGarageModal() {
+    if (garageModal) garageModal.hidden = true;
+  }
+  function openPlateModal() {
+    closeGarageModal();
+    editingPlateStyle = currentPlateCfg.style === "showroom" ? "blue" : currentPlateCfg.style;
+    if (plateTextInput) {
+      plateTextInput.value = currentPlateCfg.style === "showroom" && currentPlateCfg.text === "\u541B\u8D8A\u767D\u91D1\u6B3E" ? "" : currentPlateCfg.text;
+    }
+    syncPlateModalPreview();
+    if (plateModal) plateModal.hidden = false;
+    setTimeout(() => plateTextInput?.focus(), 60);
+  }
+  function closePlateModal() {
+    if (plateModal) plateModal.hidden = true;
+  }
+  var PLATE_PROVINCES = ["\u4EAC", "\u6CAA", "\u6D25", "\u6E1D", "\u82CF", "\u6D59", "\u7CA4", "\u5DDD", "\u9C81", "\u9102", "\u6E58", "\u95FD", "\u8C6B", "\u7696", "\u8FBD", "\u9ED1", "\u5409", "\u5180", "\u664B", "\u9655"];
+  if (plateProvGrid) {
+    plateProvGrid.innerHTML = "";
+    for (const prov of PLATE_PROVINCES) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "prov-btn";
+      b.textContent = prov;
+      b.addEventListener("click", () => {
+        if (!plateTextInput) return;
+        const cur = plateTextInput.value.trim();
+        if (cur && PLATE_PROVINCES.includes(cur[0])) {
+          plateTextInput.value = prov + cur.slice(1);
+        } else {
+          plateTextInput.value = prov + (cur || "A\xB788888");
+        }
+        if (editingPlateStyle === "showroom") editingPlateStyle = "blue";
+        syncPlateModalPreview();
+      });
+      plateProvGrid.appendChild(b);
+    }
+  }
+  document.querySelectorAll("[data-plate-style]").forEach((b) => {
+    b.addEventListener("click", () => {
+      editingPlateStyle = b.dataset.plateStyle;
+      if (editingPlateStyle === "showroom" && plateTextInput && !plateTextInput.value.trim()) {
+        plateTextInput.value = "\u541B\u8D8A\u767D\u91D1\u6B3E";
+      }
+      syncPlateModalPreview();
+    });
+  });
+  plateTextInput?.addEventListener("input", syncPlateModalPreview);
+  openGarageBtn?.addEventListener("click", openGarageModal);
+  closeGarageBtn?.addEventListener("click", closeGarageModal);
+  garageModal?.addEventListener("click", (e) => {
+    if (e.target === garageModal) closeGarageModal();
+  });
+  garageOpenPlateBtn?.addEventListener("click", openPlateModal);
+  meEditPlateBtn?.addEventListener("click", openPlateModal);
+  closePlateBtn?.addEventListener("click", closePlateModal);
+  plateModal?.addEventListener("click", (e) => {
+    if (e.target === plateModal) closePlateModal();
+  });
+  resetPlateBtn?.addEventListener("click", () => {
+    applyCustomPlate({ ...DEFAULT_PLATE_CFG }, true);
+    closePlateModal();
+    showToast("\u5DF2\u6062\u590D\u539F\u5382\u5C55\u8F66\u8F66\u724C\uFF1A\u541B\u8D8A\u767D\u91D1\u6B3E");
+  });
+  savePlateBtn?.addEventListener("click", () => {
+    const txt = (plateTextInput?.value || "").trim().toUpperCase();
+    if (!txt) {
+      showToast("\u8BF7\u5148\u8F93\u5165\u81EA\u5B9A\u4E49\u8F66\u724C\u53F7");
+      return;
+    }
+    applyCustomPlate({ style: editingPlateStyle, text: txt }, true);
+    closePlateModal();
+    flyCameraTo("front", 720);
+    showToast(`3D \u524D\u540E\u8F66\u724C\u5DF2\u66F4\u65B0\uFF1A${txt}`);
+  });
+  renderGarageModels();
+  updatePlateLabelsUI(currentPlateCfg);
   if (spinBtn) {
     spinBtn.addEventListener("click", () => {
       state.autoRotate = !state.autoRotate;
@@ -32067,18 +32393,20 @@ void main() {
     syncUIState();
   }
   var interactiveHotspotDefs = [
-    { id: "lf", group: "doors", label: "\u5DE6\u524D\u95E8", pos: new Vector3(-0.92, 0.08, -0.18), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf, act: () => executeAction("lf") },
-    { id: "rf", group: "doors", label: "\u53F3\u524D\u95E8", pos: new Vector3(0.92, 0.08, -0.18), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rf, act: () => executeAction("rf") },
-    { id: "lr", group: "doors", label: "\u5DE6\u540E\u95E8", pos: new Vector3(-0.92, 0.09, 0.78), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr, act: () => executeAction("lr") },
-    { id: "rr", group: "doors", label: "\u53F3\u540E\u95E8", pos: new Vector3(0.92, 0.09, 0.78), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rr, act: () => executeAction("rr") },
-    { id: "hood", group: "doors", label: "\u53D1\u52A8\u673A\u76D6", pos: new Vector3(0, 0.28, -1.62), normal: new Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => executeAction("demoHood") },
-    { id: "trunk", group: "doors", label: "\u540E\u5907\u7BB1", pos: new Vector3(0, 0.32, 2.22), normal: new Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => executeAction("demoTrunk") },
-    { id: "sunroof", group: "doors", label: "\u5168\u666F\u5929\u7A97", pos: new Vector3(0, 0.75, 0.14), normal: new Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => executeAction("demoSunroof") },
-    // 4 independent side window pins anchored cleanly ABOVE the roofline (y=0.74) so they NEVER block the glass drop animation!
-    { id: "win_lf", group: "windows", label: "\u5DE6\u524D\u7A97", pos: new Vector3(-0.68, 0.74, -0.18), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => toggleSingleWindowDemo("lf") },
-    { id: "win_rf", group: "windows", label: "\u53F3\u524D\u7A97", pos: new Vector3(0.68, 0.74, -0.18), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => toggleSingleWindowDemo("rf") },
-    { id: "win_lr", group: "windows", label: "\u5DE6\u540E\u7A97", pos: new Vector3(-0.68, 0.74, 0.76), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => toggleSingleWindowDemo("lr") },
-    { id: "win_rr", group: "windows", label: "\u53F3\u540E\u7A97", pos: new Vector3(0.68, 0.74, 0.76), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => toggleSingleWindowDemo("rr") }
+    { id: "lf", kind: "door", label: "\u5DE6\u524D\u95E8", pos: new Vector3(-0.92, 0.08, -0.18), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf, act: () => executeAction("lf") },
+    { id: "rf", kind: "door", label: "\u53F3\u524D\u95E8", pos: new Vector3(0.92, 0.08, -0.18), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rf, act: () => executeAction("rf") },
+    { id: "lr", kind: "door", label: "\u5DE6\u540E\u95E8", pos: new Vector3(-0.92, 0.09, 0.78), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr, act: () => executeAction("lr") },
+    { id: "rr", kind: "door", label: "\u53F3\u540E\u95E8", pos: new Vector3(0.92, 0.09, 0.78), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rr, act: () => executeAction("rr") },
+    { id: "hood", kind: "door", label: "\u53D1\u52A8\u673A\u76D6", pos: new Vector3(0, 0.28, -1.62), normal: new Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => executeAction("demoHood") },
+    { id: "trunk", kind: "door", label: "\u540E\u5907\u7BB1", pos: new Vector3(0, 0.32, 2.22), normal: new Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => executeAction("demoTrunk") },
+    { id: "sunroof", kind: "door", label: "\u5168\u666F\u5929\u7A97", pos: new Vector3(0, 0.75, 0.14), normal: new Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => executeAction("demoSunroof") },
+    // 4 independent side window pins merged cleanly into unified 锁标 (anchored ABOVE roofline at y=0.74 so they never overlap doors or block glass!)
+    { id: "win_lf", kind: "window", label: "\u5DE6\u524D\u7A97", pos: new Vector3(-0.68, 0.74, -0.18), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => toggleSingleWindowDemo("lf") },
+    { id: "win_rf", kind: "window", label: "\u53F3\u524D\u7A97", pos: new Vector3(0.68, 0.74, -0.18), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => toggleSingleWindowDemo("rf") },
+    { id: "win_lr", kind: "window", label: "\u5DE6\u540E\u7A97", pos: new Vector3(-0.68, 0.74, 0.76), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => toggleSingleWindowDemo("lr") },
+    { id: "win_rr", kind: "window", label: "\u53F3\u540E\u7A97", pos: new Vector3(0.68, 0.74, 0.76), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => toggleSingleWindowDemo("rr") },
+    // Direct license plate editor hotspot anchored cleanly BELOW front plate so plate text stays 100% visible!
+    { id: "plate", kind: "plate", label: "\u66F4\u6362\u8F66\u724C", pos: new Vector3(0, -0.43, -2.42), normal: new Vector3(0, 0, -1), isOpen: () => false, act: () => openPlateModal() }
   ];
   function buildInteractiveHotspots() {
     if (!hotspotLayer) return;
@@ -32087,13 +32415,15 @@ void main() {
     tpms3dEls.clear();
     for (const h of interactiveHotspotDefs) {
       const btn = document.createElement("button");
-      btn.className = "lock-dot-3d" + (h.group === "windows" ? " win-pin" : "");
+      btn.className = "lock-dot-3d" + (h.kind === "window" ? " win-pin" : h.kind === "plate" ? " plate-pin" : "");
       btn.type = "button";
       btn.dataset.tip = h.label;
       btn.hidden = true;
+      btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      btn.addEventListener("touchstart", (e) => e.stopPropagation(), { passive: true });
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        state.dragRevealUntil = performance.now() + 5e3;
+        state.dragRevealUntil = performance.now() + 6500;
         h.act();
       });
       hotspotLayer.appendChild(btn);
@@ -32103,6 +32433,7 @@ void main() {
       const el = document.createElement("div");
       el.className = "tpms-card-3d side-left";
       el.hidden = true;
+      el.addEventListener("pointerdown", (e) => e.stopPropagation());
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         toggleTpmsMode(false);
@@ -32130,6 +32461,10 @@ void main() {
     bodyPtrNdc.x = (clientX - rect.left) / rect.width * 2 - 1;
     bodyPtrNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     bodyRaycaster.setFromCamera(bodyPtrNdc, camera);
+    if (plateHitMeshes.length > 0 && bodyRaycaster.intersectObjects(plateHitMeshes, false).length > 0) {
+      openPlateModal();
+      return;
+    }
     if (bodyRaycaster.intersectObject(root, true).length > 0) {
       toggleTpmsMode(!state.showTpms);
     }
@@ -32152,14 +32487,7 @@ void main() {
     if (state.inCabin) flyCameraTo("home");
     state.showTpms = false;
     state.pinMode = state.pinMode === "doors" ? "off" : "doors";
-    showToast(state.pinMode === "doors" ? "\u5DF2\u5E38\u9A7B\u8F66\u8EAB\u9501\u6807\uFF08\u70B9\u51FB\u5373\u5F00\u5408\u5BF9\u5E94\u90E8\u4F4D\uFF09" : "\u5DF2\u9690\u85CF\u9501\u6807\uFF08\u62D6\u52A8\u8F66\u8EAB\u65F6\u4F1A\u81EA\u52A8\u6D6E\u73B0\uFF09");
-    syncUIState();
-  });
-  pinWinBtn?.addEventListener("click", () => {
-    if (state.inCabin) flyCameraTo("home");
-    state.showTpms = false;
-    state.pinMode = state.pinMode === "windows" ? "off" : "windows";
-    showToast(state.pinMode === "windows" ? "\u5DF2\u5F00\u542F\u56DB\u7A97\u72EC\u7ACB\u70ED\u70B9\uFF08\u70B9\u4EFB\u610F\u5706\u6807\u5355\u72EC\u5347\u964D\u8F66\u7A97\uFF09" : "\u5DF2\u5173\u95ED\u56DB\u7A97\u72EC\u7ACB\u70ED\u70B9");
+    showToast(state.pinMode === "doors" ? "\u5DF2\u5E38\u9A7B\u5168\u8F66\u9501\u6807\uFF08\u56DB\u95E8 / \u56DB\u7A97 / \u673A\u76D6 / \u540E\u5907\u7BB1 / \u5929\u7A97 / \u8F66\u724C\uFF0C\u518D\u6B21\u70B9\u51FB\u5373\u5173\u95ED\uFF09" : "\u5DF2\u9690\u85CF\u9501\u6807\uFF08\u62D6\u52A8\u8F66\u8EAB\u65F6\u4F1A\u81EA\u52A8\u6D6E\u73B0\uFF09");
     syncUIState();
   });
   function toggleCabinView() {
@@ -32545,14 +32873,13 @@ void main() {
     if (state.ready && introAnim.done && hotspotLayer) {
       const sw = stage.clientWidth;
       const sh = stage.clientHeight;
-      const effectivePinGroup = state.pinMode !== "off" ? state.pinMode : time < state.dragRevealUntil ? "doors" : "off";
+      const showUnifiedPins = !state.inCabin && !state.showTpms && (state.pinMode === "doors" || time < state.dragRevealUntil);
       const winFading = time < state.winAnimFadeUntil;
       for (const h of interactiveHotspotDefs) {
         const el = hotspotPinEls.get(h.id);
         if (!el) continue;
-        const show = !state.inCabin && !state.showTpms && effectivePinGroup === h.group;
-        el.hidden = !show;
-        if (!show) continue;
+        el.hidden = !showUnifiedPins;
+        if (!showUnifiedPins) continue;
         hotspotTmpVec.copy(h.pos).applyMatrix4(root.matrixWorld);
         hotspotTmpDir.copy(camera.position).sub(hotspotTmpVec).normalize();
         const facing = hotspotTmpDir.dot(h.normal);
@@ -32565,9 +32892,14 @@ void main() {
         el.style.top = `${(-hotspotTmpVec.y * 0.5 + 0.5) * sh}px`;
         const open = h.isOpen();
         el.classList.toggle("open", open);
-        el.classList.toggle("back-side", facing < -0.15);
-        el.classList.toggle("anim-fade", h.group === "windows" && winFading);
-        el.innerHTML = h.group === "windows" ? WIN_PIN_SVG : open ? LOCK_OPEN_SVG : LOCK_CLOSED_SVG;
+        const cullThresh = open ? -0.38 : -0.15;
+        el.classList.toggle("back-side", facing < cullThresh);
+        el.classList.toggle("anim-fade", h.kind === "window" && winFading);
+        const desiredKey = h.kind === "plate" ? "plate" : h.kind === "window" ? open ? "win_open" : "win_closed" : open ? "lock_open" : "lock_closed";
+        if (el.dataset.iconKey !== desiredKey) {
+          el.dataset.iconKey = desiredKey;
+          el.innerHTML = h.kind === "plate" ? "\u8F66\u724C" : h.kind === "window" ? WIN_PIN_SVG : open ? LOCK_OPEN_SVG : LOCK_CLOSED_SVG;
+        }
       }
       const showTpmsNow = !state.inCabin && state.showTpms;
       if (showTpmsNow) {

@@ -11,7 +11,24 @@ const stage = document.querySelector('#stage');
 const stageWrap = document.querySelector('#stageWrap');
 const hotspotLayer = document.querySelector('#hotspotLayer');
 const pinLockBtn = document.querySelector('#pinLockBtn');
-const pinWinBtn = document.querySelector('#pinWinBtn');
+const openGarageBtn = document.querySelector('#openGarageBtn');
+const modelSwitchLabel = document.querySelector('#modelSwitchLabel');
+const garageModal = document.querySelector('#garageModal');
+const closeGarageBtn = document.querySelector('#closeGarageBtn');
+const garageModelList = document.querySelector('#garageModelList');
+const garagePaintHex = document.querySelector('#garagePaintHex');
+const garagePaintPicker = document.querySelector('#garagePaintPicker');
+const garagePlateSub = document.querySelector('#garagePlateSub');
+const garageOpenPlateBtn = document.querySelector('#garageOpenPlateBtn');
+const plateModal = document.querySelector('#plateModal');
+const closePlateBtn = document.querySelector('#closePlateBtn');
+const plateLivePreview = document.querySelector('#plateLivePreview');
+const plateTextInput = document.querySelector('#plateTextInput');
+const plateProvGrid = document.querySelector('#plateProvGrid');
+const resetPlateBtn = document.querySelector('#resetPlateBtn');
+const savePlateBtn = document.querySelector('#savePlateBtn');
+const mePlateText = document.querySelector('#mePlateText');
+const meEditPlateBtn = document.querySelector('#meEditPlateBtn');
 const cabinTopBtn = document.querySelector('#cabinTopBtn');
 const cabinPillBtn = document.querySelector('#cabinPillBtn');
 const cabinFloatBar = document.querySelector('#cabinFloatBar');
@@ -1950,6 +1967,10 @@ function updateTpms3dCardTexts() {
 const lamps = [];
 const mirrorSignalMats = [];
 const tintedGlassMats = [];
+const plateMaterials = [];
+const plateHitMeshes = [];
+let originalPlateMap = null;
+let customPlateTexture = null;
 
 function mapMaterial(material, mesh, id) {
   if (material.name === 'mesh_8_57_nr.0') {
@@ -2068,6 +2089,10 @@ function mapMaterial(material, mesh, id) {
     mapped.metalness = 0.1;
     mapped.roughness = 0.42;
     mapped.envMapIntensity = 0.65;
+    if (material.name === 'zeekr.1') {
+      if (!originalPlateMap && mapped.map) originalPlateMap = mapped.map;
+      plateMaterials.push(mapped);
+    }
   } else if (material.name === 'mesh_6_11_nr.1') {
     mesh.geometry.computeBoundingBox();
     const front = mesh.geometry.boundingBox.max.z < 0;
@@ -2106,6 +2131,9 @@ new MTLLoader().setPath('./assets/').load(
             : mapMaterial(mesh.material, mesh, id);
           mesh.castShadow = !isGlass;
           mesh.receiveShadow = !isGlass;
+          if (/^zeekr/.test(mesh.name)) {
+            plateHitMeshes.push(mesh);
+          }
 
           // 1. Check 4 wheels (group tire + alloy rim + center cap on exact axle pivot for zero-wobble rolling)
           let wheelAttached = false;
@@ -2180,6 +2208,7 @@ new MTLLoader().setPath('./assets/').load(
         state.ready = true;
         renderer.shadowMap.needsUpdate = true;
         if (loadingOverlay) loadingOverlay.hidden = true;
+        applyCustomPlate(loadSavedPlateConfig(), false);
         buildInteractiveHotspots();
         syncUIState();
         // Wait until slow dark-night headlight ignition completes (~2.1s natural speed), then drive 3D car in
@@ -2369,7 +2398,6 @@ function syncUIState() {
 
   // 3D Hotspot / Cabin / Health Ribbon UI Sync
   pinLockBtn?.classList.toggle('active', state.pinMode === 'doors' && !state.inCabin);
-  pinWinBtn?.classList.toggle('active', state.pinMode === 'windows' && !state.inCabin);
   cabinTopBtn?.classList.toggle('active', state.inCabin);
   cabinPillBtn?.classList.toggle('active', state.inCabin);
   if (cabinPillBtn) cabinPillBtn.textContent = state.inCabin ? '车外' : '座舱';
@@ -3998,23 +4026,353 @@ document.querySelectorAll('[data-view]').forEach(btn => {
   });
 });
 
-// Paint swatches & color picker
-function applyPaintColor(hex) {
-  paint.color.set(hex);
-  if (paintInput) paintInput.value = hex;
-  document.querySelectorAll('.swatch').forEach(s => {
-    s.classList.toggle('active', s.dataset.paint.toLowerCase() === hex.toLowerCase());
-  });
+// Paint swatches, Garage Model Switcher & Custom 3D License Plate System
+const PAINT_STORAGE_KEY = 'buick_paint_hex_v1';
+const PLATE_STORAGE_KEY = 'buick_custom_plate_v1';
+const MODEL_STORAGE_KEY = 'buick_car_model_v1';
+
+const CAR_MODELS = [
+  {
+    id: 'buick-lacrosse-2025',
+    shortName: '2025款君越',
+    name: '2025款 别克君越 白金款',
+    desc: 'Avenir 艾维亚 · 2.0T 可变缸涡轮增压 · 实车 3D 精模',
+    available: true,
+  },
+];
+let currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || CAR_MODELS[0].id;
+
+function renderGarageModels() {
+  if (!garageModelList) return;
+  garageModelList.innerHTML = '';
+  for (const m of CAR_MODELS) {
+    const active = m.id === currentModelId;
+    const card = document.createElement('div');
+    card.className = 'garage-model-card' + (active ? ' active' : '');
+    card.innerHTML =
+      `<div><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">${m.name}</div>` +
+      `<div style="font-size:11px;color:var(--text-secondary);margin-top:2px">${m.desc}</div></div>` +
+      `<span class="badge-ok" style="flex-shrink:0">${active ? '当前车型' : '切换'}</span>`;
+    card.addEventListener('click', () => {
+      currentModelId = m.id;
+      localStorage.setItem(MODEL_STORAGE_KEY, m.id);
+      if (modelSwitchLabel) modelSwitchLabel.textContent = m.shortName;
+      renderGarageModels();
+      showToast(`已选择车型：${m.name}`);
+    });
+    garageModelList.appendChild(card);
+  }
+  const upcoming = document.createElement('div');
+  upcoming.className = 'garage-model-card upcoming';
+  upcoming.innerHTML =
+    `<div><div style="font-size:12.5px;font-weight:600;color:var(--text-secondary)">+ 更多 3D 车型持续扩充中</div>` +
+    `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px">已预留多车型切换接口，后续导入新模型即可直接切换</div></div>` +
+    `<span style="font-size:11px;color:var(--text-muted);flex-shrink:0">敬请期待</span>`;
+  garageModelList.appendChild(upcoming);
 }
+
+function applyPaintColor(hex, save = true) {
+  if (!hex) return;
+  const norm = String(hex).toLowerCase();
+  paint.color.set(norm);
+  if (paintInput) paintInput.value = norm;
+  if (garagePaintPicker) garagePaintPicker.value = norm;
+  if (garagePaintHex) garagePaintHex.textContent = norm.toUpperCase();
+  document.querySelectorAll('.swatch').forEach(s => {
+    s.classList.toggle('active', (s.dataset.paint || '').toLowerCase() === norm);
+  });
+  let matchedPreset = false;
+  document.querySelectorAll('[data-garage-paint]').forEach(el => {
+    const on = (el.dataset.garagePaint || '').toLowerCase() === norm;
+    el.classList.toggle('active', on);
+    if (on) matchedPreset = true;
+  });
+  document.querySelector('#garageCustomColorCard')?.classList.toggle('active', !matchedPreset);
+  if (save) {
+    try { localStorage.setItem(PAINT_STORAGE_KEY, norm); } catch (e) {}
+  }
+}
+
 document.querySelectorAll('.swatch').forEach(s => {
   s.addEventListener('click', () => {
     applyPaintColor(s.dataset.paint);
     showToast(`车漆已切换：${s.title}`);
   });
 });
+document.querySelectorAll('[data-garage-paint]').forEach(el => {
+  el.addEventListener('click', () => {
+    applyPaintColor(el.dataset.garagePaint);
+    showToast(`车漆已切换：${el.dataset.name || el.dataset.garagePaint}`);
+  });
+});
 if (paintInput) {
   paintInput.addEventListener('input', e => applyPaintColor(e.target.value));
 }
+if (garagePaintPicker) {
+  garagePaintPicker.addEventListener('input', e => applyPaintColor(e.target.value));
+}
+
+// Restore saved paint color on boot
+try {
+  const savedPaint = localStorage.getItem(PAINT_STORAGE_KEY);
+  if (savedPaint && /^#[0-9a-f]{6}$/i.test(savedPaint)) {
+    applyPaintColor(savedPaint, false);
+  }
+} catch (e) {}
+
+// Custom 3D License Plate Texture Generator & Modal
+const DEFAULT_PLATE_CFG = { style: 'showroom', text: '君越白金款' };
+let currentPlateCfg = loadSavedPlateConfig();
+let editingPlateStyle = currentPlateCfg.style;
+
+function loadSavedPlateConfig() {
+  try {
+    const raw = localStorage.getItem(PLATE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.text === 'string' && parsed.style) {
+        return { style: parsed.style, text: parsed.text.trim() || '君越白金款' };
+      }
+    }
+  } catch (e) {}
+  return { ...DEFAULT_PLATE_CFG };
+}
+
+function buildPlateCanvasTexture(cfg) {
+  const w = 1024;
+  const h = 326;
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const ctx = cv.getContext('2d');
+  const style = cfg.style || 'blue';
+  const rawText = (cfg.text || '君越白金款').trim().toUpperCase();
+
+  // Background fill by plate style
+  if (style === 'blue') {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#1f6ae0');
+    g.addColorStop(0.5, '#1252bd');
+    g.addColorStop(1, '#0b3c96');
+    ctx.fillStyle = g;
+  } else if (style === 'green') {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#f8fafc');
+    g.addColorStop(0.28, '#e2fce9');
+    g.addColorStop(0.65, '#6ee7a0');
+    g.addColorStop(1, '#22c55e');
+    ctx.fillStyle = g;
+  } else if (style === 'black') {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#262d3d');
+    g.addColorStop(1, '#0a0d13');
+    ctx.fillStyle = g;
+  } else {
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, '#f1f5f9');
+    g.addColorStop(0.5, '#dde3ec');
+    g.addColorStop(1, '#c5cedb');
+    ctx.fillStyle = g;
+  }
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle brushed metal sheen
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  for (let y = 0; y < h; y += 6) {
+    ctx.fillRect(0, y, w, 2);
+  }
+
+  // Embossed inner border
+  const borderColor = style === 'green' ? '#14532d' : style === 'showroom' ? '#64748b' : 'rgba(255,255,255,0.92)';
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  if (ctx.roundRect) {
+    ctx.roundRect(16, 16, w - 32, h - 32, 22);
+  } else {
+    ctx.rect(16, 16, w - 32, h - 32);
+  }
+  ctx.stroke();
+
+  // Four mounting rivets for road plates
+  if (style !== 'showroom') {
+    const rivetColor = style === 'green' ? 'rgba(15,23,42,0.35)' : 'rgba(255,255,255,0.55)';
+    for (const [rx, ry] of [[210, 42], [w - 210, 42], [210, h - 42], [w - 210, h - 42]]) {
+      ctx.fillStyle = rivetColor;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Main embossed plate characters
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const textColor = style === 'green' ? '#0f172a' : style === 'showroom' ? '#111827' : '#ffffff';
+  const charCount = rawText.length;
+  const fontSize = style === 'showroom'
+    ? (charCount <= 5 ? 136 : 112)
+    : (charCount >= 9 ? 124 : charCount >= 8 ? 138 : 154);
+  ctx.font = `800 ${fontSize}px "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif`;
+
+  if (style !== 'green' && style !== 'showroom') {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 4;
+  }
+  ctx.fillStyle = textColor;
+  ctx.fillText(rawText, w / 2, style === 'showroom' ? h * 0.44 : h * 0.53, w - 96);
+
+  if (style === 'showroom') {
+    ctx.shadowColor = 'transparent';
+    ctx.font = '600 44px "SF Pro Display", "PingFang SC", sans-serif';
+    ctx.fillStyle = '#334155';
+    ctx.fillText('AVENIR 艾维亚', w / 2, h * 0.78, w - 120);
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function updatePlateLabelsUI(cfg) {
+  const label = cfg.text || '君越白金款';
+  if (mePlateText) mePlateText.textContent = label;
+  if (garagePlateSub) garagePlateSub.textContent = `当前：${label}（点击车头/车尾车牌可直接修改）`;
+}
+
+function applyCustomPlate(cfg, save = true) {
+  const next = {
+    style: cfg?.style || 'showroom',
+    text: (cfg?.text || '').trim() || '君越白金款',
+  };
+  currentPlateCfg = next;
+  if (save) {
+    try { localStorage.setItem(PLATE_STORAGE_KEY, JSON.stringify(next)); } catch (e) {}
+  }
+  updatePlateLabelsUI(next);
+  if (!plateMaterials.length) return;
+
+  if (next.style === 'showroom' && next.text === '君越白金款' && originalPlateMap) {
+    if (customPlateTexture) {
+      customPlateTexture.dispose();
+      customPlateTexture = null;
+    }
+    for (const m of plateMaterials) {
+      m.map = originalPlateMap;
+      m.color.set(0xdde2ea);
+      m.needsUpdate = true;
+    }
+    return;
+  }
+
+  if (customPlateTexture) customPlateTexture.dispose();
+  customPlateTexture = buildPlateCanvasTexture(next);
+  for (const m of plateMaterials) {
+    m.map = customPlateTexture;
+    m.color.set(0xffffff);
+    m.needsUpdate = true;
+  }
+}
+
+function syncPlateModalPreview() {
+  const txt = (plateTextInput?.value || '').trim().toUpperCase() || (editingPlateStyle === 'showroom' ? '君越白金款' : '京A·88888');
+  if (plateLivePreview) {
+    plateLivePreview.className = `plate-preview-box style-${editingPlateStyle}`;
+    plateLivePreview.textContent = txt;
+  }
+  document.querySelectorAll('[data-plate-style]').forEach(b => {
+    b.classList.toggle('active', b.dataset.plateStyle === editingPlateStyle);
+  });
+}
+
+function openGarageModal() {
+  renderGarageModels();
+  updatePlateLabelsUI(currentPlateCfg);
+  if (garageModal) garageModal.hidden = false;
+}
+function closeGarageModal() {
+  if (garageModal) garageModal.hidden = true;
+}
+
+function openPlateModal() {
+  closeGarageModal();
+  editingPlateStyle = currentPlateCfg.style === 'showroom' ? 'blue' : currentPlateCfg.style;
+  if (plateTextInput) {
+    plateTextInput.value = currentPlateCfg.style === 'showroom' && currentPlateCfg.text === '君越白金款' ? '' : currentPlateCfg.text;
+  }
+  syncPlateModalPreview();
+  if (plateModal) plateModal.hidden = false;
+  setTimeout(() => plateTextInput?.focus(), 60);
+}
+function closePlateModal() {
+  if (plateModal) plateModal.hidden = true;
+}
+
+// Build 20 quick Chinese province prefix buttons
+const PLATE_PROVINCES = ['京', '沪', '津', '渝', '苏', '浙', '粤', '川', '鲁', '鄂', '湘', '闽', '豫', '皖', '辽', '黑', '吉', '冀', '晋', '陕'];
+if (plateProvGrid) {
+  plateProvGrid.innerHTML = '';
+  for (const prov of PLATE_PROVINCES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'prov-btn';
+    b.textContent = prov;
+    b.addEventListener('click', () => {
+      if (!plateTextInput) return;
+      const cur = plateTextInput.value.trim();
+      if (cur && PLATE_PROVINCES.includes(cur[0])) {
+        plateTextInput.value = prov + cur.slice(1);
+      } else {
+        plateTextInput.value = prov + (cur || 'A·88888');
+      }
+      if (editingPlateStyle === 'showroom') editingPlateStyle = 'blue';
+      syncPlateModalPreview();
+    });
+    plateProvGrid.appendChild(b);
+  }
+}
+
+document.querySelectorAll('[data-plate-style]').forEach(b => {
+  b.addEventListener('click', () => {
+    editingPlateStyle = b.dataset.plateStyle;
+    if (editingPlateStyle === 'showroom' && plateTextInput && !plateTextInput.value.trim()) {
+      plateTextInput.value = '君越白金款';
+    }
+    syncPlateModalPreview();
+  });
+});
+plateTextInput?.addEventListener('input', syncPlateModalPreview);
+
+openGarageBtn?.addEventListener('click', openGarageModal);
+closeGarageBtn?.addEventListener('click', closeGarageModal);
+garageModal?.addEventListener('click', e => { if (e.target === garageModal) closeGarageModal(); });
+garageOpenPlateBtn?.addEventListener('click', openPlateModal);
+meEditPlateBtn?.addEventListener('click', openPlateModal);
+closePlateBtn?.addEventListener('click', closePlateModal);
+plateModal?.addEventListener('click', e => { if (e.target === plateModal) closePlateModal(); });
+
+resetPlateBtn?.addEventListener('click', () => {
+  applyCustomPlate({ ...DEFAULT_PLATE_CFG }, true);
+  closePlateModal();
+  showToast('已恢复原厂展车车牌：君越白金款');
+});
+savePlateBtn?.addEventListener('click', () => {
+  const txt = (plateTextInput?.value || '').trim().toUpperCase();
+  if (!txt) {
+    showToast('请先输入自定义车牌号');
+    return;
+  }
+  applyCustomPlate({ style: editingPlateStyle, text: txt }, true);
+  closePlateModal();
+  flyCameraTo('front', 720);
+  showToast(`3D 前后车牌已更新：${txt}`);
+});
+
+renderGarageModels();
+updatePlateLabelsUI(currentPlateCfg);
 
 // Auto-rotate toggle
 if (spinBtn) {
@@ -4277,18 +4635,20 @@ function toggleSingleWindowDemo(k) {
 }
 
 const interactiveHotspotDefs = [
-  { id: 'lf', group: 'doors', label: '左前门', pos: new THREE.Vector3(-0.92, 0.08, -0.18), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf, act: () => executeAction('lf') },
-  { id: 'rf', group: 'doors', label: '右前门', pos: new THREE.Vector3(0.92, 0.08, -0.18), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rf, act: () => executeAction('rf') },
-  { id: 'lr', group: 'doors', label: '左后门', pos: new THREE.Vector3(-0.92, 0.09, 0.78), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr, act: () => executeAction('lr') },
-  { id: 'rr', group: 'doors', label: '右后门', pos: new THREE.Vector3(0.92, 0.09, 0.78), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rr, act: () => executeAction('rr') },
-  { id: 'hood', group: 'doors', label: '发动机盖', pos: new THREE.Vector3(0, 0.28, -1.62), normal: new THREE.Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => executeAction('demoHood') },
-  { id: 'trunk', group: 'doors', label: '后备箱', pos: new THREE.Vector3(0, 0.32, 2.22), normal: new THREE.Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => executeAction('demoTrunk') },
-  { id: 'sunroof', group: 'doors', label: '全景天窗', pos: new THREE.Vector3(0, 0.75, 0.14), normal: new THREE.Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => executeAction('demoSunroof') },
-  // 4 independent side window pins anchored cleanly ABOVE the roofline (y=0.74) so they NEVER block the glass drop animation!
-  { id: 'win_lf', group: 'windows', label: '左前窗', pos: new THREE.Vector3(-0.68, 0.74, -0.18), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => toggleSingleWindowDemo('lf') },
-  { id: 'win_rf', group: 'windows', label: '右前窗', pos: new THREE.Vector3(0.68, 0.74, -0.18), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => toggleSingleWindowDemo('rf') },
-  { id: 'win_lr', group: 'windows', label: '左后窗', pos: new THREE.Vector3(-0.68, 0.74, 0.76), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => toggleSingleWindowDemo('lr') },
-  { id: 'win_rr', group: 'windows', label: '右后窗', pos: new THREE.Vector3(0.68, 0.74, 0.76), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => toggleSingleWindowDemo('rr') },
+  { id: 'lf', kind: 'door', label: '左前门', pos: new THREE.Vector3(-0.92, 0.08, -0.18), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf, act: () => executeAction('lf') },
+  { id: 'rf', kind: 'door', label: '右前门', pos: new THREE.Vector3(0.92, 0.08, -0.18), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rf, act: () => executeAction('rf') },
+  { id: 'lr', kind: 'door', label: '左后门', pos: new THREE.Vector3(-0.92, 0.09, 0.78), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr, act: () => executeAction('lr') },
+  { id: 'rr', kind: 'door', label: '右后门', pos: new THREE.Vector3(0.92, 0.09, 0.78), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rr, act: () => executeAction('rr') },
+  { id: 'hood', kind: 'door', label: '发动机盖', pos: new THREE.Vector3(0, 0.28, -1.62), normal: new THREE.Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => executeAction('demoHood') },
+  { id: 'trunk', kind: 'door', label: '后备箱', pos: new THREE.Vector3(0, 0.32, 2.22), normal: new THREE.Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => executeAction('demoTrunk') },
+  { id: 'sunroof', kind: 'door', label: '全景天窗', pos: new THREE.Vector3(0, 0.75, 0.14), normal: new THREE.Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => executeAction('demoSunroof') },
+  // 4 independent side window pins merged cleanly into unified 锁标 (anchored ABOVE roofline at y=0.74 so they never overlap doors or block glass!)
+  { id: 'win_lf', kind: 'window', label: '左前窗', pos: new THREE.Vector3(-0.68, 0.74, -0.18), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => toggleSingleWindowDemo('lf') },
+  { id: 'win_rf', kind: 'window', label: '右前窗', pos: new THREE.Vector3(0.68, 0.74, -0.18), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => toggleSingleWindowDemo('rf') },
+  { id: 'win_lr', kind: 'window', label: '左后窗', pos: new THREE.Vector3(-0.68, 0.74, 0.76), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => toggleSingleWindowDemo('lr') },
+  { id: 'win_rr', kind: 'window', label: '右后窗', pos: new THREE.Vector3(0.68, 0.74, 0.76), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => toggleSingleWindowDemo('rr') },
+  // Direct license plate editor hotspot anchored cleanly BELOW front plate so plate text stays 100% visible!
+  { id: 'plate', kind: 'plate', label: '更换车牌', pos: new THREE.Vector3(0, -0.43, -2.42), normal: new THREE.Vector3(0, 0, -1), isOpen: () => false, act: () => openPlateModal() },
 ];
 
 function buildInteractiveHotspots() {
@@ -4298,13 +4658,16 @@ function buildInteractiveHotspots() {
   tpms3dEls.clear();
   for (const h of interactiveHotspotDefs) {
     const btn = document.createElement('button');
-    btn.className = 'lock-dot-3d' + (h.group === 'windows' ? ' win-pin' : '');
+    btn.className = 'lock-dot-3d' + (h.kind === 'window' ? ' win-pin' : h.kind === 'plate' ? ' plate-pin' : '');
     btn.type = 'button';
     btn.dataset.tip = h.label;
     btn.hidden = true;
+    // Prevent OrbitControls / stage touch handlers from swallowing pin taps!
+    btn.addEventListener('pointerdown', e => e.stopPropagation());
+    btn.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
     btn.addEventListener('click', e => {
       e.stopPropagation();
-      state.dragRevealUntil = performance.now() + 5000;
+      state.dragRevealUntil = performance.now() + 6500;
       h.act();
     });
     hotspotLayer.appendChild(btn);
@@ -4314,6 +4677,7 @@ function buildInteractiveHotspots() {
     const el = document.createElement('div');
     el.className = 'tpms-card-3d side-left';
     el.hidden = true;
+    el.addEventListener('pointerdown', e => e.stopPropagation());
     el.addEventListener('click', e => {
       e.stopPropagation();
       toggleTpmsMode(false);
@@ -4343,6 +4707,11 @@ function handleStageBodyTap(clientX, clientY) {
   bodyPtrNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   bodyPtrNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   bodyRaycaster.setFromCamera(bodyPtrNdc, camera);
+  // Direct tap on front or rear 3D license plate opens the custom plate editor!
+  if (plateHitMeshes.length > 0 && bodyRaycaster.intersectObjects(plateHitMeshes, false).length > 0) {
+    openPlateModal();
+    return;
+  }
   if (bodyRaycaster.intersectObject(root, true).length > 0) {
     toggleTpmsMode(!state.showTpms);
   }
@@ -4367,14 +4736,7 @@ pinLockBtn?.addEventListener('click', () => {
   if (state.inCabin) flyCameraTo('home');
   state.showTpms = false;
   state.pinMode = state.pinMode === 'doors' ? 'off' : 'doors';
-  showToast(state.pinMode === 'doors' ? '已常驻车身锁标（点击即开合对应部位）' : '已隐藏锁标（拖动车身时会自动浮现）');
-  syncUIState();
-});
-pinWinBtn?.addEventListener('click', () => {
-  if (state.inCabin) flyCameraTo('home');
-  state.showTpms = false;
-  state.pinMode = state.pinMode === 'windows' ? 'off' : 'windows';
-  showToast(state.pinMode === 'windows' ? '已开启四窗独立热点（点任意圆标单独升降车窗）' : '已关闭四窗独立热点');
+  showToast(state.pinMode === 'doors' ? '已常驻全车锁标（四门 / 四窗 / 机盖 / 后备箱 / 天窗 / 车牌，再次点击即关闭）' : '已隐藏锁标（拖动车身时会自动浮现）');
   syncUIState();
 });
 
@@ -4824,24 +5186,18 @@ renderer.setAnimationLoop(time => {
   controls.update();
   renderer.render(scene, camera);
 
-  // 8. Project 3D Interactive Lock Hotspots, Elevated 4-Window Pins & Non-Overlapping 4-Wheel TPMS Cards
+  // 8. Project Unified 3D Interactive Lock/Window/Plate Hotspots & Non-Overlapping 4-Wheel TPMS Cards
   if (state.ready && introAnim.done && hotspotLayer) {
     const sw = stage.clientWidth;
     const sh = stage.clientHeight;
-    const effectivePinGroup =
-      state.pinMode !== 'off'
-        ? state.pinMode
-        : time < state.dragRevealUntil
-          ? 'doors'
-          : 'off';
+    const showUnifiedPins = !state.inCabin && !state.showTpms && (state.pinMode === 'doors' || time < state.dragRevealUntil);
     const winFading = time < state.winAnimFadeUntil;
 
     for (const h of interactiveHotspotDefs) {
       const el = hotspotPinEls.get(h.id);
       if (!el) continue;
-      const show = !state.inCabin && !state.showTpms && effectivePinGroup === h.group;
-      el.hidden = !show;
-      if (!show) continue;
+      el.hidden = !showUnifiedPins;
+      if (!showUnifiedPins) continue;
       hotspotTmpVec.copy(h.pos).applyMatrix4(root.matrixWorld);
       hotspotTmpDir.copy(camera.position).sub(hotspotTmpVec).normalize();
       const facing = hotspotTmpDir.dot(h.normal);
@@ -4851,9 +5207,21 @@ renderer.setAnimationLoop(time => {
       el.style.top = `${(-hotspotTmpVec.y * 0.5 + 0.5) * sh}px`;
       const open = h.isOpen();
       el.classList.toggle('open', open);
-      el.classList.toggle('back-side', facing < -0.15);
-      el.classList.toggle('anim-fade', h.group === 'windows' && winFading);
-      el.innerHTML = h.group === 'windows' ? WIN_PIN_SVG : (open ? LOCK_OPEN_SVG : LOCK_CLOSED_SVG);
+      // Keep open pins generously clickable so user can ALWAYS click again to close!
+      const cullThresh = open ? -0.38 : -0.15;
+      el.classList.toggle('back-side', facing < cullThresh);
+      el.classList.toggle('anim-fade', h.kind === 'window' && winFading);
+      // CRITICAL: Only mutate innerHTML when icon state changes (never per-frame, which broke click-to-close!)
+      const desiredKey = h.kind === 'plate' ? 'plate' : h.kind === 'window' ? (open ? 'win_open' : 'win_closed') : (open ? 'lock_open' : 'lock_closed');
+      if (el.dataset.iconKey !== desiredKey) {
+        el.dataset.iconKey = desiredKey;
+        el.innerHTML =
+          h.kind === 'plate'
+            ? '车牌'
+            : h.kind === 'window'
+              ? WIN_PIN_SVG
+              : (open ? LOCK_OPEN_SVG : LOCK_CLOSED_SVG);
+      }
     }
 
     // Dynamic Non-Overlapping 4-Wheel TPMS Cards (always pushed cleanly OUTSIDE car body left/right!)

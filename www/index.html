@@ -216,22 +216,42 @@
       display: flex;
       align-items: center;
       gap: 6px;
+      flex-wrap: nowrap;
+      min-width: 0;
     }
     .car-title {
-      font-size: 17px;
+      font-size: 16.5px;
       font-weight: 700;
       letter-spacing: -0.01em;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .model-switch-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--pill-bg);
+      color: var(--text-primary);
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      backdrop-filter: blur(12px);
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+    }
+    .model-switch-pill:active { transform: scale(0.95); }
+    .model-switch-pill:hover { border-color: var(--accent); }
     .bt-pill {
       display: inline-flex;
       align-items: center;
       gap: 3px;
-      padding: 2px 7px;
+      padding: 2px 6px;
       border-radius: 999px;
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 600;
       background: var(--accent-soft);
       color: var(--accent);
@@ -808,8 +828,146 @@
       height: 24px;
       border-color: rgba(147, 197, 253, 0.55);
     }
+    .lock-dot-3d.plate-pin {
+      width: auto;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      border-color: rgba(147, 197, 253, 0.65);
+      background: rgba(15, 23, 42, 0.84);
+      gap: 4px;
+      display: inline-flex;
+      align-items: center;
+    }
     .lock-dot-3d.anim-fade { opacity: 0.18 !important; }
     .lock-dot-3d.back-side { opacity: 0 !important; pointer-events: none !important; }
+
+    /* Garage Model Switcher, Paint Palette & License Plate Modal Styles */
+    .garage-model-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 13px;
+      border-radius: 14px;
+      background: var(--surface-elevated);
+      border: 1.5px solid var(--border);
+      cursor: pointer;
+      transition: border-color 0.18s ease, background 0.18s ease;
+    }
+    .garage-model-card.active {
+      border-color: var(--accent);
+      background: var(--tile-active-bg);
+    }
+    .garage-model-card.upcoming {
+      border-style: dashed;
+      opacity: 0.72;
+      cursor: default;
+    }
+    .garage-swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .garage-swatch-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 8px 4px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      font-size: 11px;
+      cursor: pointer;
+      transition: border-color 0.16s ease, transform 0.14s ease;
+    }
+    .garage-swatch-item:active { transform: scale(0.95); }
+    .garage-swatch-item.active {
+      border-color: var(--accent);
+      background: var(--tile-active-bg);
+    }
+    .garage-swatch-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+    }
+    .garage-color-wheel-wrap {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7, #ec4899, #ef4444);
+      border: 2px solid rgba(255, 255, 255, 0.55);
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+    .garage-color-wheel-wrap input[type="color"] {
+      position: absolute;
+      inset: -6px;
+      width: 36px;
+      height: 36px;
+      opacity: 0;
+      cursor: pointer;
+    }
+    .plate-preview-box {
+      height: 66px;
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      font-size: 24px;
+      border: 2.5px solid rgba(255, 255, 255, 0.85);
+      box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.2), 0 8px 20px rgba(0, 0, 0, 0.35);
+      user-select: none;
+    }
+    .plate-preview-box.style-blue {
+      background: linear-gradient(180deg, #1b63d4 0%, #0d44a3 100%);
+      color: #ffffff;
+    }
+    .plate-preview-box.style-green {
+      background: linear-gradient(180deg, #f8fafc 0%, #dcfce7 32%, #4ade80 100%);
+      color: #0f172a;
+      border-color: #166534;
+    }
+    .plate-preview-box.style-black {
+      background: linear-gradient(180deg, #1f2430 0%, #0b0e14 100%);
+      color: #f8fafc;
+      border-color: rgba(203, 213, 225, 0.65);
+    }
+    .plate-preview-box.style-showroom {
+      background: linear-gradient(135deg, #f1f5f9 0%, #cbd5e1 100%);
+      color: #1e293b;
+      border-color: #94a3b8;
+      letter-spacing: 0.08em;
+      font-size: 20px;
+    }
+    .prov-grid {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 4px;
+    }
+    .prov-btn {
+      padding: 6px 0;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .prov-btn:active { background: var(--accent); color: #ffffff; }
 
     .tpms-card-3d {
       position: absolute;
@@ -1546,8 +1704,13 @@
         </div>
         <div class="car-title-wrap">
           <div class="car-title-row">
-            <span class="car-title" id="carTitle">全新一代君越</span>
-            <span class="bt-pill" id="connPill"><span class="bt-dot" id="connPillDot" style="background:var(--warning);box-shadow:0 0 6px var(--warning)"></span><span id="connPillText">未绑定</span></span>
+            <span class="car-title" id="carTitle">君越白金款</span>
+            <span class="bt-dot" id="connPillDot" style="background:var(--warning);box-shadow:0 0 6px var(--warning)"></span>
+            <button class="model-switch-pill" id="openGarageBtn" type="button" title="切换 3D 车型、车漆颜色与车牌">
+              <span id="modelSwitchLabel">2025款君越</span>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <span class="bt-pill" id="connPill" hidden><span id="connPillText">未绑定</span></span>
           </div>
           <div class="car-subtitle">
             <span id="carSubtitle">请前往「我的」绑定安吉星车辆</span>
@@ -1627,8 +1790,7 @@
         <span class="state-chip warn" id="badgeHorn" hidden><span class="chip-dot"></span>闪灯鸣笛中</span>
       </div>
       <div class="stage-top-tools">
-        <button class="mini-pill-btn" id="pinLockBtn" title="常驻显示 3D 车身开合锁标（拖动时自动浮现）">锁标</button>
-        <button class="mini-pill-btn" id="pinWinBtn" title="单独控制 4 扇车窗升降">四窗</button>
+        <button class="mini-pill-btn" id="pinLockBtn" title="显示全车开合锁标（含四门、四窗独立开关、机盖、后备箱、天窗与车牌）">锁标</button>
         <button class="mini-pill-btn" id="cabinPillBtn" title="切换车内座舱视角">座舱</button>
       </div>
       <div class="speed-hud" id="speedHud" hidden>
@@ -2157,6 +2319,13 @@
               <span>展厅主题风格</span>
               <button class="mini-pill-btn" id="themeToggle2">切换 暗黑 / 浅色天幕</button>
             </div>
+            <div class="diag-row">
+              <span>自定义 3D 车牌</span>
+              <div style="display:flex;align-items:center;gap:6px">
+                <strong id="mePlateText" style="font-size:12px">君越白金款</strong>
+                <button class="mini-pill-btn active" id="meEditPlateBtn" type="button">编辑车牌</button>
+              </div>
+            </div>
             <div class="diag-row"><span>绑定车型</span><strong id="meVehicleModel">未绑定</strong></div>
           </div>
         </div>
@@ -2206,6 +2375,81 @@
   </div>
 
   <div class="toast" id="toast"></div>
+
+  <!-- Garage: 3D Model Switcher & Paint Color Palette Modal -->
+  <div class="wizard-backdrop" id="garageModal" hidden>
+    <div class="wizard-sheet">
+      <div class="section-head" style="margin-bottom:2px">
+        <span class="section-title" style="font-size:15px">车型展库 &amp; 车漆配色</span>
+        <button class="mini-pill-btn" id="closeGarageBtn" type="button">完成</button>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-secondary)">选择 3D 展示车型（已预留多模型扩展）</div>
+      <div id="garageModelList" style="display:flex;flex-direction:column;gap:8px"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px">
+        <span style="font-size:12px;font-weight:600;color:var(--text-primary)">车身颜色 &amp; 自由色盘</span>
+        <span id="garagePaintHex" style="font-size:11px;color:var(--text-secondary);font-family:ui-monospace,monospace">#05070B</span>
+      </div>
+      <div class="garage-swatch-grid" id="garageSwatchGrid">
+        <button class="garage-swatch-item active" type="button" data-garage-paint="#05070b" data-name="曜石黑">
+          <span class="garage-swatch-dot" style="background:#05070b"></span><span>曜石黑</span>
+        </button>
+        <button class="garage-swatch-item" type="button" data-garage-paint="#d8dde6" data-name="珍珠白">
+          <span class="garage-swatch-dot" style="background:#e5e9f0"></span><span>珍珠白</span>
+        </button>
+        <button class="garage-swatch-item" type="button" data-garage-paint="#0f2340" data-name="帝王蓝">
+          <span class="garage-swatch-dot" style="background:#1c3556"></span><span>帝王蓝</span>
+        </button>
+        <button class="garage-swatch-item" type="button" data-garage-paint="#5a6370" data-name="冰川银">
+          <span class="garage-swatch-dot" style="background:#7d8694"></span><span>冰川银</span>
+        </button>
+        <button class="garage-swatch-item" type="button" data-garage-paint="#3e0c16" data-name="紫檀红">
+          <span class="garage-swatch-dot" style="background:#5a1824"></span><span>紫檀红</span>
+        </button>
+        <button class="garage-swatch-item" type="button" data-garage-paint="#272e3a" data-name="星际灰">
+          <span class="garage-swatch-dot" style="background:#3a4454"></span><span>星际灰</span>
+        </button>
+        <button class="garage-swatch-item" type="button" data-garage-paint="#14332a" data-name="墨玉绿">
+          <span class="garage-swatch-dot" style="background:#1c4d3e"></span><span>墨玉绿</span>
+        </button>
+        <label class="garage-swatch-item" id="garageCustomColorCard" title="打开系统自由调色盘">
+          <span class="garage-color-wheel-wrap">
+            <input id="garagePaintPicker" type="color" value="#05070b">
+          </span>
+          <span>自由色盘</span>
+        </label>
+      </div>
+      <div class="diag-row" style="margin-top:2px">
+        <div>
+          <div style="font-size:12.5px;font-weight:600">自定义 3D 车牌</div>
+          <div style="font-size:11px;color:var(--text-secondary)" id="garagePlateSub">当前：君越白金款（也可直接点击车头车牌）</div>
+        </div>
+        <button class="mini-pill-btn active" id="garageOpenPlateBtn" type="button">设置车牌 ›</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom 3D License Plate Editor Modal -->
+  <div class="wizard-backdrop" id="plateModal" hidden>
+    <div class="wizard-sheet">
+      <div class="section-head" style="margin-bottom:2px">
+        <span class="section-title" style="font-size:15px">自定义 3D 车牌（前后同步）</span>
+        <button class="mini-pill-btn" id="closePlateBtn" type="button">关闭</button>
+      </div>
+      <div class="plate-preview-box style-blue" id="plateLivePreview">京A·88888</div>
+      <div class="chip-grid" id="plateStyleGrid">
+        <button class="chip-btn active" type="button" data-plate-style="blue">标准蓝牌</button>
+        <button class="chip-btn" type="button" data-plate-style="green">新能源绿牌</button>
+        <button class="chip-btn" type="button" data-plate-style="black">黑曜个性牌</button>
+        <button class="chip-btn" type="button" data-plate-style="showroom">原厂展车牌</button>
+      </div>
+      <input id="plateTextInput" type="text" maxlength="10" placeholder="输入车牌号，如 沪A·88888 或 苏B·D12345" style="width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--border-strong);background:var(--surface-elevated);color:var(--text-primary);font-size:15px;font-weight:700;letter-spacing:0.08em;text-align:center">
+      <div class="prov-grid" id="plateProvGrid"></div>
+      <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px;margin-top:2px">
+        <button class="chip-btn" id="resetPlateBtn" type="button" style="padding:11px">恢复原厂牌</button>
+        <button class="chip-btn active" id="savePlateBtn" type="button" style="padding:11px">应用到 3D 车身</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Foolproof 3-Step OnStar Binding Wizard Modal -->
   <div class="wizard-backdrop" id="bindWizardModal" hidden>
