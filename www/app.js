@@ -276,7 +276,7 @@ const cameraViews = {
   side: { pos: new THREE.Vector3(-7.65, 1.62, -0.05), target: new THREE.Vector3(0, 0.58, 0.18) },
   rear: { pos: new THREE.Vector3(4.85, 1.92, 6.25), target: new THREE.Vector3(0, 0.62, 0.42) },
   // Pure straight-vertical overhead view (camera +Z behind target so car nose -Z points STRAIGHT UP!)
-  top: { pos: new THREE.Vector3(0.0, 9.6, 0.52), target: new THREE.Vector3(0, 0.50, 0.08), fov: 35 },
+  top: { pos: new THREE.Vector3(0.0, 8.4, 0.44), target: new THREE.Vector3(0, 0.50, 0.08), fov: 35 },
   // Immersive 360° Interior Cabin View
   cabin: { pos: new THREE.Vector3(0.0, 1.07, 0.56), target: new THREE.Vector3(-0.08, 0.87, -0.55), fov: 64 },
 };
@@ -1795,7 +1795,9 @@ function setSceneMode(mode, silent = false) {
   } catch (e) {}
   if (sceneBtn) {
     sceneBtn.classList.toggle('active', valid !== 'studio');
-    sceneBtn.textContent = SCENE_META[valid].short;
+    const lbl = document.querySelector('#sceneBtnLabel');
+    if (lbl) lbl.textContent = SCENE_META[valid].short;
+    else sceneBtn.textContent = SCENE_META[valid].short;
   }
   if (sceneDescSub) {
     sceneDescSub.textContent = SCENE_META[valid].title;
@@ -1950,6 +1952,10 @@ const tpms3dDefs = [
   { key: 'rr', label: '右后轮', pos: new THREE.Vector3(0.84, -0.22, 1.47) },
 ];
 
+const CHK_CIRCLE_OK = `<span class="chk-circle"><svg width="8.5" height="8.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8.5 6.5 12 13 4.5"/></svg></span>`;
+const CHK_CIRCLE_WARN = `<span class="chk-circle warn"><svg width="8.5" height="8.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="8" y1="3.5" x2="8" y2="9"/><circle cx="8" cy="12" r="0.8" fill="currentColor" stroke="none"/></svg></span>`;
+const CHK_CIRCLE_MUTED = `<span class="chk-circle muted"><svg width="8.5" height="8.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8.5 6.5 12 13 4.5"/></svg></span>`;
+
 function updateTpms3dCardTexts() {
   for (const t of tpms3dDefs) {
     const el = tpms3dEls.get(t.key);
@@ -1957,10 +1963,11 @@ function updateTpms3dCardTexts() {
     const val = state.lastTires[t.key];
     const st = state.lastTireStatus[t.key] || (val != null ? '正常' : '待同步');
     const warn = Boolean(st && st !== '正常' && st !== '待同步');
+    const badge = val == null ? CHK_CIRCLE_MUTED : warn ? CHK_CIRCLE_WARN : CHK_CIRCLE_OK;
     el.innerHTML =
       `<div class="tp-pos">${t.label}</div>` +
       `<div class="tp-val">${val != null ? val : '--'}<small>kPa</small></div>` +
-      `<div class="tp-st ${warn ? 'warn' : ''}">${warn ? '! ' : '● '}${st}</div>`;
+      `<div class="tp-st ${warn ? 'warn' : ''}">${badge}<span>${st}</span></div>`;
   }
   const homeMap = { lf: '#homeTpLf', rf: '#homeTpRf', lr: '#homeTpLr', rr: '#homeTpRr' };
   let hasAnyTire = false;
@@ -2319,7 +2326,9 @@ function syncUIState() {
   }
   if (gpsSpeedBtn) {
     gpsSpeedBtn.classList.toggle('active', state.gpsWatching);
-    gpsSpeedBtn.textContent = state.gpsWatching ? 'GPS中' : 'GPS';
+    const gl = document.querySelector('#gpsBtnLabel');
+    if (gl) gl.textContent = state.gpsWatching ? 'GPS中' : 'GPS';
+    else gpsSpeedBtn.textContent = state.gpsWatching ? 'GPS中' : 'GPS';
   }
   // [TEMP_GPS_DEMO_START]
   if (gpsDemoToggleBtn) {
@@ -2438,11 +2447,13 @@ function syncUIState() {
 
   const ribbon = document.querySelector('#healthStatusRibbon');
   if (ribbon) {
+    const mkItem = (ok, txt, muted = false) =>
+      `<span class="hr-item">${muted ? CHK_CIRCLE_MUTED : ok ? CHK_CIRCLE_OK : CHK_CIRCLE_WARN}<span>${txt}</span></span>`;
     ribbon.innerHTML = !bound
-      ? '<span class="hr-ok">✓ 四门待同步</span> · <span class="hr-ok">✓ 四窗待同步</span> · <span class="hr-ok">✓ 后备箱待同步</span>'
-      : `<span class="${anyDoorOpen ? 'hr-warn' : 'hr-ok'}">${anyDoorOpen ? '! 有车门开启' : '✓ 四门全部关严'}</span> · ` +
-        `<span class="${anyWinOpen ? 'hr-warn' : 'hr-ok'}">${anyWinOpen ? '! 有车窗未关' : '✓ 四窗全部关严'}</span> · ` +
-        `<span class="${state.trunkOpen ? 'hr-warn' : 'hr-ok'}">${state.trunkOpen ? '! 后备箱已开' : '✓ 后备箱已锁'}</span>`;
+      ? `${mkItem(true, '四门待同步', true)}<span class="hr-sep">·</span>${mkItem(true, '四窗待同步', true)}<span class="hr-sep">·</span>${mkItem(true, '后备箱待同步', true)}`
+      : `${mkItem(!anyDoorOpen, anyDoorOpen ? '有车门开启' : '四门全部关严')}<span class="hr-sep">·</span>` +
+        `${mkItem(!anyWinOpen, anyWinOpen ? '有车窗未关' : '四窗全部关严')}<span class="hr-sep">·</span>` +
+        `${mkItem(!state.trunkOpen, state.trunkOpen ? '后备箱已开' : '后备箱已锁')}`;
   }
 
   // Diagnostics summary
@@ -4008,51 +4019,97 @@ fetchLocationBtn?.addEventListener('click', async () => {
 
 tripRefreshBtn?.addEventListener('click', () => refreshTelemetry(false));
 
+// Shared strict receipt-only remote vehicle control dispatcher (used by Home, Control & 3D Lock Pins!)
+const REMOTE_VEHICLE_ACTIONS = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
+const CHINA_SUPPORTED_REMOTE_ACTIONS = [
+  'lock',
+  'unlock',
+  'openWindows',
+  'closeWindows',
+  'openTrunk',
+  'closeTrunk',
+  'start',
+  'cancelStart',
+  'horn',
+  'stopHorn',
+];
+
+async function dispatchRealVehicleAction(rawAct) {
+  if (!isBound()) {
+    setBanner('尚未绑定车辆信息 · 请先前往「我的」连接安吉星', 'alert');
+    showToast('请先在「我的」登录绑定安吉星实车');
+    return false;
+  }
+
+  let resolvedAct = rawAct;
+  if (rawAct === 'toggleLock') resolvedAct = state.locked ? 'unlock' : 'lock';
+  if (rawAct === 'toggleStart') resolvedAct = state.engineOn ? 'cancelStart' : 'start';
+  if (rawAct === 'toggleHorn') resolvedAct = state.hornActive ? 'stopHorn' : 'horn';
+  if (rawAct === 'toggleWindows') resolvedAct = state.windowsOpen ? 'closeWindows' : 'openWindows';
+  if (rawAct === 'toggleTrunk') resolvedAct = state.trunkOpen ? 'closeTrunk' : 'openTrunk';
+
+  if (!CHINA_SUPPORTED_REMOTE_ACTIONS.includes(resolvedAct)) {
+    const msg = '当前实车安吉星暂不支持远程控制该部位（可在「车控 → 3D 展厅开合演示」预览）';
+    setBanner(msg, 'alert');
+    showToast('实车安吉星暂不支持该远程指令');
+    addActionLog(`拦截不支持指令：${resolvedAct}`, 'err');
+    return false;
+  }
+
+  const res = await dispatchGatewayCommand(resolvedAct);
+  if (!res.ok || !res.confirmed) return false;
+  executeAction(resolvedAct, true);
+  return true;
+}
+
+// Custom Obsidian Confirmation Modal for 3D Lock Pins
+const confirmCmdModal = document.querySelector('#confirmCmdModal');
+const confirmCmdTitle = document.querySelector('#confirmCmdTitle');
+const confirmCmdDesc = document.querySelector('#confirmCmdDesc');
+const confirmCmdSub = document.querySelector('#confirmCmdSub');
+const confirmCmdCancelBtn = document.querySelector('#confirmCmdCancelBtn');
+const confirmCmdOkBtn = document.querySelector('#confirmCmdOkBtn');
+let pendingConfirmResolve = null;
+
+function resolveConfirmModal(accepted) {
+  if (confirmCmdModal) confirmCmdModal.hidden = true;
+  if (pendingConfirmResolve) {
+    const fn = pendingConfirmResolve;
+    pendingConfirmResolve = null;
+    fn(Boolean(accepted));
+  }
+}
+confirmCmdCancelBtn?.addEventListener('click', () => resolveConfirmModal(false));
+confirmCmdOkBtn?.addEventListener('click', () => resolveConfirmModal(true));
+confirmCmdModal?.addEventListener('click', e => {
+  if (e.target === confirmCmdModal) resolveConfirmModal(false);
+});
+
+function showConfirmCommandModal({ title = '确认远程控车', desc, sub = '', okText = '确定执行', cancelText = '取消' }) {
+  if (pendingConfirmResolve) resolveConfirmModal(false);
+  if (confirmCmdTitle) confirmCmdTitle.textContent = title;
+  if (confirmCmdDesc) confirmCmdDesc.textContent = desc;
+  if (confirmCmdSub) {
+    confirmCmdSub.textContent = sub;
+    confirmCmdSub.hidden = !sub;
+  }
+  if (confirmCmdOkBtn) confirmCmdOkBtn.textContent = okText;
+  if (confirmCmdCancelBtn) confirmCmdCancelBtn.textContent = cancelText;
+  if (confirmCmdModal) confirmCmdModal.hidden = false;
+  return new Promise(resolve => {
+    pendingConfirmResolve = resolve;
+  });
+}
+
 // Strict receipt-only remote vehicle controls: 3D car ONLY animates after OnStar confirms success!
 document.querySelectorAll('[data-act]').forEach(btn => {
   btn.addEventListener('click', async () => {
     const rawAct = btn.dataset.act;
-    const remoteActions = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
-    if (remoteActions.includes(rawAct)) {
-      if (!isBound()) {
-        setBanner('尚未绑定车辆信息 · 请先前往「我的」连接安吉星', 'alert');
-        showToast('请先在「我的」登录绑定车辆信息');
-        return;
-      }
-
-      let resolvedAct = rawAct;
-      if (rawAct === 'toggleLock') resolvedAct = state.locked ? 'unlock' : 'lock';
-      if (rawAct === 'toggleStart') resolvedAct = state.engineOn ? 'cancelStart' : 'start';
-      if (rawAct === 'toggleHorn') resolvedAct = state.hornActive ? 'stopHorn' : 'horn';
-      if (rawAct === 'toggleWindows') resolvedAct = state.windowsOpen ? 'closeWindows' : 'openWindows';
-      if (rawAct === 'toggleTrunk') resolvedAct = state.trunkOpen ? 'closeTrunk' : 'openTrunk';
-
-      const chinaSupported = [
-        'lock',
-        'unlock',
-        'openWindows',
-        'closeWindows',
-        'openTrunk',
-        'closeTrunk',
-        'start',
-        'cancelStart',
-        'horn',
-        'stopHorn',
-      ];
-      if (!chinaSupported.includes(resolvedAct)) {
-        const msg = '当前车辆安吉星暂不支持远程控制全景天窗（可在「安吉星 → 全车3D开合演示」本地演示）';
-        setBanner(msg, 'alert');
-        showToast('安吉星暂不支持远程天窗');
-        addActionLog(`拦截不支持指令：${resolvedAct}`, 'err');
-        return;
-      }
-
-      const res = await dispatchGatewayCommand(resolvedAct);
-      if (!res.ok || !res.confirmed) return;
-      executeAction(resolvedAct, true);
+    if (REMOTE_VEHICLE_ACTIONS.includes(rawAct)) {
+      await dispatchRealVehicleAction(rawAct);
       return;
     }
-    // Local 3D camera/showcase actions (reset, lights, single-door showcase)
+    // Local 3D camera/showcase actions (reset, lights, and ONLY the "3D 展厅开合演示" buttons in Control tab)
     executeAction(rawAct, false);
   });
 });
@@ -4676,19 +4733,77 @@ function toggleSingleWindowDemo(k) {
   syncUIState();
 }
 
+// 3D Lock Pins ALWAYS dispatch REAL OnStar commands with explicit confirmation prompt ("是否确定打开 XXX")!
+async function handleRealLockPinClick(pinType, partLabel) {
+  if (pinType === 'unsupported') {
+    const goDemo = await showConfirmCommandModal({
+      title: '实车暂不支持该部位远控',
+      desc: `当前车辆安吉星暂不支持远程控制「${partLabel}」`,
+      sub: '仅「车控 → 3D 展厅开合演示」提供本地 3D 开合预览（不操作真车）。',
+      okText: '前往 3D 演示',
+      cancelText: '知道了',
+    });
+    if (goDemo) switchTab('onstar');
+    return;
+  }
+
+  let act = '';
+  let desc = '';
+  let sub = '';
+
+  if (pinType === 'trunk') {
+    const willOpen = !state.trunkOpen;
+    act = willOpen ? 'openTrunk' : 'closeTrunk';
+    desc = willOpen ? '是否确定打开（解锁）后备箱？' : '是否确定上锁后备箱？';
+    sub = '确认后将通过安吉星直接向您的实车发送后备箱控制指令。';
+  } else if (pinType === 'door') {
+    const willUnlock = state.locked;
+    act = willUnlock ? 'unlock' : 'lock';
+    desc = willUnlock ? '是否确定解锁全车车门？' : '是否确定上锁全车车门？';
+    sub = `点击部位：${partLabel} · 安吉星实车门锁为四门统一解/上锁。`;
+  } else if (pinType === 'window') {
+    const willOpen = !state.windowsOpen;
+    act = willOpen ? 'openWindows' : 'closeWindows';
+    desc = willOpen ? '是否确定打开全车四扇车窗？' : '是否确定关闭全车四扇车窗？';
+    sub = `点击部位：${partLabel} · 安吉星中国区实车接口仅支持四窗同步升降（无法单控单扇窗）。`;
+  }
+
+  if (!isBound()) {
+    const goBind = await showConfirmCommandModal({
+      title: '尚未绑定安吉星实车',
+      desc: `${desc}（需先绑定安吉星实车）`,
+      sub: '锁标已接入真车控制，绑定安吉星后即可直接远程操作；本地演示请使用「车控 → 3D 展厅开合演示」。',
+      okText: '前往绑定',
+      cancelText: '取消',
+    });
+    if (goBind) switchTab('me');
+    return;
+  }
+
+  const confirmed = await showConfirmCommandModal({
+    title: '实车远程控制确认',
+    desc,
+    sub,
+    okText: '确定执行',
+    cancelText: '取消',
+  });
+  if (!confirmed) return;
+  await dispatchRealVehicleAction(act);
+}
+
 const interactiveHotspotDefs = [
-  { id: 'lf', kind: 'door', label: '左前门', pos: new THREE.Vector3(-0.92, 0.08, -0.18), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf, act: () => executeAction('lf') },
-  { id: 'rf', kind: 'door', label: '右前门', pos: new THREE.Vector3(0.92, 0.08, -0.18), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rf, act: () => executeAction('rf') },
-  { id: 'lr', kind: 'door', label: '左后门', pos: new THREE.Vector3(-0.92, 0.09, 0.78), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr, act: () => executeAction('lr') },
-  { id: 'rr', kind: 'door', label: '右后门', pos: new THREE.Vector3(0.92, 0.09, 0.78), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rr, act: () => executeAction('rr') },
-  { id: 'hood', kind: 'door', label: '发动机盖', pos: new THREE.Vector3(0, 0.28, -1.62), normal: new THREE.Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => executeAction('demoHood') },
-  { id: 'trunk', kind: 'door', label: '后备箱', pos: new THREE.Vector3(0, 0.32, 2.22), normal: new THREE.Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => executeAction('demoTrunk') },
-  { id: 'sunroof', kind: 'door', label: '全景天窗', pos: new THREE.Vector3(0, 0.75, 0.14), normal: new THREE.Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => executeAction('demoSunroof') },
-  // 4 independent side window pins merged cleanly into unified 锁标 (anchored ABOVE roofline at y=0.74 so they never overlap doors or block glass!)
-  { id: 'win_lf', kind: 'window', label: '左前窗', pos: new THREE.Vector3(-0.68, 0.74, -0.18), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => toggleSingleWindowDemo('lf') },
-  { id: 'win_rf', kind: 'window', label: '右前窗', pos: new THREE.Vector3(0.68, 0.74, -0.18), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => toggleSingleWindowDemo('rf') },
-  { id: 'win_lr', kind: 'window', label: '左后窗', pos: new THREE.Vector3(-0.68, 0.74, 0.76), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => toggleSingleWindowDemo('lr') },
-  { id: 'win_rr', kind: 'window', label: '右后窗', pos: new THREE.Vector3(0.68, 0.74, 0.76), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => toggleSingleWindowDemo('rr') },
+  { id: 'lf', kind: 'door', label: '左前门锁', pos: new THREE.Vector3(-0.92, 0.08, -0.18), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf || !state.locked, act: () => handleRealLockPinClick('door', '左前门') },
+  { id: 'rf', kind: 'door', label: '右前门锁', pos: new THREE.Vector3(0.92, 0.08, -0.18), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rf || !state.locked, act: () => handleRealLockPinClick('door', '右前门') },
+  { id: 'lr', kind: 'door', label: '左后门锁', pos: new THREE.Vector3(-0.92, 0.09, 0.78), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr || !state.locked, act: () => handleRealLockPinClick('door', '左后门') },
+  { id: 'rr', kind: 'door', label: '右后门锁', pos: new THREE.Vector3(0.92, 0.09, 0.78), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rr || !state.locked, act: () => handleRealLockPinClick('door', '右后门') },
+  { id: 'hood', kind: 'door', label: '发动机盖', pos: new THREE.Vector3(0, 0.28, -1.62), normal: new THREE.Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => handleRealLockPinClick('unsupported', '发动机盖') },
+  { id: 'trunk', kind: 'door', label: '后备箱', pos: new THREE.Vector3(0, 0.32, 2.22), normal: new THREE.Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => handleRealLockPinClick('trunk', '后备箱') },
+  { id: 'sunroof', kind: 'door', label: '全景天窗', pos: new THREE.Vector3(0, 0.75, 0.14), normal: new THREE.Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => handleRealLockPinClick('unsupported', '全景天窗') },
+  // 4 window pins anchored cleanly ABOVE roofline (y=0.74) — reflect individual real window sensor state & confirm real 4-window OnStar control on tap!
+  { id: 'win_lf', kind: 'window', label: '左前窗', pos: new THREE.Vector3(-0.68, 0.74, -0.18), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => handleRealLockPinClick('window', '左前窗') },
+  { id: 'win_rf', kind: 'window', label: '右前窗', pos: new THREE.Vector3(0.68, 0.74, -0.18), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => handleRealLockPinClick('window', '右前窗') },
+  { id: 'win_lr', kind: 'window', label: '左后窗', pos: new THREE.Vector3(-0.68, 0.74, 0.76), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => handleRealLockPinClick('window', '左后窗') },
+  { id: 'win_rr', kind: 'window', label: '右后窗', pos: new THREE.Vector3(0.68, 0.74, 0.76), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => handleRealLockPinClick('window', '右后窗') },
   // Direct license plate editor hotspot anchored cleanly BELOW front plate so plate text stays 100% visible!
   { id: 'plate', kind: 'plate', label: '更换车牌', pos: new THREE.Vector3(0, -0.43, -2.42), normal: new THREE.Vector3(0, 0, -1), isOpen: () => false, act: () => openPlateModal() },
 ];
@@ -5059,6 +5174,9 @@ renderer.setAnimationLoop(time => {
   const speedMs = state.currentSpeedKmh / 3.6;
   const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
 
+  // Hide outdoor 3D world (city/snow/desert) during pure overhead Health TPMS scan so radar rings & leader lines shine cleanly!
+  worldEnvGroup.visible = state.sceneMode !== 'studio' && state.activeView !== 'top';
+
   // Hide any roadside building/tree/hill/pole that crosses between camera and car so ZERO occlusion ever occurs!
   if (worldEnvGroup.visible && state.sceneMode !== 'studio') {
     const cx = camera.position.x;
@@ -5271,12 +5389,14 @@ renderer.setAnimationLoop(time => {
       }
     }
 
-    // Dynamic Non-Overlapping 4-Wheel TPMS Cards (always pushed cleanly OUTSIDE car body left/right!)
+    // Dynamic Non-Overlapping 4-Wheel TPMS Cards + Overhead SVG Callout Leader Lines (1:1 with Image 5!)
+    const tpmsLeadersSvg = document.querySelector('#tpmsLeadersSvg');
     const showTpmsNow = !state.inCabin && state.showTpms;
     if (showTpmsNow) {
       hotspotTmpVec.set(0, 0, 0).applyMatrix4(root.matrixWorld).project(camera);
       const carCenterX = (hotspotTmpVec.x * 0.5 + 0.5) * sw;
       const isTopOverhead = state.activeView === 'top';
+      let leaderMarkup = '';
       for (const t of tpms3dDefs) {
         const el = tpms3dEls.get(t.key);
         if (!el) continue;
@@ -5288,21 +5408,35 @@ renderer.setAnimationLoop(time => {
         const onLeft = wx < carCenterX;
         el.classList.toggle('side-left', onLeft);
         el.classList.toggle('side-right', !onLeft);
+        let lx, ly;
         if (isTopOverhead) {
-          // Overhead health view: pin cards cleanly in outer flanks (ZERO overlap of tires or car!)
-          const lx = onLeft ? Math.max(88, Math.min(wx - 22, sw * 0.30)) : Math.min(sw - 88, Math.max(wx + 22, sw * 0.70));
-          const ly = Math.max(46, Math.min(sh - 56, wy));
-          el.style.left = `${lx}px`;
-          el.style.top = `${ly}px`;
+          // Overhead health view: pin cards cleanly in outer flanks with crisp angled leader lines!
+          lx = onLeft ? Math.max(96, Math.min(wx - 28, sw * 0.30)) : Math.min(sw - 96, Math.max(wx + 28, sw * 0.70));
+          ly = Math.max(46, Math.min(sh - 56, wy));
+          const elbowX = onLeft ? lx + 12 : lx - 12;
+          leaderMarkup +=
+            `<polyline points="${lx.toFixed(1)},${ly.toFixed(1)} ${elbowX.toFixed(1)},${ly.toFixed(1)} ${wx.toFixed(1)},${wy.toFixed(1)}" fill="none" stroke="rgba(148,163,184,0.42)" stroke-width="1.2"/>` +
+            `<circle cx="${wx.toFixed(1)}" cy="${wy.toFixed(1)}" r="2.6" fill="#60a5fa"/>`;
         } else {
-          const lx = onLeft ? Math.max(84, wx - 16) : Math.min(sw - 84, wx + 16);
-          const ly = Math.max(44, Math.min(sh - 56, wy));
-          el.style.left = `${lx}px`;
-          el.style.top = `${ly}px`;
+          lx = onLeft ? Math.max(88, wx - 16) : Math.min(sw - 88, wx + 16);
+          ly = Math.max(44, Math.min(sh - 56, wy));
+        }
+        el.style.left = `${lx}px`;
+        el.style.top = `${ly}px`;
+      }
+      if (tpmsLeadersSvg) {
+        tpmsLeadersSvg.style.display = leaderMarkup ? 'block' : 'none';
+        if (leaderMarkup) {
+          tpmsLeadersSvg.setAttribute('viewBox', `0 0 ${sw} ${sh}`);
+          if (tpmsLeadersSvg.dataset.prev !== leaderMarkup) {
+            tpmsLeadersSvg.dataset.prev = leaderMarkup;
+            tpmsLeadersSvg.innerHTML = leaderMarkup;
+          }
         }
       }
     } else {
       for (const el of tpms3dEls.values()) el.hidden = true;
+      if (tpmsLeadersSvg) tpmsLeadersSvg.style.display = 'none';
     }
   }
 });

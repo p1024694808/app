@@ -618,7 +618,7 @@
     .gps-demo-preset.active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
     /* [TEMP_GPS_DEMO_END] */
 
-    /* Home Stage Bottom Row: Clean Centered Obsidian Stage Pills (Model & Paint live in Top Header Switcher) */
+    /* Home Stage Bottom Row: Right-Aligned Sleek Glass Pills (1:1 with Image 1!) */
     .stage-toolbar {
       position: absolute;
       left: 14px;
@@ -627,7 +627,7 @@
       z-index: 12;
       display: flex;
       align-items: center;
-      justify-content: center;
+      justify-content: flex-end;
       gap: 6px;
       pointer-events: none;
     }
@@ -635,15 +635,36 @@
     .view-pills {
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      gap: 6px;
+      justify-content: flex-end;
+      gap: 5px;
       overflow-x: auto;
       scrollbar-width: none;
       max-width: 100%;
     }
     .view-pills .mini-pill-btn {
-      padding: 5px 10px;
-      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 5px 8.5px;
+      font-size: 10.5px;
+      background: rgba(24, 29, 41, 0.80);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #cbd5e1;
+    }
+    html[data-theme="light"] .view-pills .mini-pill-btn {
+      background: rgba(255, 255, 255, 0.88);
+      border-color: rgba(30, 64, 128, 0.15);
+      color: #334155;
+    }
+    .view-pills .mini-pill-btn.active {
+      background: rgba(37, 99, 235, 0.24);
+      border-color: rgba(96, 165, 250, 0.72);
+      color: #93c5fd;
+    }
+    html[data-theme="light"] .view-pills .mini-pill-btn.active {
+      background: #dbeafe;
+      border-color: #2563eb;
+      color: #1d4ed8;
     }
     .view-pills::-webkit-scrollbar { display: none; }
 
@@ -766,30 +787,66 @@
     .lock-dot-3d.anim-fade { opacity: 0.18 !important; }
     .lock-dot-3d.back-side { opacity: 0 !important; pointer-events: none !important; }
 
+    .tpms-leaders-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 7;
+      pointer-events: none;
+    }
     .tpms-card-3d {
       position: absolute;
       pointer-events: auto;
-      padding: 7px 11px;
+      padding: 8px 12px;
       border-radius: 12px;
-      background: rgba(14, 18, 28, 0.88);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(16, 21, 32, 0.90);
+      border: 1px solid rgba(255, 255, 255, 0.13);
       backdrop-filter: blur(12px);
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.48);
-      min-width: 82px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.50);
+      min-width: 86px;
       cursor: pointer;
       transition: opacity 0.22s ease;
     }
     html[data-theme="light"] .tpms-card-3d {
-      background: rgba(255, 255, 255, 0.92);
+      background: rgba(255, 255, 255, 0.94);
       border-color: rgba(30, 64, 128, 0.18);
     }
     .tpms-card-3d.side-left { transform: translate(-100%, -50%); }
     .tpms-card-3d.side-right { transform: translate(0%, -50%); }
-    .tpms-card-3d .tp-pos { font-size: 9.5px; color: var(--text-secondary); }
-    .tpms-card-3d .tp-val { font-size: 14px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; line-height: 1.2; }
-    .tpms-card-3d .tp-val small { font-size: 9.5px; font-weight: 400; color: var(--text-secondary); margin-left: 2px; }
-    .tpms-card-3d .tp-st { font-size: 9.5px; color: var(--success); margin-top: 2px; font-weight: 600; }
+    .tpms-card-3d .tp-pos { font-size: 9.5px; color: var(--text-muted); margin-bottom: 1px; }
+    .tpms-card-3d .tp-val { font-size: 16px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .tpms-card-3d .tp-val small { font-size: 10px; font-weight: 400; color: var(--text-secondary); margin-left: 2px; }
+    .tpms-card-3d .tp-st {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+      font-weight: 500;
+    }
     .tpms-card-3d .tp-st.warn { color: var(--warning); }
+    .chk-circle {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      display: inline-grid;
+      place-items: center;
+      flex-shrink: 0;
+      background: #22c55e;
+      color: #091118;
+    }
+    .chk-circle.warn { background: #f59e0b; color: #111827; }
+    .chk-circle.muted { background: #64748b; color: #0f172a; }
+    .hr-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+    .hr-sep { color: var(--text-muted); margin: 0 2px; }
 
     .cabin-float-bar {
       position: absolute;
@@ -1024,11 +1081,11 @@
       cursor: pointer;
     }
 
-    /* Control Tab 2x5 Matte-Titanium Remote Grid (1:1 with ui_concept_control) */
+    /* Control Tab 2x5 Matte-Titanium Remote Grid (1:1 with Image 3!) */
     .onstar-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 10px;
+      gap: 9px;
       margin-bottom: 16px;
     }
     .onstar-tile {
@@ -1037,24 +1094,32 @@
       align-items: center;
       justify-content: flex-start;
       gap: 11px;
-      padding: 14px 15px;
-      border-radius: 14px;
-      background: var(--tile-bg);
-      border: 1px solid var(--border);
+      padding: 13px 14px;
+      border-radius: 12px;
+      background: linear-gradient(180deg, rgba(26, 31, 43, 0.92) 0%, rgba(19, 23, 33, 0.95) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
       color: var(--text-primary);
       cursor: pointer;
-      box-shadow: var(--shadow-card);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
       transition: transform 0.14s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    html[data-theme="light"] .onstar-tile {
+      background: var(--tile-bg);
+      border-color: var(--border);
     }
     .onstar-tile:active { transform: scale(0.96); }
     .onstar-tile.active {
+      background: linear-gradient(180deg, rgba(30, 58, 120, 0.36) 0%, rgba(22, 36, 70, 0.32) 100%);
+      border-color: rgba(96, 165, 250, 0.78);
+      box-shadow: 0 0 18px rgba(59, 130, 246, 0.24), inset 0 0 12px rgba(59, 130, 246, 0.10);
+    }
+    html[data-theme="light"] .onstar-tile.active {
       background: var(--tile-active-bg);
       border-color: var(--tile-active-border);
-      box-shadow: 0 4px 18px rgba(59, 130, 246, 0.28);
     }
     .onstar-tile.active svg { color: #60a5fa; }
-    .onstar-tile svg { width: 19px; height: 19px; flex-shrink: 0; color: var(--text-secondary); }
-    .onstar-tile span { font-size: 13.5px; font-weight: 500; line-height: 1.2; }
+    .onstar-tile svg { width: 20px; height: 20px; flex-shrink: 0; color: #9aa7bd; }
+    .onstar-tile span { font-size: 13px; font-weight: 500; line-height: 1.2; }
 
     /* Control Tab 3D Showcase Pill Rows */
     .demo-pill-row {
@@ -1547,9 +1612,10 @@
             </svg>
           </button>
           <button class="icon-btn" id="themeToggle" title="切换暗黑 / 浅色天幕">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <circle cx="12" cy="12" r="4"/>
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.2"/>
+              <path d="M12 7.8a4.2 4.2 0 0 0 0 8.4z" fill="currentColor" stroke="none"/>
+              <path d="M12 2.5v2M12 19.5v2M5.28 5.28l1.42 1.42M17.3 17.3l1.42 1.42M2.5 12h2M19.5 12h2M5.28 18.72l1.42-1.42M17.3 6.7l1.42-1.42"/>
             </svg>
           </button>
           <button class="icon-btn" id="refreshBtn" title="刷新实车车况">
@@ -1635,6 +1701,7 @@
         <div class="speed-hud-meta" id="speedHudMeta">GPS 实速</div>
       </div>
       <div id="stage"></div>
+      <svg class="tpms-leaders-svg" id="tpmsLeadersSvg" style="display:none"></svg>
       <div class="hotspot-layer" id="hotspotLayer"></div>
       <div class="cabin-float-bar" id="cabinFloatBar" hidden>
         <button class="mini-pill-btn active" id="cabinSunroofBtn" type="button">开/关天窗</button>
@@ -1644,16 +1711,31 @@
         <div class="loader-ring"></div>
         <div class="loader-text" id="status"></div>
       </div>
-      <!-- Home Stage Bottom Centered Pill Bar (Model, Paint Swatches & Free Color Wheel live cleanly in top 2025款君越 ▾) -->
+      <!-- Home Stage Bottom Right-Aligned Pill Bar (1:1 with Image 1!) -->
       <div class="stage-toolbar">
         <div class="view-pills">
-          <button class="mini-pill-btn" id="pinLockBtn" title="显示全车开合锁标（四门/四窗/机盖/后备箱/天窗/车牌）">锁标</button>
-          <button class="mini-pill-btn" id="sceneBtn" title="切换 3D 实景：纯净 / 城市 / 雪地 / 沙漠">纯净</button>
-          <button class="mini-pill-btn" id="gpsSpeedBtn" title="手机实时 GPS 车速联动">GPS</button>
+          <button class="mini-pill-btn" id="pinLockBtn" title="显示车身实车联动锁标（点击提示确认后控车）">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <span>锁标</span>
+          </button>
+          <button class="mini-pill-btn" id="sceneBtn" title="切换 3D 实景：纯净 / 城市 / 雪地 / 沙漠">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="7" height="16" rx="1"/><rect x="13" y="9" width="7" height="11" rx="1"/><path d="M7.5 8h.01M7.5 12h.01M16.5 13h.01"/></svg>
+            <span id="sceneBtnLabel">纯净</span>
+          </button>
+          <button class="mini-pill-btn" id="gpsSpeedBtn" title="手机实时 GPS 车速联动">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+            <span id="gpsBtnLabel">GPS</span>
+          </button>
           <!-- [TEMP_GPS_DEMO_START] -->
-          <button class="mini-pill-btn" id="gpsDemoToggleBtn" title="测试用：模拟 10~200 km/h 车速">模拟</button>
+          <button class="mini-pill-btn" id="gpsDemoToggleBtn" title="测试用：模拟 10~200 km/h 车速">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20a8 8 0 1 0-8-8"/><path d="M12 12l4-4"/></svg>
+            <span>模拟</span>
+          </button>
           <!-- [TEMP_GPS_DEMO_END] -->
-          <button class="mini-pill-btn active" id="spinBtn">旋转</button>
+          <button class="mini-pill-btn active" id="spinBtn">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>
+            <span>旋转</span>
+          </button>
           <button class="mini-pill-btn" data-act="reset">复位</button>
         </div>
       </div>
@@ -1693,44 +1775,55 @@
     <main class="content">
       <!-- TAB 1: 爱车 (1:1 with ui_concept_home) -->
       <section data-panel="home">
-        <!-- 5 Flagship Circular Quick Controls -->
+        <!-- 5 Flagship Circular Quick Controls (1:1 Iconography with Image 1!) -->
         <div class="quick-round-row">
           <button class="round-ctl" data-act="toggleLock" id="quickLockBtn">
             <span class="round-circle">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M8 10V7.5a4 4 0 0 1 8 0V10" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+                <rect x="4.5" y="10" width="15" height="10.5" rx="2.8" fill="currentColor" fill-opacity="0.88"/>
+                <circle cx="12" cy="14.8" r="1.35" fill="#101520"/>
+                <rect x="11.35" y="15.4" width="1.3" height="2.6" rx="0.6" fill="#101520"/>
               </svg>
             </span>
             <span class="round-label" id="quickLockLabel">已上锁</span>
           </button>
           <button class="round-ctl" data-act="toggleWindows" id="quickWinBtn">
             <span class="round-circle">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M5 18h14a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-7.5L5 12.5V17a1 1 0 0 0 1 1Z"/><path d="M10 14h6"/>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M4.5 13.2L10.4 6.5h7.8a1.3 1.3 0 0 1 1.3 1.3v9.7a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5v-4.3z" fill="currentColor" fill-opacity="0.88"/>
+                <path d="M7.2 12.6L11.2 8.2h6.2v4.4H7.2z" fill="#101520"/>
               </svg>
             </span>
             <span class="round-label" id="quickWinLabel">车窗</span>
           </button>
           <button class="round-ctl" data-act="toggleTrunk" id="quickTrunkBtn">
             <span class="round-circle">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 14h15l2-4-4-3h-5L8 10H3z"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M17 5l2-2m-2 0h2v2"/>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 15.5h15.5a1.5 1.5 0 0 0 1.5-1.5v-1.2a2 2 0 0 0-1.6-2l-3.6-.7"/>
+                <path d="M14.8 10.1L18.4 5.4"/>
+                <path d="M3 15.5v-2.2c0-1.3.9-2.5 2.2-2.8l3.5-.8"/>
+                <circle cx="7.2" cy="16.8" r="2.1" fill="#101520"/>
+                <circle cx="16.5" cy="16.8" r="2.1" fill="#101520"/>
+                <path d="M13.5 5.4c1.3-.3 2.5.1 3.3.9"/>
               </svg>
             </span>
             <span class="round-label" id="quickTrunkLabel">后备箱</span>
           </button>
           <button class="round-ctl focal" data-act="toggleStart" id="quickStartBtn">
-            <span class="round-circle">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.0" stroke-linecap="round">
-                <path d="M12 3v8"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+            <span class="round-circle" style="width:55px;height:55px">
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                <path d="M12 3.2v8.2"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
               </svg>
             </span>
             <span class="round-label" id="quickStartLabel">远程启动</span>
           </button>
           <button class="round-ctl" data-act="toggleHorn" id="quickHornBtn">
             <span class="round-circle">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M11.5 5.2L6.6 9H3.8a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2.8l4.9 3.8a.7.7 0 0 0 1.1-.55V5.75a.7.7 0 0 0-1.1-.55z" fill="currentColor" fill-opacity="0.88"/>
+                <path d="M15.8 8.8a4.6 4.6 0 0 1 0 6.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                <path d="M18.6 6.2a8.2 8.2 0 0 1 0 11.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
               </svg>
             </span>
             <span class="round-label" id="quickHornLabel">寻车</span>
@@ -1743,9 +1836,10 @@
             <svg class="loc-map-art" viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice">
               <path d="M62 0 L114 120 M108 0 L166 120 M38 38 L200 14 M48 82 L200 58 M94 0 L60 120" stroke="rgba(148,163,184,0.16)" stroke-width="2" fill="none"/>
               <path d="M84 0 L198 98" stroke="rgba(59,130,246,0.26)" stroke-width="3.2" fill="none"/>
-              <circle cx="148" cy="60" r="22" fill="rgba(59,130,246,0.16)"/>
-              <path d="M148 44 C139 44 133 50 133 58 C133 68 148 81 148 81 C148 81 163 68 163 58 C163 50 157 44 148 44 Z" fill="#2563eb" stroke="#93c5fd" stroke-width="1.3"/>
-              <circle cx="148" cy="57" r="4.8" fill="#ffffff"/>
+              <circle cx="148" cy="60" r="24" fill="rgba(59,130,246,0.16)"/>
+              <path d="M148 41 C138.5 41 132 48 132 57 C132 68 148 82 148 82 C148 82 164 68 164 57 C164 48 157.5 41 148 41 Z" fill="#2563eb" stroke="#93c5fd" stroke-width="1.3"/>
+              <!-- Mini Car Silhouette Inside Map Pin (1:1 with Image 1!) -->
+              <path d="M141.5 58.5h13v-2.2l-1.8-3.3h-9.4l-1.8 3.3v2.2zm2.2 1.2a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2zm8.6 0a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2z" fill="#ffffff"/>
             </svg>
             <div class="bento-title">车辆位置</div>
             <div class="bento-meta" id="homeLocationSub">点击获取实车定位</div>
@@ -1778,53 +1872,80 @@
         </div>
       </section>
 
-      <!-- TAB 2: 远程车控 (1:1 with ui_concept_control) -->
+      <!-- TAB 2: 远程车控 (1:1 Iconography & Matte Titanium Grid with Image 3!) -->
       <section data-panel="onstar" hidden>
         <div class="group-label">实车远控 · 全功能支持</div>
         <div class="onstar-grid">
           <button class="onstar-tile" data-act="start">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v8"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+            <!-- Engine Block Icon (1:1 with Image 3!) -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 6h7M10.5 6v3M3 10.5v5M3 13h2.5"/>
+              <path d="M5.5 9.5h8.8l2 2h2.2a1.2 1.2 0 0 1 1.2 1.2v3.6a1.2 1.2 0 0 1-1.2 1.2h-2.2l-1.8 1.5H8.5l-1.5-1.5H5.5v-8z"/>
+              <path d="M21 11.5v5"/>
+            </svg>
             <span>远程启动</span>
           </button>
           <button class="onstar-tile" data-act="cancelStart">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.4"/></svg>
             <span>取消启动</span>
           </button>
           <button class="onstar-tile" data-act="unlock">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 7.5-1.8"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.7-1.4"/><circle cx="12" cy="15.2" r="1" fill="currentColor"/></svg>
             <span>车门解锁</span>
           </button>
           <button class="onstar-tile active" data-act="lock">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/><circle cx="12" cy="15.2" r="1" fill="currentColor"/></svg>
             <span>车门上锁</span>
           </button>
           <button class="onstar-tile" data-act="openWindows">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 18h14V6h-7.5L5 12.5V18z"/><path d="M9 14h6"/></svg>
+            <!-- Window with Down Arrow (1:1 with Image 3!) -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4.5 13l5.5-6h8.5a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1v-5z"/>
+              <path d="M12.5 11v4.5m0 0l-2-2m2 2l2-2"/>
+            </svg>
             <span>车窗开启</span>
           </button>
           <button class="onstar-tile" data-act="closeWindows">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 18h14V6h-7.5L5 12.5V18z"/><line x1="4" y1="20" x2="20" y2="4"/></svg>
+            <!-- Window with Up Arrow (1:1 with Image 3!) -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4.5 13l5.5-6h8.5a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1v-5z"/>
+              <path d="M12.5 15.5V11m0 0l-2 2m2-2l2 2"/>
+            </svg>
             <span>车窗关闭</span>
           </button>
           <button class="onstar-tile" data-act="openTrunk">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 15h14l2-4-5-3H9L4 15z"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/><path d="M16 8V4m0 0l-2 2m2-2l2 2"/></svg>
+            <!-- Sleek Sedan Rear Open Trunk (1:1 with Image 3!) -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 15.5h15.5a1.5 1.5 0 0 0 1.5-1.5v-1.2a2 2 0 0 0-1.6-2l-3.6-.7L18.2 5.6"/>
+              <path d="M3 15.5v-2.2c0-1.3.9-2.5 2.2-2.8l3.5-.8"/>
+              <circle cx="7.2" cy="16.8" r="2"/>
+              <circle cx="16.4" cy="16.8" r="2"/>
+            </svg>
             <span>后备箱解锁</span>
           </button>
           <button class="onstar-tile" data-act="closeTrunk">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 15h14l2-4-5-3H9L4 15z"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/><path d="M16 4v4m0 0l-2-2m2 2l2-2"/></svg>
+            <!-- Sleek Sedan Rear Trunk + Mini Lock (1:1 with Image 3!) -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 16h15.5a1.5 1.5 0 0 0 1.5-1.5v-1.2a2 2 0 0 0-1.6-2l-4.4-.8"/>
+              <path d="M3 16v-2.2c0-1.3.9-2.5 2.2-2.8l3.5-.8"/>
+              <circle cx="7.2" cy="17.2" r="2"/>
+              <circle cx="16.4" cy="17.2" r="2"/>
+              <rect x="14.2" y="5.8" width="5.2" height="3.8" rx="1"/>
+              <path d="M15.4 5.8V4.6a1.4 1.4 0 0 1 2.8 0v1.2"/>
+            </svg>
             <span>后备箱上锁</span>
           </button>
           <button class="onstar-tile" data-act="horn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5.5L6.5 9H3.5v6h3L11 18.5v-13z"/><path d="M15.2 9a4.2 4.2 0 0 1 0 6"/><path d="M18 6.5a7.8 7.8 0 0 1 0 11"/></svg>
             <span>闪灯鸣笛</span>
           </button>
           <button class="onstar-tile" data-act="stopHorn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5.5L6.5 9H3.5v6h3L11 18.5v-13z"/><line x1="21" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="21" y2="15"/></svg>
             <span>取消鸣笛</span>
           </button>
         </div>
 
-        <div class="group-label">3D 展厅开合演示（本地互动）</div>
+        <div class="group-label">3D 展厅开合演示（仅本地 3D 展示，不控真车）</div>
         <div class="demo-pill-row">
           <button class="demo-pill-btn" data-act="demoHood">发动机盖</button>
           <button class="demo-pill-btn" data-act="demoSunroof">全景天窗</button>
@@ -1838,6 +1959,12 @@
           <button class="demo-pill-btn" data-act="lr">左后门</button>
           <button class="demo-pill-btn" data-act="rr">右后门</button>
           <button class="demo-pill-btn" data-act="lights">迎宾车灯</button>
+        </div>
+        <div class="demo-pill-row">
+          <button class="demo-pill-btn" data-act="demoWinLf">左前窗</button>
+          <button class="demo-pill-btn" data-act="demoWinRf">右前窗</button>
+          <button class="demo-pill-btn" data-act="demoWinLr">左后窗</button>
+          <button class="demo-pill-btn" data-act="demoWinRr">右后窗</button>
         </div>
       </section>
 
@@ -2076,6 +2203,21 @@
   </div>
 
   <div class="toast" id="toast"></div>
+
+  <!-- Real Vehicle Control Confirmation Modal for 3D Lock Pins -->
+  <div class="wizard-backdrop" id="confirmCmdModal" hidden>
+    <div class="wizard-sheet" style="gap:10px">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="section-title" id="confirmCmdTitle" style="font-size:15.5px">确认远程控车</span>
+      </div>
+      <div id="confirmCmdDesc" style="font-size:13.5px;color:var(--text-primary);line-height:1.55">是否确定执行该实车指令？</div>
+      <div id="confirmCmdSub" style="font-size:11.5px;color:var(--text-secondary);line-height:1.5"></div>
+      <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:9px;margin-top:4px">
+        <button class="chip-btn" id="confirmCmdCancelBtn" type="button" style="padding:11px">取消</button>
+        <button class="chip-btn active" id="confirmCmdOkBtn" type="button" style="padding:11px">确定执行</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Garage: 3D Model Switcher & Paint Color Palette Modal -->
   <div class="wizard-backdrop" id="garageModal" hidden>

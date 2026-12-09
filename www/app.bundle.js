@@ -28373,7 +28373,7 @@ void main() {
     side: { pos: new Vector3(-7.65, 1.62, -0.05), target: new Vector3(0, 0.58, 0.18) },
     rear: { pos: new Vector3(4.85, 1.92, 6.25), target: new Vector3(0, 0.62, 0.42) },
     // Pure straight-vertical overhead view (camera +Z behind target so car nose -Z points STRAIGHT UP!)
-    top: { pos: new Vector3(0, 9.6, 0.52), target: new Vector3(0, 0.5, 0.08), fov: 35 },
+    top: { pos: new Vector3(0, 8.4, 0.44), target: new Vector3(0, 0.5, 0.08), fov: 35 },
     // Immersive 360° Interior Cabin View
     cabin: { pos: new Vector3(0, 1.07, 0.56), target: new Vector3(-0.08, 0.87, -0.55), fov: 64 }
   };
@@ -29797,7 +29797,9 @@ void main() {
     }
     if (sceneBtn) {
       sceneBtn.classList.toggle("active", valid !== "studio");
-      sceneBtn.textContent = SCENE_META[valid].short;
+      const lbl = document.querySelector("#sceneBtnLabel");
+      if (lbl) lbl.textContent = SCENE_META[valid].short;
+      else sceneBtn.textContent = SCENE_META[valid].short;
     }
     if (sceneDescSub) {
       sceneDescSub.textContent = SCENE_META[valid].title;
@@ -29934,6 +29936,9 @@ void main() {
     { key: "lr", label: "\u5DE6\u540E\u8F6E", pos: new Vector3(-0.84, -0.22, 1.47) },
     { key: "rr", label: "\u53F3\u540E\u8F6E", pos: new Vector3(0.84, -0.22, 1.47) }
   ];
+  var CHK_CIRCLE_OK = `<span class="chk-circle"><svg width="8.5" height="8.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8.5 6.5 12 13 4.5"/></svg></span>`;
+  var CHK_CIRCLE_WARN = `<span class="chk-circle warn"><svg width="8.5" height="8.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="8" y1="3.5" x2="8" y2="9"/><circle cx="8" cy="12" r="0.8" fill="currentColor" stroke="none"/></svg></span>`;
+  var CHK_CIRCLE_MUTED = `<span class="chk-circle muted"><svg width="8.5" height="8.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8.5 6.5 12 13 4.5"/></svg></span>`;
   function updateTpms3dCardTexts() {
     for (const t of tpms3dDefs) {
       const el = tpms3dEls.get(t.key);
@@ -29941,7 +29946,8 @@ void main() {
       const val = state.lastTires[t.key];
       const st = state.lastTireStatus[t.key] || (val != null ? "\u6B63\u5E38" : "\u5F85\u540C\u6B65");
       const warn = Boolean(st && st !== "\u6B63\u5E38" && st !== "\u5F85\u540C\u6B65");
-      el.innerHTML = `<div class="tp-pos">${t.label}</div><div class="tp-val">${val != null ? val : "--"}<small>kPa</small></div><div class="tp-st ${warn ? "warn" : ""}">${warn ? "! " : "\u25CF "}${st}</div>`;
+      const badge = val == null ? CHK_CIRCLE_MUTED : warn ? CHK_CIRCLE_WARN : CHK_CIRCLE_OK;
+      el.innerHTML = `<div class="tp-pos">${t.label}</div><div class="tp-val">${val != null ? val : "--"}<small>kPa</small></div><div class="tp-st ${warn ? "warn" : ""}">${badge}<span>${st}</span></div>`;
     }
     const homeMap = { lf: "#homeTpLf", rf: "#homeTpRf", lr: "#homeTpLr", rr: "#homeTpRr" };
     let hasAnyTire = false;
@@ -30257,7 +30263,9 @@ void main() {
     }
     if (gpsSpeedBtn) {
       gpsSpeedBtn.classList.toggle("active", state.gpsWatching);
-      gpsSpeedBtn.textContent = state.gpsWatching ? "GPS\u4E2D" : "GPS";
+      const gl = document.querySelector("#gpsBtnLabel");
+      if (gl) gl.textContent = state.gpsWatching ? "GPS\u4E2D" : "GPS";
+      else gpsSpeedBtn.textContent = state.gpsWatching ? "GPS\u4E2D" : "GPS";
     }
     if (gpsDemoToggleBtn) {
       gpsDemoToggleBtn.classList.toggle("active", state.driveMode === "gps_demo");
@@ -30357,7 +30365,8 @@ void main() {
     }
     const ribbon = document.querySelector("#healthStatusRibbon");
     if (ribbon) {
-      ribbon.innerHTML = !bound ? '<span class="hr-ok">\u2713 \u56DB\u95E8\u5F85\u540C\u6B65</span> \xB7 <span class="hr-ok">\u2713 \u56DB\u7A97\u5F85\u540C\u6B65</span> \xB7 <span class="hr-ok">\u2713 \u540E\u5907\u7BB1\u5F85\u540C\u6B65</span>' : `<span class="${anyDoorOpen ? "hr-warn" : "hr-ok"}">${anyDoorOpen ? "! \u6709\u8F66\u95E8\u5F00\u542F" : "\u2713 \u56DB\u95E8\u5168\u90E8\u5173\u4E25"}</span> \xB7 <span class="${anyWinOpen ? "hr-warn" : "hr-ok"}">${anyWinOpen ? "! \u6709\u8F66\u7A97\u672A\u5173" : "\u2713 \u56DB\u7A97\u5168\u90E8\u5173\u4E25"}</span> \xB7 <span class="${state.trunkOpen ? "hr-warn" : "hr-ok"}">${state.trunkOpen ? "! \u540E\u5907\u7BB1\u5DF2\u5F00" : "\u2713 \u540E\u5907\u7BB1\u5DF2\u9501"}</span>`;
+      const mkItem = (ok, txt, muted = false) => `<span class="hr-item">${muted ? CHK_CIRCLE_MUTED : ok ? CHK_CIRCLE_OK : CHK_CIRCLE_WARN}<span>${txt}</span></span>`;
+      ribbon.innerHTML = !bound ? `${mkItem(true, "\u56DB\u95E8\u5F85\u540C\u6B65", true)}<span class="hr-sep">\xB7</span>${mkItem(true, "\u56DB\u7A97\u5F85\u540C\u6B65", true)}<span class="hr-sep">\xB7</span>${mkItem(true, "\u540E\u5907\u7BB1\u5F85\u540C\u6B65", true)}` : `${mkItem(!anyDoorOpen, anyDoorOpen ? "\u6709\u8F66\u95E8\u5F00\u542F" : "\u56DB\u95E8\u5168\u90E8\u5173\u4E25")}<span class="hr-sep">\xB7</span>${mkItem(!anyWinOpen, anyWinOpen ? "\u6709\u8F66\u7A97\u672A\u5173" : "\u56DB\u7A97\u5168\u90E8\u5173\u4E25")}<span class="hr-sep">\xB7</span>${mkItem(!state.trunkOpen, state.trunkOpen ? "\u540E\u5907\u7BB1\u5DF2\u5F00" : "\u540E\u5907\u7BB1\u5DF2\u9501")}`;
     }
     if (diagDoorSummary) {
       if (!bound) {
@@ -31829,44 +31838,83 @@ void main() {
     }
   });
   tripRefreshBtn?.addEventListener("click", () => refreshTelemetry(false));
+  var REMOTE_VEHICLE_ACTIONS = ["lock", "unlock", "toggleLock", "start", "cancelStart", "toggleStart", "openWindows", "closeWindows", "toggleWindows", "sunroof", "openTrunk", "closeTrunk", "toggleTrunk", "horn", "stopHorn", "toggleHorn"];
+  var CHINA_SUPPORTED_REMOTE_ACTIONS = [
+    "lock",
+    "unlock",
+    "openWindows",
+    "closeWindows",
+    "openTrunk",
+    "closeTrunk",
+    "start",
+    "cancelStart",
+    "horn",
+    "stopHorn"
+  ];
+  async function dispatchRealVehicleAction(rawAct) {
+    if (!isBound()) {
+      setBanner("\u5C1A\u672A\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F \xB7 \u8BF7\u5148\u524D\u5F80\u300C\u6211\u7684\u300D\u8FDE\u63A5\u5B89\u5409\u661F", "alert");
+      showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u767B\u5F55\u7ED1\u5B9A\u5B89\u5409\u661F\u5B9E\u8F66");
+      return false;
+    }
+    let resolvedAct = rawAct;
+    if (rawAct === "toggleLock") resolvedAct = state.locked ? "unlock" : "lock";
+    if (rawAct === "toggleStart") resolvedAct = state.engineOn ? "cancelStart" : "start";
+    if (rawAct === "toggleHorn") resolvedAct = state.hornActive ? "stopHorn" : "horn";
+    if (rawAct === "toggleWindows") resolvedAct = state.windowsOpen ? "closeWindows" : "openWindows";
+    if (rawAct === "toggleTrunk") resolvedAct = state.trunkOpen ? "closeTrunk" : "openTrunk";
+    if (!CHINA_SUPPORTED_REMOTE_ACTIONS.includes(resolvedAct)) {
+      const msg = "\u5F53\u524D\u5B9E\u8F66\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u8FDC\u7A0B\u63A7\u5236\u8BE5\u90E8\u4F4D\uFF08\u53EF\u5728\u300C\u8F66\u63A7 \u2192 3D \u5C55\u5385\u5F00\u5408\u6F14\u793A\u300D\u9884\u89C8\uFF09";
+      setBanner(msg, "alert");
+      showToast("\u5B9E\u8F66\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u8BE5\u8FDC\u7A0B\u6307\u4EE4");
+      addActionLog(`\u62E6\u622A\u4E0D\u652F\u6301\u6307\u4EE4\uFF1A${resolvedAct}`, "err");
+      return false;
+    }
+    const res = await dispatchGatewayCommand(resolvedAct);
+    if (!res.ok || !res.confirmed) return false;
+    executeAction(resolvedAct, true);
+    return true;
+  }
+  var confirmCmdModal = document.querySelector("#confirmCmdModal");
+  var confirmCmdTitle = document.querySelector("#confirmCmdTitle");
+  var confirmCmdDesc = document.querySelector("#confirmCmdDesc");
+  var confirmCmdSub = document.querySelector("#confirmCmdSub");
+  var confirmCmdCancelBtn = document.querySelector("#confirmCmdCancelBtn");
+  var confirmCmdOkBtn = document.querySelector("#confirmCmdOkBtn");
+  var pendingConfirmResolve = null;
+  function resolveConfirmModal(accepted) {
+    if (confirmCmdModal) confirmCmdModal.hidden = true;
+    if (pendingConfirmResolve) {
+      const fn = pendingConfirmResolve;
+      pendingConfirmResolve = null;
+      fn(Boolean(accepted));
+    }
+  }
+  confirmCmdCancelBtn?.addEventListener("click", () => resolveConfirmModal(false));
+  confirmCmdOkBtn?.addEventListener("click", () => resolveConfirmModal(true));
+  confirmCmdModal?.addEventListener("click", (e) => {
+    if (e.target === confirmCmdModal) resolveConfirmModal(false);
+  });
+  function showConfirmCommandModal({ title = "\u786E\u8BA4\u8FDC\u7A0B\u63A7\u8F66", desc, sub = "", okText = "\u786E\u5B9A\u6267\u884C", cancelText = "\u53D6\u6D88" }) {
+    if (pendingConfirmResolve) resolveConfirmModal(false);
+    if (confirmCmdTitle) confirmCmdTitle.textContent = title;
+    if (confirmCmdDesc) confirmCmdDesc.textContent = desc;
+    if (confirmCmdSub) {
+      confirmCmdSub.textContent = sub;
+      confirmCmdSub.hidden = !sub;
+    }
+    if (confirmCmdOkBtn) confirmCmdOkBtn.textContent = okText;
+    if (confirmCmdCancelBtn) confirmCmdCancelBtn.textContent = cancelText;
+    if (confirmCmdModal) confirmCmdModal.hidden = false;
+    return new Promise((resolve) => {
+      pendingConfirmResolve = resolve;
+    });
+  }
   document.querySelectorAll("[data-act]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const rawAct = btn.dataset.act;
-      const remoteActions = ["lock", "unlock", "toggleLock", "start", "cancelStart", "toggleStart", "openWindows", "closeWindows", "toggleWindows", "sunroof", "openTrunk", "closeTrunk", "toggleTrunk", "horn", "stopHorn", "toggleHorn"];
-      if (remoteActions.includes(rawAct)) {
-        if (!isBound()) {
-          setBanner("\u5C1A\u672A\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F \xB7 \u8BF7\u5148\u524D\u5F80\u300C\u6211\u7684\u300D\u8FDE\u63A5\u5B89\u5409\u661F", "alert");
-          showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u767B\u5F55\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F");
-          return;
-        }
-        let resolvedAct = rawAct;
-        if (rawAct === "toggleLock") resolvedAct = state.locked ? "unlock" : "lock";
-        if (rawAct === "toggleStart") resolvedAct = state.engineOn ? "cancelStart" : "start";
-        if (rawAct === "toggleHorn") resolvedAct = state.hornActive ? "stopHorn" : "horn";
-        if (rawAct === "toggleWindows") resolvedAct = state.windowsOpen ? "closeWindows" : "openWindows";
-        if (rawAct === "toggleTrunk") resolvedAct = state.trunkOpen ? "closeTrunk" : "openTrunk";
-        const chinaSupported = [
-          "lock",
-          "unlock",
-          "openWindows",
-          "closeWindows",
-          "openTrunk",
-          "closeTrunk",
-          "start",
-          "cancelStart",
-          "horn",
-          "stopHorn"
-        ];
-        if (!chinaSupported.includes(resolvedAct)) {
-          const msg = "\u5F53\u524D\u8F66\u8F86\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u8FDC\u7A0B\u63A7\u5236\u5168\u666F\u5929\u7A97\uFF08\u53EF\u5728\u300C\u5B89\u5409\u661F \u2192 \u5168\u8F663D\u5F00\u5408\u6F14\u793A\u300D\u672C\u5730\u6F14\u793A\uFF09";
-          setBanner(msg, "alert");
-          showToast("\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u8FDC\u7A0B\u5929\u7A97");
-          addActionLog(`\u62E6\u622A\u4E0D\u652F\u6301\u6307\u4EE4\uFF1A${resolvedAct}`, "err");
-          return;
-        }
-        const res = await dispatchGatewayCommand(resolvedAct);
-        if (!res.ok || !res.confirmed) return;
-        executeAction(resolvedAct, true);
+      if (REMOTE_VEHICLE_ACTIONS.includes(rawAct)) {
+        await dispatchRealVehicleAction(rawAct);
         return;
       }
       executeAction(rawAct, false);
@@ -32425,19 +32473,71 @@ void main() {
     showToast(`3D \u6F14\u793A\uFF1A${names[k]}\u5DF2${next ? "\u5355\u72EC\u964D\u4E0B" : "\u5355\u72EC\u5347\u8D77"}`);
     syncUIState();
   }
+  async function handleRealLockPinClick(pinType, partLabel) {
+    if (pinType === "unsupported") {
+      const goDemo = await showConfirmCommandModal({
+        title: "\u5B9E\u8F66\u6682\u4E0D\u652F\u6301\u8BE5\u90E8\u4F4D\u8FDC\u63A7",
+        desc: `\u5F53\u524D\u8F66\u8F86\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u8FDC\u7A0B\u63A7\u5236\u300C${partLabel}\u300D`,
+        sub: "\u4EC5\u300C\u8F66\u63A7 \u2192 3D \u5C55\u5385\u5F00\u5408\u6F14\u793A\u300D\u63D0\u4F9B\u672C\u5730 3D \u5F00\u5408\u9884\u89C8\uFF08\u4E0D\u64CD\u4F5C\u771F\u8F66\uFF09\u3002",
+        okText: "\u524D\u5F80 3D \u6F14\u793A",
+        cancelText: "\u77E5\u9053\u4E86"
+      });
+      if (goDemo) switchTab("onstar");
+      return;
+    }
+    let act = "";
+    let desc = "";
+    let sub = "";
+    if (pinType === "trunk") {
+      const willOpen = !state.trunkOpen;
+      act = willOpen ? "openTrunk" : "closeTrunk";
+      desc = willOpen ? "\u662F\u5426\u786E\u5B9A\u6253\u5F00\uFF08\u89E3\u9501\uFF09\u540E\u5907\u7BB1\uFF1F" : "\u662F\u5426\u786E\u5B9A\u4E0A\u9501\u540E\u5907\u7BB1\uFF1F";
+      sub = "\u786E\u8BA4\u540E\u5C06\u901A\u8FC7\u5B89\u5409\u661F\u76F4\u63A5\u5411\u60A8\u7684\u5B9E\u8F66\u53D1\u9001\u540E\u5907\u7BB1\u63A7\u5236\u6307\u4EE4\u3002";
+    } else if (pinType === "door") {
+      const willUnlock = state.locked;
+      act = willUnlock ? "unlock" : "lock";
+      desc = willUnlock ? "\u662F\u5426\u786E\u5B9A\u89E3\u9501\u5168\u8F66\u8F66\u95E8\uFF1F" : "\u662F\u5426\u786E\u5B9A\u4E0A\u9501\u5168\u8F66\u8F66\u95E8\uFF1F";
+      sub = `\u70B9\u51FB\u90E8\u4F4D\uFF1A${partLabel} \xB7 \u5B89\u5409\u661F\u5B9E\u8F66\u95E8\u9501\u4E3A\u56DB\u95E8\u7EDF\u4E00\u89E3/\u4E0A\u9501\u3002`;
+    } else if (pinType === "window") {
+      const willOpen = !state.windowsOpen;
+      act = willOpen ? "openWindows" : "closeWindows";
+      desc = willOpen ? "\u662F\u5426\u786E\u5B9A\u6253\u5F00\u5168\u8F66\u56DB\u6247\u8F66\u7A97\uFF1F" : "\u662F\u5426\u786E\u5B9A\u5173\u95ED\u5168\u8F66\u56DB\u6247\u8F66\u7A97\uFF1F";
+      sub = `\u70B9\u51FB\u90E8\u4F4D\uFF1A${partLabel} \xB7 \u5B89\u5409\u661F\u4E2D\u56FD\u533A\u5B9E\u8F66\u63A5\u53E3\u4EC5\u652F\u6301\u56DB\u7A97\u540C\u6B65\u5347\u964D\uFF08\u65E0\u6CD5\u5355\u63A7\u5355\u6247\u7A97\uFF09\u3002`;
+    }
+    if (!isBound()) {
+      const goBind = await showConfirmCommandModal({
+        title: "\u5C1A\u672A\u7ED1\u5B9A\u5B89\u5409\u661F\u5B9E\u8F66",
+        desc: `${desc}\uFF08\u9700\u5148\u7ED1\u5B9A\u5B89\u5409\u661F\u5B9E\u8F66\uFF09`,
+        sub: "\u9501\u6807\u5DF2\u63A5\u5165\u771F\u8F66\u63A7\u5236\uFF0C\u7ED1\u5B9A\u5B89\u5409\u661F\u540E\u5373\u53EF\u76F4\u63A5\u8FDC\u7A0B\u64CD\u4F5C\uFF1B\u672C\u5730\u6F14\u793A\u8BF7\u4F7F\u7528\u300C\u8F66\u63A7 \u2192 3D \u5C55\u5385\u5F00\u5408\u6F14\u793A\u300D\u3002",
+        okText: "\u524D\u5F80\u7ED1\u5B9A",
+        cancelText: "\u53D6\u6D88"
+      });
+      if (goBind) switchTab("me");
+      return;
+    }
+    const confirmed = await showConfirmCommandModal({
+      title: "\u5B9E\u8F66\u8FDC\u7A0B\u63A7\u5236\u786E\u8BA4",
+      desc,
+      sub,
+      okText: "\u786E\u5B9A\u6267\u884C",
+      cancelText: "\u53D6\u6D88"
+    });
+    if (!confirmed) return;
+    await dispatchRealVehicleAction(act);
+  }
   var interactiveHotspotDefs = [
-    { id: "lf", kind: "door", label: "\u5DE6\u524D\u95E8", pos: new Vector3(-0.92, 0.08, -0.18), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf, act: () => executeAction("lf") },
-    { id: "rf", kind: "door", label: "\u53F3\u524D\u95E8", pos: new Vector3(0.92, 0.08, -0.18), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rf, act: () => executeAction("rf") },
-    { id: "lr", kind: "door", label: "\u5DE6\u540E\u95E8", pos: new Vector3(-0.92, 0.09, 0.78), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr, act: () => executeAction("lr") },
-    { id: "rr", kind: "door", label: "\u53F3\u540E\u95E8", pos: new Vector3(0.92, 0.09, 0.78), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rr, act: () => executeAction("rr") },
-    { id: "hood", kind: "door", label: "\u53D1\u52A8\u673A\u76D6", pos: new Vector3(0, 0.28, -1.62), normal: new Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => executeAction("demoHood") },
-    { id: "trunk", kind: "door", label: "\u540E\u5907\u7BB1", pos: new Vector3(0, 0.32, 2.22), normal: new Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => executeAction("demoTrunk") },
-    { id: "sunroof", kind: "door", label: "\u5168\u666F\u5929\u7A97", pos: new Vector3(0, 0.75, 0.14), normal: new Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => executeAction("demoSunroof") },
-    // 4 independent side window pins merged cleanly into unified 锁标 (anchored ABOVE roofline at y=0.74 so they never overlap doors or block glass!)
-    { id: "win_lf", kind: "window", label: "\u5DE6\u524D\u7A97", pos: new Vector3(-0.68, 0.74, -0.18), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => toggleSingleWindowDemo("lf") },
-    { id: "win_rf", kind: "window", label: "\u53F3\u524D\u7A97", pos: new Vector3(0.68, 0.74, -0.18), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => toggleSingleWindowDemo("rf") },
-    { id: "win_lr", kind: "window", label: "\u5DE6\u540E\u7A97", pos: new Vector3(-0.68, 0.74, 0.76), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => toggleSingleWindowDemo("lr") },
-    { id: "win_rr", kind: "window", label: "\u53F3\u540E\u7A97", pos: new Vector3(0.68, 0.74, 0.76), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => toggleSingleWindowDemo("rr") },
+    { id: "lf", kind: "door", label: "\u5DE6\u524D\u95E8\u9501", pos: new Vector3(-0.92, 0.08, -0.18), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf || !state.locked, act: () => handleRealLockPinClick("door", "\u5DE6\u524D\u95E8") },
+    { id: "rf", kind: "door", label: "\u53F3\u524D\u95E8\u9501", pos: new Vector3(0.92, 0.08, -0.18), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rf || !state.locked, act: () => handleRealLockPinClick("door", "\u53F3\u524D\u95E8") },
+    { id: "lr", kind: "door", label: "\u5DE6\u540E\u95E8\u9501", pos: new Vector3(-0.92, 0.09, 0.78), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr || !state.locked, act: () => handleRealLockPinClick("door", "\u5DE6\u540E\u95E8") },
+    { id: "rr", kind: "door", label: "\u53F3\u540E\u95E8\u9501", pos: new Vector3(0.92, 0.09, 0.78), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rr || !state.locked, act: () => handleRealLockPinClick("door", "\u53F3\u540E\u95E8") },
+    { id: "hood", kind: "door", label: "\u53D1\u52A8\u673A\u76D6", pos: new Vector3(0, 0.28, -1.62), normal: new Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => handleRealLockPinClick("unsupported", "\u53D1\u52A8\u673A\u76D6") },
+    { id: "trunk", kind: "door", label: "\u540E\u5907\u7BB1", pos: new Vector3(0, 0.32, 2.22), normal: new Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => handleRealLockPinClick("trunk", "\u540E\u5907\u7BB1") },
+    { id: "sunroof", kind: "door", label: "\u5168\u666F\u5929\u7A97", pos: new Vector3(0, 0.75, 0.14), normal: new Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => handleRealLockPinClick("unsupported", "\u5168\u666F\u5929\u7A97") },
+    // 4 window pins anchored cleanly ABOVE roofline (y=0.74) — reflect individual real window sensor state & confirm real 4-window OnStar control on tap!
+    { id: "win_lf", kind: "window", label: "\u5DE6\u524D\u7A97", pos: new Vector3(-0.68, 0.74, -0.18), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => handleRealLockPinClick("window", "\u5DE6\u524D\u7A97") },
+    { id: "win_rf", kind: "window", label: "\u53F3\u524D\u7A97", pos: new Vector3(0.68, 0.74, -0.18), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => handleRealLockPinClick("window", "\u53F3\u524D\u7A97") },
+    { id: "win_lr", kind: "window", label: "\u5DE6\u540E\u7A97", pos: new Vector3(-0.68, 0.74, 0.76), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => handleRealLockPinClick("window", "\u5DE6\u540E\u7A97") },
+    { id: "win_rr", kind: "window", label: "\u53F3\u540E\u7A97", pos: new Vector3(0.68, 0.74, 0.76), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => handleRealLockPinClick("window", "\u53F3\u540E\u7A97") },
     // Direct license plate editor hotspot anchored cleanly BELOW front plate so plate text stays 100% visible!
     { id: "plate", kind: "plate", label: "\u66F4\u6362\u8F66\u724C", pos: new Vector3(0, -0.43, -2.42), normal: new Vector3(0, 0, -1), isOpen: () => false, act: () => openPlateModal() }
   ];
@@ -32755,6 +32855,7 @@ void main() {
     floorReflector.visible = state.sceneMode === "studio" && !driving && !introAnim.active && touchMode === "none";
     const speedMs = state.currentSpeedKmh / 3.6;
     const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
+    worldEnvGroup.visible = state.sceneMode !== "studio" && state.activeView !== "top";
     if (worldEnvGroup.visible && state.sceneMode !== "studio") {
       const cx = camera.position.x;
       const cz = camera.position.z;
@@ -32939,11 +33040,13 @@ void main() {
           el.innerHTML = h.kind === "plate" ? "\u8F66\u724C" : h.kind === "window" ? WIN_PIN_SVG : open ? LOCK_OPEN_SVG : LOCK_CLOSED_SVG;
         }
       }
+      const tpmsLeadersSvg = document.querySelector("#tpmsLeadersSvg");
       const showTpmsNow = !state.inCabin && state.showTpms;
       if (showTpmsNow) {
         hotspotTmpVec.set(0, 0, 0).applyMatrix4(root.matrixWorld).project(camera);
         const carCenterX = (hotspotTmpVec.x * 0.5 + 0.5) * sw;
         const isTopOverhead = state.activeView === "top";
+        let leaderMarkup = "";
         for (const t of tpms3dDefs) {
           const el = tpms3dEls.get(t.key);
           if (!el) continue;
@@ -32958,20 +33061,32 @@ void main() {
           const onLeft = wx < carCenterX;
           el.classList.toggle("side-left", onLeft);
           el.classList.toggle("side-right", !onLeft);
+          let lx, ly;
           if (isTopOverhead) {
-            const lx = onLeft ? Math.max(88, Math.min(wx - 22, sw * 0.3)) : Math.min(sw - 88, Math.max(wx + 22, sw * 0.7));
-            const ly = Math.max(46, Math.min(sh - 56, wy));
-            el.style.left = `${lx}px`;
-            el.style.top = `${ly}px`;
+            lx = onLeft ? Math.max(96, Math.min(wx - 28, sw * 0.3)) : Math.min(sw - 96, Math.max(wx + 28, sw * 0.7));
+            ly = Math.max(46, Math.min(sh - 56, wy));
+            const elbowX = onLeft ? lx + 12 : lx - 12;
+            leaderMarkup += `<polyline points="${lx.toFixed(1)},${ly.toFixed(1)} ${elbowX.toFixed(1)},${ly.toFixed(1)} ${wx.toFixed(1)},${wy.toFixed(1)}" fill="none" stroke="rgba(148,163,184,0.42)" stroke-width="1.2"/><circle cx="${wx.toFixed(1)}" cy="${wy.toFixed(1)}" r="2.6" fill="#60a5fa"/>`;
           } else {
-            const lx = onLeft ? Math.max(84, wx - 16) : Math.min(sw - 84, wx + 16);
-            const ly = Math.max(44, Math.min(sh - 56, wy));
-            el.style.left = `${lx}px`;
-            el.style.top = `${ly}px`;
+            lx = onLeft ? Math.max(88, wx - 16) : Math.min(sw - 88, wx + 16);
+            ly = Math.max(44, Math.min(sh - 56, wy));
+          }
+          el.style.left = `${lx}px`;
+          el.style.top = `${ly}px`;
+        }
+        if (tpmsLeadersSvg) {
+          tpmsLeadersSvg.style.display = leaderMarkup ? "block" : "none";
+          if (leaderMarkup) {
+            tpmsLeadersSvg.setAttribute("viewBox", `0 0 ${sw} ${sh}`);
+            if (tpmsLeadersSvg.dataset.prev !== leaderMarkup) {
+              tpmsLeadersSvg.dataset.prev = leaderMarkup;
+              tpmsLeadersSvg.innerHTML = leaderMarkup;
+            }
           }
         }
       } else {
         for (const el of tpms3dEls.values()) el.hidden = true;
+        if (tpmsLeadersSvg) tpmsLeadersSvg.style.display = "none";
       }
     }
   });
