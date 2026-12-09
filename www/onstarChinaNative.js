@@ -528,8 +528,8 @@ export class NativeOnStarChinaClient {
     const suite = (d && d.currentSuite) || {};
     const vehicle = suite.vehicle || {};
     this.vehicle = vehicle;
-    const subId = findFieldDeep(suite, /^subscriberId$/i) || findFieldDeep(d, /^subscriberId$/i);
-    const accId = findFieldDeep(suite, /^accountId$/i) || findFieldDeep(d, /^accountId$/i);
+    const subId = (d && d.subscriber && d.subscriber.subscriberId) || findFieldDeep(suite, /^subscriberId$/i) || findFieldDeep(d, /^subscriberId$/i);
+    const accId = (suite && suite.account && suite.account.accountId) || findFieldDeep(suite, /^accountId$/i) || findFieldDeep(d, /^accountId$/i);
     if (subId) this.subscriberId = subId;
     if (accId) this.accountId = accId;
     return vehicle;
@@ -847,6 +847,35 @@ export class NativeOnStarChinaClient {
       throw new Error(d.bizMsg || d.msg || `刷新邀请链接失败 (${code || 'UNKNOWN'})`);
     }
     return d.data || {};
+  }
+
+  // Toggle existing shared driver ON/OFF or update duration & permissions (verified from HAR entries 10 & 21!)
+  async updateDriverAuthorization({ driverSubscriberId, phone, enable, limit = '24', authType = 'ALL', authDataStatus = '1' }) {
+    if (!driverSubscriberId) throw new Error('缺少成员 subscriberId，无法修改授权状态');
+    const { subscriberId: ownerSubscriberId, accountId: ownerAccountId } = await this.ensureSuiteIds();
+    const apiPath = enable
+      ? '/sos/mobileBizAggr/v1/add/driver/authorizationDate'
+      : '/sos/mobileBizAggr/v1/add/driver/authorization';
+    const body = {
+      vin: this.vin,
+      ownerSubscriberId,
+      ownerAccountId,
+      subscriberId: String(driverSubscriberId),
+      idpUserId: this.username,
+      roleType: 'DRIVER',
+      context: String(phone || '').trim(),
+      authorizeStatus: enable ? '1' : '0',
+      limit: String(limit ?? '24'),
+      authType: enable ? String(authType ?? 'ALL') : '',
+      authDataStatus: String(authDataStatus === false || authDataStatus === '0' ? '0' : '1'),
+      state: '1',
+    };
+    const d = await this._postWithAuthRetry(apiPath, body);
+    const code = d.bizCode || d.code;
+    if (code !== 'E0000') {
+      throw new Error(d.bizMsg || d.msg || `修改授权失败 (${code || 'UNKNOWN'})`);
+    }
+    return d;
   }
 
   _pinFresh() {

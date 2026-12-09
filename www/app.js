@@ -3940,21 +3940,75 @@ function renderShareDriverCards() {
             : { text: '未授权', cls: 'off' };
       const scope = esc(formatAuthScopeText(item));
       const expiry = item.authExpiryDate ? esc(String(item.authExpiryDate).split('-').pop().trim()) : '--';
-      const reinviteBtn =
+      const canToggle = shareState.tab === 'mine' && Boolean(item.driverSubscriberId) && stCode !== '2';
+      const switchHtml = canToggle
+        ? `<button class="ios-switch ${stCode === '1' ? 'on' : ''}" type="button" data-toggle-driver-idx="${idx}" title="${stCode === '1' ? '关闭该成员授权' : '开启该成员授权'}"></button>`
+        : `<span class="share-status-pill ${stMeta.cls}">${stMeta.text}</span>`;
+      const actionBtn =
         stCode === '2' && item.applyId
           ? `<button class="mini-pill-btn active" type="button" data-reinvite-idx="${idx}" style="padding:5px 10px;font-size:11px">再次邀请</button>`
-          : '';
+          : canToggle
+            ? `<button class="mini-pill-btn" type="button" data-edit-driver-idx="${idx}" style="padding:4px 10px;font-size:11px">编辑 / 取消授权</button>`
+            : '';
       return (
         `<div class="share-driver-card">` +
-        `<div class="share-driver-head"><strong style="font-size:13.5px;color:var(--text-primary)">${name}</strong><span class="share-status-pill ${stMeta.cls}">${stMeta.text}</span></div>` +
+        `<div class="share-driver-head"><div style="display:flex;align-items:center;gap:7px"><strong style="font-size:13.5px;color:var(--text-primary)">${name}</strong><span class="share-status-pill ${stMeta.cls}">${stMeta.text}</span></div>${canToggle ? switchHtml : ''}</div>` +
         `<div style="font-size:11.5px;color:var(--text-secondary)">手机号码：${phone}</div>` +
         `<div style="font-size:11.5px;color:var(--text-secondary)">授权范围：${scope}</div>` +
         `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid var(--border);font-size:11px;color:var(--text-muted)">` +
-        `<span>有效期至：${expiry}</span>${reinviteBtn}</div>` +
+        `<span>有效期至：${expiry}</span>${actionBtn}</div>` +
         `</div>`
       );
     })
     .join('');
+
+  shareDriverList.querySelectorAll('[data-toggle-driver-idx]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const item = list[Number(btn.dataset.toggleDriverIdx)];
+      if (!item || !item.driverSubscriberId) return;
+      const isCurrentlyOn = String(item.authorizeStatus) === '1';
+      const nextEnable = !isCurrentlyOn;
+      const fullName = `${item.familyName || ''}${item.givenName || ''}`.trim() || maskPhone(item.context);
+      const ok = await showConfirmCommandModal({
+        title: nextEnable ? '开启共享授权' : '关闭共享授权',
+        desc: nextEnable
+          ? `是否开启「${fullName}」的远程控车与车况授权？`
+          : `是否关闭「${fullName}」的车辆共享授权？`,
+        sub: nextEnable ? '默认开启 24 小时全部授权（也可点「编辑」自定义 7 天或永久）。' : '关闭后对方将立即无法控制车辆或查看车况。',
+        okText: nextEnable ? '确定开启' : '确定关闭',
+        cancelText: '取消',
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        nativeOnStarClient.configure(gatewayConfig);
+        await nativeOnStarClient.updateDriverAuthorization({
+          driverSubscriberId: item.driverSubscriberId,
+          phone: item.context || item.phone || '',
+          enable: nextEnable,
+          limit: item.limit && String(item.limit) !== '' ? String(item.limit) : '24',
+          authType: item.authType || 'ALL',
+          authDataStatus: item.authDataStatus || '1',
+        });
+        showToast(nextEnable ? `已开启「${fullName}」授权` : `已关闭「${fullName}」授权`);
+        addActionLog(`${nextEnable ? '开启' : '关闭'}车辆共享授权：${fullName}`, 'ok');
+        await loadShareDrivers();
+      } catch (err) {
+        showToast(`操作失败：${err.message}`);
+        addActionLog(`修改共享授权失败：${err.message}`, 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  shareDriverList.querySelectorAll('[data-edit-driver-idx]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const item = list[Number(btn.dataset.editDriverIdx)];
+      if (!item || !item.driverSubscriberId) return;
+      openShareEditPane(item);
+    });
+  });
 
   shareDriverList.querySelectorAll('[data-reinvite-idx]').forEach(btn => {
     btn.addEventListener('click', async () => {
@@ -4013,10 +4067,104 @@ async function loadShareDrivers() {
   }
 }
 
+const shareEditPane = document.querySelector('#shareEditPane');
+const shareEditMemberName = document.querySelector('#shareEditMemberName');
+const shareEditMemberPhone = document.querySelector('#shareEditMemberPhone');
+const backFromEditBtn = document.querySelector('#backFromEditBtn');
+const revokeEditShareBtn = document.querySelector('#revokeEditShareBtn');
+const saveEditShareBtn = document.querySelector('#saveEditShareBtn');
+const shareEditState = {
+  driver: null,
+  limit: '24',
+  perms: { status: true, remote: true, location: true },
+};
+
+function openShareEditPane(driver) {
+  shareEditState.driver = driver;
+  shareEditState.limit = driver.limit === '0' ? '0' : driver.limit === '168' ? '168' : '24';
+  const at = String(driver.authType || 'ALL').toUpperCase();
+  shareEditState.perms = {
+    status: String(driver.authDataStatus ?? '1') !== '0',
+    remote: !at || at === 'ALL' || at.includes('REMOTE'),
+    location: !at || at === 'ALL' || at.includes('LOC'),
+  };
+  if (shareEditMemberName) shareEditMemberName.textContent = `${driver.familyName || ''}${driver.givenName || ''}`.trim() || '共享成员';
+  if (shareEditMemberPhone) shareEditMemberPhone.textContent = `手机号码：${maskPhone(driver.context || driver.phone)}`;
+  document.querySelectorAll('[data-edit-limit]').forEach(b => b.classList.toggle('active', b.dataset.editLimit === shareEditState.limit));
+  document.querySelectorAll('[data-edit-perm]').forEach(b => b.classList.toggle('active', Boolean(shareEditState.perms[b.dataset.editPerm])));
+  if (shareListPane) shareListPane.hidden = true;
+  if (shareAddPane) shareAddPane.hidden = true;
+  if (shareEditPane) shareEditPane.hidden = false;
+}
+
+document.querySelectorAll('[data-edit-limit]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    shareEditState.limit = btn.dataset.editLimit || '24';
+    document.querySelectorAll('[data-edit-limit]').forEach(b => b.classList.toggle('active', b === btn));
+  });
+});
+
+document.querySelectorAll('[data-edit-perm]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const k = btn.dataset.editPerm;
+    if (!k) return;
+    shareEditState.perms[k] = !shareEditState.perms[k];
+    btn.classList.toggle('active', shareEditState.perms[k]);
+  });
+});
+
+backFromEditBtn?.addEventListener('click', () => {
+  if (shareEditPane) shareEditPane.hidden = true;
+  if (shareListPane) shareListPane.hidden = false;
+});
+
+async function submitShareEdit(enable) {
+  const drv = shareEditState.driver;
+  if (!drv || !drv.driverSubscriberId) return;
+  const fullName = `${drv.familyName || ''}${drv.givenName || ''}`.trim() || maskPhone(drv.context);
+  const authType =
+    shareEditState.perms.remote && shareEditState.perms.location
+      ? 'ALL'
+      : shareEditState.perms.remote
+        ? 'REMOTE'
+        : shareEditState.perms.location
+          ? 'LOCATION'
+          : '';
+  const authDataStatus = shareEditState.perms.status ? '1' : '0';
+  if (saveEditShareBtn) saveEditShareBtn.disabled = true;
+  if (revokeEditShareBtn) revokeEditShareBtn.disabled = true;
+  try {
+    nativeOnStarClient.configure(gatewayConfig);
+    await nativeOnStarClient.updateDriverAuthorization({
+      driverSubscriberId: drv.driverSubscriberId,
+      phone: drv.context || drv.phone || '',
+      enable,
+      limit: shareEditState.limit,
+      authType,
+      authDataStatus,
+    });
+    showToast(enable ? `已更新并开启「${fullName}」授权` : `已关闭/取消「${fullName}」授权`);
+    addActionLog(`${enable ? '编辑并开启' : '关闭/取消'}共享授权：${fullName}`, 'ok');
+    if (shareEditPane) shareEditPane.hidden = true;
+    if (shareListPane) shareListPane.hidden = false;
+    await loadShareDrivers();
+  } catch (err) {
+    showToast(`操作失败：${err.message}`);
+    addActionLog(`编辑共享授权失败：${err.message}`, 'err');
+  } finally {
+    if (saveEditShareBtn) saveEditShareBtn.disabled = false;
+    if (revokeEditShareBtn) revokeEditShareBtn.disabled = false;
+  }
+}
+
+saveEditShareBtn?.addEventListener('click', () => submitShareEdit(true));
+revokeEditShareBtn?.addEventListener('click', () => submitShareEdit(false));
+
 function openShareKeyModal() {
   if (!shareKeyModal) return;
   if (shareListPane) shareListPane.hidden = false;
   if (shareAddPane) shareAddPane.hidden = true;
+  if (shareEditPane) shareEditPane.hidden = true;
   if (sharePinInput && gatewayConfig.pin && !sharePinInput.value) {
     sharePinInput.value = gatewayConfig.pin;
   }
@@ -4035,6 +4183,7 @@ document.querySelectorAll('[data-share-tab]').forEach(btn => {
     document.querySelectorAll('[data-share-tab]').forEach(b => b.classList.toggle('active', b === btn));
     if (shareListPane) shareListPane.hidden = false;
     if (shareAddPane) shareAddPane.hidden = true;
+    if (shareEditPane) shareEditPane.hidden = true;
     renderShareDriverCards();
   });
 });

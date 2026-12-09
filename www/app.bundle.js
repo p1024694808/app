@@ -28088,8 +28088,8 @@ void main() {
       const suite = d && d.currentSuite || {};
       const vehicle = suite.vehicle || {};
       this.vehicle = vehicle;
-      const subId = findFieldDeep(suite, /^subscriberId$/i) || findFieldDeep(d, /^subscriberId$/i);
-      const accId = findFieldDeep(suite, /^accountId$/i) || findFieldDeep(d, /^accountId$/i);
+      const subId = d && d.subscriber && d.subscriber.subscriberId || findFieldDeep(suite, /^subscriberId$/i) || findFieldDeep(d, /^subscriberId$/i);
+      const accId = suite && suite.account && suite.account.accountId || findFieldDeep(suite, /^accountId$/i) || findFieldDeep(d, /^accountId$/i);
       if (subId) this.subscriberId = subId;
       if (accId) this.accountId = accId;
       return vehicle;
@@ -28392,6 +28392,32 @@ void main() {
         throw new Error(d.bizMsg || d.msg || `\u5237\u65B0\u9080\u8BF7\u94FE\u63A5\u5931\u8D25 (${code || "UNKNOWN"})`);
       }
       return d.data || {};
+    }
+    // Toggle existing shared driver ON/OFF or update duration & permissions (verified from HAR entries 10 & 21!)
+    async updateDriverAuthorization({ driverSubscriberId, phone, enable, limit = "24", authType = "ALL", authDataStatus = "1" }) {
+      if (!driverSubscriberId) throw new Error("\u7F3A\u5C11\u6210\u5458 subscriberId\uFF0C\u65E0\u6CD5\u4FEE\u6539\u6388\u6743\u72B6\u6001");
+      const { subscriberId: ownerSubscriberId, accountId: ownerAccountId } = await this.ensureSuiteIds();
+      const apiPath = enable ? "/sos/mobileBizAggr/v1/add/driver/authorizationDate" : "/sos/mobileBizAggr/v1/add/driver/authorization";
+      const body = {
+        vin: this.vin,
+        ownerSubscriberId,
+        ownerAccountId,
+        subscriberId: String(driverSubscriberId),
+        idpUserId: this.username,
+        roleType: "DRIVER",
+        context: String(phone || "").trim(),
+        authorizeStatus: enable ? "1" : "0",
+        limit: String(limit ?? "24"),
+        authType: enable ? String(authType ?? "ALL") : "",
+        authDataStatus: String(authDataStatus === false || authDataStatus === "0" ? "0" : "1"),
+        state: "1"
+      };
+      const d = await this._postWithAuthRetry(apiPath, body);
+      const code = d.bizCode || d.code;
+      if (code !== "E0000") {
+        throw new Error(d.bizMsg || d.msg || `\u4FEE\u6539\u6388\u6743\u5931\u8D25 (${code || "UNKNOWN"})`);
+      }
+      return d;
     }
     _pinFresh() {
       return this.pinVerifiedAt > 0 && Date.now() / 1e3 - this.pinVerifiedAt < PIN_TTL_SEC;
@@ -32485,9 +32511,55 @@ void main() {
       const stMeta = stCode === "1" ? { text: "\u5DF2\u6388\u6743", cls: "on" } : stCode === "2" ? { text: "\u5F85\u786E\u8BA4", cls: "wait" } : { text: "\u672A\u6388\u6743", cls: "off" };
       const scope = esc(formatAuthScopeText(item));
       const expiry = item.authExpiryDate ? esc(String(item.authExpiryDate).split("-").pop().trim()) : "--";
-      const reinviteBtn = stCode === "2" && item.applyId ? `<button class="mini-pill-btn active" type="button" data-reinvite-idx="${idx}" style="padding:5px 10px;font-size:11px">\u518D\u6B21\u9080\u8BF7</button>` : "";
-      return `<div class="share-driver-card"><div class="share-driver-head"><strong style="font-size:13.5px;color:var(--text-primary)">${name}</strong><span class="share-status-pill ${stMeta.cls}">${stMeta.text}</span></div><div style="font-size:11.5px;color:var(--text-secondary)">\u624B\u673A\u53F7\u7801\uFF1A${phone}</div><div style="font-size:11.5px;color:var(--text-secondary)">\u6388\u6743\u8303\u56F4\uFF1A${scope}</div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid var(--border);font-size:11px;color:var(--text-muted)"><span>\u6709\u6548\u671F\u81F3\uFF1A${expiry}</span>${reinviteBtn}</div></div>`;
+      const canToggle = shareState.tab === "mine" && Boolean(item.driverSubscriberId) && stCode !== "2";
+      const switchHtml = canToggle ? `<button class="ios-switch ${stCode === "1" ? "on" : ""}" type="button" data-toggle-driver-idx="${idx}" title="${stCode === "1" ? "\u5173\u95ED\u8BE5\u6210\u5458\u6388\u6743" : "\u5F00\u542F\u8BE5\u6210\u5458\u6388\u6743"}"></button>` : `<span class="share-status-pill ${stMeta.cls}">${stMeta.text}</span>`;
+      const actionBtn = stCode === "2" && item.applyId ? `<button class="mini-pill-btn active" type="button" data-reinvite-idx="${idx}" style="padding:5px 10px;font-size:11px">\u518D\u6B21\u9080\u8BF7</button>` : canToggle ? `<button class="mini-pill-btn" type="button" data-edit-driver-idx="${idx}" style="padding:4px 10px;font-size:11px">\u7F16\u8F91 / \u53D6\u6D88\u6388\u6743</button>` : "";
+      return `<div class="share-driver-card"><div class="share-driver-head"><div style="display:flex;align-items:center;gap:7px"><strong style="font-size:13.5px;color:var(--text-primary)">${name}</strong><span class="share-status-pill ${stMeta.cls}">${stMeta.text}</span></div>${canToggle ? switchHtml : ""}</div><div style="font-size:11.5px;color:var(--text-secondary)">\u624B\u673A\u53F7\u7801\uFF1A${phone}</div><div style="font-size:11.5px;color:var(--text-secondary)">\u6388\u6743\u8303\u56F4\uFF1A${scope}</div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid var(--border);font-size:11px;color:var(--text-muted)"><span>\u6709\u6548\u671F\u81F3\uFF1A${expiry}</span>${actionBtn}</div></div>`;
     }).join("");
+    shareDriverList.querySelectorAll("[data-toggle-driver-idx]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const item = list[Number(btn.dataset.toggleDriverIdx)];
+        if (!item || !item.driverSubscriberId) return;
+        const isCurrentlyOn = String(item.authorizeStatus) === "1";
+        const nextEnable = !isCurrentlyOn;
+        const fullName = `${item.familyName || ""}${item.givenName || ""}`.trim() || maskPhone(item.context);
+        const ok = await showConfirmCommandModal({
+          title: nextEnable ? "\u5F00\u542F\u5171\u4EAB\u6388\u6743" : "\u5173\u95ED\u5171\u4EAB\u6388\u6743",
+          desc: nextEnable ? `\u662F\u5426\u5F00\u542F\u300C${fullName}\u300D\u7684\u8FDC\u7A0B\u63A7\u8F66\u4E0E\u8F66\u51B5\u6388\u6743\uFF1F` : `\u662F\u5426\u5173\u95ED\u300C${fullName}\u300D\u7684\u8F66\u8F86\u5171\u4EAB\u6388\u6743\uFF1F`,
+          sub: nextEnable ? "\u9ED8\u8BA4\u5F00\u542F 24 \u5C0F\u65F6\u5168\u90E8\u6388\u6743\uFF08\u4E5F\u53EF\u70B9\u300C\u7F16\u8F91\u300D\u81EA\u5B9A\u4E49 7 \u5929\u6216\u6C38\u4E45\uFF09\u3002" : "\u5173\u95ED\u540E\u5BF9\u65B9\u5C06\u7ACB\u5373\u65E0\u6CD5\u63A7\u5236\u8F66\u8F86\u6216\u67E5\u770B\u8F66\u51B5\u3002",
+          okText: nextEnable ? "\u786E\u5B9A\u5F00\u542F" : "\u786E\u5B9A\u5173\u95ED",
+          cancelText: "\u53D6\u6D88"
+        });
+        if (!ok) return;
+        btn.disabled = true;
+        try {
+          nativeOnStarClient.configure(gatewayConfig);
+          await nativeOnStarClient.updateDriverAuthorization({
+            driverSubscriberId: item.driverSubscriberId,
+            phone: item.context || item.phone || "",
+            enable: nextEnable,
+            limit: item.limit && String(item.limit) !== "" ? String(item.limit) : "24",
+            authType: item.authType || "ALL",
+            authDataStatus: item.authDataStatus || "1"
+          });
+          showToast(nextEnable ? `\u5DF2\u5F00\u542F\u300C${fullName}\u300D\u6388\u6743` : `\u5DF2\u5173\u95ED\u300C${fullName}\u300D\u6388\u6743`);
+          addActionLog(`${nextEnable ? "\u5F00\u542F" : "\u5173\u95ED"}\u8F66\u8F86\u5171\u4EAB\u6388\u6743\uFF1A${fullName}`, "ok");
+          await loadShareDrivers();
+        } catch (err) {
+          showToast(`\u64CD\u4F5C\u5931\u8D25\uFF1A${err.message}`);
+          addActionLog(`\u4FEE\u6539\u5171\u4EAB\u6388\u6743\u5931\u8D25\uFF1A${err.message}`, "err");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+    shareDriverList.querySelectorAll("[data-edit-driver-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const item = list[Number(btn.dataset.editDriverIdx)];
+        if (!item || !item.driverSubscriberId) return;
+        openShareEditPane(item);
+      });
+    });
     shareDriverList.querySelectorAll("[data-reinvite-idx]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const item = list[Number(btn.dataset.reinviteIdx)];
@@ -32543,10 +32615,90 @@ void main() {
       }
     }
   }
+  var shareEditPane = document.querySelector("#shareEditPane");
+  var shareEditMemberName = document.querySelector("#shareEditMemberName");
+  var shareEditMemberPhone = document.querySelector("#shareEditMemberPhone");
+  var backFromEditBtn = document.querySelector("#backFromEditBtn");
+  var revokeEditShareBtn = document.querySelector("#revokeEditShareBtn");
+  var saveEditShareBtn = document.querySelector("#saveEditShareBtn");
+  var shareEditState = {
+    driver: null,
+    limit: "24",
+    perms: { status: true, remote: true, location: true }
+  };
+  function openShareEditPane(driver) {
+    shareEditState.driver = driver;
+    shareEditState.limit = driver.limit === "0" ? "0" : driver.limit === "168" ? "168" : "24";
+    const at = String(driver.authType || "ALL").toUpperCase();
+    shareEditState.perms = {
+      status: String(driver.authDataStatus ?? "1") !== "0",
+      remote: !at || at === "ALL" || at.includes("REMOTE"),
+      location: !at || at === "ALL" || at.includes("LOC")
+    };
+    if (shareEditMemberName) shareEditMemberName.textContent = `${driver.familyName || ""}${driver.givenName || ""}`.trim() || "\u5171\u4EAB\u6210\u5458";
+    if (shareEditMemberPhone) shareEditMemberPhone.textContent = `\u624B\u673A\u53F7\u7801\uFF1A${maskPhone(driver.context || driver.phone)}`;
+    document.querySelectorAll("[data-edit-limit]").forEach((b) => b.classList.toggle("active", b.dataset.editLimit === shareEditState.limit));
+    document.querySelectorAll("[data-edit-perm]").forEach((b) => b.classList.toggle("active", Boolean(shareEditState.perms[b.dataset.editPerm])));
+    if (shareListPane) shareListPane.hidden = true;
+    if (shareAddPane) shareAddPane.hidden = true;
+    if (shareEditPane) shareEditPane.hidden = false;
+  }
+  document.querySelectorAll("[data-edit-limit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      shareEditState.limit = btn.dataset.editLimit || "24";
+      document.querySelectorAll("[data-edit-limit]").forEach((b) => b.classList.toggle("active", b === btn));
+    });
+  });
+  document.querySelectorAll("[data-edit-perm]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const k = btn.dataset.editPerm;
+      if (!k) return;
+      shareEditState.perms[k] = !shareEditState.perms[k];
+      btn.classList.toggle("active", shareEditState.perms[k]);
+    });
+  });
+  backFromEditBtn?.addEventListener("click", () => {
+    if (shareEditPane) shareEditPane.hidden = true;
+    if (shareListPane) shareListPane.hidden = false;
+  });
+  async function submitShareEdit(enable) {
+    const drv = shareEditState.driver;
+    if (!drv || !drv.driverSubscriberId) return;
+    const fullName = `${drv.familyName || ""}${drv.givenName || ""}`.trim() || maskPhone(drv.context);
+    const authType = shareEditState.perms.remote && shareEditState.perms.location ? "ALL" : shareEditState.perms.remote ? "REMOTE" : shareEditState.perms.location ? "LOCATION" : "";
+    const authDataStatus = shareEditState.perms.status ? "1" : "0";
+    if (saveEditShareBtn) saveEditShareBtn.disabled = true;
+    if (revokeEditShareBtn) revokeEditShareBtn.disabled = true;
+    try {
+      nativeOnStarClient.configure(gatewayConfig);
+      await nativeOnStarClient.updateDriverAuthorization({
+        driverSubscriberId: drv.driverSubscriberId,
+        phone: drv.context || drv.phone || "",
+        enable,
+        limit: shareEditState.limit,
+        authType,
+        authDataStatus
+      });
+      showToast(enable ? `\u5DF2\u66F4\u65B0\u5E76\u5F00\u542F\u300C${fullName}\u300D\u6388\u6743` : `\u5DF2\u5173\u95ED/\u53D6\u6D88\u300C${fullName}\u300D\u6388\u6743`);
+      addActionLog(`${enable ? "\u7F16\u8F91\u5E76\u5F00\u542F" : "\u5173\u95ED/\u53D6\u6D88"}\u5171\u4EAB\u6388\u6743\uFF1A${fullName}`, "ok");
+      if (shareEditPane) shareEditPane.hidden = true;
+      if (shareListPane) shareListPane.hidden = false;
+      await loadShareDrivers();
+    } catch (err) {
+      showToast(`\u64CD\u4F5C\u5931\u8D25\uFF1A${err.message}`);
+      addActionLog(`\u7F16\u8F91\u5171\u4EAB\u6388\u6743\u5931\u8D25\uFF1A${err.message}`, "err");
+    } finally {
+      if (saveEditShareBtn) saveEditShareBtn.disabled = false;
+      if (revokeEditShareBtn) revokeEditShareBtn.disabled = false;
+    }
+  }
+  saveEditShareBtn?.addEventListener("click", () => submitShareEdit(true));
+  revokeEditShareBtn?.addEventListener("click", () => submitShareEdit(false));
   function openShareKeyModal() {
     if (!shareKeyModal) return;
     if (shareListPane) shareListPane.hidden = false;
     if (shareAddPane) shareAddPane.hidden = true;
+    if (shareEditPane) shareEditPane.hidden = true;
     if (sharePinInput && gatewayConfig.pin && !sharePinInput.value) {
       sharePinInput.value = gatewayConfig.pin;
     }
@@ -32567,6 +32719,7 @@ void main() {
       document.querySelectorAll("[data-share-tab]").forEach((b) => b.classList.toggle("active", b === btn));
       if (shareListPane) shareListPane.hidden = false;
       if (shareAddPane) shareAddPane.hidden = true;
+      if (shareEditPane) shareEditPane.hidden = true;
       renderShareDriverCards();
     });
   });
