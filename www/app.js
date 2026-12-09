@@ -3586,6 +3586,7 @@ exportConfigBtn?.addEventListener('click', async () => {
     vin: (gwVin?.value || gatewayConfig.vin || '').trim().toUpperCase(),
     pin: (gwPin?.value || gatewayConfig.pin || '').trim(),
     url: (gwUrl?.value || gatewayConfig.url || '').trim(),
+    licenseCode: (appLicense.getStoredCode() || (licenseCodeInput?.value || '')).trim(),
     exportedAt: new Date().toISOString(),
   };
   if (!cfg.username || !cfg.perm_token) {
@@ -3636,7 +3637,18 @@ importConfigInput?.addEventListener('change', e => {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = async () => {
-    const res = applyCredentialTextToForm(String(reader.result || ''));
+    const rawStr = String(reader.result || '');
+    try {
+      const parsedCfg = JSON.parse(rawStr);
+      if (parsedCfg && typeof parsedCfg.licenseCode === 'string' && parsedCfg.licenseCode.trim().startsWith('B3D2.')) {
+        const importedCode = parsedCfg.licenseCode.trim();
+        if (licenseCodeInput) licenseCodeInput.value = importedCode;
+        if (!appLicense.getStoredCode()) {
+          await handleActivateSerial(importedCode, false);
+        }
+      }
+    } catch {}
+    const res = applyCredentialTextToForm(rawStr);
     if (!res.matched) {
       showToast('配置文件格式无效，请选择 onstar-config.json');
       return;

@@ -235,8 +235,17 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
       }
       if (!Number.isSafeInteger(rec.activatedAt) || !Number.isSafeInteger(rec.expiresAt)) {
         if (!activate) throw licenseError('NOT_ACTIVATED', 403, '序列码尚未激活');
+        if (parsed.lockedVin && cleanVin && cleanVin !== parsed.lockedVin) {
+          throw licenseError('VIN_MISMATCH', 403, `该序列码已锁定车辆 ${maskVin(parsed.lockedVin)}，无法用于当前车辆`);
+        }
         rec.activatedAt = now;
         rec.expiresAt = now + parsed.days * DAY_MS;
+        rec.days = parsed.days;
+        rec.maxDevices = parsed.maxDevices;
+        if (!rec.serial) rec.serial = String(code || '').trim();
+        dirty = true;
+      } else if (!rec.serial) {
+        rec.serial = String(code || '').trim();
         dirty = true;
       }
 
@@ -383,7 +392,47 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
     if (!rec) throw licenseError('NOT_FOUND', 404, '未找到该序列码记录');
     rec.revoked = false;
     rec.revokedAt = null;
-    rec.note = '';
+    writeRecordAtomic(id, rec);
+    return rec;
+  }
+
+  function setNote(idOrCode, note = '') {
+    const raw = String(idOrCode || '').trim();
+    const cleanNote = String(note || '').trim().slice(0, 120);
+    let parsed = null;
+    let id = '';
+    if (CODE_ID_FORMAT.test(raw)) {
+      id = raw;
+    } else if (raw.startsWith('B3D2.')) {
+      parsed = validateSerial(raw);
+      id = parsed.id;
+    } else {
+      throw licenseError('INVALID_ID', 400, '请输入有效的 32 位序列码 ID 或完整 B3D2 序列码');
+    }
+    const now = clock();
+    let rec = readRecord(id);
+    if (!rec) {
+      if (!parsed) throw licenseError('NOT_FOUND', 404, '未找到该序列码记录（预登记备注请传入完整 B3D2 序列码）');
+      rec = {
+        id,
+        serial: raw,
+        days: parsed.days,
+        maxDevices: parsed.maxDevices,
+        lockedVin: parsed.lockedVin,
+        boundVin: parsed.lockedVin || '',
+        devices: [],
+        deviceNames: {},
+        activatedAt: null,
+        expiresAt: null,
+        revoked: false,
+        revokedAt: null,
+        note: cleanNote,
+        lastSeenAt: now,
+      };
+    } else {
+      rec.note = cleanNote;
+      if (parsed && !rec.serial) rec.serial = raw;
+    }
     writeRecordAtomic(id, rec);
     return rec;
   }
@@ -427,6 +476,7 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
     unrevoke,
     extend,
     unbind,
+    setNote,
   };
 }
 

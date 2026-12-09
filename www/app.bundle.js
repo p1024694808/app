@@ -33447,6 +33447,7 @@ void main() {
       vin: (gwVin?.value || gatewayConfig.vin || "").trim().toUpperCase(),
       pin: (gwPin?.value || gatewayConfig.pin || "").trim(),
       url: (gwUrl?.value || gatewayConfig.url || "").trim(),
+      licenseCode: (appLicense.getStoredCode() || (licenseCodeInput?.value || "")).trim(),
       exportedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     if (!cfg.username || !cfg.perm_token) {
@@ -33495,7 +33496,19 @@ void main() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = async () => {
-      const res = applyCredentialTextToForm(String(reader.result || ""));
+      const rawStr = String(reader.result || "");
+      try {
+        const parsedCfg = JSON.parse(rawStr);
+        if (parsedCfg && typeof parsedCfg.licenseCode === "string" && parsedCfg.licenseCode.trim().startsWith("B3D2.")) {
+          const importedCode = parsedCfg.licenseCode.trim();
+          if (licenseCodeInput) licenseCodeInput.value = importedCode;
+          if (!appLicense.getStoredCode()) {
+            await handleActivateSerial(importedCode, false);
+          }
+        }
+      } catch {
+      }
+      const res = applyCredentialTextToForm(rawStr);
       if (!res.matched) {
         showToast("\u914D\u7F6E\u6587\u4EF6\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u9009\u62E9 onstar-config.json");
         return;

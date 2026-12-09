@@ -245,9 +245,22 @@ test('3. Remote admin operations: pre-revoke, revoke, unrevoke, extend, unbind',
     err => err && err.code === 'LICENSE_REVOKED'
   );
 
-  // Activate sActive on device 1
+  // Pre-register note BEFORE activation -> status is pending, does NOT start countdown early!
+  const notedPending = svc.setNote(sActive.code, '张三-2024君威');
+  assert.equal(notedPending.activatedAt, null);
+  assert.equal(notedPending.note, '张三-2024君威');
+  assert.equal(notedPending.serial, sActive.code);
+
+  // Activate sActive on device 1 -> keeps note AND starts 30-day countdown from now!
   const a1 = svc.activate(sActive.code, { deviceId: 'ios-device-1', vin: 'LSGZJ55L9SS006962' });
   assert.equal(a1.remainingDays, 30);
+  const listed = svc.listAll().find(x => x.id === sActive.id);
+  assert.equal(listed.note, '张三-2024君威');
+  assert.equal(listed.serial, sActive.code);
+
+  // Rename note on active license
+  svc.setNote(sActive.id, '张三-2024君威(VIP)');
+  assert.equal(svc.listAll().find(x => x.id === sActive.id).note, '张三-2024君威(VIP)');
 
   // Revoke immediately blocks check
   svc.revoke(sActive.id, '退款吊销');
@@ -256,10 +269,11 @@ test('3. Remote admin operations: pre-revoke, revoke, unrevoke, extend, unbind',
     err => err && err.code === 'LICENSE_REVOKED'
   );
 
-  // Unrevoke restores access
+  // Unrevoke restores access AND preserves note!
   svc.unrevoke(sActive.id);
   const restored = svc.check(sActive.code, { deviceId: 'ios-device-1', vin: 'LSGZJ55L9SS006962' });
   assert.equal(restored.remainingDays, 30);
+  assert.equal(svc.listAll().find(x => x.id === sActive.id).note, '退款吊销');
 
   // Extend +10 days -> remaining becomes 40 days
   svc.extend(sActive.id, 10);

@@ -176,10 +176,13 @@ class IssuerApp:
         self.app_dir = resolve_portable_data_dir()
         self.key_path = self.app_dir / "issuer-key.pem"
         self.cfg_path = self.app_dir / "admin-config.json"
+        self.ledger_path = self.app_dir / "issued-ledger.json"
+        self.admin_items_by_id = {}
 
         self.days = tk.StringVar(value="30")
         self.max_devices = tk.StringVar(value="1")
         self.locked_vin = tk.StringVar(value="")
+        self.issue_note = tk.StringVar(value="")
         self.code = tk.StringVar(value="")
         self.last_code_id = tk.StringVar(value="")
         self.status = tk.StringVar(value=f"绿色便携模式 · 私钥目录：{self.app_dir}（整夹拷贝即可换电脑使用）")
@@ -217,24 +220,29 @@ class IssuerApp:
         ttk.Entry(tab_issue, textvariable=self.locked_vin, width=28).grid(row=2, column=1, sticky="ew", pady=5)
         ttk.Label(tab_issue, text="留空则首次绑定实车时自动锁定该车 VIN").grid(row=2, column=2, sticky="w", padx=(10, 0))
 
-        ttk.Label(tab_issue, text="生成的 B3D2 序列码").grid(row=3, column=0, sticky="w", pady=(14, 4))
-        ttk.Entry(tab_issue, textvariable=self.code, state="readonly").grid(row=4, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        ttk.Label(tab_issue, text="用户名称 / 备注 (推荐填)").grid(row=3, column=0, sticky="w", pady=5)
+        ttk.Entry(tab_issue, textvariable=self.issue_note, width=28).grid(row=3, column=1, sticky="ew", pady=5)
+        ttk.Label(tab_issue, text="如：张三-君威（方便在列表一眼分辨谁是谁）").grid(row=3, column=2, sticky="w", padx=(10, 0))
+
+        ttk.Label(tab_issue, text="生成的 B3D2 序列码").grid(row=4, column=0, sticky="w", pady=(12, 4))
+        ttk.Entry(tab_issue, textvariable=self.code, state="readonly").grid(row=5, column=0, columnspan=3, sticky="ew", pady=(0, 8))
 
         btn_bar = ttk.Frame(tab_issue)
-        btn_bar.grid(row=5, column=0, columnspan=3, sticky="ew", pady=8)
+        btn_bar.grid(row=6, column=0, columnspan=3, sticky="ew", pady=8)
         ttk.Button(btn_bar, text="生成新序列码", command=self.generate).pack(side="left", padx=(0, 8))
         ttk.Button(btn_bar, text="复制序列码", command=self.copy_code).pack(side="left", padx=(0, 8))
+        ttk.Button(btn_bar, text="同步备注到服务器", command=self.sync_issued_note_to_server).pack(side="left", padx=(0, 8))
         ttk.Button(btn_bar, text="复制部署公钥 (LICENSE_PUBLIC_KEY)", command=self.copy_public_key).pack(side="right")
 
         ttk.Label(tab_issue, textvariable=self.status, wraplength=720, foreground="#1d4ed8").grid(
-            row=6, column=0, columnspan=3, sticky="w", pady=(12, 0)
+            row=7, column=0, columnspan=3, sticky="w", pady=(10, 0)
         )
         ttk.Label(
             tab_issue,
             text=f"私钥文件位置：{self.key_path}（请妥善备份此文件与密码，丢失将无法用同公钥继续签发）",
             wraplength=720,
             foreground="#64748b",
-        ).grid(row=7, column=0, columnspan=3, sticky="w", pady=(10, 0))
+        ).grid(row=8, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
         # ---- Tab 2: Remote Admin & Revocation ----
         tab_admin = ttk.Frame(nb, padding=14)
@@ -254,27 +262,30 @@ class IssuerApp:
 
         act_bar = ttk.Frame(tab_admin)
         act_bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        ttk.Button(act_bar, text="修改名称/备注", command=self.edit_note_selected).pack(side="left", padx=(0, 6))
+        ttk.Button(act_bar, text="复制序列码", command=self.copy_selected_serial).pack(side="left", padx=(0, 6))
+        ttk.Button(act_bar, text="解绑设备(换机)", command=self.unbind_selected).pack(side="left", padx=(0, 6))
+        ttk.Button(act_bar, text="延长天数", command=self.extend_selected).pack(side="left", padx=(0, 6))
         ttk.Button(act_bar, text="远程吊销选中", command=self.revoke_selected).pack(side="left", padx=(0, 6))
         ttk.Button(act_bar, text="按序列码预吊销", command=self.pre_revoke_code).pack(side="left", padx=(0, 6))
-        ttk.Button(act_bar, text="恢复授权", command=self.unrevoke_selected).pack(side="left", padx=(0, 6))
-        ttk.Button(act_bar, text="延长天数", command=self.extend_selected).pack(side="left", padx=(0, 6))
-        ttk.Button(act_bar, text="解绑设备(换机)", command=self.unbind_selected).pack(side="left")
+        ttk.Button(act_bar, text="恢复授权", command=self.unrevoke_selected).pack(side="left")
 
-        cols = ("id", "status", "vin", "devices", "activated", "expires", "remain", "note")
+        cols = ("note", "status", "vin", "devices", "activated", "expires", "remain", "id")
         self.tree = ttk.Treeview(tab_admin, columns=cols, show="headings", height=12)
         headers = [
-            ("id", "序列码 ID", 130),
-            ("status", "状态", 68),
-            ("vin", "绑定 VIN", 135),
-            ("devices", "设备数", 58),
-            ("activated", "首次激活", 115),
-            ("expires", "到期时间", 115),
-            ("remain", "剩余天", 56),
-            ("note", "备注", 110),
+            ("note", "用户名称 / 备注", 145),
+            ("status", "状态", 62),
+            ("vin", "绑定 VIN", 132),
+            ("devices", "设备", 48),
+            ("activated", "首次激活", 112),
+            ("expires", "到期时间", 112),
+            ("remain", "剩余天", 52),
+            ("id", "序列码 ID", 115),
         ]
         for col, title, width in headers:
             self.tree.heading(col, text=title)
             self.tree.column(col, width=width, anchor="center" if col in ("status", "devices", "remain") else "w")
+        self.tree.bind("<Double-1>", lambda _e: self.edit_note_selected())
         self.tree.grid(row=2, column=0, columnspan=2, sticky="nsew")
 
         ttk.Label(tab_admin, textvariable=self.admin_status, wraplength=720, foreground="#1d4ed8").grid(
@@ -376,11 +387,37 @@ class IssuerApp:
         self.status.set("签名私钥已解锁。请务必备份私钥文件与保护密码。")
         return True
 
+    def _load_ledger(self) -> dict:
+        try:
+            if self.ledger_path.exists():
+                data = json.loads(self.ledger_path.read_text("utf-8"))
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+        return {}
+
+    def _save_ledger_entry(self, code_id: str, serial: str, note: str, days: int = 0):
+        try:
+            ledger = self._load_ledger()
+            prev = ledger.get(code_id) or {}
+            ledger[code_id] = {
+                "serial": serial or prev.get("serial", ""),
+                "note": note if note != "" else prev.get("note", ""),
+                "days": days or prev.get("days", 0),
+                "updatedAt": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+            }
+            self.app_dir.mkdir(parents=True, exist_ok=True)
+            self.ledger_path.write_text(json.dumps(ledger, indent=2, ensure_ascii=False), "utf-8")
+        except Exception:
+            pass
+
     def generate(self):
         try:
             days = int(self.days.get())
             max_dev = int(self.max_devices.get())
             vin = self.locked_vin.get().strip().upper()
+            note = self.issue_note.get().strip()
             if not 1 <= days <= 3650:
                 raise ValueError("有效天数必须在 1~3650 之间")
             if not 1 <= max_dev <= 20:
@@ -394,8 +431,37 @@ class IssuerApp:
             serial, code_id = issue_code(self.private_key, days, max_dev, vin)
             self.code.set(serial)
             self.last_code_id.set(code_id)
-            vin_tip = f" | 锁定 VIN: {vin}" if vin else " | 首次绑车自动锁 VIN"
-            self.status.set(f"已签发 {days} 天序列码（限 {max_dev} 台设备{vin_tip}），ID={code_id[:12]}…")
+            self._save_ledger_entry(code_id, serial, note, days)
+            vin_tip = f" | 锁定 VIN: {vin}" if vin else " | 首绑自动锁 VIN"
+            sync_tip = ""
+            if self.admin_secret.get().strip():
+                try:
+                    admin_http(self.server_url.get(), self.admin_secret.get(), "POST", "/api/admin/note", {"code": serial, "note": note})
+                    sync_tip = f" | 已登记到服务器（备注：{note or '无'}，待激活不提前计时）"
+                except Exception as e:
+                    sync_tip = f" | 本地已记录（同步服务器失败：{e}）"
+            elif note:
+                sync_tip = " | 已记入本地台账（在第2页填管理密钥后可点「同步备注到服务器」）"
+            self.status.set(f"已签发 {days} 天序列码（限 {max_dev} 台{vin_tip}）{sync_tip}")
+
+    def sync_issued_note_to_server(self):
+        serial = self.code.get().strip()
+        if not serial:
+            messagebox.showinfo("提示", "请先生成一个序列码。", parent=self.root)
+            return
+        note = self.issue_note.get().strip()
+        if not self.admin_secret.get().strip():
+            sec = simpledialog.askstring("管理密钥", "请输入 CentOS 管理密钥 (LICENSE_ADMIN_SECRET)：", show="*", parent=self.root)
+            if not sec:
+                return
+            self.admin_secret.set(sec.strip())
+        try:
+            admin_http(self.server_url.get(), self.admin_secret.get(), "POST", "/api/admin/note", {"code": serial, "note": note})
+            if self.last_code_id.get():
+                self._save_ledger_entry(self.last_code_id.get(), serial, note)
+            self.status.set(f"已同步备注「{note or '无'}」到服务器（未激活不会开始计时）！")
+        except Exception as err:
+            messagebox.showerror("同步失败", str(err), parent=self.root)
 
     def copy(self, value: str):
         self.root.clipboard_clear()
@@ -417,7 +483,8 @@ class IssuerApp:
         if not sel:
             messagebox.showinfo("提示", "请先在列表中选中一条序列码记录。", parent=self.root)
             return ""
-        return self.tree.item(sel[0], "values")[0]
+        # id is stored in the last column (index 7)
+        return self.tree.item(sel[0], "values")[7]
 
     def refresh_admin_list(self):
         self._save_admin_cfg()
@@ -428,26 +495,66 @@ class IssuerApp:
             return
         for row in self.tree.get_children():
             self.tree.delete(row)
-        st_map = {"active": "正常", "revoked": "已吊销", "expired": "已到期", "pending": "未激活"}
+        self.admin_items_by_id = {}
+        ledger = self._load_ledger()
+        st_map = {"active": "正常", "revoked": "已吊销", "expired": "已到期", "pending": "待激活"}
         items = res.get("items") or []
         for it in items:
+            cid = it.get("id", "")
+            self.admin_items_by_id[cid] = it
             devs = it.get("devices") or []
             max_d = it.get("maxDevices") or 1
+            note_display = it.get("note") or (ledger.get(cid) or {}).get("note") or "（未备注·双击可命名）"
             self.tree.insert(
                 "",
                 "end",
                 values=(
-                    it.get("id", ""),
+                    note_display,
                     st_map.get(it.get("status"), it.get("status", "")),
                     it.get("boundVin") or it.get("lockedVin") or "--",
                     f"{len(devs)}/{max_d}",
                     fmt_ts(it.get("activatedAt")),
                     fmt_ts(it.get("expiresAt")),
                     it.get("remainingDays", 0),
-                    it.get("note") or "",
+                    cid,
                 ),
             )
-        self.admin_status.set(f"已同步服务器记录：共 {len(items)} 条序列码。")
+        self.admin_status.set(f"已同步服务器记录：共 {len(items)} 条序列码（双击任意行可快速修改用户名称/备注）。")
+
+    def edit_note_selected(self):
+        cid = self._selected_id()
+        if not cid:
+            return
+        cur_item = self.admin_items_by_id.get(cid) or {}
+        cur_note = cur_item.get("note") or ""
+        new_note = simpledialog.askstring(
+            "修改用户名称 / 备注",
+            f"为序列码 {cid[:12]}… 设置名称或备注（如：张三-君威、李四-白金款）：",
+            initialvalue=cur_note,
+            parent=self.root,
+        )
+        if new_note is None:
+            return
+        try:
+            admin_http(self.server_url.get(), self.admin_secret.get(), "POST", "/api/admin/note", {"id": cid, "note": new_note.strip()})
+            self._save_ledger_entry(cid, cur_item.get("serial", ""), new_note.strip())
+            self.admin_status.set(f"已更新备注为「{new_note.strip() or '空'}」。")
+            self.refresh_admin_list()
+        except Exception as err:
+            messagebox.showerror("修改备注失败", str(err), parent=self.root)
+
+    def copy_selected_serial(self):
+        cid = self._selected_id()
+        if not cid:
+            return
+        cur_item = self.admin_items_by_id.get(cid) or {}
+        serial = cur_item.get("serial") or (self._load_ledger().get(cid) or {}).get("serial") or ""
+        if not serial:
+            messagebox.showinfo("提示", "该旧记录未保存完整序列码（新激活或签发时同步的码会自动保存，可直接复制）。", parent=self.root)
+            return
+        self.copy(serial)
+        who = cur_item.get("note") or cid[:12]
+        self.admin_status.set(f"已复制「{who}」的完整 B3D2 序列码，可直接发给对方重装激活。")
 
     def revoke_selected(self):
         cid = self._selected_id()

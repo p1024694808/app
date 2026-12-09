@@ -425,6 +425,13 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, record: rec });
     }
 
+    if (req.method === 'POST' && pathname === '/api/admin/note') {
+      requireAdmin(req);
+      const body = await readJsonBody(req);
+      const rec = licenses.setNote(body.id || body.code, body.note || '');
+      return sendJson(res, 200, { ok: true, record: rec });
+    }
+
     if (req.method === 'POST' && pathname === '/api/admin/ota/publish') {
       requireAdmin(req);
       const body = await readJsonBody(req, 12 * 1024 * 1024);
