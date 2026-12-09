@@ -535,31 +535,52 @@
       color: var(--warning);
     }
 
-    /* Live 3D Speed HUD on Stage */
+    /* Flagship Live 3D Speed HUD (Top-Right of Stage — Matches Obsidian UI) */
     .speed-hud {
       position: absolute;
       top: 10px;
       right: 16px;
-      z-index: 3;
-      padding: 7px 12px;
+      z-index: 4;
+      padding: 8px 13px;
       border-radius: 14px;
-      background: var(--pill-bg);
-      border: 1px solid rgba(226, 232, 240, 0.28);
+      background: rgba(16, 21, 32, 0.78);
+      border: 1px solid rgba(96, 165, 250, 0.32);
       backdrop-filter: blur(14px);
       text-align: right;
       pointer-events: none;
-      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+    }
+    html[data-theme="light"] .speed-hud {
+      background: rgba(255, 255, 255, 0.88);
+      border-color: rgba(29, 107, 243, 0.25);
     }
     .speed-hud-num {
-      font-size: 24px;
-      font-weight: 700;
+      font-size: 26px;
+      font-weight: 600;
       line-height: 1;
       letter-spacing: -0.02em;
       font-variant-numeric: tabular-nums;
       color: var(--text-primary);
     }
-    .speed-hud-num small { font-size: 10.5px; font-weight: 500; color: var(--text-secondary); margin-left: 2px; }
-    .speed-hud-meta { font-size: 10px; color: var(--text-secondary); margin-top: 3px; font-weight: 600; }
+    .speed-hud-num small { font-size: 11px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
+    .speed-hud-meta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 5px;
+      font-size: 10.5px;
+      color: #93c5fd;
+      margin-top: 4px;
+      font-weight: 500;
+    }
+    .speed-hud-meta::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #22d37a;
+      box-shadow: 0 0 6px #22d37a;
+    }
 
     /* [TEMP_GPS_DEMO_START] */
     .gps-demo-bar {
