@@ -27370,8 +27370,9 @@ void main() {
   // www/onstarChinaNative.js
   var BASE_URL = "https://api.shanghaionstar.com";
   var TRAIL_BASE_URL = "https://www.onstar.com.cn/mssos";
-  var CLIENT_INFO = "Mac_OS_wx111113_zh-CN_Mac17,4_jGQrHX0vOjmM3aDe4AvAmw==";
-  var CLIENT_VERSION = "11.1.3";
+  var CLIENT_INFO = "IPHONE_LARGE_27.200001_110201_zh-CN_iPhone 16 Pro Max_HcbwonOQaoTlrMgzDEicog==";
+  var CLIENT_VERSION = "11.2.1";
+  var NATIVE_USER_AGENT = "SOSMAPP_onstar-ios_V.11.2.1__release/11.2.1 (iPhone; iOS 27.2.1; Scale/3.00)";
   var AES_KEY_STR = "360fe65ae392fec2";
   var TOKEN_MARGIN_SEC = 180;
   var PIN_TTL_SEC = 300;
@@ -28147,7 +28148,10 @@ void main() {
       }
       const headers = {
         "CLIENT-INFO": CLIENT_INFO,
-        "CLIENT-VERSION": CLIENT_VERSION
+        "CLIENT-VERSION": CLIENT_VERSION,
+        APPLICANT: "ONSTAR_IOS",
+        "Accept-Language": "zh-CN",
+        "User-Agent": NATIVE_USER_AGENT
       };
       if (method === "POST" || method === "PUT") {
         headers["Content-Type"] = "application/json";
@@ -28287,6 +28291,89 @@ void main() {
       if (accId) this.accountId = accId;
       return vehicle;
     }
+    // ---------- 安吉星原生 iOS 车辆扩展档案 / 服务套餐剩余天数 / 足迹汇总 ----------
+    async getExtraVehicleInfo() {
+      if (!this.vin) return null;
+      const d = await this._requestWithAuthRetry(
+        "GET",
+        `/sos/vehInfo/v1/user/vehicles/${encodeURIComponent(this.vin)}/extravehinfo`
+      );
+      const src = d && d.data && typeof d.data === "object" ? d.data : d;
+      if (!src || typeof src !== "object") return null;
+      const fallbackPlate = this.vehicle && (this.vehicle.licensePlate || this.vehicle.plateNo || this.vehicle.licensePlateNo) || "";
+      const licensePlate = String(src.licensePlate || src.plateNo || fallbackPlate || "").trim().toUpperCase();
+      return {
+        vin: String(src.vin || this.vin || "").trim().toUpperCase(),
+        make: String(src.make || "").trim(),
+        model: String(src.model || "").trim(),
+        year: String(src.year || "").trim(),
+        licensePlate,
+        insuranceComp: String(src.insuranceComp || "").trim(),
+        compulsoryInsuranceExpireDate: String(src.compulsoryInsuranceExpireDate || "").trim(),
+        businessInsuranceExpireDate: String(src.businessInsuranceExpireDate || "").trim(),
+        drivingLicenseDate: String(src.drivingLicenseDate || "").trim()
+      };
+    }
+    async getServicePackageInfo() {
+      if (!this.vin) return null;
+      const vinQ = encodeURIComponent(this.vin);
+      const [remR, coreR, dataR] = await Promise.allSettled([
+        this._requestWithAuthRetry("GET", `/sos/package/v1/remaining_days?vin=${vinQ}`),
+        this._requestWithAuthRetry("GET", `/sos/package/v1/vehicle_product/core?vin=${vinQ}`),
+        this._requestWithAuthRetry("GET", `/sos/package/v1/vehicle_product/data?vin=${vinQ}`)
+      ]);
+      let remainingDays = null;
+      if (remR.status === "fulfilled" && remR.value != null) {
+        const rv = remR.value;
+        const cand = typeof rv === "number" ? rv : rv.remainingDays ?? rv.remaining_days ?? rv.remainDays ?? rv.days ?? (rv.data && (rv.data.remainingDays ?? rv.data.days ?? rv.data));
+        const n = Number(cand);
+        if (Number.isFinite(n) && n >= 0) remainingDays = Math.round(n);
+      }
+      const coreList = coreR.status === "fulfilled" ? Array.isArray(coreR.value) ? coreR.value : Array.isArray(coreR.value?.data) ? coreR.value.data : [] : [];
+      const dataList = dataR.status === "fulfilled" ? Array.isArray(dataR.value) ? dataR.value : Array.isArray(dataR.value?.data) ? dataR.value.data : [] : [];
+      let primaryPkg = null;
+      let latestExpMs = 0;
+      let latestExpStr = "";
+      for (const pkg of coreList) {
+        if (!pkg || typeof pkg !== "object") continue;
+        const expRaw = String(pkg.expireDate || pkg.endDate || "").trim();
+        const expMs = expRaw ? Date.parse(expRaw.replace(/-/g, "/")) : 0;
+        if (!primaryPkg || Number.isFinite(expMs) && expMs > latestExpMs) {
+          primaryPkg = pkg;
+          if (Number.isFinite(expMs) && expMs > 0) {
+            latestExpMs = expMs;
+            latestExpStr = expRaw.slice(0, 10);
+          }
+        }
+      }
+      if (remainingDays === null && latestExpMs > 0) {
+        const diff = Math.ceil((latestExpMs - Date.now()) / 864e5);
+        remainingDays = Math.max(0, diff);
+      }
+      if (remainingDays === null && !primaryPkg && !dataList.length) return null;
+      return {
+        remainingDays,
+        packageName: String(primaryPkg && (primaryPkg.packageName || primaryPkg.packageDescription || primaryPkg.packageTypeDesc) || "\u5B89\u5409\u661F\u4E92\u8054\u670D\u52A1").trim(),
+        packageTypeDesc: String(primaryPkg && primaryPkg.packageTypeDesc || "").trim(),
+        expireDate: latestExpStr,
+        serviceCount: Array.isArray(primaryPkg && primaryPkg.pcgservices) ? primaryPkg.pcgservices.length : 0,
+        dataPackageCount: dataList.length
+      };
+    }
+    async getNativeVehicleProfile() {
+      if (!this.vin) return null;
+      const [extraR, pkgR, citiesR] = await Promise.allSettled([
+        this.getExtraVehicleInfo(),
+        this.getServicePackageInfo(),
+        this.getVisitedCities()
+      ]);
+      return {
+        extra: extraR.status === "fulfilled" ? extraR.value : null,
+        servicePackage: pkgR.status === "fulfilled" ? pkgR.value : null,
+        cities: citiesR.status === "fulfilled" && Array.isArray(citiesR.value) ? citiesR.value : [],
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }
     async ensureSuiteIds() {
       if (!this.subscriberId || !this.accountId) {
         await this.getVehicleInfo();
@@ -28296,7 +28383,7 @@ void main() {
       }
       return { subscriberId: this.subscriberId, accountId: this.accountId };
     }
-    // ---------- 车辆共享中心 / 数字钥匙授权管理 (实测微信小程序抓包协议) ----------
+    // ---------- 车辆共享中心 / 数字钥匙授权管理 (原生安吉星协议) ----------
     async getSharedDrivers() {
       const { subscriberId, accountId } = await this.ensureSuiteIds();
       const [sharedRes, receivedRes] = await Promise.all([
@@ -28452,10 +28539,12 @@ void main() {
             headers: {
               "CLIENT-INFO": CLIENT_INFO,
               "CLIENT-VERSION": CLIENT_VERSION,
+              APPLICANT: "ONSTAR_IOS",
+              "User-Agent": NATIVE_USER_AGENT,
               Accept: "application/json",
               Authorization: `Bearer ${this.accessToken}`,
               "client-user-id": this.username,
-              channel: "SOSWMP",
+              channel: "Mobile",
               ...method === "POST" ? { "Content-Type": "application/json" } : {},
               ...cookieStr ? { Cookie: cookieStr } : {}
             }
@@ -28977,20 +29066,7 @@ void main() {
       };
     }
     async fetchLoginCaptcha() {
-      let d = null;
-      for (const path of [
-        "/sos/login/api/graphics/verificationCodeSlide",
-        "/sos/miniapp/v1/captcha/graphics/verificationCodeSlide"
-      ]) {
-        try {
-          const res = await this._post(path, null, {}, false);
-          if (res && (res.bizCode === "E0000" || res.picId || res.bizData && res.bizData.picId || res.data && res.data.picId)) {
-            d = res;
-            break;
-          }
-        } catch {
-        }
-      }
+      const d = await this._post("/sos/login/api/graphics/verificationCodeSlide", null, {}, false);
       const b = d && (d.bizData || d.data) || d;
       if (!b || !b.picId) {
         throw new Error(d && (d.bizMsg || d.message) || "\u83B7\u53D6\u5B89\u5409\u661F\u5B89\u5168\u62FC\u56FE\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
@@ -29033,9 +29109,9 @@ void main() {
         Accept: "text/plain, */*;q=0.8",
         "Accept-Language": "zh-CN",
         APPLICANT: "ONSTAR_IOS",
-        "CLIENT-INFO": "IPHONE_LARGE_27.200001_110201_zh-CN_iPhone 16 Pro Max_HcbwonOQaoTlrMgzDEicog==",
-        "CLIENT-VERSION": "11.2.1",
-        "User-Agent": "SOSMAPP_onstar-ios_V.11.2.1__release/11.2.1 (iPhone; iOS 27.2.1; Scale/3.00)"
+        "CLIENT-INFO": CLIENT_INFO,
+        "CLIENT-VERSION": CLIENT_VERSION,
+        "User-Agent": NATIVE_USER_AGENT
       };
       const cookieHeader = this._cookieHeader();
       if (cookieHeader) reqHeaders.Cookie = cookieHeader;
@@ -29142,11 +29218,20 @@ void main() {
         vehicle,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
+      let nativeProfile = null;
       if (this.vin) {
-        try {
-          const diag = await this.getLastDiagnostics();
-          telemetry = this.buildTelemetry(this.parseDiagnostics(diag));
-        } catch (e) {
+        const [diagR, profR] = await Promise.allSettled([
+          this.getLastDiagnostics(),
+          this.getNativeVehicleProfile()
+        ]);
+        if (diagR.status === "fulfilled" && diagR.value) {
+          try {
+            telemetry = this.buildTelemetry(this.parseDiagnostics(diagR.value));
+          } catch (e) {
+          }
+        }
+        if (profR.status === "fulfilled") {
+          nativeProfile = profR.value;
         }
       }
       return {
@@ -29157,7 +29242,8 @@ void main() {
         vin: this.vin,
         modelName,
         vehicle,
-        telemetry
+        telemetry,
+        nativeProfile
       };
     }
     async login({ username, permToken, vin, pin }) {
@@ -33730,6 +33816,8 @@ void main() {
     if (bound && gatewayConfig.lastLocation) {
       applyVehicleLocation(gatewayConfig.lastLocation);
     }
+    const profileCardEl = document.querySelector("#nativeVehicleProfileCard");
+    if (profileCardEl) profileCardEl.hidden = !bound;
     renderTripHistory();
     syncUIState();
   }
@@ -33922,6 +34010,7 @@ void main() {
     if (mapEmptyMask) mapEmptyMask.hidden = false;
     if (mapCarMarker) mapCarMarker.hidden = true;
     if (mapCtrlStack) mapCtrlStack.hidden = true;
+    localStorage.removeItem("buick_native_profile_v1");
     syncGatewayUI();
     resetTelemetryDisplayToUnbound();
     addActionLog("\u5DF2\u89E3\u7ED1\u5B89\u5409\u661F\u8F66\u8F86\u4FE1\u606F", "info");
@@ -33936,6 +34025,18 @@ void main() {
       }
     } catch (e) {
     }
+    setTimeout(() => {
+      try {
+        const cachedProf = JSON.parse(localStorage.getItem("buick_native_profile_v1") || "null");
+        if (cachedProf && typeof cachedProf === "object") {
+          applyNativeVehicleProfile(cachedProf, { persist: false, autoPlate: false });
+        }
+      } catch (e) {
+      }
+      if (hasNativeOnStarHttp() && isBound()) {
+        refreshNativeVehicleProfile(false);
+      }
+    }, 600);
   } else {
     resetTelemetryDisplayToUnbound();
   }
@@ -34193,7 +34294,7 @@ void main() {
     gatewayConfig.vin = (gwVin?.value || "").trim().toUpperCase();
     gatewayConfig.pin = (gwPin?.value || "").trim();
     if (!gatewayConfig.username || !gatewayConfig.permToken) {
-      showToast("\u8BF7\u8F93\u5165\u7528\u6237 ID (idpUserId) \u4E0E\u6293\u5305\u83B7\u53D6\u7684 perm_token");
+      showToast("\u8BF7\u4F7F\u7528\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u6216\u5BFC\u5165\u5907\u4EFD\u914D\u7F6E");
       return;
     }
     if (hasNativeOnStarHttp() && !gatewayConfig.url) {
@@ -34216,6 +34317,7 @@ void main() {
         syncGatewayUI();
         if (data.telemetry) applyRemoteTelemetry(data.telemetry);
         autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
+        refreshNativeVehicleProfile(false);
         setBanner(`\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5B9E\u8F66\u6570\u636E\u5DF2\u540C\u6B65`);
         showToast("\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E");
         addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u767B\u5F55\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
@@ -34380,11 +34482,180 @@ void main() {
     if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
     syncGatewayUI();
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+    if (data.nativeProfile) {
+      applyNativeVehicleProfile(data.nativeProfile, { persist: true, autoPlate: true });
+    } else {
+      refreshNativeVehicleProfile(false);
+    }
     autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
     setBanner(`\u5B89\u5409\u661F\u8D26\u53F7\u767B\u5F55\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E`);
     showToast("\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u6210\u529F\uFF01\u5DF2\u81EA\u52A8\u540C\u6B65\u7231\u8F66");
     addActionLog(`\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u76F4\u767B\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
   }
+  var NATIVE_PROFILE_STORAGE_KEY = "buick_native_profile_v1";
+  var latestNativeProfile = null;
+  function extractUniqueCityNames(citiesRaw) {
+    const out = [];
+    if (!Array.isArray(citiesRaw)) return out;
+    for (const item of citiesRaw) {
+      if (!item) continue;
+      if (typeof item === "string") {
+        const s = item.trim();
+        if (s && !out.includes(s)) out.push(s);
+        continue;
+      }
+      if (Array.isArray(item.citylist)) {
+        for (const c of item.citylist) {
+          const name2 = String(c && (c.cityname || c.cityName || c.name) || "").trim();
+          if (name2 && !out.includes(name2)) out.push(name2);
+        }
+        continue;
+      }
+      const name = String(item.cityname || item.cityName || item.city || item.name || "").trim();
+      if (name && !out.includes(name)) out.push(name);
+    }
+    return out;
+  }
+  function guessPlateStyleFromText(plateText) {
+    const clean = String(plateText || "").replace(/[·\s-]/g, "");
+    if (clean.length >= 8) return "green";
+    return "blue";
+  }
+  function applyNativeVehicleProfile(profile, { persist = true, autoPlate = true } = {}) {
+    if (!profile || typeof profile !== "object") return;
+    latestNativeProfile = profile;
+    if (persist) {
+      try {
+        localStorage.setItem(NATIVE_PROFILE_STORAGE_KEY, JSON.stringify(profile));
+      } catch (e) {
+      }
+    }
+    const card = document.querySelector("#nativeVehicleProfileCard");
+    if (card) card.hidden = !isBound();
+    const extra = profile.extra || null;
+    const pkg = profile.servicePackage || null;
+    const cities = Array.isArray(profile.cities) ? profile.cities : [];
+    if (cities.length && typeof cloudReportState === "object" && cloudReportState) {
+      cloudReportState.cities = cities;
+    }
+    let hasAnyRow = false;
+    const remBadge = document.querySelector("#onstarRemainDaysBadge");
+    const pkgRow = document.querySelector("#profilePkgRow");
+    const pkgVal = document.querySelector("#profilePkgVal");
+    if (pkg && (pkg.remainingDays != null || pkg.packageName)) {
+      hasAnyRow = true;
+      if (remBadge) {
+        if (pkg.remainingDays != null) {
+          remBadge.hidden = false;
+          remBadge.textContent = `\u5269\u4F59 ${pkg.remainingDays} \u5929`;
+        } else {
+          remBadge.hidden = true;
+        }
+      }
+      if (pkgRow && pkgVal) {
+        pkgRow.hidden = false;
+        const parts = [pkg.packageName || "\u5B89\u5409\u661F\u4E92\u8054\u670D\u52A1"];
+        if (pkg.expireDate) parts.push(`\u81F3 ${pkg.expireDate}`);
+        pkgVal.textContent = parts.join(" \xB7 ");
+      }
+    } else {
+      if (remBadge) remBadge.hidden = true;
+      if (pkgRow) pkgRow.hidden = true;
+    }
+    const plateRow = document.querySelector("#profilePlateRow");
+    const plateVal = document.querySelector("#profilePlateVal");
+    const realPlate = extra && extra.licensePlate ? String(extra.licensePlate).trim().toUpperCase() : "";
+    if (realPlate) {
+      hasAnyRow = true;
+      if (plateRow && plateVal) {
+        plateRow.hidden = false;
+        plateVal.textContent = realPlate;
+      }
+      if (autoPlate) {
+        const saved = loadSavedPlateConfig();
+        const isDefaultShowroom = !saved || !saved.text || saved.text === "\u541B\u8D8A\u767D\u91D1\u6B3E" || saved.style === "showroom";
+        if (isDefaultShowroom) {
+          applyCustomPlate({ style: guessPlateStyleFromText(realPlate), text: realPlate }, true);
+          addActionLog(`\u5DF2\u81EA\u52A8\u540C\u6B65\u5B89\u5409\u661F\u767B\u8BB0\u8F66\u724C\u5230 3D \u8F66\u6A21\uFF1A${realPlate}`, "ok");
+        }
+      }
+    } else if (plateRow) {
+      plateRow.hidden = true;
+    }
+    const setOptRow = (rowId, valId, val) => {
+      const r = document.querySelector(rowId);
+      const v = document.querySelector(valId);
+      const s = String(val || "").trim();
+      if (r && v && s) {
+        hasAnyRow = true;
+        r.hidden = false;
+        v.textContent = s;
+      } else if (r) {
+        r.hidden = true;
+      }
+    };
+    setOptRow("#profileInsCompRow", "#profileInsCompVal", extra && extra.insuranceComp);
+    setOptRow("#profileCompInsRow", "#profileCompInsVal", extra && extra.compulsoryInsuranceExpireDate);
+    setOptRow("#profileBizInsRow", "#profileBizInsVal", extra && extra.businessInsuranceExpireDate);
+    setOptRow("#profileDrvLicRow", "#profileDrvLicVal", extra && extra.drivingLicenseDate);
+    const cityNames = extractUniqueCityNames(cities);
+    const citiesRow = document.querySelector("#profileCitiesRow");
+    const citiesCount = document.querySelector("#profileCitiesCount");
+    const citiesVal = document.querySelector("#profileCitiesVal");
+    if (cityNames.length && citiesRow && citiesCount && citiesVal) {
+      hasAnyRow = true;
+      citiesRow.hidden = false;
+      citiesCount.textContent = `\u5DF2\u70B9\u4EAE ${cityNames.length} \u5EA7\u57CE\u5E02`;
+      citiesVal.textContent = `${cityNames.slice(0, 12).join(" \xB7 ")}${cityNames.length > 12 ? ` \u7B49 ${cityNames.length} \u57CE` : ""}`;
+    } else if (citiesRow) {
+      citiesRow.hidden = true;
+    }
+    const emptyHint = document.querySelector("#profileEmptyHint");
+    if (emptyHint) emptyHint.hidden = hasAnyRow;
+  }
+  async function refreshNativeVehicleProfile(manual = false) {
+    if (!isBound() || !hasNativeOnStarHttp()) return;
+    const btn = document.querySelector("#refreshNativeProfileBtn");
+    if (manual && btn) {
+      btn.disabled = true;
+      btn.textContent = "\u540C\u6B65\u4E2D\u2026";
+    }
+    try {
+      nativeOnStarClient2.configure(gatewayConfig);
+      const prof = await nativeOnStarClient2.getNativeVehicleProfile();
+      if (prof) {
+        applyNativeVehicleProfile(prof, { persist: true, autoPlate: true });
+        if (manual) {
+          showToast("\u5B89\u5409\u661F\u8F66\u8F86\u6863\u6848\u4E0E\u670D\u52A1\u671F\u9650\u5DF2\u540C\u6B65");
+          addActionLog("\u5DF2\u540C\u6B65\u539F\u751F\u8F66\u8F86\u6863\u6848\u4E0E\u5B89\u5409\u661F\u670D\u52A1\u5929\u6570", "ok");
+        }
+      } else if (manual) {
+        showToast("\u6682\u672A\u83B7\u53D6\u5230\u6269\u5C55\u6863\u6848\u4FE1\u606F");
+      }
+    } catch (err) {
+      if (manual) {
+        showToast(`\u5237\u65B0\u6863\u6848\u5931\u8D25\uFF1A${err.message}`);
+      }
+    } finally {
+      if (manual && btn) {
+        btn.disabled = false;
+        btn.textContent = "\u5237\u65B0\u6863\u6848";
+      }
+    }
+  }
+  document.querySelector("#refreshNativeProfileBtn")?.addEventListener("click", () => {
+    refreshNativeVehicleProfile(true);
+  });
+  document.querySelector("#syncRealPlateBtn")?.addEventListener("click", () => {
+    const realPlate = latestNativeProfile?.extra?.licensePlate;
+    if (!realPlate) {
+      showToast("\u5F53\u524D\u6863\u6848\u672A\u8FD4\u56DE\u767B\u8BB0\u8F66\u724C");
+      return;
+    }
+    applyCustomPlate({ style: guessPlateStyleFromText(realPlate), text: realPlate }, true);
+    showToast(`\u5DF2\u5C06\u771F\u5B9E\u8F66\u724C ${realPlate} \u540C\u6B65\u81F3 3D \u8F66\u6A21`);
+    addActionLog(`\u624B\u52A8\u540C\u6B65\u8F66\u724C\u81F3 3D \u8F66\u6A21\uFF1A${realPlate}`, "ok");
+  });
   async function submitPasswordLoginWithSlider() {
     if (!captchaState.picId || captchaState.submitting) return;
     captchaState.submitting = true;

@@ -1,14 +1,16 @@
 /**
- * Native iOS CapacitorHttp OnStar China Client (ha-onstar-china protocol)
+ * Native iOS CapacitorHttp OnStar China Client (Native iOS App Protocol)
  *
  * 直接通过 iPhone 原生 URLSession (CapacitorHttp) 请求 https://api.shanghaionstar.com，
- * 使用手机本机国内 5G/Wi-Fi 网络，彻底绕开海外中转服务器被安吉星屏蔽及 WebView CORS 限制。
+ * 全链路采用安吉星原生 iOS 协议（/api/v1/oauth/token JWT 账号密码直登 + 原生车控/车况/档案接口），
+ * 账号密码与 Token 仅留在本机，不经过任何第三方服务器。
  */
 
 const BASE_URL = 'https://api.shanghaionstar.com';
 const TRAIL_BASE_URL = 'https://www.onstar.com.cn/mssos';
-const CLIENT_INFO = 'Mac_OS_wx111113_zh-CN_Mac17,4_jGQrHX0vOjmM3aDe4AvAmw==';
-const CLIENT_VERSION = '11.1.3';
+const CLIENT_INFO = 'IPHONE_LARGE_27.200001_110201_zh-CN_iPhone 16 Pro Max_HcbwonOQaoTlrMgzDEicog==';
+const CLIENT_VERSION = '11.2.1';
+const NATIVE_USER_AGENT = 'SOSMAPP_onstar-ios_V.11.2.1__release/11.2.1 (iPhone; iOS 27.2.1; Scale/3.00)';
 const AES_KEY_STR = '360fe65ae392fec2';
 const TOKEN_MARGIN_SEC = 180;
 const PIN_TTL_SEC = 300;
@@ -513,6 +515,9 @@ export class NativeOnStarChinaClient {
     const headers = {
       'CLIENT-INFO': CLIENT_INFO,
       'CLIENT-VERSION': CLIENT_VERSION,
+      APPLICANT: 'ONSTAR_IOS',
+      'Accept-Language': 'zh-CN',
+      'User-Agent': NATIVE_USER_AGENT,
     };
     if (method === 'POST' || method === 'PUT') {
       headers['Content-Type'] = 'application/json';
@@ -666,6 +671,108 @@ export class NativeOnStarChinaClient {
     return vehicle;
   }
 
+  // ---------- 安吉星原生 iOS 车辆扩展档案 / 服务套餐剩余天数 / 足迹汇总 ----------
+  async getExtraVehicleInfo() {
+    if (!this.vin) return null;
+    const d = await this._requestWithAuthRetry(
+      'GET',
+      `/sos/vehInfo/v1/user/vehicles/${encodeURIComponent(this.vin)}/extravehinfo`
+    );
+    const src = (d && d.data && typeof d.data === 'object') ? d.data : d;
+    if (!src || typeof src !== 'object') return null;
+    const fallbackPlate =
+      (this.vehicle && (this.vehicle.licensePlate || this.vehicle.plateNo || this.vehicle.licensePlateNo)) || '';
+    const licensePlate = String(src.licensePlate || src.plateNo || fallbackPlate || '').trim().toUpperCase();
+    return {
+      vin: String(src.vin || this.vin || '').trim().toUpperCase(),
+      make: String(src.make || '').trim(),
+      model: String(src.model || '').trim(),
+      year: String(src.year || '').trim(),
+      licensePlate,
+      insuranceComp: String(src.insuranceComp || '').trim(),
+      compulsoryInsuranceExpireDate: String(src.compulsoryInsuranceExpireDate || '').trim(),
+      businessInsuranceExpireDate: String(src.businessInsuranceExpireDate || '').trim(),
+      drivingLicenseDate: String(src.drivingLicenseDate || '').trim(),
+    };
+  }
+
+  async getServicePackageInfo() {
+    if (!this.vin) return null;
+    const vinQ = encodeURIComponent(this.vin);
+    const [remR, coreR, dataR] = await Promise.allSettled([
+      this._requestWithAuthRetry('GET', `/sos/package/v1/remaining_days?vin=${vinQ}`),
+      this._requestWithAuthRetry('GET', `/sos/package/v1/vehicle_product/core?vin=${vinQ}`),
+      this._requestWithAuthRetry('GET', `/sos/package/v1/vehicle_product/data?vin=${vinQ}`),
+    ]);
+
+    let remainingDays = null;
+    if (remR.status === 'fulfilled' && remR.value != null) {
+      const rv = remR.value;
+      const cand =
+        typeof rv === 'number'
+          ? rv
+          : (rv.remainingDays ?? rv.remaining_days ?? rv.remainDays ?? rv.days ?? (rv.data && (rv.data.remainingDays ?? rv.data.days ?? rv.data)));
+      const n = Number(cand);
+      if (Number.isFinite(n) && n >= 0) remainingDays = Math.round(n);
+    }
+
+    const coreList =
+      coreR.status === 'fulfilled'
+        ? (Array.isArray(coreR.value) ? coreR.value : (Array.isArray(coreR.value?.data) ? coreR.value.data : []))
+        : [];
+    const dataList =
+      dataR.status === 'fulfilled'
+        ? (Array.isArray(dataR.value) ? dataR.value : (Array.isArray(dataR.value?.data) ? dataR.value.data : []))
+        : [];
+
+    let primaryPkg = null;
+    let latestExpMs = 0;
+    let latestExpStr = '';
+    for (const pkg of coreList) {
+      if (!pkg || typeof pkg !== 'object') continue;
+      const expRaw = String(pkg.expireDate || pkg.endDate || '').trim();
+      const expMs = expRaw ? Date.parse(expRaw.replace(/-/g, '/')) : 0;
+      if (!primaryPkg || (Number.isFinite(expMs) && expMs > latestExpMs)) {
+        primaryPkg = pkg;
+        if (Number.isFinite(expMs) && expMs > 0) {
+          latestExpMs = expMs;
+          latestExpStr = expRaw.slice(0, 10);
+        }
+      }
+    }
+
+    if (remainingDays === null && latestExpMs > 0) {
+      const diff = Math.ceil((latestExpMs - Date.now()) / 86400000);
+      remainingDays = Math.max(0, diff);
+    }
+
+    if (remainingDays === null && !primaryPkg && !dataList.length) return null;
+
+    return {
+      remainingDays,
+      packageName: String((primaryPkg && (primaryPkg.packageName || primaryPkg.packageDescription || primaryPkg.packageTypeDesc)) || '安吉星互联服务').trim(),
+      packageTypeDesc: String((primaryPkg && primaryPkg.packageTypeDesc) || '').trim(),
+      expireDate: latestExpStr,
+      serviceCount: Array.isArray(primaryPkg && primaryPkg.pcgservices) ? primaryPkg.pcgservices.length : 0,
+      dataPackageCount: dataList.length,
+    };
+  }
+
+  async getNativeVehicleProfile() {
+    if (!this.vin) return null;
+    const [extraR, pkgR, citiesR] = await Promise.allSettled([
+      this.getExtraVehicleInfo(),
+      this.getServicePackageInfo(),
+      this.getVisitedCities(),
+    ]);
+    return {
+      extra: extraR.status === 'fulfilled' ? extraR.value : null,
+      servicePackage: pkgR.status === 'fulfilled' ? pkgR.value : null,
+      cities: citiesR.status === 'fulfilled' && Array.isArray(citiesR.value) ? citiesR.value : [],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   async ensureSuiteIds() {
     if (!this.subscriberId || !this.accountId) {
       await this.getVehicleInfo();
@@ -676,7 +783,7 @@ export class NativeOnStarChinaClient {
     return { subscriberId: this.subscriberId, accountId: this.accountId };
   }
 
-  // ---------- 车辆共享中心 / 数字钥匙授权管理 (实测微信小程序抓包协议) ----------
+  // ---------- 车辆共享中心 / 数字钥匙授权管理 (原生安吉星协议) ----------
   async getSharedDrivers() {
     const { subscriberId, accountId } = await this.ensureSuiteIds();
     const [sharedRes, receivedRes] = await Promise.all([
@@ -839,10 +946,12 @@ export class NativeOnStarChinaClient {
           headers: {
             'CLIENT-INFO': CLIENT_INFO,
             'CLIENT-VERSION': CLIENT_VERSION,
+            APPLICANT: 'ONSTAR_IOS',
+            'User-Agent': NATIVE_USER_AGENT,
             Accept: 'application/json',
             Authorization: `Bearer ${this.accessToken}`,
             'client-user-id': this.username,
-            channel: 'SOSWMP',
+            channel: 'Mobile',
             ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
             ...(cookieStr ? { Cookie: cookieStr } : {}),
           },
@@ -1420,21 +1529,7 @@ export class NativeOnStarChinaClient {
   }
 
   async fetchLoginCaptcha() {
-    let d = null;
-    for (const path of [
-      '/sos/login/api/graphics/verificationCodeSlide',
-      '/sos/miniapp/v1/captcha/graphics/verificationCodeSlide',
-    ]) {
-      try {
-        const res = await this._post(path, null, {}, false);
-        if (res && (res.bizCode === 'E0000' || res.picId || (res.bizData && res.bizData.picId) || (res.data && res.data.picId))) {
-          d = res;
-          break;
-        }
-      } catch {
-        // try next endpoint
-      }
-    }
+    const d = await this._post('/sos/login/api/graphics/verificationCodeSlide', null, {}, false);
     const b = (d && (d.bizData || d.data)) || d;
     if (!b || !b.picId) {
       throw new Error((d && (d.bizMsg || d.message)) || '获取安吉星安全拼图失败，请稍后重试');
@@ -1484,9 +1579,9 @@ export class NativeOnStarChinaClient {
       Accept: 'text/plain, */*;q=0.8',
       'Accept-Language': 'zh-CN',
       APPLICANT: 'ONSTAR_IOS',
-      'CLIENT-INFO': 'IPHONE_LARGE_27.200001_110201_zh-CN_iPhone 16 Pro Max_HcbwonOQaoTlrMgzDEicog==',
-      'CLIENT-VERSION': '11.2.1',
-      'User-Agent': 'SOSMAPP_onstar-ios_V.11.2.1__release/11.2.1 (iPhone; iOS 27.2.1; Scale/3.00)',
+      'CLIENT-INFO': CLIENT_INFO,
+      'CLIENT-VERSION': CLIENT_VERSION,
+      'User-Agent': NATIVE_USER_AGENT,
     };
     const cookieHeader = this._cookieHeader();
     if (cookieHeader) reqHeaders.Cookie = cookieHeader;
@@ -1632,12 +1727,19 @@ export class NativeOnStarChinaClient {
       vehicle,
       updatedAt: new Date().toISOString(),
     };
+    let nativeProfile = null;
     if (this.vin) {
-      try {
-        const diag = await this.getLastDiagnostics();
-        telemetry = this.buildTelemetry(this.parseDiagnostics(diag));
-      } catch (e) {
-        // ignore initial diag failure
+      const [diagR, profR] = await Promise.allSettled([
+        this.getLastDiagnostics(),
+        this.getNativeVehicleProfile(),
+      ]);
+      if (diagR.status === 'fulfilled' && diagR.value) {
+        try {
+          telemetry = this.buildTelemetry(this.parseDiagnostics(diagR.value));
+        } catch (e) {}
+      }
+      if (profR.status === 'fulfilled') {
+        nativeProfile = profR.value;
       }
     }
 
@@ -1650,6 +1752,7 @@ export class NativeOnStarChinaClient {
       modelName,
       vehicle,
       telemetry,
+      nativeProfile,
     };
   }
 

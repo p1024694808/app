@@ -2379,6 +2379,54 @@
             </div>
           </div>
         </div>
+        <div class="section-card" id="nativeVehicleProfileCard" hidden>
+          <div class="section-head">
+            <span class="section-title">车辆档案与安吉星服务</span>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="badge-ok" id="onstarRemainDaysBadge" hidden>--</span>
+              <button class="mini-pill-btn" id="refreshNativeProfileBtn" type="button">刷新档案</button>
+            </div>
+          </div>
+          <div class="diag-list" id="nativeProfileList">
+            <div class="diag-row" id="profilePkgRow" hidden>
+              <span>安吉星服务套餐</span>
+              <strong id="profilePkgVal" style="text-align:right;font-size:12.5px">--</strong>
+            </div>
+            <div class="diag-row" id="profilePlateRow" hidden>
+              <span>车辆登记牌照</span>
+              <div style="display:flex;align-items:center;gap:6px">
+                <strong id="profilePlateVal">--</strong>
+                <button class="mini-pill-btn" id="syncRealPlateBtn" type="button">同步车模</button>
+              </div>
+            </div>
+            <div class="diag-row" id="profileInsCompRow" hidden>
+              <span>投保公司</span>
+              <strong id="profileInsCompVal">--</strong>
+            </div>
+            <div class="diag-row" id="profileCompInsRow" hidden>
+              <span>交强险到期</span>
+              <strong id="profileCompInsVal">--</strong>
+            </div>
+            <div class="diag-row" id="profileBizInsRow" hidden>
+              <span>商业险到期</span>
+              <strong id="profileBizInsVal">--</strong>
+            </div>
+            <div class="diag-row" id="profileDrvLicRow" hidden>
+              <span>驾驶证到期</span>
+              <strong id="profileDrvLicVal">--</strong>
+            </div>
+            <div class="diag-row" id="profileCitiesRow" hidden style="flex-direction:column;align-items:stretch;gap:6px">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span>年度足迹城市</span>
+                <span class="section-sub" id="profileCitiesCount">--</span>
+              </div>
+              <div id="profileCitiesVal" style="font-size:12px;color:var(--text-secondary);line-height:1.6">--</div>
+            </div>
+            <div class="diag-row" id="profileEmptyHint">
+              <span style="color:var(--text-secondary);font-size:12px">正在向安吉星同步车辆档案与服务期限…</span>
+            </div>
+          </div>
+        </div>
         <div class="section-card">
           <div class="section-head">
             <span class="section-title">外观、DIY 全局背景与 3D 场景</span>

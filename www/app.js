@@ -3508,6 +3508,8 @@ function syncGatewayUI() {
   if (bound && gatewayConfig.lastLocation) {
     applyVehicleLocation(gatewayConfig.lastLocation);
   }
+  const profileCardEl = document.querySelector('#nativeVehicleProfileCard');
+  if (profileCardEl) profileCardEl.hidden = !bound;
   renderTripHistory();
   syncUIState();
 }
@@ -3687,6 +3689,7 @@ unbindGatewayBtn?.addEventListener('click', () => {
   if (mapEmptyMask) mapEmptyMask.hidden = false;
   if (mapCarMarker) mapCarMarker.hidden = true;
   if (mapCtrlStack) mapCtrlStack.hidden = true;
+  localStorage.removeItem('buick_native_profile_v1');
   syncGatewayUI();
   resetTelemetryDisplayToUnbound();
   addActionLog('已解绑安吉星车辆信息', 'info');
@@ -3702,6 +3705,17 @@ if (isBound()) {
       applyRemoteTelemetry(cachedTel, false);
     }
   } catch (e) {}
+  setTimeout(() => {
+    try {
+      const cachedProf = JSON.parse(localStorage.getItem('buick_native_profile_v1') || 'null');
+      if (cachedProf && typeof cachedProf === 'object') {
+        applyNativeVehicleProfile(cachedProf, { persist: false, autoPlate: false });
+      }
+    } catch (e) {}
+    if (hasNativeOnStarHttp() && isBound()) {
+      refreshNativeVehicleProfile(false);
+    }
+  }, 600);
 } else {
   resetTelemetryDisplayToUnbound();
 }
@@ -3979,7 +3993,7 @@ async function connectOnStarDirect() {
   gatewayConfig.pin = (gwPin?.value || '').trim();
 
   if (!gatewayConfig.username || !gatewayConfig.permToken) {
-    showToast('请输入用户 ID (idpUserId) 与抓包获取的 perm_token');
+    showToast('请使用安吉星账号密码登录或导入备份配置');
     return;
   }
 
@@ -4005,6 +4019,7 @@ async function connectOnStarDirect() {
       syncGatewayUI();
       if (data.telemetry) applyRemoteTelemetry(data.telemetry);
       autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
+      refreshNativeVehicleProfile(false);
       setBanner(`安吉星本机直连成功 · VIN ${gatewayConfig.vin || ''} · 实车数据已同步`);
       showToast('安吉星本机直连成功！已同步实车数据');
       addActionLog(`安吉星直连登录成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
@@ -4181,11 +4196,193 @@ async function finishPasswordLoginSuccess(data, pin) {
   if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
   syncGatewayUI();
   if (data.telemetry) applyRemoteTelemetry(data.telemetry);
+  if (data.nativeProfile) {
+    applyNativeVehicleProfile(data.nativeProfile, { persist: true, autoPlate: true });
+  } else {
+    refreshNativeVehicleProfile(false);
+  }
   autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
   setBanner(`安吉星账号登录成功 · VIN ${gatewayConfig.vin || ''} · 已同步实车数据`);
   showToast('安吉星账号密码登录成功！已自动同步爱车');
   addActionLog(`安吉星账号密码直登成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
 }
+
+// ---------- 安吉星原生车辆档案：自动真车牌、服务剩余天数、保险/驾照、年度足迹城市 ----------
+const NATIVE_PROFILE_STORAGE_KEY = 'buick_native_profile_v1';
+let latestNativeProfile = null;
+
+function extractUniqueCityNames(citiesRaw) {
+  const out = [];
+  if (!Array.isArray(citiesRaw)) return out;
+  for (const item of citiesRaw) {
+    if (!item) continue;
+    if (typeof item === 'string') {
+      const s = item.trim();
+      if (s && !out.includes(s)) out.push(s);
+      continue;
+    }
+    if (Array.isArray(item.citylist)) {
+      for (const c of item.citylist) {
+        const name = String((c && (c.cityname || c.cityName || c.name)) || '').trim();
+        if (name && !out.includes(name)) out.push(name);
+      }
+      continue;
+    }
+    const name = String(item.cityname || item.cityName || item.city || item.name || '').trim();
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+function guessPlateStyleFromText(plateText) {
+  const clean = String(plateText || '').replace(/[·\s-]/g, '');
+  if (clean.length >= 8) return 'green';
+  return 'blue';
+}
+
+function applyNativeVehicleProfile(profile, { persist = true, autoPlate = true } = {}) {
+  if (!profile || typeof profile !== 'object') return;
+  latestNativeProfile = profile;
+  if (persist) {
+    try { localStorage.setItem(NATIVE_PROFILE_STORAGE_KEY, JSON.stringify(profile)); } catch (e) {}
+  }
+
+  const card = document.querySelector('#nativeVehicleProfileCard');
+  if (card) card.hidden = !isBound();
+
+  const extra = profile.extra || null;
+  const pkg = profile.servicePackage || null;
+  const cities = Array.isArray(profile.cities) ? profile.cities : [];
+  if (cities.length && typeof cloudReportState === 'object' && cloudReportState) {
+    cloudReportState.cities = cities;
+  }
+
+  let hasAnyRow = false;
+
+  const remBadge = document.querySelector('#onstarRemainDaysBadge');
+  const pkgRow = document.querySelector('#profilePkgRow');
+  const pkgVal = document.querySelector('#profilePkgVal');
+  if (pkg && (pkg.remainingDays != null || pkg.packageName)) {
+    hasAnyRow = true;
+    if (remBadge) {
+      if (pkg.remainingDays != null) {
+        remBadge.hidden = false;
+        remBadge.textContent = `剩余 ${pkg.remainingDays} 天`;
+      } else {
+        remBadge.hidden = true;
+      }
+    }
+    if (pkgRow && pkgVal) {
+      pkgRow.hidden = false;
+      const parts = [pkg.packageName || '安吉星互联服务'];
+      if (pkg.expireDate) parts.push(`至 ${pkg.expireDate}`);
+      pkgVal.textContent = parts.join(' · ');
+    }
+  } else {
+    if (remBadge) remBadge.hidden = true;
+    if (pkgRow) pkgRow.hidden = true;
+  }
+
+  const plateRow = document.querySelector('#profilePlateRow');
+  const plateVal = document.querySelector('#profilePlateVal');
+  const realPlate = extra && extra.licensePlate ? String(extra.licensePlate).trim().toUpperCase() : '';
+  if (realPlate) {
+    hasAnyRow = true;
+    if (plateRow && plateVal) {
+      plateRow.hidden = false;
+      plateVal.textContent = realPlate;
+    }
+    if (autoPlate) {
+      const saved = loadSavedPlateConfig();
+      const isDefaultShowroom = !saved || !saved.text || saved.text === '君越白金款' || saved.style === 'showroom';
+      if (isDefaultShowroom) {
+        applyCustomPlate({ style: guessPlateStyleFromText(realPlate), text: realPlate }, true);
+        addActionLog(`已自动同步安吉星登记车牌到 3D 车模：${realPlate}`, 'ok');
+      }
+    }
+  } else if (plateRow) {
+    plateRow.hidden = true;
+  }
+
+  const setOptRow = (rowId, valId, val) => {
+    const r = document.querySelector(rowId);
+    const v = document.querySelector(valId);
+    const s = String(val || '').trim();
+    if (r && v && s) {
+      hasAnyRow = true;
+      r.hidden = false;
+      v.textContent = s;
+    } else if (r) {
+      r.hidden = true;
+    }
+  };
+  setOptRow('#profileInsCompRow', '#profileInsCompVal', extra && extra.insuranceComp);
+  setOptRow('#profileCompInsRow', '#profileCompInsVal', extra && extra.compulsoryInsuranceExpireDate);
+  setOptRow('#profileBizInsRow', '#profileBizInsVal', extra && extra.businessInsuranceExpireDate);
+  setOptRow('#profileDrvLicRow', '#profileDrvLicVal', extra && extra.drivingLicenseDate);
+
+  const cityNames = extractUniqueCityNames(cities);
+  const citiesRow = document.querySelector('#profileCitiesRow');
+  const citiesCount = document.querySelector('#profileCitiesCount');
+  const citiesVal = document.querySelector('#profileCitiesVal');
+  if (cityNames.length && citiesRow && citiesCount && citiesVal) {
+    hasAnyRow = true;
+    citiesRow.hidden = false;
+    citiesCount.textContent = `已点亮 ${cityNames.length} 座城市`;
+    citiesVal.textContent = `${cityNames.slice(0, 12).join(' · ')}${cityNames.length > 12 ? ` 等 ${cityNames.length} 城` : ''}`;
+  } else if (citiesRow) {
+    citiesRow.hidden = true;
+  }
+
+  const emptyHint = document.querySelector('#profileEmptyHint');
+  if (emptyHint) emptyHint.hidden = hasAnyRow;
+}
+
+async function refreshNativeVehicleProfile(manual = false) {
+  if (!isBound() || !hasNativeOnStarHttp()) return;
+  const btn = document.querySelector('#refreshNativeProfileBtn');
+  if (manual && btn) {
+    btn.disabled = true;
+    btn.textContent = '同步中…';
+  }
+  try {
+    nativeOnStarClient.configure(gatewayConfig);
+    const prof = await nativeOnStarClient.getNativeVehicleProfile();
+    if (prof) {
+      applyNativeVehicleProfile(prof, { persist: true, autoPlate: true });
+      if (manual) {
+        showToast('安吉星车辆档案与服务期限已同步');
+        addActionLog('已同步原生车辆档案与安吉星服务天数', 'ok');
+      }
+    } else if (manual) {
+      showToast('暂未获取到扩展档案信息');
+    }
+  } catch (err) {
+    if (manual) {
+      showToast(`刷新档案失败：${err.message}`);
+    }
+  } finally {
+    if (manual && btn) {
+      btn.disabled = false;
+      btn.textContent = '刷新档案';
+    }
+  }
+}
+
+document.querySelector('#refreshNativeProfileBtn')?.addEventListener('click', () => {
+  refreshNativeVehicleProfile(true);
+});
+
+document.querySelector('#syncRealPlateBtn')?.addEventListener('click', () => {
+  const realPlate = latestNativeProfile?.extra?.licensePlate;
+  if (!realPlate) {
+    showToast('当前档案未返回登记车牌');
+    return;
+  }
+  applyCustomPlate({ style: guessPlateStyleFromText(realPlate), text: realPlate }, true);
+  showToast(`已将真实车牌 ${realPlate} 同步至 3D 车模`);
+  addActionLog(`手动同步车牌至 3D 车模：${realPlate}`, 'ok');
+});
 
 async function submitPasswordLoginWithSlider() {
   if (!captchaState.picId || captchaState.submitting) return;
