@@ -38,6 +38,11 @@ const CMD_CANCEL_FLASH = 'cancelAlert';
 const CMD_LOCATION = 'location';
 const CMD_DIAGNOSTICS = 'diagnostics';
 
+const CMD_REQUEST_CHANNELS = {
+  [CMD_CANCEL_FLASH]: 'microService',
+  [CMD_LOCATION]: 'microService',
+};
+
 const CMDS_NEED_PIN = new Set([
   CMD_LOCK,
   CMD_UNLOCK,
@@ -452,14 +457,15 @@ class OnStarChinaClient {
     await this.ensureToken();
     const needPin = CMDS_NEED_PIN.has(cmd);
     let lastMsg = '';
+    let reqChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
 
-    for (const attempt of [1, 2]) {
-      if (needPin && (attempt === 2 || !this._pinFresh())) {
+    for (const attempt of [1, 2, 3]) {
+      if (needPin && (attempt > 1 || !this._pinFresh())) {
         await this.verifyPin();
       }
       const d = await this._post(
         '/sos/vehoa/v2/remote/control',
-        { type: cmd, vin: this.vin, requestChannel: 'legacy' },
+        { type: cmd, vin: this.vin, requestChannel: reqChannel },
         { 'client-user-id': this.username, channel: 'SOSWMP' }
       );
       const code = d.bizCode;
@@ -471,6 +477,10 @@ class OnStarChinaClient {
         this.pinVerifiedAt = 0;
         continue;
       }
+      if (code === 'E7712' && attempt <= 2) {
+        reqChannel = reqChannel === 'microService' ? 'legacy' : 'microService';
+        continue;
+      }
       if (code === 'E7011') {
         throw new OnStarPinError(`指令被拒绝 (${lastMsg})：服务密码会话校验未通过，请确认 PIN 码正确后重试。`);
       }
@@ -479,13 +489,22 @@ class OnStarChinaClient {
     throw new OnStarError(`指令 ${cmd} 下发失败: ${lastMsg}`);
   }
 
-  async getResult(requestId) {
+  async getResult(requestId, cmd = '') {
     await this.ensureToken();
-    const d = await this._post(
+    let reqChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
+    let d = await this._post(
       '/sos/vehoa/v2/remote/result',
-      { requestChannel: 'legacy', vin: this.vin, requestId },
+      { requestChannel: reqChannel, vin: this.vin, requestId },
       { 'client-user-id': this.username, channel: 'SOSWMP' }
     );
+    if (d.bizCode === 'E7712') {
+      reqChannel = reqChannel === 'microService' ? 'legacy' : 'microService';
+      d = await this._post(
+        '/sos/vehoa/v2/remote/result',
+        { requestChannel: reqChannel, vin: this.vin, requestId },
+        { 'client-user-id': this.username, channel: 'SOSWMP' }
+      );
+    }
     return (d.data && d.data.commandResponse) || {};
   }
 
@@ -506,7 +525,7 @@ class OnStarChinaClient {
     const deadline = Date.now() + timeoutSec * 1000;
     let last = {};
     while (Date.now() < deadline) {
-      const res = await this.getResult(requestId);
+      const res = await this.getResult(requestId, cmd);
       if (res && Object.keys(res).length > 0) {
         last = res;
         const st = String(res.status || '').toLowerCase();

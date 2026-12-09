@@ -27,6 +27,7 @@ const CMD_DIAGNOSTICS = 'diagnostics';
 
 const CMD_REQUEST_CHANNELS = {
   [CMD_CANCEL_FLASH]: 'microService',
+  [CMD_LOCATION]: 'microService',
 };
 
 const CMDS_NEED_PIN = new Set([
@@ -427,9 +428,9 @@ export class NativeOnStarChinaClient {
     const needPin = CMDS_NEED_PIN.has(cmd);
     let lastMsg = '';
 
-    const reqChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
-    for (const attempt of [1, 2]) {
-      if (needPin && (attempt === 2 || !this._pinFresh())) {
+    let reqChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
+    for (const attempt of [1, 2, 3]) {
+      if (needPin && (attempt > 1 || !this._pinFresh())) {
         await this.verifyPin();
       }
       const d = await this._postWithAuthRetry(
@@ -439,11 +440,17 @@ export class NativeOnStarChinaClient {
       );
       const code = d.bizCode;
       if (code === 'E0000' && d.data && d.data.requestId) {
-        return d.data.requestId;
+        const resolvedChannel = (d.data && d.data.requestChannel) || reqChannel;
+        return { requestId: d.data.requestId, requestChannel: resolvedChannel };
       }
       lastMsg = `${code || 'UNKNOWN'} ${d.bizMsg || ''}`.trim();
       if (needPin && code === 'E7011' && attempt === 1) {
         this.pinVerifiedAt = 0;
+        continue;
+      }
+      // Auto-flip requestChannel (legacy <-> microService) if server rejects channel with E7712
+      if (code === 'E7712' && attempt <= 2) {
+        reqChannel = reqChannel === 'microService' ? 'legacy' : 'microService';
         continue;
       }
       if (code === 'E7011') {
@@ -454,8 +461,8 @@ export class NativeOnStarChinaClient {
     throw new Error(`指令 ${cmd} 下发失败: ${lastMsg}`);
   }
 
-  async getResult(requestId, cmd = '') {
-    const reqChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
+  async getResult(requestId, cmd = '', overrideChannel = '') {
+    const reqChannel = overrideChannel || CMD_REQUEST_CHANNELS[cmd] || 'legacy';
     const d = await this._postWithAuthRetry(
       '/sos/vehoa/v2/remote/result',
       { requestChannel: reqChannel, vin: this.vin, requestId },
@@ -471,8 +478,13 @@ export class NativeOnStarChinaClient {
 
   async runCommand(cmd, timeoutSec = 120, intervalMs = 3000, onProgress = null) {
     let requestId;
+    let activeChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
     try {
-      requestId = await this.control(cmd);
+      const ctrl = await this.control(cmd);
+      requestId = typeof ctrl === 'string' ? ctrl : ctrl.requestId;
+      if (ctrl && typeof ctrl === 'object' && ctrl.requestChannel) {
+        activeChannel = ctrl.requestChannel;
+      }
     } catch (err) {
       this.lastResult = {
         cmd,
@@ -488,8 +500,15 @@ export class NativeOnStarChinaClient {
     let last = {};
     let lastBizCode = '';
     let lastBizMsg = '';
+    let flippedChannel = false;
     while (Date.now() < deadline) {
-      const poll = await this.getResult(requestId, cmd);
+      let poll = await this.getResult(requestId, cmd, activeChannel);
+      // E7712 means requestChannel mismatch (legacy <-> microService): flip immediately and re-query once!
+      if (poll.bizCode === 'E7712' && !flippedChannel) {
+        flippedChannel = true;
+        activeChannel = activeChannel === 'microService' ? 'legacy' : 'microService';
+        poll = await this.getResult(requestId, cmd, activeChannel);
+      }
       if (poll.bizCode) lastBizCode = poll.bizCode;
       if (poll.bizMsg) lastBizMsg = poll.bizMsg;
       const res = poll.commandResponse || {};
