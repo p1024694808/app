@@ -6969,13 +6969,13 @@
     }
   };
   function checkIntersection$1(object, material, raycaster, ray, pA, pB, pC, point) {
-    let intersect;
+    let intersect2;
     if (material.side === BackSide) {
-      intersect = ray.intersectTriangle(pC, pB, pA, true, point);
+      intersect2 = ray.intersectTriangle(pC, pB, pA, true, point);
     } else {
-      intersect = ray.intersectTriangle(pA, pB, pC, material.side === FrontSide, point);
+      intersect2 = ray.intersectTriangle(pA, pB, pC, material.side === FrontSide, point);
     }
-    if (intersect === null) return null;
+    if (intersect2 === null) return null;
     _intersectionPointWorld.copy(point);
     _intersectionPointWorld.applyMatrix4(object.matrixWorld);
     const distance = raycaster.ray.origin.distanceTo(_intersectionPointWorld);
@@ -18713,12 +18713,12 @@ void main() {
       _uvA.set(0, 0);
       _uvB.set(1, 0);
       _uvC.set(1, 1);
-      let intersect = raycaster.ray.intersectTriangle(_vA, _vB, _vC, false, _intersectPoint);
-      if (intersect === null) {
+      let intersect2 = raycaster.ray.intersectTriangle(_vA, _vB, _vC, false, _intersectPoint);
+      if (intersect2 === null) {
         transformVertex(_vB.set(-0.5, 0.5, 0), _mvPosition, center, _worldScale, sin, cos);
         _uvB.set(0, 1);
-        intersect = raycaster.ray.intersectTriangle(_vA, _vC, _vB, false, _intersectPoint);
-        if (intersect === null) {
+        intersect2 = raycaster.ray.intersectTriangle(_vA, _vC, _vB, false, _intersectPoint);
+        if (intersect2 === null) {
           return;
         }
       }
@@ -19148,10 +19148,10 @@ void main() {
         _mesh$1.matrixWorld = _instanceWorldMatrix;
         _mesh$1.raycast(raycaster, _instanceIntersects);
         for (let i = 0, l = _instanceIntersects.length; i < l; i++) {
-          const intersect = _instanceIntersects[i];
-          intersect.instanceId = instanceId;
-          intersect.object = this;
-          intersects.push(intersect);
+          const intersect2 = _instanceIntersects[i];
+          intersect2.instanceId = instanceId;
+          intersect2.object = this;
+          intersects.push(intersect2);
         }
         _instanceIntersects.length = 0;
       }
@@ -19281,32 +19281,32 @@ void main() {
         for (let i = start, l = end - 1; i < l; i += step) {
           const a = index.getX(i);
           const b = index.getX(i + 1);
-          const intersect = checkIntersection(this, raycaster, _ray$1, localThresholdSq, a, b);
-          if (intersect) {
-            intersects.push(intersect);
+          const intersect2 = checkIntersection(this, raycaster, _ray$1, localThresholdSq, a, b);
+          if (intersect2) {
+            intersects.push(intersect2);
           }
         }
         if (this.isLineLoop) {
           const a = index.getX(end - 1);
           const b = index.getX(start);
-          const intersect = checkIntersection(this, raycaster, _ray$1, localThresholdSq, a, b);
-          if (intersect) {
-            intersects.push(intersect);
+          const intersect2 = checkIntersection(this, raycaster, _ray$1, localThresholdSq, a, b);
+          if (intersect2) {
+            intersects.push(intersect2);
           }
         }
       } else {
         const start = Math.max(0, drawRange.start);
         const end = Math.min(positionAttribute.count, drawRange.start + drawRange.count);
         for (let i = start, l = end - 1; i < l; i += step) {
-          const intersect = checkIntersection(this, raycaster, _ray$1, localThresholdSq, i, i + 1);
-          if (intersect) {
-            intersects.push(intersect);
+          const intersect2 = checkIntersection(this, raycaster, _ray$1, localThresholdSq, i, i + 1);
+          if (intersect2) {
+            intersects.push(intersect2);
           }
         }
         if (this.isLineLoop) {
-          const intersect = checkIntersection(this, raycaster, _ray$1, localThresholdSq, end - 1, start);
-          if (intersect) {
-            intersects.push(intersect);
+          const intersect2 = checkIntersection(this, raycaster, _ray$1, localThresholdSq, end - 1, start);
+          if (intersect2) {
+            intersects.push(intersect2);
           }
         }
       }
@@ -22921,6 +22921,73 @@ void main() {
     ]
   ];
   var _controlInterpolantsResultBuffer = new Float32Array(1);
+  var _matrix = /* @__PURE__ */ new Matrix4();
+  var Raycaster = class {
+    constructor(origin, direction, near = 0, far = Infinity) {
+      this.ray = new Ray(origin, direction);
+      this.near = near;
+      this.far = far;
+      this.camera = null;
+      this.layers = new Layers();
+      this.params = {
+        Mesh: {},
+        Line: { threshold: 1 },
+        LOD: {},
+        Points: { threshold: 1 },
+        Sprite: {}
+      };
+    }
+    set(origin, direction) {
+      this.ray.set(origin, direction);
+    }
+    setFromCamera(coords, camera2) {
+      if (camera2.isPerspectiveCamera) {
+        this.ray.origin.setFromMatrixPosition(camera2.matrixWorld);
+        this.ray.direction.set(coords.x, coords.y, 0.5).unproject(camera2).sub(this.ray.origin).normalize();
+        this.camera = camera2;
+      } else if (camera2.isOrthographicCamera) {
+        this.ray.origin.set(coords.x, coords.y, (camera2.near + camera2.far) / (camera2.near - camera2.far)).unproject(camera2);
+        this.ray.direction.set(0, 0, -1).transformDirection(camera2.matrixWorld);
+        this.camera = camera2;
+      } else {
+        console.error("THREE.Raycaster: Unsupported camera type: " + camera2.type);
+      }
+    }
+    setFromXRController(controller) {
+      _matrix.identity().extractRotation(controller.matrixWorld);
+      this.ray.origin.setFromMatrixPosition(controller.matrixWorld);
+      this.ray.direction.set(0, 0, -1).applyMatrix4(_matrix);
+      return this;
+    }
+    intersectObject(object, recursive = true, intersects = []) {
+      intersect(object, this, intersects, recursive);
+      intersects.sort(ascSort);
+      return intersects;
+    }
+    intersectObjects(objects, recursive = true, intersects = []) {
+      for (let i = 0, l = objects.length; i < l; i++) {
+        intersect(objects[i], this, intersects, recursive);
+      }
+      intersects.sort(ascSort);
+      return intersects;
+    }
+  };
+  function ascSort(a, b) {
+    return a.distance - b.distance;
+  }
+  function intersect(object, raycaster, intersects, recursive) {
+    let propagate = true;
+    if (object.layers.test(raycaster.layers)) {
+      const result = object.raycast(raycaster, intersects);
+      if (result === false) propagate = false;
+    }
+    if (propagate === true && recursive === true) {
+      const children = object.children;
+      for (let i = 0, l = children.length; i < l; i++) {
+        intersect(children[i], raycaster, intersects, true);
+      }
+    }
+  }
   var Spherical = class {
     constructor(radius = 1, phi = 0, theta = 0) {
       this.radius = radius;
@@ -28060,6 +28127,15 @@ void main() {
 
   // www/app.js
   var stage = document.querySelector("#stage");
+  var stageWrap = document.querySelector("#stageWrap");
+  var hotspotLayer = document.querySelector("#hotspotLayer");
+  var pinLockBtn = document.querySelector("#pinLockBtn");
+  var pinWinBtn = document.querySelector("#pinWinBtn");
+  var cabinTopBtn = document.querySelector("#cabinTopBtn");
+  var cabinPillBtn = document.querySelector("#cabinPillBtn");
+  var cabinFloatBar = document.querySelector("#cabinFloatBar");
+  var cabinExitBtn = document.querySelector("#cabinExitBtn");
+  var cabinSunroofBtn = document.querySelector("#cabinSunroofBtn");
   var statusEl = document.querySelector("#status");
   var loadingOverlay = document.querySelector("#loadingOverlay");
   var introOverlay = document.querySelector("#introOverlay");
@@ -28162,6 +28238,16 @@ void main() {
     signalPulsePeriod: 360,
     doors: { lf: false, rf: false, lr: false, rr: false },
     doorWindows: { lf: false, rf: false, lr: false, rr: false },
+    // 3D Interactive Hotspots, Tap-for-TPMS & Interior Cabin View
+    pinMode: "off",
+    // 'off' | 'doors' | 'windows'
+    dragRevealUntil: 0,
+    winAnimFadeUntil: 0,
+    showTpms: false,
+    inCabin: false,
+    activeView: "home",
+    lastTires: { lf: null, rf: null, lr: null, rr: null },
+    lastTireStatus: { lf: "", rf: "", lr: "", rr: "" },
     // Driving & Wind-Tunnel Aerodynamics state
     driveMode: "off",
     // 'off' | 'gps_demo' | 'gps' | 'telemetry'
@@ -28263,13 +28349,16 @@ void main() {
     showToast("\u5DF2\u6E05\u7A7A\u8F66\u63A7\u6307\u4EE4\u8BB0\u5F55");
   });
   var scene = new Scene();
-  var camera = new PerspectiveCamera(26, 1, 0.1, 120);
+  var camera = new PerspectiveCamera(26, 1, 0.05, 120);
   var cameraViews = {
-    home: { pos: new Vector3(-4.85, 1.78, -5.85), target: new Vector3(0, 0.56, 0.06) },
-    front: { pos: new Vector3(-4.15, 1.52, -6.25), target: new Vector3(0, 0.55, -0.22) },
-    side: { pos: new Vector3(-7.45, 1.62, -0.05), target: new Vector3(0, 0.58, 0.18) },
-    rear: { pos: new Vector3(4.65, 1.92, 6.15), target: new Vector3(0, 0.62, 0.42) },
-    top: { pos: new Vector3(-3.25, 5.05, -3.45), target: new Vector3(0, 0.62, 0.25) }
+    home: { pos: new Vector3(-5.35, 1.78, -6.15), target: new Vector3(0, 0.56, 0.06) },
+    front: { pos: new Vector3(-4.45, 1.54, -6.45), target: new Vector3(0, 0.55, -0.22) },
+    side: { pos: new Vector3(-7.65, 1.62, -0.05), target: new Vector3(0, 0.58, 0.18) },
+    rear: { pos: new Vector3(4.85, 1.92, 6.25), target: new Vector3(0, 0.62, 0.42) },
+    // Pure straight-vertical overhead view (camera +Z behind target so car nose -Z points STRAIGHT UP!)
+    top: { pos: new Vector3(0, 9.6, 0.52), target: new Vector3(0, 0.5, 0.08), fov: 35 },
+    // Immersive 360° Interior Cabin View
+    cabin: { pos: new Vector3(0, 1.07, 0.56), target: new Vector3(-0.08, 0.87, -0.55), fov: 64 }
   };
   camera.position.copy(cameraViews.home.pos);
   var renderer = new WebGLRenderer({
@@ -28377,21 +28466,50 @@ void main() {
   controls.minPolarAngle = 0.22;
   controls.maxPolarAngle = Math.PI * 0.482;
   controls.autoRotateSpeed = 0.68;
+  function getResponsiveExteriorFov() {
+    return MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(13.2)) * Math.max(1, 1.28 / Math.max(camera.aspect, 0.5))));
+  }
   var cameraTween = null;
-  function flyCameraTo(viewName) {
+  function flyCameraTo(viewName, duration = 740) {
     const preset = cameraViews[viewName];
     if (!preset) return;
+    state.activeView = viewName;
+    state.inCabin = viewName === "cabin";
+    const targetFov = preset.fov || getResponsiveExteriorFov();
     cameraTween = {
       startPos: camera.position.clone(),
       endPos: preset.pos.clone(),
       startTarget: controls.target.clone(),
       endTarget: preset.target.clone(),
+      startFov: camera.fov,
+      endFov: targetFov,
       startTime: performance.now(),
-      duration: 720
+      duration
     };
+    if (state.inCabin) {
+      controls.autoRotate = false;
+      controls.minDistance = 0.05;
+      controls.maxDistance = 1.15;
+      controls.minPolarAngle = 0.18;
+      controls.maxPolarAngle = Math.PI * 0.72;
+    } else {
+      controls.minDistance = 4.2;
+      controls.maxDistance = viewName === "top" ? 11.2 : 9.4;
+      controls.minPolarAngle = viewName === "top" ? 0.03 : 0.22;
+      controls.maxPolarAngle = Math.PI * 0.482;
+      if (viewName === "top") {
+        controls.autoRotate = false;
+      } else if (state.ready && state.autoRotate) {
+        controls.autoRotate = true;
+      }
+    }
+    syncUIState();
   }
   controls.addEventListener("start", () => {
     cameraTween = null;
+    if (!state.inCabin && !state.showTpms && introAnim.done) {
+      state.dragRevealUntil = performance.now() + 5e3;
+    }
   });
   var touchSpherical = new Spherical();
   var touchOffset = new Vector3();
@@ -28433,6 +28551,7 @@ void main() {
       true
     );
   }
+  var touchStartInfo = null;
   renderer.domElement.addEventListener(
     "touchstart",
     (e) => {
@@ -28445,9 +28564,11 @@ void main() {
         touchMode = "rotate";
         lastTouchX = e.touches[0].clientX;
         lastTouchY = e.touches[0].clientY;
+        touchStartInfo = { x: lastTouchX, y: lastTouchY, t: performance.now(), moved: false };
         lastPinchDist = 0;
       } else if (e.touches.length >= 2) {
         touchMode = "zoom";
+        touchStartInfo = null;
         const dx = e.touches[1].clientX - e.touches[0].clientX;
         const dy = e.touches[1].clientY - e.touches[0].clientY;
         lastPinchDist = Math.hypot(dx, dy);
@@ -28471,6 +28592,12 @@ void main() {
         const dy = t.clientY - lastTouchY;
         lastTouchX = t.clientX;
         lastTouchY = t.clientY;
+        if (touchStartInfo && Math.hypot(t.clientX - touchStartInfo.x, t.clientY - touchStartInfo.y) > 8) {
+          touchStartInfo.moved = true;
+          if (!state.inCabin && !state.showTpms && introAnim.done) {
+            state.dragRevealUntil = performance.now() + 5e3;
+          }
+        }
         const w = Math.max(stage.clientWidth, 320);
         const h = Math.max(stage.clientHeight, 320);
         const dTheta = -(dx / w) * Math.PI * 1.55;
@@ -28496,9 +28623,13 @@ void main() {
   );
   function handleTouchEndOrCancel(e) {
     if (e.touches.length === 0) {
+      if (touchStartInfo && !touchStartInfo.moved && performance.now() - touchStartInfo.t <= 360) {
+        handleStageBodyTap(touchStartInfo.x, touchStartInfo.y);
+      }
+      touchStartInfo = null;
       touchMode = "none";
       lastPinchDist = 0;
-      if (state.ready && state.autoRotate) {
+      if (state.ready && state.autoRotate && !state.inCabin && state.activeView !== "top") {
         controls.autoRotate = true;
       }
     } else if (e.touches.length === 1) {
@@ -29778,8 +29909,27 @@ void main() {
       mirrors[k] = { p: mp, target: foldAngle, foldAngle };
     }
   }
+  var hotspotPinEls = /* @__PURE__ */ new Map();
+  var tpms3dEls = /* @__PURE__ */ new Map();
+  var tpms3dDefs = [
+    { key: "lf", label: "\u5DE6\u524D\u8F6E", pos: new Vector3(-0.84, -0.22, -1.32) },
+    { key: "rf", label: "\u53F3\u524D\u8F6E", pos: new Vector3(0.84, -0.22, -1.32) },
+    { key: "lr", label: "\u5DE6\u540E\u8F6E", pos: new Vector3(-0.84, -0.22, 1.47) },
+    { key: "rr", label: "\u53F3\u540E\u8F6E", pos: new Vector3(0.84, -0.22, 1.47) }
+  ];
+  function updateTpms3dCardTexts() {
+    for (const t of tpms3dDefs) {
+      const el = tpms3dEls.get(t.key);
+      if (!el) continue;
+      const val = state.lastTires[t.key];
+      const st = state.lastTireStatus[t.key] || (val != null ? "\u6B63\u5E38" : "\u5F85\u540C\u6B65");
+      const warn = Boolean(st && st !== "\u6B63\u5E38" && st !== "\u5F85\u540C\u6B65");
+      el.innerHTML = `<div class="tp-pos">${t.label}</div><div class="tp-val">${val != null ? val : "--"}<small>kPa</small></div><div class="tp-st ${warn ? "warn" : ""}">${warn ? "! " : "\u25CF "}${st}</div>`;
+    }
+  }
   var lamps = [];
   var mirrorSignalMats = [];
+  var tintedGlassMats = [];
   function mapMaterial(material, mesh, id) {
     if (material.name === "mesh_8_57_nr.0") {
       return paint;
@@ -29815,7 +29965,7 @@ void main() {
         mirrorSignalMats.push(m);
         return m;
       }
-      return new MeshPhysicalMaterial({
+      const tinted = new MeshPhysicalMaterial({
         name: "tinted_glass",
         color: 264205,
         roughness: 0.03,
@@ -29830,6 +29980,8 @@ void main() {
         envMapIntensity: 1.85,
         side: DoubleSide
       });
+      tintedGlassMats.push(tinted);
+      return tinted;
     }
     const isWheelMesh = /^mesh_7_22_nr/.test(mesh.name);
     const mapped = material.name === "mesh_6_8_nr.0" ? new MeshPhysicalMaterial({
@@ -29975,6 +30127,7 @@ void main() {
           state.ready = true;
           renderer.shadowMap.needsUpdate = true;
           if (loadingOverlay) loadingOverlay.hidden = true;
+          buildInteractiveHotspots();
           syncUIState();
           const elapsed = performance.now() - pageBootAt;
           const remain = Math.max(0, 2100 - elapsed);
@@ -30119,6 +30272,10 @@ void main() {
       demoTrunk: state.trunkOpen,
       demoSunroof: state.sunroofOpen,
       demoWindows: state.windowsOpen,
+      demoWinLf: state.doorWindows.lf,
+      demoWinRf: state.doorWindows.rf,
+      demoWinLr: state.doorWindows.lr,
+      demoWinRr: state.doorWindows.rr,
       demoMirrors: !state.mirrorsFolded,
       demoAllOpen: state.doors.lf && state.doors.rf && state.doors.lr && state.doors.rr && state.hoodOpen && state.trunkOpen && state.sunroofOpen
     };
@@ -30128,6 +30285,18 @@ void main() {
           el.classList.toggle("active", Boolean(on));
         }
       });
+    }
+    pinLockBtn?.classList.toggle("active", state.pinMode === "doors" && !state.inCabin);
+    pinWinBtn?.classList.toggle("active", state.pinMode === "windows" && !state.inCabin);
+    cabinTopBtn?.classList.toggle("active", state.inCabin);
+    cabinPillBtn?.classList.toggle("active", state.inCabin);
+    if (cabinPillBtn) cabinPillBtn.textContent = state.inCabin ? "\u8F66\u5916" : "\u5EA7\u8231";
+    if (cabinFloatBar) cabinFloatBar.hidden = !state.inCabin;
+    stageWrap?.classList.toggle("tpms-mode", state.showTpms && !state.inCabin);
+    const ribbon = document.querySelector("#healthStatusRibbon");
+    if (ribbon) {
+      const anyWinOpen = Object.values(state.doorWindows).some(Boolean);
+      ribbon.innerHTML = !bound ? '<span class="hr-ok">\u2713 \u56DB\u95E8\u5F85\u540C\u6B65</span> \xB7 <span class="hr-ok">\u2713 \u56DB\u7A97\u5F85\u540C\u6B65</span> \xB7 <span class="hr-ok">\u2713 \u540E\u5907\u7BB1\u5F85\u540C\u6B65</span>' : `<span class="${anyDoorOpen ? "hr-warn" : "hr-ok"}">${anyDoorOpen ? "! \u6709\u8F66\u95E8\u5F00\u542F" : "\u2713 \u56DB\u95E8\u5168\u90E8\u5173\u4E25"}</span> \xB7 <span class="${anyWinOpen ? "hr-warn" : "hr-ok"}">${anyWinOpen ? "! \u6709\u8F66\u7A97\u672A\u5173" : "\u2713 \u56DB\u7A97\u5168\u90E8\u5173\u4E25"}</span> \xB7 <span class="${state.trunkOpen ? "hr-warn" : "hr-ok"}">${state.trunkOpen ? "! \u540E\u5907\u7BB1\u5DF2\u5F00" : "\u2713 \u540E\u5907\u7BB1\u5DF2\u9501"}</span>`;
     }
     if (diagDoorSummary) {
       if (!bound) {
@@ -30334,6 +30503,14 @@ void main() {
         setAllWindows(!state.windowsOpen);
         flyCameraTo("side");
         showToast(`3D \u6F14\u793A\uFF1A\u56DB\u95E8\u8F66\u7A97\u5DF2${state.windowsOpen ? "\u964D\u4E0B" : "\u5347\u8D77"}`);
+        break;
+      }
+      case "demoWinLf":
+      case "demoWinRf":
+      case "demoWinLr":
+      case "demoWinRr": {
+        const k = action.slice(7).toLowerCase();
+        toggleSingleWindowDemo(k);
         break;
       }
       case "demoMirrors": {
@@ -30715,6 +30892,12 @@ void main() {
     setText("#diagDoorsAjar", "--");
     setText("#diagWindowsPos", "--");
     setText("#diagDataTime", "\u672A\u540C\u6B65");
+    setText("#ringOilVal", "--");
+    setText("#ringAirVal", "--");
+    setText("#ringEconVal", "--");
+    state.lastTires = { lf: null, rf: null, lr: null, rr: null };
+    state.lastTireStatus = { lf: "", rf: "", lr: "", rr: "" };
+    updateTpms3dCardTexts();
     setText("#diagLastCmd", "\u6682\u65E0");
     setText("#lastTripRow", "\u672A\u7ED1\u5B9A\u8F66\u8F86");
     setText("#lifetimeEconRow", "--");
@@ -30805,9 +30988,13 @@ void main() {
       const ot = document.querySelector("#oilLifeText");
       const ob = document.querySelector("#oilMiniBar");
       const dol = document.querySelector("#diagOilLife");
+      const rov = document.querySelector("#ringOilVal");
+      const roa = document.querySelector("#ringOilArc");
       if (ot) ot.textContent = `${oil}%`;
       if (ob) ob.style.width = `${oil}%`;
       if (dol) dol.textContent = `${oil}%`;
+      if (rov) rov.textContent = `${oil}%`;
+      if (roa) roa.setAttribute("stroke-dashoffset", String(Math.round(226 * (1 - oil / 100))));
     }
     if (data.fuelPct != null || data.oilLifePct != null) {
       const hhs = document.querySelector("#homeHealthSub");
@@ -30830,6 +31017,10 @@ void main() {
       if (eb) eb.style.width = `${Math.max(15, Math.min(100, Math.round(econ / 18 * 100)))}%`;
       if (fce) fce.textContent = `\u7EFC\u5408\u6CB9\u8017 ${econ} L/100km`;
       if (ler) ler.textContent = `${econ} L/100km`;
+      const rev = document.querySelector("#ringEconVal");
+      const rea = document.querySelector("#ringEconArc");
+      if (rev) rev.textContent = `${econ}`;
+      if (rea) rea.setAttribute("stroke-dashoffset", String(Math.round(226 * (1 - Math.min(1, econ / 16)))));
     }
     if (data.lastTripDistanceKm != null || data.lastTripEcon != null) {
       const parts = [];
@@ -30876,7 +31067,10 @@ void main() {
         if (sEl) {
           sEl.textContent = abnormal ? msg : "\u6B63\u5E38";
         }
+        state.lastTires[k] = tp[k] != null ? Math.round(Number(tp[k])) : null;
+        state.lastTireStatus[k] = abnormal ? msg : "\u6B63\u5E38";
       }
+      updateTpms3dCardTexts();
       const badge = document.querySelector("#tpmsBadge");
       if (badge) {
         badge.textContent = data.tireWarning ? "\u80CE\u538B\u544A\u8B66" : "\u5168\u90E8\u6B63\u5E38";
@@ -30903,10 +31097,14 @@ void main() {
     if (data.airFilterLifePct != null) {
       const af = Math.max(0, Math.min(100, Math.round(Number(data.airFilterLifePct))));
       const afEl = document.querySelector("#diagAirFilter");
+      const rav = document.querySelector("#ringAirVal");
+      const raa = document.querySelector("#ringAirArc");
       if (afEl) {
         afEl.textContent = `${af}%`;
         afEl.style.color = af <= 20 ? "var(--warning)" : "var(--success)";
       }
+      if (rav) rav.textContent = `${af}%`;
+      if (raa) raa.setAttribute("stroke-dashoffset", String(Math.round(226 * (1 - af / 100))));
     }
     if (data.doors && typeof data.doors === "object") {
       const doorNames = { lf: "\u5DE6\u524D\u95E8", rf: "\u53F3\u524D\u95E8", lr: "\u5DE6\u540E\u95E8", rr: "\u53F3\u540E\u95E8" };
@@ -31856,11 +32054,141 @@ void main() {
   }
   document.querySelector("#refreshBtn")?.addEventListener("click", () => refreshTelemetry(false));
   document.querySelector("#diagRefreshBtn")?.addEventListener("click", () => refreshTelemetry(true));
+  var LOCK_CLOSED_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+  var LOCK_OPEN_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>`;
+  var WIN_PIN_SVG = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 18h14V6h-7.5L5 12.5V18z"/></svg>`;
+  function toggleSingleWindowDemo(k) {
+    const next = !state.doorWindows[k];
+    state.doorWindows[k] = next;
+    state.windowsOpen = Object.values(state.doorWindows).some(Boolean);
+    state.winAnimFadeUntil = performance.now() + 900;
+    const names = { lf: "\u5DE6\u524D\u7A97", rf: "\u53F3\u524D\u7A97", lr: "\u5DE6\u540E\u7A97", rr: "\u53F3\u540E\u7A97" };
+    showToast(`3D \u6F14\u793A\uFF1A${names[k]}\u5DF2${next ? "\u5355\u72EC\u964D\u4E0B" : "\u5355\u72EC\u5347\u8D77"}`);
+    syncUIState();
+  }
+  var interactiveHotspotDefs = [
+    { id: "lf", group: "doors", label: "\u5DE6\u524D\u95E8", pos: new Vector3(-0.92, 0.08, -0.18), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf, act: () => executeAction("lf") },
+    { id: "rf", group: "doors", label: "\u53F3\u524D\u95E8", pos: new Vector3(0.92, 0.08, -0.18), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rf, act: () => executeAction("rf") },
+    { id: "lr", group: "doors", label: "\u5DE6\u540E\u95E8", pos: new Vector3(-0.92, 0.09, 0.78), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr, act: () => executeAction("lr") },
+    { id: "rr", group: "doors", label: "\u53F3\u540E\u95E8", pos: new Vector3(0.92, 0.09, 0.78), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rr, act: () => executeAction("rr") },
+    { id: "hood", group: "doors", label: "\u53D1\u52A8\u673A\u76D6", pos: new Vector3(0, 0.28, -1.62), normal: new Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => executeAction("demoHood") },
+    { id: "trunk", group: "doors", label: "\u540E\u5907\u7BB1", pos: new Vector3(0, 0.32, 2.22), normal: new Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => executeAction("demoTrunk") },
+    { id: "sunroof", group: "doors", label: "\u5168\u666F\u5929\u7A97", pos: new Vector3(0, 0.75, 0.14), normal: new Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => executeAction("demoSunroof") },
+    // 4 independent side window pins anchored cleanly ABOVE the roofline (y=0.74) so they NEVER block the glass drop animation!
+    { id: "win_lf", group: "windows", label: "\u5DE6\u524D\u7A97", pos: new Vector3(-0.68, 0.74, -0.18), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => toggleSingleWindowDemo("lf") },
+    { id: "win_rf", group: "windows", label: "\u53F3\u524D\u7A97", pos: new Vector3(0.68, 0.74, -0.18), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => toggleSingleWindowDemo("rf") },
+    { id: "win_lr", group: "windows", label: "\u5DE6\u540E\u7A97", pos: new Vector3(-0.68, 0.74, 0.76), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => toggleSingleWindowDemo("lr") },
+    { id: "win_rr", group: "windows", label: "\u53F3\u540E\u7A97", pos: new Vector3(0.68, 0.74, 0.76), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => toggleSingleWindowDemo("rr") }
+  ];
+  function buildInteractiveHotspots() {
+    if (!hotspotLayer) return;
+    hotspotLayer.innerHTML = "";
+    hotspotPinEls.clear();
+    tpms3dEls.clear();
+    for (const h of interactiveHotspotDefs) {
+      const btn = document.createElement("button");
+      btn.className = "lock-dot-3d" + (h.group === "windows" ? " win-pin" : "");
+      btn.type = "button";
+      btn.dataset.tip = h.label;
+      btn.hidden = true;
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.dragRevealUntil = performance.now() + 5e3;
+        h.act();
+      });
+      hotspotLayer.appendChild(btn);
+      hotspotPinEls.set(h.id, btn);
+    }
+    for (const t of tpms3dDefs) {
+      const el = document.createElement("div");
+      el.className = "tpms-card-3d side-left";
+      el.hidden = true;
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleTpmsMode(false);
+      });
+      hotspotLayer.appendChild(el);
+      tpms3dEls.set(t.key, el);
+    }
+    updateTpms3dCardTexts();
+  }
+  function toggleTpmsMode(on) {
+    state.showTpms = Boolean(on);
+    if (state.showTpms) {
+      if (state.inCabin) flyCameraTo("home");
+      showToast("\u5DF2\u5C55\u793A\u56DB\u8F6E\u80CE\u538B\uFF08\u518D\u6B21\u70B9\u51FB\u8F66\u8EAB\u5173\u95ED\uFF09");
+    } else {
+      showToast("\u5DF2\u5173\u95ED\u56DB\u8F6E\u80CE\u538B\u663E\u793A");
+    }
+    syncUIState();
+  }
+  var bodyRaycaster = new Raycaster();
+  var bodyPtrNdc = new Vector2();
+  function handleStageBodyTap(clientX, clientY) {
+    if (!state.ready || !introAnim.done || state.inCabin) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    bodyPtrNdc.x = (clientX - rect.left) / rect.width * 2 - 1;
+    bodyPtrNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    bodyRaycaster.setFromCamera(bodyPtrNdc, camera);
+    if (bodyRaycaster.intersectObject(root, true).length > 0) {
+      toggleTpmsMode(!state.showTpms);
+    }
+  }
+  var mouseDownTap = null;
+  renderer.domElement.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") return;
+    mouseDownTap = { x: e.clientX, y: e.clientY, t: performance.now() };
+  });
+  renderer.domElement.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "touch" || !mouseDownTap) return;
+    const dist = Math.hypot(e.clientX - mouseDownTap.x, e.clientY - mouseDownTap.y);
+    const dt = performance.now() - mouseDownTap.t;
+    mouseDownTap = null;
+    if (dist <= 7 && dt <= 340) {
+      handleStageBodyTap(e.clientX, e.clientY);
+    }
+  });
+  pinLockBtn?.addEventListener("click", () => {
+    if (state.inCabin) flyCameraTo("home");
+    state.showTpms = false;
+    state.pinMode = state.pinMode === "doors" ? "off" : "doors";
+    showToast(state.pinMode === "doors" ? "\u5DF2\u5E38\u9A7B\u8F66\u8EAB\u9501\u6807\uFF08\u70B9\u51FB\u5373\u5F00\u5408\u5BF9\u5E94\u90E8\u4F4D\uFF09" : "\u5DF2\u9690\u85CF\u9501\u6807\uFF08\u62D6\u52A8\u8F66\u8EAB\u65F6\u4F1A\u81EA\u52A8\u6D6E\u73B0\uFF09");
+    syncUIState();
+  });
+  pinWinBtn?.addEventListener("click", () => {
+    if (state.inCabin) flyCameraTo("home");
+    state.showTpms = false;
+    state.pinMode = state.pinMode === "windows" ? "off" : "windows";
+    showToast(state.pinMode === "windows" ? "\u5DF2\u5F00\u542F\u56DB\u7A97\u72EC\u7ACB\u70ED\u70B9\uFF08\u70B9\u4EFB\u610F\u5706\u6807\u5355\u72EC\u5347\u964D\u8F66\u7A97\uFF09" : "\u5DF2\u5173\u95ED\u56DB\u7A97\u72EC\u7ACB\u70ED\u70B9");
+    syncUIState();
+  });
+  function toggleCabinView() {
+    if (state.inCabin) {
+      flyCameraTo("home", 860);
+      showToast("\u5DF2\u8FD4\u56DE\u8F66\u5916\u5C55\u5385\u89C6\u89D2");
+    } else {
+      state.showTpms = false;
+      flyCameraTo("cabin", 920);
+      showToast("\u5DF2\u8FDB\u5165\u8F66\u5185\u5EA7\u8231\u89C6\u89D2\uFF08\u62D6\u52A8 360\xB0 \u73AF\u89C6\u5185\u9970\uFF09");
+    }
+  }
+  cabinTopBtn?.addEventListener("click", toggleCabinView);
+  cabinPillBtn?.addEventListener("click", toggleCabinView);
+  cabinExitBtn?.addEventListener("click", toggleCabinView);
+  cabinSunroofBtn?.addEventListener("click", () => executeAction("demoSunroof"));
   function switchTab(tabName) {
     document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
     document.querySelectorAll("[data-panel]").forEach((p) => {
       p.hidden = p.dataset.panel !== tabName;
     });
+    if (tabName === "health") {
+      state.showTpms = true;
+      flyCameraTo("top", 760);
+    } else {
+      if (state.showTpms) state.showTpms = false;
+      if (state.activeView === "top") flyCameraTo("home", 680);
+      syncUIState();
+    }
     if (tabName === "location" && mapView.carLat != null) {
       requestAnimationFrame(renderAmapView);
     }
@@ -31876,7 +32204,9 @@ void main() {
     const height = stage.clientHeight;
     if (!width || !height) return;
     camera.aspect = width / height;
-    camera.fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(13)) * Math.max(1, 1.26 / camera.aspect)));
+    if (!state.inCabin && state.activeView !== "top") {
+      camera.fov = getResponsiveExteriorFov();
+    }
     camera.updateProjectionMatrix();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
@@ -31893,6 +32223,8 @@ void main() {
       { threshold: 0.01 }
     ).observe(stage);
   }
+  var hotspotTmpVec = new Vector3();
+  var hotspotTmpDir = new Vector3();
   var renderedLights = false;
   var prevAnimTime = 0;
   var lastHudSpeedDisplayed = -1;
@@ -31958,7 +32290,17 @@ void main() {
       const ease = 1 - Math.pow(1 - t, 3);
       camera.position.lerpVectors(cameraTween.startPos, cameraTween.endPos, ease);
       controls.target.lerpVectors(cameraTween.startTarget, cameraTween.endTarget, ease);
+      if (cameraTween.startFov != null && cameraTween.endFov != null) {
+        camera.fov = MathUtils.lerp(cameraTween.startFov, cameraTween.endFov, ease);
+        camera.updateProjectionMatrix();
+      }
       if (t >= 1) cameraTween = null;
+    }
+    const targetGlassOp = state.inCabin ? 0.22 : 0.82;
+    for (const gm of tintedGlassMats) {
+      if (Math.abs(gm.opacity - targetGlassOp) > 5e-3) {
+        gm.opacity += (targetGlassOp - gm.opacity) * 0.12;
+      }
     }
     const hornFlash = state.hornActive && (time - state.hornStartedAt) % 420 < 240;
     const pulseFlash = time < state.signalPulseUntil && (state.signalPulseUntil - time) % state.signalPulsePeriod > state.signalPulsePeriod * 0.42;
@@ -32180,7 +32522,7 @@ void main() {
       }
     }
     const anyDoorOpen = Object.values(state.doors).some(Boolean);
-    const targetCabin = state.engineOn || driving ? 2.4 + Math.sin(time * 4e-3) * 0.45 : anyDoorOpen ? 1.8 : 0;
+    const targetCabin = state.inCabin ? 4.6 : state.engineOn || driving ? 2.4 + Math.sin(time * 4e-3) * 0.45 : anyDoorOpen ? 1.8 : 0;
     cabinLight.intensity += (targetCabin - cabinLight.intensity) * 0.08;
     if (driving) {
       const roadHeave = Math.sin(time * (0.014 + aeroNorm * 0.018)) * 42e-4 * aeroFactor + Math.sin(time * (0.039 + aeroNorm * 0.03)) * 2e-3 * aeroFactor;
@@ -32200,6 +32542,68 @@ void main() {
     }
     controls.update();
     renderer.render(scene, camera);
+    if (state.ready && introAnim.done && hotspotLayer) {
+      const sw = stage.clientWidth;
+      const sh = stage.clientHeight;
+      const effectivePinGroup = state.pinMode !== "off" ? state.pinMode : time < state.dragRevealUntil ? "doors" : "off";
+      const winFading = time < state.winAnimFadeUntil;
+      for (const h of interactiveHotspotDefs) {
+        const el = hotspotPinEls.get(h.id);
+        if (!el) continue;
+        const show = !state.inCabin && !state.showTpms && effectivePinGroup === h.group;
+        el.hidden = !show;
+        if (!show) continue;
+        hotspotTmpVec.copy(h.pos).applyMatrix4(root.matrixWorld);
+        hotspotTmpDir.copy(camera.position).sub(hotspotTmpVec).normalize();
+        const facing = hotspotTmpDir.dot(h.normal);
+        hotspotTmpVec.project(camera);
+        if (hotspotTmpVec.z > 1) {
+          el.hidden = true;
+          continue;
+        }
+        el.style.left = `${(hotspotTmpVec.x * 0.5 + 0.5) * sw}px`;
+        el.style.top = `${(-hotspotTmpVec.y * 0.5 + 0.5) * sh}px`;
+        const open = h.isOpen();
+        el.classList.toggle("open", open);
+        el.classList.toggle("back-side", facing < -0.15);
+        el.classList.toggle("anim-fade", h.group === "windows" && winFading);
+        el.innerHTML = h.group === "windows" ? WIN_PIN_SVG : open ? LOCK_OPEN_SVG : LOCK_CLOSED_SVG;
+      }
+      const showTpmsNow = !state.inCabin && state.showTpms;
+      if (showTpmsNow) {
+        hotspotTmpVec.set(0, 0, 0).applyMatrix4(root.matrixWorld).project(camera);
+        const carCenterX = (hotspotTmpVec.x * 0.5 + 0.5) * sw;
+        const isTopOverhead = state.activeView === "top";
+        for (const t of tpms3dDefs) {
+          const el = tpms3dEls.get(t.key);
+          if (!el) continue;
+          el.hidden = false;
+          hotspotTmpVec.copy(t.pos).applyMatrix4(root.matrixWorld).project(camera);
+          if (hotspotTmpVec.z > 1) {
+            el.hidden = true;
+            continue;
+          }
+          const wx = (hotspotTmpVec.x * 0.5 + 0.5) * sw;
+          const wy = (-hotspotTmpVec.y * 0.5 + 0.5) * sh;
+          const onLeft = wx < carCenterX;
+          el.classList.toggle("side-left", onLeft);
+          el.classList.toggle("side-right", !onLeft);
+          if (isTopOverhead) {
+            const lx = onLeft ? Math.max(88, Math.min(wx - 22, sw * 0.3)) : Math.min(sw - 88, Math.max(wx + 22, sw * 0.7));
+            const ly = Math.max(46, Math.min(sh - 56, wy));
+            el.style.left = `${lx}px`;
+            el.style.top = `${ly}px`;
+          } else {
+            const lx = onLeft ? Math.max(84, wx - 16) : Math.min(sw - 84, wx + 16);
+            const ly = Math.max(44, Math.min(sh - 56, wy));
+            el.style.left = `${lx}px`;
+            el.style.top = `${ly}px`;
+          }
+        }
+      } else {
+        for (const el of tpms3dEls.values()) el.hidden = true;
+      }
+    }
   });
   syncUIState();
 })();

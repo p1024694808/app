@@ -8,6 +8,15 @@ import { hasNativeOnStarHttp, nativeOnStarClient } from './onstarChinaNative.js'
 
 // ---------- DOM References ----------
 const stage = document.querySelector('#stage');
+const stageWrap = document.querySelector('#stageWrap');
+const hotspotLayer = document.querySelector('#hotspotLayer');
+const pinLockBtn = document.querySelector('#pinLockBtn');
+const pinWinBtn = document.querySelector('#pinWinBtn');
+const cabinTopBtn = document.querySelector('#cabinTopBtn');
+const cabinPillBtn = document.querySelector('#cabinPillBtn');
+const cabinFloatBar = document.querySelector('#cabinFloatBar');
+const cabinExitBtn = document.querySelector('#cabinExitBtn');
+const cabinSunroofBtn = document.querySelector('#cabinSunroofBtn');
 const statusEl = document.querySelector('#status');
 const loadingOverlay = document.querySelector('#loadingOverlay');
 const introOverlay = document.querySelector('#introOverlay');
@@ -124,6 +133,15 @@ const state = {
   signalPulsePeriod: 360,
   doors: { lf: false, rf: false, lr: false, rr: false },
   doorWindows: { lf: false, rf: false, lr: false, rr: false },
+  // 3D Interactive Hotspots, Tap-for-TPMS & Interior Cabin View
+  pinMode: 'off', // 'off' | 'doors' | 'windows'
+  dragRevealUntil: 0,
+  winAnimFadeUntil: 0,
+  showTpms: false,
+  inCabin: false,
+  activeView: 'home',
+  lastTires: { lf: null, rf: null, lr: null, rr: null },
+  lastTireStatus: { lf: '', rf: '', lr: '', rr: '' },
   // Driving & Wind-Tunnel Aerodynamics state
   driveMode: 'off', // 'off' | 'gps_demo' | 'gps' | 'telemetry'
   demoSpeedKmh: 0,
@@ -234,13 +252,16 @@ clearLogBtn?.addEventListener('click', () => {
 
 // ---------- Three.js Scene & Renderer (Seamless Alpha + Telephoto + 2.5x Supersampling) ----------
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 120);
+const camera = new THREE.PerspectiveCamera(26, 1, 0.05, 120);
 const cameraViews = {
-  home: { pos: new THREE.Vector3(-4.85, 1.78, -5.85), target: new THREE.Vector3(0, 0.56, 0.06) },
-  front: { pos: new THREE.Vector3(-4.15, 1.52, -6.25), target: new THREE.Vector3(0, 0.55, -0.22) },
-  side: { pos: new THREE.Vector3(-7.45, 1.62, -0.05), target: new THREE.Vector3(0, 0.58, 0.18) },
-  rear: { pos: new THREE.Vector3(4.65, 1.92, 6.15), target: new THREE.Vector3(0, 0.62, 0.42) },
-  top: { pos: new THREE.Vector3(-3.25, 5.05, -3.45), target: new THREE.Vector3(0, 0.62, 0.25) },
+  home: { pos: new THREE.Vector3(-5.35, 1.78, -6.15), target: new THREE.Vector3(0, 0.56, 0.06) },
+  front: { pos: new THREE.Vector3(-4.45, 1.54, -6.45), target: new THREE.Vector3(0, 0.55, -0.22) },
+  side: { pos: new THREE.Vector3(-7.65, 1.62, -0.05), target: new THREE.Vector3(0, 0.58, 0.18) },
+  rear: { pos: new THREE.Vector3(4.85, 1.92, 6.25), target: new THREE.Vector3(0, 0.62, 0.42) },
+  // Pure straight-vertical overhead view (camera +Z behind target so car nose -Z points STRAIGHT UP!)
+  top: { pos: new THREE.Vector3(0.0, 9.6, 0.52), target: new THREE.Vector3(0, 0.50, 0.08), fov: 35 },
+  // Immersive 360° Interior Cabin View
+  cabin: { pos: new THREE.Vector3(0.0, 1.07, 0.56), target: new THREE.Vector3(-0.08, 0.87, -0.55), fov: 64 },
 };
 camera.position.copy(cameraViews.home.pos);
 
@@ -374,21 +395,51 @@ controls.minPolarAngle = 0.22;
 controls.maxPolarAngle = Math.PI * 0.482;
 controls.autoRotateSpeed = 0.68;
 
+function getResponsiveExteriorFov() {
+  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(13.2)) * Math.max(1, 1.28 / Math.max(camera.aspect, 0.5))));
+}
+
 let cameraTween = null;
-function flyCameraTo(viewName) {
+function flyCameraTo(viewName, duration = 740) {
   const preset = cameraViews[viewName];
   if (!preset) return;
+  state.activeView = viewName;
+  state.inCabin = viewName === 'cabin';
+  const targetFov = preset.fov || getResponsiveExteriorFov();
   cameraTween = {
     startPos: camera.position.clone(),
     endPos: preset.pos.clone(),
     startTarget: controls.target.clone(),
     endTarget: preset.target.clone(),
+    startFov: camera.fov,
+    endFov: targetFov,
     startTime: performance.now(),
-    duration: 720,
+    duration,
   };
+  if (state.inCabin) {
+    controls.autoRotate = false;
+    controls.minDistance = 0.05;
+    controls.maxDistance = 1.15;
+    controls.minPolarAngle = 0.18;
+    controls.maxPolarAngle = Math.PI * 0.72;
+  } else {
+    controls.minDistance = 4.2;
+    controls.maxDistance = viewName === 'top' ? 11.2 : 9.4;
+    controls.minPolarAngle = viewName === 'top' ? 0.03 : 0.22;
+    controls.maxPolarAngle = Math.PI * 0.482;
+    if (viewName === 'top') {
+      controls.autoRotate = false;
+    } else if (state.ready && state.autoRotate) {
+      controls.autoRotate = true;
+    }
+  }
+  syncUIState();
 }
 controls.addEventListener('start', () => {
   cameraTween = null;
+  if (!state.inCabin && !state.showTpms && introAnim.done) {
+    state.dragRevealUntil = performance.now() + 5000;
+  }
 });
 
 // Dedicated iOS/Mobile Touch Controller:
@@ -438,6 +489,7 @@ for (const evtName of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel
   );
 }
 
+let touchStartInfo = null;
 renderer.domElement.addEventListener(
   'touchstart',
   e => {
@@ -450,9 +502,11 @@ renderer.domElement.addEventListener(
       touchMode = 'rotate';
       lastTouchX = e.touches[0].clientX;
       lastTouchY = e.touches[0].clientY;
+      touchStartInfo = { x: lastTouchX, y: lastTouchY, t: performance.now(), moved: false };
       lastPinchDist = 0;
     } else if (e.touches.length >= 2) {
       touchMode = 'zoom';
+      touchStartInfo = null;
       const dx = e.touches[1].clientX - e.touches[0].clientX;
       const dy = e.touches[1].clientY - e.touches[0].clientY;
       lastPinchDist = Math.hypot(dx, dy);
@@ -477,6 +531,12 @@ renderer.domElement.addEventListener(
       const dy = t.clientY - lastTouchY;
       lastTouchX = t.clientX;
       lastTouchY = t.clientY;
+      if (touchStartInfo && Math.hypot(t.clientX - touchStartInfo.x, t.clientY - touchStartInfo.y) > 8) {
+        touchStartInfo.moved = true;
+        if (!state.inCabin && !state.showTpms && introAnim.done) {
+          state.dragRevealUntil = performance.now() + 5000;
+        }
+      }
       const w = Math.max(stage.clientWidth, 320);
       const h = Math.max(stage.clientHeight, 320);
       const dTheta = -(dx / w) * Math.PI * 1.55;
@@ -503,9 +563,13 @@ renderer.domElement.addEventListener(
 
 function handleTouchEndOrCancel(e) {
   if (e.touches.length === 0) {
+    if (touchStartInfo && !touchStartInfo.moved && performance.now() - touchStartInfo.t <= 360) {
+      handleStageBodyTap(touchStartInfo.x, touchStartInfo.y);
+    }
+    touchStartInfo = null;
     touchMode = 'none';
     lastPinchDist = 0;
-    if (state.ready && state.autoRotate) {
+    if (state.ready && state.autoRotate && !state.inCabin && state.activeView !== 'top') {
       controls.autoRotate = true;
     }
   } else if (e.touches.length === 1) {
@@ -1859,8 +1923,33 @@ for (const [k, d] of Object.entries(doorDefs)) {
   }
 }
 
+// Pre-initialized 3D Hotspot & TPMS Maps (declared early so boot-time resets never hit TDZ!)
+const hotspotPinEls = new Map();
+const tpms3dEls = new Map();
+const tpms3dDefs = [
+  { key: 'lf', label: '左前轮', pos: new THREE.Vector3(-0.84, -0.22, -1.32) },
+  { key: 'rf', label: '右前轮', pos: new THREE.Vector3(0.84, -0.22, -1.32) },
+  { key: 'lr', label: '左后轮', pos: new THREE.Vector3(-0.84, -0.22, 1.47) },
+  { key: 'rr', label: '右后轮', pos: new THREE.Vector3(0.84, -0.22, 1.47) },
+];
+
+function updateTpms3dCardTexts() {
+  for (const t of tpms3dDefs) {
+    const el = tpms3dEls.get(t.key);
+    if (!el) continue;
+    const val = state.lastTires[t.key];
+    const st = state.lastTireStatus[t.key] || (val != null ? '正常' : '待同步');
+    const warn = Boolean(st && st !== '正常' && st !== '待同步');
+    el.innerHTML =
+      `<div class="tp-pos">${t.label}</div>` +
+      `<div class="tp-val">${val != null ? val : '--'}<small>kPa</small></div>` +
+      `<div class="tp-st ${warn ? 'warn' : ''}">${warn ? '! ' : '● '}${st}</div>`;
+  }
+}
+
 const lamps = [];
 const mirrorSignalMats = [];
+const tintedGlassMats = [];
 
 function mapMaterial(material, mesh, id) {
   if (material.name === 'mesh_8_57_nr.0') {
@@ -1898,7 +1987,7 @@ function mapMaterial(material, mesh, id) {
       mirrorSignalMats.push(m);
       return m;
     }
-    return new THREE.MeshPhysicalMaterial({
+    const tinted = new THREE.MeshPhysicalMaterial({
       name: 'tinted_glass',
       color: 0x04080d,
       roughness: 0.03,
@@ -1913,6 +2002,8 @@ function mapMaterial(material, mesh, id) {
       envMapIntensity: 1.85,
       side: THREE.DoubleSide,
     });
+    tintedGlassMats.push(tinted);
+    return tinted;
   }
 
   const isWheelMesh = /^mesh_7_22_nr/.test(mesh.name);
@@ -2089,6 +2180,7 @@ new MTLLoader().setPath('./assets/').load(
         state.ready = true;
         renderer.shadowMap.needsUpdate = true;
         if (loadingOverlay) loadingOverlay.hidden = true;
+        buildInteractiveHotspots();
         syncUIState();
         // Wait until slow dark-night headlight ignition completes (~2.1s natural speed), then drive 3D car in
         const elapsed = performance.now() - pageBootAt;
@@ -2253,6 +2345,10 @@ function syncUIState() {
     demoTrunk: state.trunkOpen,
     demoSunroof: state.sunroofOpen,
     demoWindows: state.windowsOpen,
+    demoWinLf: state.doorWindows.lf,
+    demoWinRf: state.doorWindows.rf,
+    demoWinLr: state.doorWindows.lr,
+    demoWinRr: state.doorWindows.rr,
     demoMirrors: !state.mirrorsFolded,
     demoAllOpen:
       state.doors.lf &&
@@ -2269,6 +2365,25 @@ function syncUIState() {
         el.classList.toggle('active', Boolean(on));
       }
     });
+  }
+
+  // 3D Hotspot / Cabin / Health Ribbon UI Sync
+  pinLockBtn?.classList.toggle('active', state.pinMode === 'doors' && !state.inCabin);
+  pinWinBtn?.classList.toggle('active', state.pinMode === 'windows' && !state.inCabin);
+  cabinTopBtn?.classList.toggle('active', state.inCabin);
+  cabinPillBtn?.classList.toggle('active', state.inCabin);
+  if (cabinPillBtn) cabinPillBtn.textContent = state.inCabin ? '车外' : '座舱';
+  if (cabinFloatBar) cabinFloatBar.hidden = !state.inCabin;
+  stageWrap?.classList.toggle('tpms-mode', state.showTpms && !state.inCabin);
+
+  const ribbon = document.querySelector('#healthStatusRibbon');
+  if (ribbon) {
+    const anyWinOpen = Object.values(state.doorWindows).some(Boolean);
+    ribbon.innerHTML = !bound
+      ? '<span class="hr-ok">✓ 四门待同步</span> · <span class="hr-ok">✓ 四窗待同步</span> · <span class="hr-ok">✓ 后备箱待同步</span>'
+      : `<span class="${anyDoorOpen ? 'hr-warn' : 'hr-ok'}">${anyDoorOpen ? '! 有车门开启' : '✓ 四门全部关严'}</span> · ` +
+        `<span class="${anyWinOpen ? 'hr-warn' : 'hr-ok'}">${anyWinOpen ? '! 有车窗未关' : '✓ 四窗全部关严'}</span> · ` +
+        `<span class="${state.trunkOpen ? 'hr-warn' : 'hr-ok'}">${state.trunkOpen ? '! 后备箱已开' : '✓ 后备箱已锁'}</span>`;
   }
 
   // Diagnostics summary
@@ -2484,6 +2599,14 @@ function executeAction(action, fromRemote = false) {
       setAllWindows(!state.windowsOpen);
       flyCameraTo('side');
       showToast(`3D 演示：四门车窗已${state.windowsOpen ? '降下' : '升起'}`);
+      break;
+    }
+    case 'demoWinLf':
+    case 'demoWinRf':
+    case 'demoWinLr':
+    case 'demoWinRr': {
+      const k = action.slice(7).toLowerCase();
+      toggleSingleWindowDemo(k);
       break;
     }
     case 'demoMirrors': {
@@ -2895,6 +3018,12 @@ function resetTelemetryDisplayToUnbound() {
   setText('#diagDoorsAjar', '--');
   setText('#diagWindowsPos', '--');
   setText('#diagDataTime', '未同步');
+  setText('#ringOilVal', '--');
+  setText('#ringAirVal', '--');
+  setText('#ringEconVal', '--');
+  state.lastTires = { lf: null, rf: null, lr: null, rr: null };
+  state.lastTireStatus = { lf: '', rf: '', lr: '', rr: '' };
+  updateTpms3dCardTexts();
   setText('#diagLastCmd', '暂无');
   setText('#lastTripRow', '未绑定车辆');
   setText('#lifetimeEconRow', '--');
@@ -2997,9 +3126,13 @@ function applyRemoteTelemetry(data, persist = true) {
     const ot = document.querySelector('#oilLifeText');
     const ob = document.querySelector('#oilMiniBar');
     const dol = document.querySelector('#diagOilLife');
+    const rov = document.querySelector('#ringOilVal');
+    const roa = document.querySelector('#ringOilArc');
     if (ot) ot.textContent = `${oil}%`;
     if (ob) ob.style.width = `${oil}%`;
     if (dol) dol.textContent = `${oil}%`;
+    if (rov) rov.textContent = `${oil}%`;
+    if (roa) roa.setAttribute('stroke-dashoffset', String(Math.round(226 * (1 - oil / 100))));
   }
 
   if (data.fuelPct != null || data.oilLifePct != null) {
@@ -3021,6 +3154,10 @@ function applyRemoteTelemetry(data, persist = true) {
     if (eb) eb.style.width = `${Math.max(15, Math.min(100, Math.round((econ / 18) * 100)))}%`;
     if (fce) fce.textContent = `综合油耗 ${econ} L/100km`;
     if (ler) ler.textContent = `${econ} L/100km`;
+    const rev = document.querySelector('#ringEconVal');
+    const rea = document.querySelector('#ringEconArc');
+    if (rev) rev.textContent = `${econ}`;
+    if (rea) rea.setAttribute('stroke-dashoffset', String(Math.round(226 * (1 - Math.min(1, econ / 16)))));
   }
 
   if (data.lastTripDistanceKm != null || data.lastTripEcon != null) {
@@ -3069,7 +3206,10 @@ function applyRemoteTelemetry(data, persist = true) {
       if (sEl) {
         sEl.textContent = abnormal ? msg : '正常';
       }
+      state.lastTires[k] = tp[k] != null ? Math.round(Number(tp[k])) : null;
+      state.lastTireStatus[k] = abnormal ? msg : '正常';
     }
+    updateTpms3dCardTexts();
     const badge = document.querySelector('#tpmsBadge');
     if (badge) {
       badge.textContent = data.tireWarning ? '胎压告警' : '全部正常';
@@ -3100,10 +3240,14 @@ function applyRemoteTelemetry(data, persist = true) {
   if (data.airFilterLifePct != null) {
     const af = Math.max(0, Math.min(100, Math.round(Number(data.airFilterLifePct))));
     const afEl = document.querySelector('#diagAirFilter');
+    const rav = document.querySelector('#ringAirVal');
+    const raa = document.querySelector('#ringAirArc');
     if (afEl) {
       afEl.textContent = `${af}%`;
       afEl.style.color = af <= 20 ? 'var(--warning)' : 'var(--success)';
     }
+    if (rav) rav.textContent = `${af}%`;
+    if (raa) raa.setAttribute('stroke-dashoffset', String(Math.round(226 * (1 - af / 100))));
   }
 
   if (data.doors && typeof data.doors === 'object') {
@@ -4117,12 +4261,152 @@ async function refreshTelemetry(live = false) {
 document.querySelector('#refreshBtn')?.addEventListener('click', () => refreshTelemetry(false));
 document.querySelector('#diagRefreshBtn')?.addEventListener('click', () => refreshTelemetry(true));
 
+// ---------- 3D Interactive Lock Hotspots, Elevated 4-Window Pins, Tap-Body TPMS & Cabin View ----------
+const LOCK_CLOSED_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+const LOCK_OPEN_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>`;
+const WIN_PIN_SVG = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 18h14V6h-7.5L5 12.5V18z"/></svg>`;
+
+function toggleSingleWindowDemo(k) {
+  const next = !state.doorWindows[k];
+  state.doorWindows[k] = next;
+  state.windowsOpen = Object.values(state.doorWindows).some(Boolean);
+  state.winAnimFadeUntil = performance.now() + 900; // Briefly dim pin so window drop glass is 100% unobstructed!
+  const names = { lf: '左前窗', rf: '右前窗', lr: '左后窗', rr: '右后窗' };
+  showToast(`3D 演示：${names[k]}已${next ? '单独降下' : '单独升起'}`);
+  syncUIState();
+}
+
+const interactiveHotspotDefs = [
+  { id: 'lf', group: 'doors', label: '左前门', pos: new THREE.Vector3(-0.92, 0.08, -0.18), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf, act: () => executeAction('lf') },
+  { id: 'rf', group: 'doors', label: '右前门', pos: new THREE.Vector3(0.92, 0.08, -0.18), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rf, act: () => executeAction('rf') },
+  { id: 'lr', group: 'doors', label: '左后门', pos: new THREE.Vector3(-0.92, 0.09, 0.78), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr, act: () => executeAction('lr') },
+  { id: 'rr', group: 'doors', label: '右后门', pos: new THREE.Vector3(0.92, 0.09, 0.78), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rr, act: () => executeAction('rr') },
+  { id: 'hood', group: 'doors', label: '发动机盖', pos: new THREE.Vector3(0, 0.28, -1.62), normal: new THREE.Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => executeAction('demoHood') },
+  { id: 'trunk', group: 'doors', label: '后备箱', pos: new THREE.Vector3(0, 0.32, 2.22), normal: new THREE.Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => executeAction('demoTrunk') },
+  { id: 'sunroof', group: 'doors', label: '全景天窗', pos: new THREE.Vector3(0, 0.75, 0.14), normal: new THREE.Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => executeAction('demoSunroof') },
+  // 4 independent side window pins anchored cleanly ABOVE the roofline (y=0.74) so they NEVER block the glass drop animation!
+  { id: 'win_lf', group: 'windows', label: '左前窗', pos: new THREE.Vector3(-0.68, 0.74, -0.18), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => toggleSingleWindowDemo('lf') },
+  { id: 'win_rf', group: 'windows', label: '右前窗', pos: new THREE.Vector3(0.68, 0.74, -0.18), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => toggleSingleWindowDemo('rf') },
+  { id: 'win_lr', group: 'windows', label: '左后窗', pos: new THREE.Vector3(-0.68, 0.74, 0.76), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => toggleSingleWindowDemo('lr') },
+  { id: 'win_rr', group: 'windows', label: '右后窗', pos: new THREE.Vector3(0.68, 0.74, 0.76), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => toggleSingleWindowDemo('rr') },
+];
+
+function buildInteractiveHotspots() {
+  if (!hotspotLayer) return;
+  hotspotLayer.innerHTML = '';
+  hotspotPinEls.clear();
+  tpms3dEls.clear();
+  for (const h of interactiveHotspotDefs) {
+    const btn = document.createElement('button');
+    btn.className = 'lock-dot-3d' + (h.group === 'windows' ? ' win-pin' : '');
+    btn.type = 'button';
+    btn.dataset.tip = h.label;
+    btn.hidden = true;
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      state.dragRevealUntil = performance.now() + 5000;
+      h.act();
+    });
+    hotspotLayer.appendChild(btn);
+    hotspotPinEls.set(h.id, btn);
+  }
+  for (const t of tpms3dDefs) {
+    const el = document.createElement('div');
+    el.className = 'tpms-card-3d side-left';
+    el.hidden = true;
+    el.addEventListener('click', e => {
+      e.stopPropagation();
+      toggleTpmsMode(false);
+    });
+    hotspotLayer.appendChild(el);
+    tpms3dEls.set(t.key, el);
+  }
+  updateTpms3dCardTexts();
+}
+
+function toggleTpmsMode(on) {
+  state.showTpms = Boolean(on);
+  if (state.showTpms) {
+    if (state.inCabin) flyCameraTo('home');
+    showToast('已展示四轮胎压（再次点击车身关闭）');
+  } else {
+    showToast('已关闭四轮胎压显示');
+  }
+  syncUIState();
+}
+
+const bodyRaycaster = new THREE.Raycaster();
+const bodyPtrNdc = new THREE.Vector2();
+function handleStageBodyTap(clientX, clientY) {
+  if (!state.ready || !introAnim.done || state.inCabin) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  bodyPtrNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  bodyPtrNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  bodyRaycaster.setFromCamera(bodyPtrNdc, camera);
+  if (bodyRaycaster.intersectObject(root, true).length > 0) {
+    toggleTpmsMode(!state.showTpms);
+  }
+}
+
+let mouseDownTap = null;
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch') return;
+  mouseDownTap = { x: e.clientX, y: e.clientY, t: performance.now() };
+});
+renderer.domElement.addEventListener('pointerup', e => {
+  if (e.pointerType === 'touch' || !mouseDownTap) return;
+  const dist = Math.hypot(e.clientX - mouseDownTap.x, e.clientY - mouseDownTap.y);
+  const dt = performance.now() - mouseDownTap.t;
+  mouseDownTap = null;
+  if (dist <= 7 && dt <= 340) {
+    handleStageBodyTap(e.clientX, e.clientY);
+  }
+});
+
+pinLockBtn?.addEventListener('click', () => {
+  if (state.inCabin) flyCameraTo('home');
+  state.showTpms = false;
+  state.pinMode = state.pinMode === 'doors' ? 'off' : 'doors';
+  showToast(state.pinMode === 'doors' ? '已常驻车身锁标（点击即开合对应部位）' : '已隐藏锁标（拖动车身时会自动浮现）');
+  syncUIState();
+});
+pinWinBtn?.addEventListener('click', () => {
+  if (state.inCabin) flyCameraTo('home');
+  state.showTpms = false;
+  state.pinMode = state.pinMode === 'windows' ? 'off' : 'windows';
+  showToast(state.pinMode === 'windows' ? '已开启四窗独立热点（点任意圆标单独升降车窗）' : '已关闭四窗独立热点');
+  syncUIState();
+});
+
+function toggleCabinView() {
+  if (state.inCabin) {
+    flyCameraTo('home', 860);
+    showToast('已返回车外展厅视角');
+  } else {
+    state.showTpms = false;
+    flyCameraTo('cabin', 920);
+    showToast('已进入车内座舱视角（拖动 360° 环视内饰）');
+  }
+}
+cabinTopBtn?.addEventListener('click', toggleCabinView);
+cabinPillBtn?.addEventListener('click', toggleCabinView);
+cabinExitBtn?.addEventListener('click', toggleCabinView);
+cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
+
 // Tab Navigation
 function switchTab(tabName) {
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
   document.querySelectorAll('[data-panel]').forEach(p => {
     p.hidden = p.dataset.panel !== tabName;
   });
+  if (tabName === 'health') {
+    state.showTpms = true;
+    flyCameraTo('top', 760);
+  } else {
+    if (state.showTpms) state.showTpms = false;
+    if (state.activeView === 'top') flyCameraTo('home', 680);
+    syncUIState();
+  }
   if (tabName === 'location' && mapView.carLat != null) {
     requestAnimationFrame(renderAmapView);
   }
@@ -4140,7 +4424,9 @@ function resize() {
   const height = stage.clientHeight;
   if (!width || !height) return;
   camera.aspect = width / height;
-  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(13)) * Math.max(1, 1.26 / camera.aspect)));
+  if (!state.inCabin && state.activeView !== 'top') {
+    camera.fov = getResponsiveExteriorFov();
+  }
   camera.updateProjectionMatrix();
   // Cap DPR at 2.0 on iPhone Pro 3x displays: cuts fragment fill-rate by ~55% for silky 60 FPS!
   const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
@@ -4162,6 +4448,8 @@ if (typeof IntersectionObserver !== 'undefined') {
 }
 
 // ---------- Main Animation Loop ----------
+const hotspotTmpVec = new THREE.Vector3();
+const hotspotTmpDir = new THREE.Vector3();
 let renderedLights = false;
 let prevAnimTime = 0;
 let lastHudSpeedDisplayed = -1;
@@ -4235,13 +4523,25 @@ renderer.setAnimationLoop(time => {
     syncUIState();
   }
 
-  // 2. Smooth camera tweening
+  // 2. Smooth camera tweening (with FOV interpolation for Cabin / Overhead / Showroom!)
   if (cameraTween) {
     const t = Math.min(1, (time - cameraTween.startTime) / cameraTween.duration);
     const ease = 1 - Math.pow(1 - t, 3);
     camera.position.lerpVectors(cameraTween.startPos, cameraTween.endPos, ease);
     controls.target.lerpVectors(cameraTween.startTarget, cameraTween.endTarget, ease);
+    if (cameraTween.startFov != null && cameraTween.endFov != null) {
+      camera.fov = THREE.MathUtils.lerp(cameraTween.startFov, cameraTween.endFov, ease);
+      camera.updateProjectionMatrix();
+    }
     if (t >= 1) cameraTween = null;
+  }
+
+  // Smooth interior glass clarity when entering/exiting cabin view
+  const targetGlassOp = state.inCabin ? 0.22 : 0.82;
+  for (const gm of tintedGlassMats) {
+    if (Math.abs(gm.opacity - targetGlassOp) > 0.005) {
+      gm.opacity += (targetGlassOp - gm.opacity) * 0.12;
+    }
   }
 
   // 3. Headlights, DRL, Taillights & Signal Blink
@@ -4497,7 +4797,9 @@ renderer.setAnimationLoop(time => {
 
   // 7. Remote Start Engine Idle / Driving Road Micro-Suspension & Cabin Ambient Light
   const anyDoorOpen = Object.values(state.doors).some(Boolean);
-  const targetCabin = state.engineOn || driving ? 2.4 + Math.sin(time * 0.004) * 0.45 : anyDoorOpen ? 1.8 : 0;
+  const targetCabin = state.inCabin
+    ? 4.6
+    : (state.engineOn || driving ? 2.4 + Math.sin(time * 0.004) * 0.45 : anyDoorOpen ? 1.8 : 0);
   cabinLight.intensity += (targetCabin - cabinLight.intensity) * 0.08;
   if (driving) {
     const roadHeave = Math.sin(time * (0.014 + aeroNorm * 0.018)) * 0.0042 * aeroFactor
@@ -4521,6 +4823,73 @@ renderer.setAnimationLoop(time => {
 
   controls.update();
   renderer.render(scene, camera);
+
+  // 8. Project 3D Interactive Lock Hotspots, Elevated 4-Window Pins & Non-Overlapping 4-Wheel TPMS Cards
+  if (state.ready && introAnim.done && hotspotLayer) {
+    const sw = stage.clientWidth;
+    const sh = stage.clientHeight;
+    const effectivePinGroup =
+      state.pinMode !== 'off'
+        ? state.pinMode
+        : time < state.dragRevealUntil
+          ? 'doors'
+          : 'off';
+    const winFading = time < state.winAnimFadeUntil;
+
+    for (const h of interactiveHotspotDefs) {
+      const el = hotspotPinEls.get(h.id);
+      if (!el) continue;
+      const show = !state.inCabin && !state.showTpms && effectivePinGroup === h.group;
+      el.hidden = !show;
+      if (!show) continue;
+      hotspotTmpVec.copy(h.pos).applyMatrix4(root.matrixWorld);
+      hotspotTmpDir.copy(camera.position).sub(hotspotTmpVec).normalize();
+      const facing = hotspotTmpDir.dot(h.normal);
+      hotspotTmpVec.project(camera);
+      if (hotspotTmpVec.z > 1) { el.hidden = true; continue; }
+      el.style.left = `${(hotspotTmpVec.x * 0.5 + 0.5) * sw}px`;
+      el.style.top = `${(-hotspotTmpVec.y * 0.5 + 0.5) * sh}px`;
+      const open = h.isOpen();
+      el.classList.toggle('open', open);
+      el.classList.toggle('back-side', facing < -0.15);
+      el.classList.toggle('anim-fade', h.group === 'windows' && winFading);
+      el.innerHTML = h.group === 'windows' ? WIN_PIN_SVG : (open ? LOCK_OPEN_SVG : LOCK_CLOSED_SVG);
+    }
+
+    // Dynamic Non-Overlapping 4-Wheel TPMS Cards (always pushed cleanly OUTSIDE car body left/right!)
+    const showTpmsNow = !state.inCabin && state.showTpms;
+    if (showTpmsNow) {
+      hotspotTmpVec.set(0, 0, 0).applyMatrix4(root.matrixWorld).project(camera);
+      const carCenterX = (hotspotTmpVec.x * 0.5 + 0.5) * sw;
+      const isTopOverhead = state.activeView === 'top';
+      for (const t of tpms3dDefs) {
+        const el = tpms3dEls.get(t.key);
+        if (!el) continue;
+        el.hidden = false;
+        hotspotTmpVec.copy(t.pos).applyMatrix4(root.matrixWorld).project(camera);
+        if (hotspotTmpVec.z > 1) { el.hidden = true; continue; }
+        const wx = (hotspotTmpVec.x * 0.5 + 0.5) * sw;
+        const wy = (-hotspotTmpVec.y * 0.5 + 0.5) * sh;
+        const onLeft = wx < carCenterX;
+        el.classList.toggle('side-left', onLeft);
+        el.classList.toggle('side-right', !onLeft);
+        if (isTopOverhead) {
+          // Overhead health view: pin cards cleanly in outer flanks (ZERO overlap of tires or car!)
+          const lx = onLeft ? Math.max(88, Math.min(wx - 22, sw * 0.30)) : Math.min(sw - 88, Math.max(wx + 22, sw * 0.70));
+          const ly = Math.max(46, Math.min(sh - 56, wy));
+          el.style.left = `${lx}px`;
+          el.style.top = `${ly}px`;
+        } else {
+          const lx = onLeft ? Math.max(84, wx - 16) : Math.min(sw - 84, wx + 16);
+          const ly = Math.max(44, Math.min(sh - 56, wy));
+          el.style.left = `${lx}px`;
+          el.style.top = `${ly}px`;
+        }
+      }
+    } else {
+      for (const el of tpms3dEls.values()) el.hidden = true;
+    }
+  }
 });
 
 syncUIState();
