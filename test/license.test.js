@@ -271,7 +271,7 @@ test('4. Live HTTP server + www/license.js client hardcoded URL, lease & gateNat
     // Import ESM www/license.js via data URL (repo package.json is CommonJS)
     const licSrc = fs.readFileSync(path.join(REPO_ROOT, 'www', 'license.js'), 'utf8');
     const licMod = await import(`data:text/javascript;base64,${Buffer.from(licSrc, 'utf8').toString('base64')}`);
-    assert.equal(licMod.LICENSE_SERVER_URL, 'http://47.97.90.134:19188', 'Production URL must be hardcoded to CentOS server');
+    assert.equal(licMod.LICENSE_SERVER_URL, 'http://47.97.90.134:65535', 'Production URL must be hardcoded to CentOS server');
 
     let currentVin = 'LSGZJ55L9SS006962';
     const appLicense = licMod.createAppLicense({

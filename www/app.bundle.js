@@ -28912,7 +28912,7 @@ void main() {
   var nativeOnStarClient = new NativeOnStarChinaClient();
 
   // www/license.js
-  var LICENSE_SERVER_URL = "http://47.97.90.134:19188";
+  var LICENSE_SERVER_URL = "http://47.97.90.134:65535";
   var SERIAL_REGEX = /^B3D2\.[A-Za-z0-9_-]{50}\.[A-Za-z0-9_-]{86}$/;
   var STORAGE_CODE_KEY = "buick_activation_code_v2";
   var STORAGE_DEVICE_KEY = "buick_license_device_id_v1";

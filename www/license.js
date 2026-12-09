@@ -8,7 +8,7 @@
  *    一旦服务端吊销或到期，立即清空内存租约并拦截所有安吉星实车操作。
  */
 
-export const LICENSE_SERVER_URL = 'http://47.97.90.134:19188';
+export const LICENSE_SERVER_URL = 'http://47.97.90.134:65535';
 export const SERIAL_REGEX = /^B3D2\.[A-Za-z0-9_-]{50}\.[A-Za-z0-9_-]{86}$/;
 
 const STORAGE_CODE_KEY = 'buick_activation_code_v2';

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 君越 3D 车控独立授权服务器 CentOS 一键部署脚本 (端口 19188)
+# 君越 3D 车控独立授权服务器 CentOS 一键部署脚本 (端口 65535)
 # 用法:
 #   chmod +x deploy-centos.sh
 #   LICENSE_PUBLIC_KEY="你的部署公钥" LICENSE_ADMIN_SECRET="你设置的管理密钥(>=12位)" ./deploy-centos.sh
 
 APP_DIR="/opt/buick-license-server"
 DATA_DIR="/var/lib/buick-license"
-PORT="${PORT:-19188}"
+PORT="${PORT:-65535}"
 
 if [[ -z "${LICENSE_PUBLIC_KEY:-}" ]]; then
   echo "错误：请传入 LICENSE_PUBLIC_KEY（在 Windows Buick授权工具.exe 里点「复制部署公钥」获取）"

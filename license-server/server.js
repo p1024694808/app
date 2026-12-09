@@ -3,7 +3,7 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { createLicenseService } = require('./licenseCore');
 
-const PORT = Number(process.env.PORT || 19188);
+const PORT = Number(process.env.PORT || 65535);
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_KEY = (process.env.LICENSE_PUBLIC_KEY || '').trim();
 const DATA_DIR = process.env.LICENSE_DATA_DIR || path.resolve(__dirname, 'data');

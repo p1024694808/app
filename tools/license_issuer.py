@@ -15,7 +15,7 @@ import urllib.request
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-DEFAULT_SERVER_URL = "http://47.97.90.134:19188"
+DEFAULT_SERVER_URL = "http://47.97.90.134:65535"
 VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 
 
