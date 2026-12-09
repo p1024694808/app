@@ -8,6 +8,7 @@
 const BASE_URL = 'https://api.shanghaionstar.com';
 const CLIENT_INFO = 'Mac_OS_wx111113_zh-CN_Mac17,4_jGQrHX0vOjmM3aDe4AvAmw==';
 const CLIENT_VERSION = '11.1.3';
+const AES_KEY_STR = '360fe65ae392fec2';
 const TOKEN_MARGIN_SEC = 180;
 const PIN_TTL_SEC = 300;
 const HTTP_TIMEOUT_MS = 30000;
@@ -91,6 +92,121 @@ const SUCCESS_STATUSES = new Set([
 ]);
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Pure-JS AES-128-CBC (PKCS7) matching Shanghai OnStar Mini Program encryption.js (Works in 100% of iOS WKWebView / Capacitor / HTTP contexts!)
+const AES_SBOX = new Uint8Array([
+  0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+  0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+  0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+  0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+  0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+  0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+  0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+  0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+  0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+  0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+  0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+  0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+  0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+  0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+  0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+  0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16,
+]);
+const AES_RCON = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+const aesXtime = a => ((a << 1) ^ ((a & 0x80) ? 0x1b : 0)) & 0xff;
+
+function aes128ExpandKey(key) {
+  const rk = new Uint8Array(176);
+  rk.set(key, 0);
+  for (let i = 16, r = 0; i < 176; i += 4) {
+    let t0 = rk[i - 4], t1 = rk[i - 3], t2 = rk[i - 2], t3 = rk[i - 1];
+    if (i % 16 === 0) {
+      const tmp = t0;
+      t0 = AES_SBOX[t1] ^ AES_RCON[r++];
+      t1 = AES_SBOX[t2];
+      t2 = AES_SBOX[t3];
+      t3 = AES_SBOX[tmp];
+    }
+    rk[i] = rk[i - 16] ^ t0;
+    rk[i + 1] = rk[i - 15] ^ t1;
+    rk[i + 2] = rk[i - 14] ^ t2;
+    rk[i + 3] = rk[i - 13] ^ t3;
+  }
+  return rk;
+}
+
+function aes128EncryptBlock(block, rk) {
+  const s = new Uint8Array(block);
+  for (let i = 0; i < 16; i++) s[i] ^= rk[i];
+  for (let round = 1; round <= 10; round++) {
+    for (let i = 0; i < 16; i++) s[i] = AES_SBOX[s[i]];
+    // ShiftRows
+    let t = s[1]; s[1] = s[5]; s[5] = s[9]; s[9] = s[13]; s[13] = t;
+    t = s[2]; s[2] = s[10]; s[10] = t; t = s[6]; s[6] = s[14]; s[14] = t;
+    t = s[15]; s[15] = s[11]; s[11] = s[7]; s[7] = s[3]; s[3] = t;
+    // MixColumns (rounds 1..9)
+    if (round < 10) {
+      for (let c = 0; c < 16; c += 4) {
+        const a0 = s[c], a1 = s[c + 1], a2 = s[c + 2], a3 = s[c + 3];
+        const xr = a0 ^ a1 ^ a2 ^ a3;
+        s[c] = a0 ^ xr ^ aesXtime(a0 ^ a1);
+        s[c + 1] = a1 ^ xr ^ aesXtime(a1 ^ a2);
+        s[c + 2] = a2 ^ xr ^ aesXtime(a2 ^ a3);
+        s[c + 3] = a3 ^ xr ^ aesXtime(a3 ^ a0);
+      }
+    }
+    const off = round * 16;
+    for (let i = 0; i < 16; i++) s[i] ^= rk[off + i];
+  }
+  return s;
+}
+
+const AES_ONSTAR_RK = aes128ExpandKey(new TextEncoder().encode(AES_KEY_STR));
+const AES_ONSTAR_IV = new TextEncoder().encode(AES_KEY_STR);
+
+async function encryptOnStarBody(plaintext) {
+  const input = new TextEncoder().encode(String(plaintext));
+  const padLen = 16 - (input.length % 16);
+  const padded = new Uint8Array(input.length + padLen);
+  padded.set(input, 0);
+  padded.fill(padLen, input.length);
+
+  const out = new Uint8Array(padded.length);
+  let prev = AES_ONSTAR_IV;
+  for (let off = 0; off < padded.length; off += 16) {
+    const blk = new Uint8Array(16);
+    for (let i = 0; i < 16; i++) blk[i] = padded[off + i] ^ prev[i];
+    const encBlk = aes128EncryptBlock(blk, AES_ONSTAR_RK);
+    out.set(encBlk, off);
+    prev = encBlk;
+  }
+  let bin = '';
+  for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
+  return typeof btoa === 'function' ? btoa(bin) : Buffer.from(out).toString('base64');
+}
+
+function findFieldDeep(obj, keyRegex, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 5) return '';
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      const hit = findFieldDeep(item, keyRegex, depth + 1);
+      if (hit) return hit;
+    }
+    return '';
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    if (keyRegex.test(k) && v != null && String(v).trim()) {
+      return String(v).trim();
+    }
+  }
+  for (const v of Object.values(obj)) {
+    if (v && typeof v === 'object') {
+      const hit = findFieldDeep(v, keyRegex, depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return '';
+}
 
 // GCJ-02 -> WGS-84 (ha-onstar-china/geo.py)
 const GEO_A = 6378245.0;
@@ -211,6 +327,8 @@ export class NativeOnStarChinaClient {
     this.pinVerifiedAt = 0;
     this.cookies = new Map();
     this.vehicle = null;
+    this.subscriberId = '';
+    this.accountId = '';
     this.lastResult = null;
     this.lastLocation = null;
   }
@@ -264,7 +382,7 @@ export class NativeOnStarChinaClient {
       'CLIENT-INFO': CLIENT_INFO,
       'CLIENT-VERSION': CLIENT_VERSION,
     };
-    if (method === 'POST') {
+    if (method === 'POST' || method === 'PUT') {
       headers['Content-Type'] = 'application/json';
     }
     if (auth && this.accessToken) {
@@ -283,7 +401,7 @@ export class NativeOnStarChinaClient {
       connectTimeout: HTTP_TIMEOUT_MS,
       readTimeout: HTTP_TIMEOUT_MS,
     };
-    if (method === 'POST' && body !== null) {
+    if ((method === 'POST' || method === 'PUT') && body !== null) {
       opts.data = body;
     }
 
@@ -326,11 +444,11 @@ export class NativeOnStarChinaClient {
     return /^(401|E401|E1001|E1002|E1003|40101)$/i.test(code) || /(token|unauth|登录过期|会话失效|未授权|失效)/i.test(msg);
   }
 
-  async _postWithAuthRetry(apiPath, body, extra = {}) {
+  async _requestWithAuthRetry(method, apiPath, body = null, extra = {}) {
     for (const attempt of [1, 2]) {
       await this.ensureToken();
       try {
-        const d = await this._post(apiPath, body, extra, true);
+        const d = await this._request(method, apiPath, body, extra, true);
         if (attempt === 1 && this._isAuthErrorPayload(d)) {
           this.accessToken = null;
           this.expiresAt = 0;
@@ -349,6 +467,14 @@ export class NativeOnStarChinaClient {
       }
     }
     return {};
+  }
+
+  _postWithAuthRetry(apiPath, body, extra = {}) {
+    return this._requestWithAuthRetry('POST', apiPath, body, extra);
+  }
+
+  _putWithAuthRetry(apiPath, body, extra = {}) {
+    return this._requestWithAuthRetry('PUT', apiPath, body, extra);
   }
 
   _post(apiPath, body, extra = {}, auth = true) {
@@ -397,12 +523,133 @@ export class NativeOnStarChinaClient {
   }
 
   async getVehicleInfo() {
-    await this.ensureToken();
-    const d = await this._get(`/sos/mobileaggr/v1/user/${encodeURIComponent(this.username)}/suite`);
+    const d = await this._requestWithAuthRetry('GET', `/sos/mobileaggr/v1/user/${encodeURIComponent(this.username)}/suite`);
     const suite = (d && d.currentSuite) || {};
     const vehicle = suite.vehicle || {};
     this.vehicle = vehicle;
+    const subId = findFieldDeep(suite, /^subscriberId$/i) || findFieldDeep(d, /^subscriberId$/i);
+    const accId = findFieldDeep(suite, /^accountId$/i) || findFieldDeep(d, /^accountId$/i);
+    if (subId) this.subscriberId = subId;
+    if (accId) this.accountId = accId;
     return vehicle;
+  }
+
+  async ensureSuiteIds() {
+    if (!this.subscriberId || !this.accountId) {
+      await this.getVehicleInfo();
+    }
+    if (!this.subscriberId || !this.accountId) {
+      throw new Error('未能从安吉星账户信息中解析 subscriberId / accountId，请重新连接安吉星');
+    }
+    return { subscriberId: this.subscriberId, accountId: this.accountId };
+  }
+
+  // ---------- 车辆共享中心 / 数字钥匙授权管理 (实测微信小程序抓包协议) ----------
+  async getSharedDrivers() {
+    const { subscriberId, accountId } = await this.ensureSuiteIds();
+    const [sharedRes, receivedRes] = await Promise.all([
+      this._postWithAuthRetry('/sos/mobileBizAggr/v1/shared/driver/list', { subscriberId, accountId }),
+      this._postWithAuthRetry('/sos/mobileBizAggr/v1/addDriver/getShareList', { subscriberId, accountId }),
+    ]);
+    if (sharedRes.bizCode && sharedRes.bizCode !== 'E0000') {
+      throw new Error(`获取共享列表失败：${sharedRes.bizMsg || sharedRes.bizCode}`);
+    }
+    return {
+      myShared: Array.isArray(sharedRes.data) ? sharedRes.data : [],
+      received: Array.isArray(receivedRes.data) ? receivedRes.data : [],
+      modelDTO: sharedRes.modelDTO || null,
+      subscriberId,
+      accountId,
+    };
+  }
+
+  async checkDriverPhone(phone) {
+    const cleanPhone = String(phone || '').replace(/\D/g, '');
+    if (!/^1\d{10}$/.test(cleanPhone)) {
+      throw new Error('请输入正确的 11 位成员手机号');
+    }
+    const payload = JSON.stringify({
+      vin: this.vin,
+      phone: cleanPhone,
+      idpUserId: this.username,
+    });
+    const encrypt = await encryptOnStarBody(payload);
+    const d = await this._postWithAuthRetry('/sos/mobileBizAggr/v1/check/driver/phone', { encrypt });
+    const code = d.bizCode || d.code;
+    if (code && code !== 'E0000') {
+      throw new Error(d.bizMsg || d.msg || `手机号校验未通过 (${code})`);
+    }
+    return true;
+  }
+
+  async validateSharePin(pin) {
+    const usePin = String(pin || this.pin || '').trim();
+    if (!usePin) {
+      throw new Error('请填写 6 位安吉星服务密码 PIN');
+    }
+    const { accountId } = await this.ensureSuiteIds();
+    const innerPin = await encryptOnStarBody(usePin);
+    const payload = JSON.stringify({
+      idpUserId: this.username,
+      pin: innerPin,
+      accountID: accountId,
+      ignoreFailCount: true,
+    });
+    const encrypt = await encryptOnStarBody(payload);
+    const d = await this._putWithAuthRetry('/sos/mobileuser/v2/user/register/validation/pin', { encrypt });
+    const code = d.bizCode || d.code;
+    if (code && code !== 'E0000') {
+      throw new Error(d.bizMsg || d.description || `服务密码验证失败 (${code})`);
+    }
+    if (String(d.description || '').trim().toLowerCase() === 'false') {
+      throw new Error('6 位安吉星服务密码 PIN 校验未通过，请检查 PIN 码是否正确');
+    }
+    return usePin;
+  }
+
+  async addSharedDriver({ phone, familyName, givenName, limit = 0, authType = 'ALL', authDataStatus = '1', pin = '' }) {
+    const cleanPhone = String(phone || '').replace(/\D/g, '');
+    const fn = String(familyName || '').trim();
+    const gn = String(givenName || '').trim();
+    if (!/^1\d{10}$/.test(cleanPhone)) throw new Error('请输入正确的 11 位成员手机号');
+    if (!fn || !gn) throw new Error('请填写成员姓氏与名字');
+
+    const { subscriberId } = await this.ensureSuiteIds();
+    await this.checkDriverPhone(cleanPhone);
+    const verifiedPin = await this.validateSharePin(pin || this.pin);
+
+    const payload = JSON.stringify({
+      vin: this.vin,
+      phone: cleanPhone,
+      idpUserId: this.username,
+      pin: verifiedPin,
+      familyName: fn,
+      givenName: gn,
+      limit: Number(limit) || 0,
+      roleType: 'DRIVER',
+      authType: authType || 'ALL',
+      authDataStatus: String(authDataStatus === false || authDataStatus === '0' ? '0' : '1'),
+      ownerSubscriberId: subscriberId,
+    });
+    const encrypt = await encryptOnStarBody(payload);
+    const d = await this._postWithAuthRetry('/sos/mobileBizAggr/v1/add/driver/application', { encrypt });
+    const code = d.bizCode || d.code;
+    if (code !== 'E0000') {
+      throw new Error(d.bizMsg || d.msg || `添加共享成员失败 (${code || 'UNKNOWN'})`);
+    }
+    return d.data || {};
+  }
+
+  async reinviteSharedDriver(applyId) {
+    if (!applyId) throw new Error('缺少 applyId，无法刷新邀请链接');
+    const d = await this._postWithAuthRetry('/sos/mobileBizAggr/v1/add/driver/updateActiveTime', {
+      applyId: String(applyId),
+    });
+    const code = d.bizCode || d.code;
+    if (code !== 'E0000') {
+      throw new Error(d.bizMsg || d.msg || `刷新邀请链接失败 (${code || 'UNKNOWN'})`);
+    }
+    return d.data || {};
   }
 
   _pinFresh() {

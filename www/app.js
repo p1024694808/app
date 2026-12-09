@@ -3773,6 +3773,326 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// ---------- Digital Key / OnStar Vehicle Sharing Center (Top-Right Bluetooth Key Button) ----------
+const shareKeyTopBtn = document.querySelector('#shareKeyTopBtn');
+const shareKeyModal = document.querySelector('#shareKeyModal');
+const closeShareKeyBtn = document.querySelector('#closeShareKeyBtn');
+const shareRefreshBtn = document.querySelector('#shareRefreshBtn');
+const shareListPane = document.querySelector('#shareListPane');
+const shareAddPane = document.querySelector('#shareAddPane');
+const shareCarName = document.querySelector('#shareCarName');
+const shareCarVin = document.querySelector('#shareCarVin');
+const openAddShareBtn = document.querySelector('#openAddShareBtn');
+const backShareListBtn = document.querySelector('#backShareListBtn');
+const shareDriverList = document.querySelector('#shareDriverList');
+const shareInviteResultBox = document.querySelector('#shareInviteResultBox');
+const shareInviteExpire = document.querySelector('#shareInviteExpire');
+const shareInviteUrlText = document.querySelector('#shareInviteUrlText');
+const copyShareUrlBtn = document.querySelector('#copyShareUrlBtn');
+const nativeShareUrlBtn = document.querySelector('#nativeShareUrlBtn');
+const sharePhoneInput = document.querySelector('#sharePhoneInput');
+const shareFamilyInput = document.querySelector('#shareFamilyInput');
+const shareGivenInput = document.querySelector('#shareGivenInput');
+const sharePinInput = document.querySelector('#sharePinInput');
+const submitAddShareBtn = document.querySelector('#submitAddShareBtn');
+
+const shareState = {
+  tab: 'mine', // 'mine' | 'received'
+  myShared: [],
+  received: [],
+  limit: 0,
+  perms: { status: true, remote: true, location: true },
+  lastInviteUrl: '',
+  busy: false,
+};
+
+function maskPhone(p) {
+  const s = String(p || '').replace(/\D/g, '');
+  if (s.length === 11) return `${s.slice(0, 3)}****${s.slice(7)}`;
+  return p || '--';
+}
+
+function maskVinText(v) {
+  const s = String(v || '').trim();
+  if (s.length >= 10) return `${s.slice(0, 3)}******${s.slice(-4)}`;
+  return s || '未绑定';
+}
+
+function formatAuthScopeText(item) {
+  const parts = [];
+  if (String(item.authDataStatus || '') === '1') parts.push('车况信息');
+  const at = String(item.authType || '').toUpperCase();
+  if (at === 'ALL') {
+    parts.push('远程遥控', '车辆位置');
+  } else {
+    if (at.includes('REMOTE') || at.includes('CONTROL')) parts.push('远程遥控');
+    if (at.includes('LOC') || at.includes('POS')) parts.push('车辆位置');
+  }
+  return parts.length ? parts.join(' | ') : '--';
+}
+
+function showShareInviteLink(url, expireText = '') {
+  shareState.lastInviteUrl = url || '';
+  if (!shareInviteResultBox) return;
+  if (!url) {
+    shareInviteResultBox.hidden = true;
+    return;
+  }
+  shareInviteResultBox.hidden = false;
+  if (shareInviteUrlText) shareInviteUrlText.textContent = url;
+  if (shareInviteExpire) shareInviteExpire.textContent = expireText ? `有效至 ${expireText}` : '待对方确认';
+}
+
+function renderShareDriverCards() {
+  if (!shareDriverList) return;
+  const list = shareState.tab === 'mine' ? shareState.myShared : shareState.received;
+  if (!isBound()) {
+    shareDriverList.innerHTML =
+      `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:18px 8px;line-height:1.6">` +
+      `尚未绑定安吉星实车，无法读取共享成员<br><button class="chip-btn active" id="shareGoBindBtn" type="button" style="margin-top:10px;padding:8px 16px">前往「我的」绑定安吉星</button></div>`;
+    shareDriverList.querySelector('#shareGoBindBtn')?.addEventListener('click', () => {
+      if (shareKeyModal) shareKeyModal.hidden = true;
+      switchTab('me');
+    });
+    return;
+  }
+  if (!list.length) {
+    shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">${shareState.tab === 'mine' ? '暂无共享成员，点击右上角「+ 添加成员」即可生成安吉星共享钥匙链接' : '暂未收到他人共享给您的车辆'}</div>`;
+    return;
+  }
+  const esc = s => String(s || '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+  shareDriverList.innerHTML = list
+    .map((item, idx) => {
+      const name = esc(`${item.familyName || ''}${item.givenName || ''}`.trim() || '共享成员');
+      const phone = esc(maskPhone(item.context || item.phone));
+      const stCode = String(item.authorizeStatus ?? '');
+      const stMeta =
+        stCode === '1'
+          ? { text: '已授权', cls: 'on' }
+          : stCode === '2'
+            ? { text: '待确认', cls: 'wait' }
+            : { text: '未授权', cls: 'off' };
+      const scope = esc(formatAuthScopeText(item));
+      const expiry = item.authExpiryDate ? esc(String(item.authExpiryDate).split('-').pop().trim()) : '--';
+      const reinviteBtn =
+        stCode === '2' && item.applyId
+          ? `<button class="mini-pill-btn active" type="button" data-reinvite-idx="${idx}" style="padding:5px 10px;font-size:11px">再次邀请</button>`
+          : '';
+      return (
+        `<div class="share-driver-card">` +
+        `<div class="share-driver-head"><strong style="font-size:13.5px;color:var(--text-primary)">${name}</strong><span class="share-status-pill ${stMeta.cls}">${stMeta.text}</span></div>` +
+        `<div style="font-size:11.5px;color:var(--text-secondary)">手机号码：${phone}</div>` +
+        `<div style="font-size:11.5px;color:var(--text-secondary)">授权范围：${scope}</div>` +
+        `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid var(--border);font-size:11px;color:var(--text-muted)">` +
+        `<span>有效期至：${expiry}</span>${reinviteBtn}</div>` +
+        `</div>`
+      );
+    })
+    .join('');
+
+  shareDriverList.querySelectorAll('[data-reinvite-idx]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const item = list[Number(btn.dataset.reinviteIdx)];
+      if (!item || !item.applyId) return;
+      btn.disabled = true;
+      btn.textContent = '生成中…';
+      try {
+        nativeOnStarClient.configure(gatewayConfig);
+        const res = await nativeOnStarClient.reinviteSharedDriver(item.applyId);
+        if (res && res.url) {
+          showShareInviteLink(res.url, res.shareTime || '');
+          showToast('已刷新邀请链接，可一键发送微信好友');
+          addActionLog(`已刷新「${item.familyName || ''}${item.givenName || ''}」车辆共享邀请链接`, 'ok');
+        }
+      } catch (err) {
+        showToast(`刷新邀请失败：${err.message}`);
+        addActionLog(`刷新共享邀请失败：${err.message}`, 'err');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '再次邀请';
+      }
+    });
+  });
+}
+
+async function loadShareDrivers() {
+  if (shareCarName) shareCarName.textContent = (gatewayConfig.modelName || '全新一代君越 2025款').trim();
+  if (shareCarVin) shareCarVin.textContent = `VIN: ${maskVinText(gatewayConfig.vin)}`;
+  if (!isBound()) {
+    renderShareDriverCards();
+    return;
+  }
+  if (!useNativeChinaDirect()) {
+    if (shareDriverList) {
+      shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:18px 8px">车辆共享中心需在 iPhone App 内通过安吉星本机直连使用</div>`;
+    }
+    return;
+  }
+  if (shareDriverList) {
+    shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">正在同步安吉星车辆共享列表…</div>`;
+  }
+  try {
+    nativeOnStarClient.configure(gatewayConfig);
+    const data = await nativeOnStarClient.getSharedDrivers();
+    shareState.myShared = data.myShared || [];
+    shareState.received = data.received || [];
+    if (data.modelDTO && data.modelDTO.maskVin && shareCarVin) {
+      shareCarVin.textContent = `VIN: ${data.modelDTO.maskVin}`;
+    }
+    renderShareDriverCards();
+  } catch (err) {
+    if (shareDriverList) {
+      shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--danger);text-align:center;padding:16px 8px;line-height:1.5">同步失败：${err.message}</div>`;
+    }
+  }
+}
+
+function openShareKeyModal() {
+  if (!shareKeyModal) return;
+  if (shareListPane) shareListPane.hidden = false;
+  if (shareAddPane) shareAddPane.hidden = true;
+  if (sharePinInput && gatewayConfig.pin && !sharePinInput.value) {
+    sharePinInput.value = gatewayConfig.pin;
+  }
+  shareKeyModal.hidden = false;
+  loadShareDrivers();
+}
+
+shareKeyTopBtn?.addEventListener('click', openShareKeyModal);
+closeShareKeyBtn?.addEventListener('click', () => { if (shareKeyModal) shareKeyModal.hidden = true; });
+shareKeyModal?.addEventListener('click', e => { if (e.target === shareKeyModal) shareKeyModal.hidden = true; });
+shareRefreshBtn?.addEventListener('click', loadShareDrivers);
+
+document.querySelectorAll('[data-share-tab]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    shareState.tab = btn.dataset.shareTab === 'received' ? 'received' : 'mine';
+    document.querySelectorAll('[data-share-tab]').forEach(b => b.classList.toggle('active', b === btn));
+    if (shareListPane) shareListPane.hidden = false;
+    if (shareAddPane) shareAddPane.hidden = true;
+    renderShareDriverCards();
+  });
+});
+
+openAddShareBtn?.addEventListener('click', () => {
+  if (!isBound()) {
+    showToast('请先在「我的」绑定安吉星');
+    if (shareKeyModal) shareKeyModal.hidden = true;
+    switchTab('me');
+    return;
+  }
+  if (shareListPane) shareListPane.hidden = true;
+  if (shareAddPane) shareAddPane.hidden = false;
+  if (sharePinInput && gatewayConfig.pin) sharePinInput.value = gatewayConfig.pin;
+});
+backShareListBtn?.addEventListener('click', () => {
+  if (shareListPane) shareListPane.hidden = false;
+  if (shareAddPane) shareAddPane.hidden = true;
+});
+
+document.querySelectorAll('[data-share-limit]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    shareState.limit = Number(btn.dataset.shareLimit) || 0;
+    document.querySelectorAll('[data-share-limit]').forEach(b => b.classList.toggle('active', b === btn));
+  });
+});
+
+document.querySelectorAll('[data-share-perm]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const k = btn.dataset.sharePerm;
+    if (!k) return;
+    shareState.perms[k] = !shareState.perms[k];
+    btn.classList.toggle('active', shareState.perms[k]);
+  });
+});
+
+submitAddShareBtn?.addEventListener('click', async () => {
+  if (shareState.busy) return;
+  if (!useNativeChinaDirect()) {
+    showToast('请在 iPhone App 内使用安吉星直连添加共享成员');
+    return;
+  }
+  const phone = (sharePhoneInput?.value || '').trim();
+  const familyName = (shareFamilyInput?.value || '').trim();
+  const givenName = (shareGivenInput?.value || '').trim();
+  const pin = (sharePinInput?.value || gatewayConfig.pin || '').trim();
+  const authType =
+    shareState.perms.remote && shareState.perms.location
+      ? 'ALL'
+      : shareState.perms.remote
+        ? 'REMOTE'
+        : shareState.perms.location
+          ? 'LOCATION'
+          : 'ALL';
+  const authDataStatus = shareState.perms.status ? '1' : '0';
+
+  shareState.busy = true;
+  submitAddShareBtn.disabled = true;
+  submitAddShareBtn.textContent = '正在校验并生成共享链接…';
+  try {
+    nativeOnStarClient.configure(gatewayConfig);
+    const data = await nativeOnStarClient.addSharedDriver({
+      phone,
+      familyName,
+      givenName,
+      limit: shareState.limit,
+      authType,
+      authDataStatus,
+      pin,
+    });
+    if (shareListPane) shareListPane.hidden = false;
+    if (shareAddPane) shareAddPane.hidden = true;
+    if (sharePhoneInput) sharePhoneInput.value = '';
+    if (shareFamilyInput) shareFamilyInput.value = '';
+    if (shareGivenInput) shareGivenInput.value = '';
+    const inviteUrl = data.addDriverH5Url || data.url || '';
+    showShareInviteLink(inviteUrl, data.inviteTime || data.shareTime || '');
+    showToast('共享成员添加成功，已生成邀请链接');
+    addActionLog(`已发起车辆共享：${familyName}${givenName} (${maskPhone(phone)})`, 'ok');
+    await loadShareDrivers();
+  } catch (err) {
+    showToast(`添加失败：${err.message}`);
+    addActionLog(`添加共享成员失败：${err.message}`, 'err');
+  } finally {
+    shareState.busy = false;
+    submitAddShareBtn.disabled = false;
+    submitAddShareBtn.textContent = '确认添加并生成分享链接';
+  }
+});
+
+copyShareUrlBtn?.addEventListener('click', async () => {
+  if (!shareState.lastInviteUrl) return;
+  try {
+    await navigator.clipboard.writeText(shareState.lastInviteUrl);
+    showToast('已复制安吉星共享邀请链接，可粘贴发给微信好友');
+  } catch (e) {
+    showToast('请长按上方链接手动复制');
+  }
+});
+
+nativeShareUrlBtn?.addEventListener('click', async () => {
+  if (!shareState.lastInviteUrl) return;
+  const shareText = `我向你共享了「${gatewayConfig.modelName || '2025款 别克君越'}」安吉星远程控车钥匙，点击确认接收：${shareState.lastInviteUrl}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({
+        title: '安吉星车辆共享邀请',
+        text: '点击接受我的车辆远程控车共享授权',
+        url: shareState.lastInviteUrl,
+      });
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(shareText);
+    showToast('已复制邀请链接，正在打开微信…');
+    setTimeout(() => { window.location.href = 'weixin://'; }, 180);
+  } catch (e) {
+    showToast('请点击「复制邀请链接」后发给微信好友');
+  }
+});
+
 fetchLocationBtn?.addEventListener('click', async () => {
   if (!isBound()) {
     showToast('请先在「我的」绑定并连接安吉星');

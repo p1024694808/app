@@ -1569,6 +1569,70 @@
       text-overflow: ellipsis;
     }
     .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .share-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+    }
+    .share-tab-btn {
+      border: none;
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: transparent;
+      cursor: pointer;
+    }
+    .share-tab-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.35);
+    }
+    .share-driver-card {
+      padding: 12px 13px;
+      border-radius: 14px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .share-driver-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .share-status-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+    .share-status-pill.on { background: rgba(34, 211, 122, 0.16); color: var(--success); }
+    .share-status-pill.wait { background: rgba(245, 165, 36, 0.18); color: var(--warning); }
+    .share-status-pill.off { background: rgba(148, 163, 184, 0.16); color: var(--text-secondary); }
+    .share-invite-box {
+      padding: 11px 12px;
+      border-radius: 12px;
+      background: rgba(37, 99, 235, 0.12);
+      border: 1px solid rgba(96, 165, 250, 0.42);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .share-invite-url {
+      font-size: 11px;
+      color: #93c5fd;
+      word-break: break-all;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      line-height: 1.4;
+    }
     .chip-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
     [hidden] { display: none !important; }
   </style>
@@ -1609,6 +1673,14 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <button class="icon-btn" id="shareKeyTopBtn" title="蓝牙钥匙 · 车辆共享中心">
+            <!-- Sleek Bluetooth + Digital Key Emblem (Left of Cabin View Button!) -->
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5.5 7.5l7 5-3.5 3V4.5l3.5 3-7 5"/>
+              <circle cx="17.2" cy="14.2" r="2.7"/>
+              <path d="M17.2 16.9V21M17.2 19.3h2.1"/>
+            </svg>
+          </button>
           <button class="icon-btn" id="cabinTopBtn" title="切换车内 360° 座舱视角">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
               <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3v6.8M5.8 15.8l4.2-2.4M18.2 15.8l-4.2-2.4"/>
@@ -2295,6 +2367,82 @@
       <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px;margin-top:2px">
         <button class="chip-btn" id="resetPlateBtn" type="button" style="padding:11px">恢复原厂牌</button>
         <button class="chip-btn active" id="savePlateBtn" type="button" style="padding:11px">应用到 3D 车身</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Digital Key / OnStar Vehicle Sharing Center Modal -->
+  <div class="wizard-backdrop" id="shareKeyModal" hidden>
+    <div class="wizard-sheet" style="max-height:86vh;overflow-y:auto">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="section-title" style="font-size:15.5px;display:inline-flex;align-items:center;gap:6px">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 7.5l7 5-3.5 3V4.5l3.5 3-7 5"/><circle cx="17.2" cy="14.2" r="2.7"/><path d="M17.2 16.9V21M17.2 19.3h2.1"/></svg>
+          蓝牙钥匙 · 车辆共享中心
+        </span>
+        <div style="display:flex;gap:6px">
+          <button class="mini-pill-btn" id="shareRefreshBtn" type="button">刷新</button>
+          <button class="mini-pill-btn" id="closeShareKeyBtn" type="button">关闭</button>
+        </div>
+      </div>
+
+      <div class="share-tabs">
+        <button class="share-tab-btn active" type="button" data-share-tab="mine">共享我的车</button>
+        <button class="share-tab-btn" type="button" data-share-tab="received">我收到的共享</button>
+      </div>
+
+      <!-- View A: Shared Member List -->
+      <div id="shareListPane" style="display:flex;flex-direction:column;gap:9px">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:12px;background:var(--surface-elevated);border:1px solid var(--border)">
+          <div>
+            <div id="shareCarName" style="font-size:13px;font-weight:700;color:var(--text-primary)">全新一代君越 2025款</div>
+            <div id="shareCarVin" style="font-size:11px;color:var(--text-secondary);margin-top:2px">VIN: 未绑定</div>
+          </div>
+          <button class="chip-btn active" id="openAddShareBtn" type="button" style="padding:7px 12px;font-size:11.5px">+ 添加成员</button>
+        </div>
+
+        <!-- Latest Generated Official OnStar H5 Share Link Box -->
+        <div class="share-invite-box" id="shareInviteResultBox" hidden>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <strong style="font-size:12.5px;color:var(--text-primary)">已生成安吉星官方共享邀请链接</strong>
+            <span id="shareInviteExpire" style="font-size:10.5px;color:var(--text-secondary)"></span>
+          </div>
+          <div class="share-invite-url" id="shareInviteUrlText"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <button class="chip-btn" id="copyShareUrlBtn" type="button" style="padding:8px">复制邀请链接</button>
+            <button class="chip-btn active" id="nativeShareUrlBtn" type="button" style="padding:8px">发送给微信好友</button>
+          </div>
+        </div>
+
+        <div id="shareDriverList" style="display:flex;flex-direction:column;gap:8px">
+          <div style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">正在同步安吉星共享成员…</div>
+        </div>
+      </div>
+
+      <!-- View B: Add Shared Member Form (1:1 with OnStar Mini Program) -->
+      <div id="shareAddPane" hidden style="display:flex;flex-direction:column;gap:9px">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <strong style="font-size:13.5px;color:var(--text-primary)">添加远控共享成员</strong>
+          <button class="mini-pill-btn" id="backShareListBtn" type="button">返回列表</button>
+        </div>
+        <input id="sharePhoneInput" type="tel" maxlength="11" placeholder="成员手机号（11位）" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <input id="shareFamilyInput" type="text" maxlength="10" placeholder="成员姓氏（如 张）" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
+          <input id="shareGivenInput" type="text" maxlength="12" placeholder="成员名字（如 三）" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
+        </div>
+        <div style="font-size:11.5px;color:var(--text-secondary)">授权时长</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px">
+          <button class="chip-btn" type="button" data-share-limit="1">24小时</button>
+          <button class="chip-btn" type="button" data-share-limit="7">7天</button>
+          <button class="chip-btn active" type="button" data-share-limit="0">永久</button>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-secondary)">授权功能</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px">
+          <button class="chip-btn active" type="button" data-share-perm="status">车况信息</button>
+          <button class="chip-btn active" type="button" data-share-perm="remote">远程遥控</button>
+          <button class="chip-btn active" type="button" data-share-perm="location">车辆位置</button>
+        </div>
+        <input id="sharePinInput" type="password" maxlength="12" placeholder="安吉星 6 位服务密码 PIN（已自动带入）" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
+        <button class="chip-btn active" id="submitAddShareBtn" type="button" style="width:100%;padding:12px;font-size:13px">确认添加并生成分享链接</button>
       </div>
     </div>
   </div>

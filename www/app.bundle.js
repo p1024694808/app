@@ -27371,6 +27371,7 @@ void main() {
   var BASE_URL = "https://api.shanghaionstar.com";
   var CLIENT_INFO = "Mac_OS_wx111113_zh-CN_Mac17,4_jGQrHX0vOjmM3aDe4AvAmw==";
   var CLIENT_VERSION = "11.1.3";
+  var AES_KEY_STR = "360fe65ae392fec2";
   var TOKEN_MARGIN_SEC = 180;
   var PIN_TTL_SEC = 300;
   var HTTP_TIMEOUT_MS = 3e4;
@@ -27446,6 +27447,364 @@ void main() {
     "completed"
   ]);
   var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var AES_SBOX = new Uint8Array([
+    99,
+    124,
+    119,
+    123,
+    242,
+    107,
+    111,
+    197,
+    48,
+    1,
+    103,
+    43,
+    254,
+    215,
+    171,
+    118,
+    202,
+    130,
+    201,
+    125,
+    250,
+    89,
+    71,
+    240,
+    173,
+    212,
+    162,
+    175,
+    156,
+    164,
+    114,
+    192,
+    183,
+    253,
+    147,
+    38,
+    54,
+    63,
+    247,
+    204,
+    52,
+    165,
+    229,
+    241,
+    113,
+    216,
+    49,
+    21,
+    4,
+    199,
+    35,
+    195,
+    24,
+    150,
+    5,
+    154,
+    7,
+    18,
+    128,
+    226,
+    235,
+    39,
+    178,
+    117,
+    9,
+    131,
+    44,
+    26,
+    27,
+    110,
+    90,
+    160,
+    82,
+    59,
+    214,
+    179,
+    41,
+    227,
+    47,
+    132,
+    83,
+    209,
+    0,
+    237,
+    32,
+    252,
+    177,
+    91,
+    106,
+    203,
+    190,
+    57,
+    74,
+    76,
+    88,
+    207,
+    208,
+    239,
+    170,
+    251,
+    67,
+    77,
+    51,
+    133,
+    69,
+    249,
+    2,
+    127,
+    80,
+    60,
+    159,
+    168,
+    81,
+    163,
+    64,
+    143,
+    146,
+    157,
+    56,
+    245,
+    188,
+    182,
+    218,
+    33,
+    16,
+    255,
+    243,
+    210,
+    205,
+    12,
+    19,
+    236,
+    95,
+    151,
+    68,
+    23,
+    196,
+    167,
+    126,
+    61,
+    100,
+    93,
+    25,
+    115,
+    96,
+    129,
+    79,
+    220,
+    34,
+    42,
+    144,
+    136,
+    70,
+    238,
+    184,
+    20,
+    222,
+    94,
+    11,
+    219,
+    224,
+    50,
+    58,
+    10,
+    73,
+    6,
+    36,
+    92,
+    194,
+    211,
+    172,
+    98,
+    145,
+    149,
+    228,
+    121,
+    231,
+    200,
+    55,
+    109,
+    141,
+    213,
+    78,
+    169,
+    108,
+    86,
+    244,
+    234,
+    101,
+    122,
+    174,
+    8,
+    186,
+    120,
+    37,
+    46,
+    28,
+    166,
+    180,
+    198,
+    232,
+    221,
+    116,
+    31,
+    75,
+    189,
+    139,
+    138,
+    112,
+    62,
+    181,
+    102,
+    72,
+    3,
+    246,
+    14,
+    97,
+    53,
+    87,
+    185,
+    134,
+    193,
+    29,
+    158,
+    225,
+    248,
+    152,
+    17,
+    105,
+    217,
+    142,
+    148,
+    155,
+    30,
+    135,
+    233,
+    206,
+    85,
+    40,
+    223,
+    140,
+    161,
+    137,
+    13,
+    191,
+    230,
+    66,
+    104,
+    65,
+    153,
+    45,
+    15,
+    176,
+    84,
+    187,
+    22
+  ]);
+  var AES_RCON = [1, 2, 4, 8, 16, 32, 64, 128, 27, 54];
+  var aesXtime = (a) => (a << 1 ^ (a & 128 ? 27 : 0)) & 255;
+  function aes128ExpandKey(key) {
+    const rk = new Uint8Array(176);
+    rk.set(key, 0);
+    for (let i = 16, r = 0; i < 176; i += 4) {
+      let t0 = rk[i - 4], t1 = rk[i - 3], t2 = rk[i - 2], t3 = rk[i - 1];
+      if (i % 16 === 0) {
+        const tmp2 = t0;
+        t0 = AES_SBOX[t1] ^ AES_RCON[r++];
+        t1 = AES_SBOX[t2];
+        t2 = AES_SBOX[t3];
+        t3 = AES_SBOX[tmp2];
+      }
+      rk[i] = rk[i - 16] ^ t0;
+      rk[i + 1] = rk[i - 15] ^ t1;
+      rk[i + 2] = rk[i - 14] ^ t2;
+      rk[i + 3] = rk[i - 13] ^ t3;
+    }
+    return rk;
+  }
+  function aes128EncryptBlock(block, rk) {
+    const s = new Uint8Array(block);
+    for (let i = 0; i < 16; i++) s[i] ^= rk[i];
+    for (let round = 1; round <= 10; round++) {
+      for (let i = 0; i < 16; i++) s[i] = AES_SBOX[s[i]];
+      let t = s[1];
+      s[1] = s[5];
+      s[5] = s[9];
+      s[9] = s[13];
+      s[13] = t;
+      t = s[2];
+      s[2] = s[10];
+      s[10] = t;
+      t = s[6];
+      s[6] = s[14];
+      s[14] = t;
+      t = s[15];
+      s[15] = s[11];
+      s[11] = s[7];
+      s[7] = s[3];
+      s[3] = t;
+      if (round < 10) {
+        for (let c = 0; c < 16; c += 4) {
+          const a0 = s[c], a1 = s[c + 1], a2 = s[c + 2], a3 = s[c + 3];
+          const xr = a0 ^ a1 ^ a2 ^ a3;
+          s[c] = a0 ^ xr ^ aesXtime(a0 ^ a1);
+          s[c + 1] = a1 ^ xr ^ aesXtime(a1 ^ a2);
+          s[c + 2] = a2 ^ xr ^ aesXtime(a2 ^ a3);
+          s[c + 3] = a3 ^ xr ^ aesXtime(a3 ^ a0);
+        }
+      }
+      const off = round * 16;
+      for (let i = 0; i < 16; i++) s[i] ^= rk[off + i];
+    }
+    return s;
+  }
+  var AES_ONSTAR_RK = aes128ExpandKey(new TextEncoder().encode(AES_KEY_STR));
+  var AES_ONSTAR_IV = new TextEncoder().encode(AES_KEY_STR);
+  async function encryptOnStarBody(plaintext) {
+    const input = new TextEncoder().encode(String(plaintext));
+    const padLen = 16 - input.length % 16;
+    const padded = new Uint8Array(input.length + padLen);
+    padded.set(input, 0);
+    padded.fill(padLen, input.length);
+    const out = new Uint8Array(padded.length);
+    let prev = AES_ONSTAR_IV;
+    for (let off = 0; off < padded.length; off += 16) {
+      const blk = new Uint8Array(16);
+      for (let i = 0; i < 16; i++) blk[i] = padded[off + i] ^ prev[i];
+      const encBlk = aes128EncryptBlock(blk, AES_ONSTAR_RK);
+      out.set(encBlk, off);
+      prev = encBlk;
+    }
+    let bin = "";
+    for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
+    return typeof btoa === "function" ? btoa(bin) : Buffer.from(out).toString("base64");
+  }
+  function findFieldDeep(obj, keyRegex, depth = 0) {
+    if (!obj || typeof obj !== "object" || depth > 5) return "";
+    if (Array.isArray(obj)) {
+      for (const item of obj) {
+        const hit = findFieldDeep(item, keyRegex, depth + 1);
+        if (hit) return hit;
+      }
+      return "";
+    }
+    for (const [k, v] of Object.entries(obj)) {
+      if (keyRegex.test(k) && v != null && String(v).trim()) {
+        return String(v).trim();
+      }
+    }
+    for (const v of Object.values(obj)) {
+      if (v && typeof v === "object") {
+        const hit = findFieldDeep(v, keyRegex, depth + 1);
+        if (hit) return hit;
+      }
+    }
+    return "";
+  }
   var GEO_A = 6378245;
   var GEO_EE = 0.006693421622965943;
   function outOfChina(lat, lon) {
@@ -27549,6 +27908,8 @@ void main() {
       this.pinVerifiedAt = 0;
       this.cookies = /* @__PURE__ */ new Map();
       this.vehicle = null;
+      this.subscriberId = "";
+      this.accountId = "";
       this.lastResult = null;
       this.lastLocation = null;
     }
@@ -27594,7 +27955,7 @@ void main() {
         "CLIENT-INFO": CLIENT_INFO,
         "CLIENT-VERSION": CLIENT_VERSION
       };
-      if (method === "POST") {
+      if (method === "POST" || method === "PUT") {
         headers["Content-Type"] = "application/json";
       }
       if (auth && this.accessToken) {
@@ -27612,7 +27973,7 @@ void main() {
         connectTimeout: HTTP_TIMEOUT_MS,
         readTimeout: HTTP_TIMEOUT_MS
       };
-      if (method === "POST" && body !== null) {
+      if ((method === "POST" || method === "PUT") && body !== null) {
         opts.data = body;
       }
       let res;
@@ -27650,11 +28011,11 @@ void main() {
       if (code === "E0000") return false;
       return /^(401|E401|E1001|E1002|E1003|40101)$/i.test(code) || /(token|unauth|登录过期|会话失效|未授权|失效)/i.test(msg);
     }
-    async _postWithAuthRetry(apiPath, body, extra = {}) {
+    async _requestWithAuthRetry(method, apiPath, body = null, extra = {}) {
       for (const attempt of [1, 2]) {
         await this.ensureToken();
         try {
-          const d = await this._post(apiPath, body, extra, true);
+          const d = await this._request(method, apiPath, body, extra, true);
           if (attempt === 1 && this._isAuthErrorPayload(d)) {
             this.accessToken = null;
             this.expiresAt = 0;
@@ -27673,6 +28034,12 @@ void main() {
         }
       }
       return {};
+    }
+    _postWithAuthRetry(apiPath, body, extra = {}) {
+      return this._requestWithAuthRetry("POST", apiPath, body, extra);
+    }
+    _putWithAuthRetry(apiPath, body, extra = {}) {
+      return this._requestWithAuthRetry("PUT", apiPath, body, extra);
     }
     _post(apiPath, body, extra = {}, auth = true) {
       return this._request("POST", apiPath, body, extra, auth);
@@ -27716,12 +28083,125 @@ void main() {
       }
     }
     async getVehicleInfo() {
-      await this.ensureToken();
-      const d = await this._get(`/sos/mobileaggr/v1/user/${encodeURIComponent(this.username)}/suite`);
+      const d = await this._requestWithAuthRetry("GET", `/sos/mobileaggr/v1/user/${encodeURIComponent(this.username)}/suite`);
       const suite = d && d.currentSuite || {};
       const vehicle = suite.vehicle || {};
       this.vehicle = vehicle;
+      const subId = findFieldDeep(suite, /^subscriberId$/i) || findFieldDeep(d, /^subscriberId$/i);
+      const accId = findFieldDeep(suite, /^accountId$/i) || findFieldDeep(d, /^accountId$/i);
+      if (subId) this.subscriberId = subId;
+      if (accId) this.accountId = accId;
       return vehicle;
+    }
+    async ensureSuiteIds() {
+      if (!this.subscriberId || !this.accountId) {
+        await this.getVehicleInfo();
+      }
+      if (!this.subscriberId || !this.accountId) {
+        throw new Error("\u672A\u80FD\u4ECE\u5B89\u5409\u661F\u8D26\u6237\u4FE1\u606F\u4E2D\u89E3\u6790 subscriberId / accountId\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u5B89\u5409\u661F");
+      }
+      return { subscriberId: this.subscriberId, accountId: this.accountId };
+    }
+    // ---------- 车辆共享中心 / 数字钥匙授权管理 (实测微信小程序抓包协议) ----------
+    async getSharedDrivers() {
+      const { subscriberId, accountId } = await this.ensureSuiteIds();
+      const [sharedRes, receivedRes] = await Promise.all([
+        this._postWithAuthRetry("/sos/mobileBizAggr/v1/shared/driver/list", { subscriberId, accountId }),
+        this._postWithAuthRetry("/sos/mobileBizAggr/v1/addDriver/getShareList", { subscriberId, accountId })
+      ]);
+      if (sharedRes.bizCode && sharedRes.bizCode !== "E0000") {
+        throw new Error(`\u83B7\u53D6\u5171\u4EAB\u5217\u8868\u5931\u8D25\uFF1A${sharedRes.bizMsg || sharedRes.bizCode}`);
+      }
+      return {
+        myShared: Array.isArray(sharedRes.data) ? sharedRes.data : [],
+        received: Array.isArray(receivedRes.data) ? receivedRes.data : [],
+        modelDTO: sharedRes.modelDTO || null,
+        subscriberId,
+        accountId
+      };
+    }
+    async checkDriverPhone(phone) {
+      const cleanPhone = String(phone || "").replace(/\D/g, "");
+      if (!/^1\d{10}$/.test(cleanPhone)) {
+        throw new Error("\u8BF7\u8F93\u5165\u6B63\u786E\u7684 11 \u4F4D\u6210\u5458\u624B\u673A\u53F7");
+      }
+      const payload = JSON.stringify({
+        vin: this.vin,
+        phone: cleanPhone,
+        idpUserId: this.username
+      });
+      const encrypt = await encryptOnStarBody(payload);
+      const d = await this._postWithAuthRetry("/sos/mobileBizAggr/v1/check/driver/phone", { encrypt });
+      const code = d.bizCode || d.code;
+      if (code && code !== "E0000") {
+        throw new Error(d.bizMsg || d.msg || `\u624B\u673A\u53F7\u6821\u9A8C\u672A\u901A\u8FC7 (${code})`);
+      }
+      return true;
+    }
+    async validateSharePin(pin) {
+      const usePin = String(pin || this.pin || "").trim();
+      if (!usePin) {
+        throw new Error("\u8BF7\u586B\u5199 6 \u4F4D\u5B89\u5409\u661F\u670D\u52A1\u5BC6\u7801 PIN");
+      }
+      const { accountId } = await this.ensureSuiteIds();
+      const innerPin = await encryptOnStarBody(usePin);
+      const payload = JSON.stringify({
+        idpUserId: this.username,
+        pin: innerPin,
+        accountID: accountId,
+        ignoreFailCount: true
+      });
+      const encrypt = await encryptOnStarBody(payload);
+      const d = await this._putWithAuthRetry("/sos/mobileuser/v2/user/register/validation/pin", { encrypt });
+      const code = d.bizCode || d.code;
+      if (code && code !== "E0000") {
+        throw new Error(d.bizMsg || d.description || `\u670D\u52A1\u5BC6\u7801\u9A8C\u8BC1\u5931\u8D25 (${code})`);
+      }
+      if (String(d.description || "").trim().toLowerCase() === "false") {
+        throw new Error("6 \u4F4D\u5B89\u5409\u661F\u670D\u52A1\u5BC6\u7801 PIN \u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u68C0\u67E5 PIN \u7801\u662F\u5426\u6B63\u786E");
+      }
+      return usePin;
+    }
+    async addSharedDriver({ phone, familyName, givenName, limit = 0, authType = "ALL", authDataStatus = "1", pin = "" }) {
+      const cleanPhone = String(phone || "").replace(/\D/g, "");
+      const fn = String(familyName || "").trim();
+      const gn = String(givenName || "").trim();
+      if (!/^1\d{10}$/.test(cleanPhone)) throw new Error("\u8BF7\u8F93\u5165\u6B63\u786E\u7684 11 \u4F4D\u6210\u5458\u624B\u673A\u53F7");
+      if (!fn || !gn) throw new Error("\u8BF7\u586B\u5199\u6210\u5458\u59D3\u6C0F\u4E0E\u540D\u5B57");
+      const { subscriberId } = await this.ensureSuiteIds();
+      await this.checkDriverPhone(cleanPhone);
+      const verifiedPin = await this.validateSharePin(pin || this.pin);
+      const payload = JSON.stringify({
+        vin: this.vin,
+        phone: cleanPhone,
+        idpUserId: this.username,
+        pin: verifiedPin,
+        familyName: fn,
+        givenName: gn,
+        limit: Number(limit) || 0,
+        roleType: "DRIVER",
+        authType: authType || "ALL",
+        authDataStatus: String(authDataStatus === false || authDataStatus === "0" ? "0" : "1"),
+        ownerSubscriberId: subscriberId
+      });
+      const encrypt = await encryptOnStarBody(payload);
+      const d = await this._postWithAuthRetry("/sos/mobileBizAggr/v1/add/driver/application", { encrypt });
+      const code = d.bizCode || d.code;
+      if (code !== "E0000") {
+        throw new Error(d.bizMsg || d.msg || `\u6DFB\u52A0\u5171\u4EAB\u6210\u5458\u5931\u8D25 (${code || "UNKNOWN"})`);
+      }
+      return d.data || {};
+    }
+    async reinviteSharedDriver(applyId) {
+      if (!applyId) throw new Error("\u7F3A\u5C11 applyId\uFF0C\u65E0\u6CD5\u5237\u65B0\u9080\u8BF7\u94FE\u63A5");
+      const d = await this._postWithAuthRetry("/sos/mobileBizAggr/v1/add/driver/updateActiveTime", {
+        applyId: String(applyId)
+      });
+      const code = d.bizCode || d.code;
+      if (code !== "E0000") {
+        throw new Error(d.bizMsg || d.msg || `\u5237\u65B0\u9080\u8BF7\u94FE\u63A5\u5931\u8D25 (${code || "UNKNOWN"})`);
+      }
+      return d.data || {};
     }
     _pinFresh() {
       return this.pinVerifiedAt > 0 && Date.now() / 1e3 - this.pinVerifiedAt < PIN_TTL_SEC;
@@ -31668,6 +32148,286 @@ void main() {
       setTimeout(() => {
         tryAutoParseClipboardAndBind(true);
       }, 350);
+    }
+  });
+  var shareKeyTopBtn = document.querySelector("#shareKeyTopBtn");
+  var shareKeyModal = document.querySelector("#shareKeyModal");
+  var closeShareKeyBtn = document.querySelector("#closeShareKeyBtn");
+  var shareRefreshBtn = document.querySelector("#shareRefreshBtn");
+  var shareListPane = document.querySelector("#shareListPane");
+  var shareAddPane = document.querySelector("#shareAddPane");
+  var shareCarName = document.querySelector("#shareCarName");
+  var shareCarVin = document.querySelector("#shareCarVin");
+  var openAddShareBtn = document.querySelector("#openAddShareBtn");
+  var backShareListBtn = document.querySelector("#backShareListBtn");
+  var shareDriverList = document.querySelector("#shareDriverList");
+  var shareInviteResultBox = document.querySelector("#shareInviteResultBox");
+  var shareInviteExpire = document.querySelector("#shareInviteExpire");
+  var shareInviteUrlText = document.querySelector("#shareInviteUrlText");
+  var copyShareUrlBtn = document.querySelector("#copyShareUrlBtn");
+  var nativeShareUrlBtn = document.querySelector("#nativeShareUrlBtn");
+  var sharePhoneInput = document.querySelector("#sharePhoneInput");
+  var shareFamilyInput = document.querySelector("#shareFamilyInput");
+  var shareGivenInput = document.querySelector("#shareGivenInput");
+  var sharePinInput = document.querySelector("#sharePinInput");
+  var submitAddShareBtn = document.querySelector("#submitAddShareBtn");
+  var shareState = {
+    tab: "mine",
+    // 'mine' | 'received'
+    myShared: [],
+    received: [],
+    limit: 0,
+    perms: { status: true, remote: true, location: true },
+    lastInviteUrl: "",
+    busy: false
+  };
+  function maskPhone(p) {
+    const s = String(p || "").replace(/\D/g, "");
+    if (s.length === 11) return `${s.slice(0, 3)}****${s.slice(7)}`;
+    return p || "--";
+  }
+  function maskVinText(v) {
+    const s = String(v || "").trim();
+    if (s.length >= 10) return `${s.slice(0, 3)}******${s.slice(-4)}`;
+    return s || "\u672A\u7ED1\u5B9A";
+  }
+  function formatAuthScopeText(item) {
+    const parts = [];
+    if (String(item.authDataStatus || "") === "1") parts.push("\u8F66\u51B5\u4FE1\u606F");
+    const at = String(item.authType || "").toUpperCase();
+    if (at === "ALL") {
+      parts.push("\u8FDC\u7A0B\u9065\u63A7", "\u8F66\u8F86\u4F4D\u7F6E");
+    } else {
+      if (at.includes("REMOTE") || at.includes("CONTROL")) parts.push("\u8FDC\u7A0B\u9065\u63A7");
+      if (at.includes("LOC") || at.includes("POS")) parts.push("\u8F66\u8F86\u4F4D\u7F6E");
+    }
+    return parts.length ? parts.join(" | ") : "--";
+  }
+  function showShareInviteLink(url, expireText = "") {
+    shareState.lastInviteUrl = url || "";
+    if (!shareInviteResultBox) return;
+    if (!url) {
+      shareInviteResultBox.hidden = true;
+      return;
+    }
+    shareInviteResultBox.hidden = false;
+    if (shareInviteUrlText) shareInviteUrlText.textContent = url;
+    if (shareInviteExpire) shareInviteExpire.textContent = expireText ? `\u6709\u6548\u81F3 ${expireText}` : "\u5F85\u5BF9\u65B9\u786E\u8BA4";
+  }
+  function renderShareDriverCards() {
+    if (!shareDriverList) return;
+    const list = shareState.tab === "mine" ? shareState.myShared : shareState.received;
+    if (!isBound()) {
+      shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:18px 8px;line-height:1.6">\u5C1A\u672A\u7ED1\u5B9A\u5B89\u5409\u661F\u5B9E\u8F66\uFF0C\u65E0\u6CD5\u8BFB\u53D6\u5171\u4EAB\u6210\u5458<br><button class="chip-btn active" id="shareGoBindBtn" type="button" style="margin-top:10px;padding:8px 16px">\u524D\u5F80\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5B89\u5409\u661F</button></div>`;
+      shareDriverList.querySelector("#shareGoBindBtn")?.addEventListener("click", () => {
+        if (shareKeyModal) shareKeyModal.hidden = true;
+        switchTab("me");
+      });
+      return;
+    }
+    if (!list.length) {
+      shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">${shareState.tab === "mine" ? "\u6682\u65E0\u5171\u4EAB\u6210\u5458\uFF0C\u70B9\u51FB\u53F3\u4E0A\u89D2\u300C+ \u6DFB\u52A0\u6210\u5458\u300D\u5373\u53EF\u751F\u6210\u5B89\u5409\u661F\u5171\u4EAB\u94A5\u5319\u94FE\u63A5" : "\u6682\u672A\u6536\u5230\u4ED6\u4EBA\u5171\u4EAB\u7ED9\u60A8\u7684\u8F66\u8F86"}</div>`;
+      return;
+    }
+    const esc = (s) => String(s || "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]);
+    shareDriverList.innerHTML = list.map((item, idx) => {
+      const name = esc(`${item.familyName || ""}${item.givenName || ""}`.trim() || "\u5171\u4EAB\u6210\u5458");
+      const phone = esc(maskPhone(item.context || item.phone));
+      const stCode = String(item.authorizeStatus ?? "");
+      const stMeta = stCode === "1" ? { text: "\u5DF2\u6388\u6743", cls: "on" } : stCode === "2" ? { text: "\u5F85\u786E\u8BA4", cls: "wait" } : { text: "\u672A\u6388\u6743", cls: "off" };
+      const scope = esc(formatAuthScopeText(item));
+      const expiry = item.authExpiryDate ? esc(String(item.authExpiryDate).split("-").pop().trim()) : "--";
+      const reinviteBtn = stCode === "2" && item.applyId ? `<button class="mini-pill-btn active" type="button" data-reinvite-idx="${idx}" style="padding:5px 10px;font-size:11px">\u518D\u6B21\u9080\u8BF7</button>` : "";
+      return `<div class="share-driver-card"><div class="share-driver-head"><strong style="font-size:13.5px;color:var(--text-primary)">${name}</strong><span class="share-status-pill ${stMeta.cls}">${stMeta.text}</span></div><div style="font-size:11.5px;color:var(--text-secondary)">\u624B\u673A\u53F7\u7801\uFF1A${phone}</div><div style="font-size:11.5px;color:var(--text-secondary)">\u6388\u6743\u8303\u56F4\uFF1A${scope}</div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid var(--border);font-size:11px;color:var(--text-muted)"><span>\u6709\u6548\u671F\u81F3\uFF1A${expiry}</span>${reinviteBtn}</div></div>`;
+    }).join("");
+    shareDriverList.querySelectorAll("[data-reinvite-idx]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const item = list[Number(btn.dataset.reinviteIdx)];
+        if (!item || !item.applyId) return;
+        btn.disabled = true;
+        btn.textContent = "\u751F\u6210\u4E2D\u2026";
+        try {
+          nativeOnStarClient.configure(gatewayConfig);
+          const res = await nativeOnStarClient.reinviteSharedDriver(item.applyId);
+          if (res && res.url) {
+            showShareInviteLink(res.url, res.shareTime || "");
+            showToast("\u5DF2\u5237\u65B0\u9080\u8BF7\u94FE\u63A5\uFF0C\u53EF\u4E00\u952E\u53D1\u9001\u5FAE\u4FE1\u597D\u53CB");
+            addActionLog(`\u5DF2\u5237\u65B0\u300C${item.familyName || ""}${item.givenName || ""}\u300D\u8F66\u8F86\u5171\u4EAB\u9080\u8BF7\u94FE\u63A5`, "ok");
+          }
+        } catch (err) {
+          showToast(`\u5237\u65B0\u9080\u8BF7\u5931\u8D25\uFF1A${err.message}`);
+          addActionLog(`\u5237\u65B0\u5171\u4EAB\u9080\u8BF7\u5931\u8D25\uFF1A${err.message}`, "err");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "\u518D\u6B21\u9080\u8BF7";
+        }
+      });
+    });
+  }
+  async function loadShareDrivers() {
+    if (shareCarName) shareCarName.textContent = (gatewayConfig.modelName || "\u5168\u65B0\u4E00\u4EE3\u541B\u8D8A 2025\u6B3E").trim();
+    if (shareCarVin) shareCarVin.textContent = `VIN: ${maskVinText(gatewayConfig.vin)}`;
+    if (!isBound()) {
+      renderShareDriverCards();
+      return;
+    }
+    if (!useNativeChinaDirect()) {
+      if (shareDriverList) {
+        shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:18px 8px">\u8F66\u8F86\u5171\u4EAB\u4E2D\u5FC3\u9700\u5728 iPhone App \u5185\u901A\u8FC7\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u4F7F\u7528</div>`;
+      }
+      return;
+    }
+    if (shareDriverList) {
+      shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">\u6B63\u5728\u540C\u6B65\u5B89\u5409\u661F\u8F66\u8F86\u5171\u4EAB\u5217\u8868\u2026</div>`;
+    }
+    try {
+      nativeOnStarClient.configure(gatewayConfig);
+      const data = await nativeOnStarClient.getSharedDrivers();
+      shareState.myShared = data.myShared || [];
+      shareState.received = data.received || [];
+      if (data.modelDTO && data.modelDTO.maskVin && shareCarVin) {
+        shareCarVin.textContent = `VIN: ${data.modelDTO.maskVin}`;
+      }
+      renderShareDriverCards();
+    } catch (err) {
+      if (shareDriverList) {
+        shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--danger);text-align:center;padding:16px 8px;line-height:1.5">\u540C\u6B65\u5931\u8D25\uFF1A${err.message}</div>`;
+      }
+    }
+  }
+  function openShareKeyModal() {
+    if (!shareKeyModal) return;
+    if (shareListPane) shareListPane.hidden = false;
+    if (shareAddPane) shareAddPane.hidden = true;
+    if (sharePinInput && gatewayConfig.pin && !sharePinInput.value) {
+      sharePinInput.value = gatewayConfig.pin;
+    }
+    shareKeyModal.hidden = false;
+    loadShareDrivers();
+  }
+  shareKeyTopBtn?.addEventListener("click", openShareKeyModal);
+  closeShareKeyBtn?.addEventListener("click", () => {
+    if (shareKeyModal) shareKeyModal.hidden = true;
+  });
+  shareKeyModal?.addEventListener("click", (e) => {
+    if (e.target === shareKeyModal) shareKeyModal.hidden = true;
+  });
+  shareRefreshBtn?.addEventListener("click", loadShareDrivers);
+  document.querySelectorAll("[data-share-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      shareState.tab = btn.dataset.shareTab === "received" ? "received" : "mine";
+      document.querySelectorAll("[data-share-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+      if (shareListPane) shareListPane.hidden = false;
+      if (shareAddPane) shareAddPane.hidden = true;
+      renderShareDriverCards();
+    });
+  });
+  openAddShareBtn?.addEventListener("click", () => {
+    if (!isBound()) {
+      showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5B89\u5409\u661F");
+      if (shareKeyModal) shareKeyModal.hidden = true;
+      switchTab("me");
+      return;
+    }
+    if (shareListPane) shareListPane.hidden = true;
+    if (shareAddPane) shareAddPane.hidden = false;
+    if (sharePinInput && gatewayConfig.pin) sharePinInput.value = gatewayConfig.pin;
+  });
+  backShareListBtn?.addEventListener("click", () => {
+    if (shareListPane) shareListPane.hidden = false;
+    if (shareAddPane) shareAddPane.hidden = true;
+  });
+  document.querySelectorAll("[data-share-limit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      shareState.limit = Number(btn.dataset.shareLimit) || 0;
+      document.querySelectorAll("[data-share-limit]").forEach((b) => b.classList.toggle("active", b === btn));
+    });
+  });
+  document.querySelectorAll("[data-share-perm]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const k = btn.dataset.sharePerm;
+      if (!k) return;
+      shareState.perms[k] = !shareState.perms[k];
+      btn.classList.toggle("active", shareState.perms[k]);
+    });
+  });
+  submitAddShareBtn?.addEventListener("click", async () => {
+    if (shareState.busy) return;
+    if (!useNativeChinaDirect()) {
+      showToast("\u8BF7\u5728 iPhone App \u5185\u4F7F\u7528\u5B89\u5409\u661F\u76F4\u8FDE\u6DFB\u52A0\u5171\u4EAB\u6210\u5458");
+      return;
+    }
+    const phone = (sharePhoneInput?.value || "").trim();
+    const familyName = (shareFamilyInput?.value || "").trim();
+    const givenName = (shareGivenInput?.value || "").trim();
+    const pin = (sharePinInput?.value || gatewayConfig.pin || "").trim();
+    const authType = shareState.perms.remote && shareState.perms.location ? "ALL" : shareState.perms.remote ? "REMOTE" : shareState.perms.location ? "LOCATION" : "ALL";
+    const authDataStatus = shareState.perms.status ? "1" : "0";
+    shareState.busy = true;
+    submitAddShareBtn.disabled = true;
+    submitAddShareBtn.textContent = "\u6B63\u5728\u6821\u9A8C\u5E76\u751F\u6210\u5171\u4EAB\u94FE\u63A5\u2026";
+    try {
+      nativeOnStarClient.configure(gatewayConfig);
+      const data = await nativeOnStarClient.addSharedDriver({
+        phone,
+        familyName,
+        givenName,
+        limit: shareState.limit,
+        authType,
+        authDataStatus,
+        pin
+      });
+      if (shareListPane) shareListPane.hidden = false;
+      if (shareAddPane) shareAddPane.hidden = true;
+      if (sharePhoneInput) sharePhoneInput.value = "";
+      if (shareFamilyInput) shareFamilyInput.value = "";
+      if (shareGivenInput) shareGivenInput.value = "";
+      const inviteUrl = data.addDriverH5Url || data.url || "";
+      showShareInviteLink(inviteUrl, data.inviteTime || data.shareTime || "");
+      showToast("\u5171\u4EAB\u6210\u5458\u6DFB\u52A0\u6210\u529F\uFF0C\u5DF2\u751F\u6210\u9080\u8BF7\u94FE\u63A5");
+      addActionLog(`\u5DF2\u53D1\u8D77\u8F66\u8F86\u5171\u4EAB\uFF1A${familyName}${givenName} (${maskPhone(phone)})`, "ok");
+      await loadShareDrivers();
+    } catch (err) {
+      showToast(`\u6DFB\u52A0\u5931\u8D25\uFF1A${err.message}`);
+      addActionLog(`\u6DFB\u52A0\u5171\u4EAB\u6210\u5458\u5931\u8D25\uFF1A${err.message}`, "err");
+    } finally {
+      shareState.busy = false;
+      submitAddShareBtn.disabled = false;
+      submitAddShareBtn.textContent = "\u786E\u8BA4\u6DFB\u52A0\u5E76\u751F\u6210\u5206\u4EAB\u94FE\u63A5";
+    }
+  });
+  copyShareUrlBtn?.addEventListener("click", async () => {
+    if (!shareState.lastInviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareState.lastInviteUrl);
+      showToast("\u5DF2\u590D\u5236\u5B89\u5409\u661F\u5171\u4EAB\u9080\u8BF7\u94FE\u63A5\uFF0C\u53EF\u7C98\u8D34\u53D1\u7ED9\u5FAE\u4FE1\u597D\u53CB");
+    } catch (e) {
+      showToast("\u8BF7\u957F\u6309\u4E0A\u65B9\u94FE\u63A5\u624B\u52A8\u590D\u5236");
+    }
+  });
+  nativeShareUrlBtn?.addEventListener("click", async () => {
+    if (!shareState.lastInviteUrl) return;
+    const shareText = `\u6211\u5411\u4F60\u5171\u4EAB\u4E86\u300C${gatewayConfig.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A"}\u300D\u5B89\u5409\u661F\u8FDC\u7A0B\u63A7\u8F66\u94A5\u5319\uFF0C\u70B9\u51FB\u786E\u8BA4\u63A5\u6536\uFF1A${shareState.lastInviteUrl}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "\u5B89\u5409\u661F\u8F66\u8F86\u5171\u4EAB\u9080\u8BF7",
+          text: "\u70B9\u51FB\u63A5\u53D7\u6211\u7684\u8F66\u8F86\u8FDC\u7A0B\u63A7\u8F66\u5171\u4EAB\u6388\u6743",
+          url: shareState.lastInviteUrl
+        });
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      showToast("\u5DF2\u590D\u5236\u9080\u8BF7\u94FE\u63A5\uFF0C\u6B63\u5728\u6253\u5F00\u5FAE\u4FE1\u2026");
+      setTimeout(() => {
+        window.location.href = "weixin://";
+      }, 180);
+    } catch (e) {
+      showToast("\u8BF7\u70B9\u51FB\u300C\u590D\u5236\u9080\u8BF7\u94FE\u63A5\u300D\u540E\u53D1\u7ED9\u5FAE\u4FE1\u597D\u53CB");
     }
   });
   fetchLocationBtn?.addEventListener("click", async () => {
