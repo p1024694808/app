@@ -482,80 +482,17 @@
       user-select: none;
     }
 
-    /* Real 2025 Buick LaCrosse Welcome Light Ignition on Exact App Obsidian (#080a0f) — Zero Seam */
+    /* Pure App Obsidian (#080a0f) Loading Veil -> Dissolves Straight Into Real 3D Car Welcome Light Ignition */
     .intro-overlay {
       position: fixed;
       inset: 0;
       z-index: 999;
       background: var(--bg-solid);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      transition: opacity 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: opacity;
     }
-    .intro-overlay.reveal { opacity: 0; pointer-events: none; }
-    .intro-stage {
-      position: relative;
-      width: min(94vw, 420px);
-      height: 190px;
-      display: grid;
-      place-items: center;
-    }
-    .intro-lights-group {
-      width: 100%;
-      display: flex;
-      justify-content: center;
-    }
-    .intro-lights-svg {
-      width: 100%;
-      max-width: 386px;
-      height: auto;
-      filter: drop-shadow(0 0 12px rgba(240, 248, 255, 0.92)) drop-shadow(0 0 32px rgba(186, 224, 255, 0.38));
-    }
-    /* Real LaCrosse Welcome Sequence: Bottom->Top Matrix LED Stack -> Outer->Inner Razor Wing-Blade DRL -> Welcome Bloom */
-    .led-beam-halo {
-      opacity: 0;
-      transition: opacity 1.5s cubic-bezier(0.25, 0.1, 0.25, 1) 0.75s;
-    }
-    .intro-overlay.lights-ignite .led-beam-halo { opacity: 1; }
-    .led-rear-ambient {
-      opacity: 0;
-      transition: opacity 1.4s ease 0.9s;
-    }
-    .intro-overlay.lights-ignite .led-rear-ambient { opacity: 0.32; }
-    .led-pod {
-      opacity: 0;
-      transform-box: fill-box;
-      transform-origin: center;
-      transform: scale(0.75);
-      transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1), transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .intro-overlay.lights-ignite .led-pod-1 { opacity: 1; transform: scale(1); transition-delay: 0.15s; }
-    .intro-overlay.lights-ignite .led-pod-2 { opacity: 1; transform: scale(1); transition-delay: 0.45s; }
-    .intro-overlay.lights-ignite .led-pod-3 { opacity: 1; transform: scale(1); transition-delay: 0.75s; }
-    .led-blade-main {
-      stroke-dasharray: 150;
-      stroke-dashoffset: 150;
-      opacity: 0;
-      transition:
-        stroke-dashoffset 1.25s cubic-bezier(0.22, 0.61, 0.36, 1) 0.85s,
-        opacity 0.25s ease 0.85s;
-    }
-    .led-blade-inner {
-      stroke-dasharray: 130;
-      stroke-dashoffset: 130;
-      opacity: 0;
-      transition:
-        stroke-dashoffset 1.15s cubic-bezier(0.22, 0.61, 0.36, 1) 0.95s,
-        opacity 0.25s ease 0.95s;
-    }
-    .intro-overlay.lights-ignite .led-blade-main,
-    .intro-overlay.lights-ignite .led-blade-inner {
-      stroke-dashoffset: 0;
-      opacity: 1;
-    }
+    .intro-overlay.reveal { opacity: 0; }
 
     /* Live 3D State Badges on Stage (Only shown when bound / moving) */
     .stage-badges {
@@ -1601,50 +1538,8 @@
   <!-- Global DIY Uploaded Image Background Layer (Independent from 3D Car Scene) -->
   <div class="diy-bg-layer" id="diyBgLayer"></div>
 
-  <!-- Real 2025 Buick LaCrosse Welcome Light Choreography on Exact App Obsidian (#080a0f) -->
-  <div class="intro-overlay" id="introOverlay">
-    <div class="intro-stage">
-      <div class="intro-lights-group" id="introLightsGroup">
-        <svg class="intro-lights-svg" viewBox="0 0 420 150" fill="none">
-          <defs>
-            <radialGradient id="pureBeamL" cx="20%" cy="46%" r="34%">
-              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.90"/>
-              <stop offset="38%" stop-color="#e2eeff" stop-opacity="0.34"/>
-              <stop offset="100%" stop-color="#60a5fa" stop-opacity="0"/>
-            </radialGradient>
-            <radialGradient id="pureBeamR" cx="80%" cy="46%" r="34%">
-              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.90"/>
-              <stop offset="38%" stop-color="#e2eeff" stop-opacity="0.34"/>
-              <stop offset="100%" stop-color="#60a5fa" stop-opacity="0"/>
-            </radialGradient>
-            <radialGradient id="rearWelcomeGlow" cx="50%" cy="32%" r="48%">
-              <stop offset="0%" stop-color="#ef4444" stop-opacity="0.55"/>
-              <stop offset="100%" stop-color="#ef4444" stop-opacity="0"/>
-            </radialGradient>
-          </defs>
-          <!-- Subtle Rear Taillight Red Welcome Glow (Matching Real Garage Video!) -->
-          <ellipse class="led-rear-ambient" cx="210" cy="48" rx="175" ry="44" fill="url(#rearWelcomeGlow)"/>
-          <!-- Soft Automotive White Headlight Aura -->
-          <ellipse class="led-beam-halo" cx="82" cy="70" rx="84" ry="44" fill="url(#pureBeamL)"/>
-          <ellipse class="led-beam-halo" cx="338" cy="70" rx="84" ry="44" fill="url(#pureBeamR)"/>
-
-          <!-- Left Real 2025 LaCrosse Headlight: Stacked Vertical Matrix LEDs (Bottom->Top) + Sweeping Upper Razor Blade (Outer->Inner) -->
-          <rect class="led-pod led-pod-1" x="48" y="95" width="13" height="8" rx="2.4" transform="rotate(8 54 99)" fill="#e0f2fe"/>
-          <rect class="led-pod led-pod-2" x="45" y="81" width="16" height="9" rx="2.6" transform="rotate(6 53 85)" fill="#f4faff"/>
-          <rect class="led-pod led-pod-3" x="42" y="66" width="19" height="9.5" rx="2.8" transform="rotate(4 51 71)" fill="#ffffff"/>
-          <path class="led-blade-main" d="M26 52 L54 54 L148 68" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-          <path class="led-blade-inner" d="M32 58 L62 60 L134 71" stroke="#dbeafe" stroke-width="1.7" stroke-linecap="round" opacity="0.88"/>
-
-          <!-- Right Real 2025 LaCrosse Headlight (Exact Mirror!) -->
-          <rect class="led-pod led-pod-1" x="359" y="95" width="13" height="8" rx="2.4" transform="rotate(-8 365 99)" fill="#e0f2fe"/>
-          <rect class="led-pod led-pod-2" x="359" y="81" width="16" height="9" rx="2.6" transform="rotate(-6 367 85)" fill="#f4faff"/>
-          <rect class="led-pod led-pod-3" x="359" y="66" width="19" height="9.5" rx="2.8" transform="rotate(-4 368 71)" fill="#ffffff"/>
-          <path class="led-blade-main" d="M394 52 L366 54 L272 68" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-          <path class="led-blade-inner" d="M388 58 L358 60 L286 71" stroke="#dbeafe" stroke-width="1.7" stroke-linecap="round" opacity="0.88"/>
-        </svg>
-      </div>
-    </div>
-  </div>
+  <!-- Seamless Obsidian Veil (Dissolves Straight Into Real 3D Car Welcome Light Ignition — Zero Fake 2D SVG!) -->
+  <div class="intro-overlay" id="introOverlay"></div>
 
   <!-- Transient Sync Pill (Only shown briefly during active OnStar requests) -->
   <div class="sync-banner" id="syncBanner" hidden style="cursor:pointer">

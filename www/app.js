@@ -72,47 +72,54 @@ if (barEl) {
   barEl.innerHTML = Array.from({ length: 21 }, () => '<i></i>').join('');
 }
 
-// ---------- Pure-Black Headlight Ignition -> Slow 3D Drive-In -> Showroom & UI Reveal ----------
+// ---------- Real 3D Welcome Light Ignition -> Smooth 3D Drive-In -> Seamless Obsidian Showroom Reveal ----------
 const pageBootAt = performance.now();
 const introAnim = {
   started: false,
   active: false,
   done: false,
   startedAt: 0,
-  duration: 2600,
-  startZ: 6.2,
-  prevZ: 6.2,
+  igniteMs: 1450, // Phase 1: Real 3D bottom->top matrix LED + upper razor DRL ignition in obsidian darkness
+  driveMs: 2350,  // Phase 2: Real 3D car glides smoothly forward into showroom as studio lights rise
+  startZ: 3.1,
+  prevZ: 3.1,
 };
-
-// Phase 1: Pure black screen -> Buick wing LED headlights slowly illuminate at natural pace (~2.2s)
-if (introOverlay) {
-  setTimeout(() => {
-    introOverlay.classList.add('lights-ignite');
-  }, 180);
-}
 
 function finishBootShowroomReveal() {
   document.documentElement.classList.remove('boot-dark');
+  scene.environmentIntensity = 1.0;
+  keyLight.intensity = 1.35;
+  hemiLight.intensity = 0.28;
+  rimLight.intensity = 0.95;
+  fillLight.intensity = 0.24;
+  shadowMat.opacity = 0.95;
   if (typeof worldEnvGroup !== 'undefined') {
-    worldEnvGroup.visible = true;
+    worldEnvGroup.visible = state.sceneMode !== 'studio' && state.activeView !== 'top';
   }
 }
 
 function startIntroReveal() {
   if (introAnim.started) return;
   introAnim.started = true;
-  // Phase 2: Crossfade from pitch-black 2D headlights to real 3D car driving slowly into dark showroom
+  // Dissolve pure obsidian veil immediately into the REAL 3D Buick LaCrosse waking up in obsidian darkness
   if (introOverlay) {
     introOverlay.classList.add('reveal');
     setTimeout(() => {
       if (introOverlay) introOverlay.hidden = true;
-    }, 980);
+    }, 700);
   }
   introAnim.active = true;
   introAnim.startedAt = performance.now();
   introAnim.prevZ = introAnim.startZ;
   root.position.z = introAnim.startZ;
   controls.autoRotate = false;
+  // Start in deep obsidian night so ONLY the real 3D welcome lights illuminate first!
+  scene.environmentIntensity = 0.04;
+  keyLight.intensity = 0.06;
+  hemiLight.intensity = 0.03;
+  rimLight.intensity = 0.08;
+  fillLight.intensity = 0.02;
+  shadowMat.opacity = 0;
   renderer.shadowMap.needsUpdate = true;
 }
 
@@ -735,9 +742,10 @@ const shadowMat = new THREE.MeshBasicMaterial({
 });
 const contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 6.0), shadowMat);
 contactShadow.rotation.x = -Math.PI / 2;
-contactShadow.position.y = -0.002;
+// Attached to root so the tire shadow stays 100% glued directly under the moving car during drive-in!
+contactShadow.position.set(0, -baseRootY - 0.002, 0);
 contactShadow.renderOrder = 2;
-scene.add(contactShadow);
+root.add(contactShadow);
 
 // ---------- 3D Sound Wave Ripples (闪灯鸣笛) ----------
 const hornRippleGroup = new THREE.Group();
@@ -760,16 +768,26 @@ for (let i = 0; i < 3; i++) {
   hornRings.push({ mesh: ring, mat, phaseOffset: i / 3 });
 }
 
-// ---------- Headlight Ground Glow Pools ----------
+// ---------- Soft Feathered Dual Headlight Ground Beams (Attached to root — Zero Hard Edge / Zero Drift!) ----------
 const headlightGlowCanvas = document.createElement('canvas');
-headlightGlowCanvas.width = headlightGlowCanvas.height = 128;
+headlightGlowCanvas.width = headlightGlowCanvas.height = 256;
 const hctx = headlightGlowCanvas.getContext('2d');
-const hgrad = hctx.createRadialGradient(64, 110, 4, 64, 64, 64);
-hgrad.addColorStop(0, 'rgba(215, 236, 255, 0.72)');
-hgrad.addColorStop(0.45, 'rgba(130, 188, 255, 0.28)');
-hgrad.addColorStop(1, 'rgba(130, 188, 255, 0)');
-hctx.fillStyle = hgrad;
-hctx.fillRect(0, 0, 128, 128);
+hctx.clearRect(0, 0, 256, 256);
+for (const bx of [86, 170]) {
+  hctx.save();
+  hctx.translate(bx, 152);
+  hctx.scale(0.68, 1.32);
+  const g = hctx.createRadialGradient(0, 0, 4, 0, 0, 74);
+  g.addColorStop(0, 'rgba(225, 240, 255, 0.52)');
+  g.addColorStop(0.38, 'rgba(170, 208, 255, 0.20)');
+  g.addColorStop(0.75, 'rgba(120, 170, 240, 0.05)');
+  g.addColorStop(1, 'rgba(120, 170, 240, 0)');
+  hctx.fillStyle = g;
+  hctx.beginPath();
+  hctx.arc(0, 0, 74, 0, Math.PI * 2);
+  hctx.fill();
+  hctx.restore();
+}
 const headlightPoolMat = new THREE.MeshBasicMaterial({
   map: new THREE.CanvasTexture(headlightGlowCanvas),
   transparent: true,
@@ -777,11 +795,12 @@ const headlightPoolMat = new THREE.MeshBasicMaterial({
   depthWrite: false,
   blending: THREE.AdditiveBlending,
 });
-const headlightPool = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.8), headlightPoolMat);
+const headlightPool = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.6), headlightPoolMat);
 headlightPool.rotation.x = -Math.PI / 2;
-headlightPool.position.set(0, 0.004, -3.25);
+// Attached directly to root right in front of the bumper so beams travel WITH the car and never clip!
+headlightPool.position.set(0, -baseRootY + 0.004, -2.95);
 headlightPool.renderOrder = 3;
-scene.add(headlightPool);
+root.add(headlightPool);
 
 // ---------- 3D Natural Air Wind-Tunnel Streamlines & Misty Air Ground Streaks ----------
 const aeroGroup = new THREE.Group();
@@ -958,7 +977,7 @@ const rearTrunkTailGroup = new THREE.Group();
 rearTrunkTailGroup.visible = false;
 trunkPivot.add(rearTrunkTailGroup);
 
-const stripMaterial = new THREE.MeshBasicMaterial({ color: 0xf4faff, toneMapped: false });
+const stripMaterial = new THREE.MeshBasicMaterial({ color: 0xf4faff, toneMapped: false, transparent: true, opacity: 1 });
 const haloMaterial = new THREE.MeshBasicMaterial({
   color: 0x7ac2ff,
   transparent: true,
@@ -979,30 +998,32 @@ const lensEdge = [
 const matrixPodGeoTop = new THREE.BoxGeometry(0.066, 0.028, 0.024);
 const matrixPodGeoMid = new THREE.BoxGeometry(0.056, 0.026, 0.022);
 const matrixPodGeoBot = new THREE.BoxGeometry(0.046, 0.022, 0.020);
-const matrixPodHaloMat = new THREE.MeshBasicMaterial({
+// Separate materials per tier (bottom -> middle -> top) for real 3D sequential bottom-to-top welcome ignition!
+const drlTierMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: 0xf4faff, toneMapped: false, transparent: true, opacity: 1 }));
+const drlTierHaloMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({
   color: 0xd8ecff,
   transparent: true,
   opacity: 0.34,
   blending: THREE.AdditiveBlending,
   depthWrite: false,
-});
+}));
 for (const side of [-1, 1]) {
   // Upper razor-sharp swept-back wing-blade DRL
   const upperPath = new THREE.CatmullRomCurve3(lensEdge.map(([x, y, z]) => new THREE.Vector3(side * x, y + 0.004, z - 0.009)));
   frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperPath, 24, 0.0115, 8), stripMaterial));
   frontDRLGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperPath, 24, 0.026, 8), haloMaterial));
-  // Compact 3-tier vertical Matrix LED projector stack tucked right beneath outer cheek (matching real garage video!)
+  // Compact 3-tier vertical Matrix LED projector stack (index 0=bottom, 1=middle, 2=top)
   const tiers = [
-    { geo: matrixPodGeoTop, pos: [0.742, 0.020, -1.945] },
-    { geo: matrixPodGeoMid, pos: [0.736, -0.026, -1.968] },
-    { geo: matrixPodGeoBot, pos: [0.726, -0.070, -1.992] },
+    { idx: 0, geo: matrixPodGeoBot, pos: [0.726, -0.070, -1.992] },
+    { idx: 1, geo: matrixPodGeoMid, pos: [0.736, -0.026, -1.968] },
+    { idx: 2, geo: matrixPodGeoTop, pos: [0.742, 0.020, -1.945] },
   ];
   for (const tier of tiers) {
-    const pod = new THREE.Mesh(tier.geo, stripMaterial);
+    const pod = new THREE.Mesh(tier.geo, drlTierMats[tier.idx]);
     pod.position.set(side * tier.pos[0], tier.pos[1], tier.pos[2]);
     pod.rotation.y = side * -0.44;
     frontDRLGroup.add(pod);
-    const glow = new THREE.Mesh(tier.geo, matrixPodHaloMat);
+    const glow = new THREE.Mesh(tier.geo, drlTierHaloMats[tier.idx]);
     glow.position.copy(pod.position);
     glow.rotation.copy(pod.rotation);
     glow.scale.set(1.5, 1.6, 1.4);
@@ -2265,10 +2286,8 @@ new MTLLoader().setPath('./assets/').load(
         applyCustomPlate(loadSavedPlateConfig(), false);
         buildInteractiveHotspots();
         syncUIState();
-        // Wait until slow dark-night headlight ignition completes (~2.1s natural speed), then drive 3D car in
-        const elapsed = performance.now() - pageBootAt;
-        const remain = Math.max(0, 2100 - elapsed);
-        setTimeout(() => startIntroReveal(), remain);
+        // Start REAL 3D welcome-light ignition & drive-in right away as soon as 3D car is ready!
+        setTimeout(() => startIntroReveal(), 120);
       },
       () => {},
       err => {
@@ -5031,33 +5050,77 @@ renderer.setAnimationLoop(time => {
   const dt = prevAnimTime ? Math.min(0.05, Math.max(0.001, (time - prevAnimTime) / 1000)) : 0.016;
   prevAnimTime = time;
 
-  // 0. Pure-Black Drive-In Intro Animation: Car glides slowly into dark showroom -> halts -> Background & UI fade in
+  // 0. Real 3D Welcome Light Choreography (Bottom->Top Matrix LEDs -> Upper Razor Blade -> Smooth Drive-In -> Showroom Reveal)
   let introLightsOn = !introAnim.done;
+  let introLampScale = 1;
   if (introAnim.active) {
-    const rawT = Math.min(1, (time - introAnim.startedAt) / introAnim.duration);
-    // Smooth quintic ease-out deceleration into showroom stop
-    const easeOut = 1 - Math.pow(1 - rawT, 4);
-    const nextZ = introAnim.startZ * (1 - easeOut);
-    const deltaForward = introAnim.prevZ - nextZ; // positive meters moved toward -Z
-    introAnim.prevZ = nextZ;
-    root.position.z = nextZ;
-    if (deltaForward > 0.0001) {
-      const introWheelDelta = deltaForward / WHEEL_RADIUS_M;
-      for (const wp of Object.values(wheelPivots)) {
-        wp.rotation.x -= introWheelDelta;
+    const elapsedMs = time - introAnim.startedAt;
+    if (elapsedMs < introAnim.igniteMs) {
+      // Phase 1: Real 3D car sits in obsidian darkness while its ACTUAL 3D headlights ignite bottom->top!
+      const p = elapsedMs / introAnim.igniteMs; // 0..1
+      const botP = THREE.MathUtils.clamp((p - 0.04) / 0.24, 0, 1);
+      const midP = THREE.MathUtils.clamp((p - 0.22) / 0.24, 0, 1);
+      const topP = THREE.MathUtils.clamp((p - 0.40) / 0.24, 0, 1);
+      const bladeP = THREE.MathUtils.clamp((p - 0.54) / 0.36, 0, 1);
+      drlTierMats[0].opacity = botP;
+      drlTierHaloMats[0].opacity = botP * 0.34;
+      drlTierMats[1].opacity = midP;
+      drlTierHaloMats[1].opacity = midP * 0.34;
+      drlTierMats[2].opacity = topP;
+      drlTierHaloMats[2].opacity = topP * 0.34;
+      stripMaterial.opacity = bladeP;
+      haloMaterial.opacity = bladeP * 0.24;
+      introLampScale = bladeP;
+      // Subtle silhouette kiss as headlights wake up
+      const envWake = 0.04 + p * 0.14;
+      scene.environmentIntensity = envWake;
+      keyLight.intensity = 0.06 + p * 0.20;
+      hemiLight.intensity = 0.03 + p * 0.05;
+      rimLight.intensity = 0.08 + p * 0.24;
+      shadowMat.opacity = p * 0.25;
+      introLightsOn = true;
+    } else {
+      // Ensure all 3D headlight tiers are at 100% full brilliance during drive-in
+      for (let i = 0; i < 3; i++) {
+        drlTierMats[i].opacity = 1;
+        drlTierHaloMats[i].opacity = 0.34;
       }
-    }
-    introLightsOn = rawT < 0.94;
-    if (rawT >= 1) {
-      introAnim.active = false;
-      introAnim.done = true;
-      root.position.z = 0;
-      renderer.shadowMap.needsUpdate = true;
-      // Car has come to a complete smooth halt -> gracefully reveal background, 3D scene & all App controls!
-      // GPS stays OFF by default until the user taps the GPS button manually.
-      finishBootShowroomReveal();
-      if (state.ready && state.autoRotate) {
-        controls.autoRotate = true;
+      stripMaterial.opacity = 1;
+      haloMaterial.opacity = 0.24;
+      introLampScale = 1;
+
+      const rawT = Math.min(1, (elapsedMs - introAnim.igniteMs) / introAnim.driveMs);
+      const easeOut = 1 - Math.pow(1 - rawT, 4);
+      const nextZ = introAnim.startZ * (1 - easeOut);
+      const deltaForward = introAnim.prevZ - nextZ;
+      introAnim.prevZ = nextZ;
+      root.position.z = nextZ;
+      if (deltaForward > 0.0001) {
+        const introWheelDelta = deltaForward / WHEEL_RADIUS_M;
+        for (const wp of Object.values(wheelPivots)) {
+          wp.rotation.x -= introWheelDelta;
+        }
+      }
+      // Smoothly ramp studio lighting from dark night -> full obsidian showroom as the car glides in!
+      const litT = Math.min(1, rawT * 1.15);
+      const litEase = litT * litT * (3 - 2 * litT);
+      scene.environmentIntensity = 0.18 + litEase * 0.82;
+      keyLight.intensity = 0.26 + litEase * 1.09;
+      hemiLight.intensity = 0.08 + litEase * 0.20;
+      rimLight.intensity = 0.32 + litEase * 0.63;
+      fillLight.intensity = 0.02 + litEase * 0.22;
+      shadowMat.opacity = 0.25 + litEase * 0.70;
+
+      introLightsOn = rawT < 0.94;
+      if (rawT >= 1) {
+        introAnim.active = false;
+        introAnim.done = true;
+        root.position.z = 0;
+        renderer.shadowMap.needsUpdate = true;
+        finishBootShowroomReveal();
+        if (state.ready && state.autoRotate) {
+          controls.autoRotate = true;
+        }
       }
     }
   }
@@ -5119,17 +5182,26 @@ renderer.setAnimationLoop(time => {
   const pulseFlash = time < state.signalPulseUntil && ((state.signalPulseUntil - time) % state.signalPulsePeriod > state.signalPulsePeriod * 0.42);
   const lightsVisible = state.lightsOn || state.engineOn || hornFlash || driving || introLightsOn;
 
-  if (lightsVisible !== renderedLights) {
+  if (lightsVisible !== renderedLights || introAnim.active) {
     renderedLights = lightsVisible;
     frontDRLGroup.visible = lightsVisible;
     rearFenderTailGroup.visible = lightsVisible;
     rearTrunkTailGroup.visible = lightsVisible;
+    const scale = introAnim.active ? introLampScale : 1;
+    if (!introAnim.active) {
+      for (let i = 0; i < 3; i++) {
+        drlTierMats[i].opacity = 1;
+        drlTierHaloMats[i].opacity = 0.34;
+      }
+      stripMaterial.opacity = 1;
+      haloMaterial.opacity = 0.24;
+    }
     for (const lamp of lamps) {
-      lamp.material.emissiveIntensity = lightsVisible ? lamp.intensity : 0;
+      lamp.material.emissiveIntensity = lightsVisible ? lamp.intensity * scale : 0;
     }
   }
-  // Smooth ground headlight pool glow
-  const targetPoolOpacity = lightsVisible ? (state.theme === 'dark' ? 0.72 : 0.24) : 0;
+  // Smooth ground headlight pool glow (strictly attached to moving car bumper, scaled with real 3D lamp ignition!)
+  const targetPoolOpacity = lightsVisible ? (state.theme === 'dark' ? 0.62 : 0.22) * (introAnim.active ? introLampScale : 1) : 0;
   headlightPoolMat.opacity += (targetPoolOpacity - headlightPoolMat.opacity) * 0.14;
 
   // Turn signal / hazard amber glow
