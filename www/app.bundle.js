@@ -29193,6 +29193,124 @@ void main() {
     for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
     return out;
   }
+  var SHA256_K = new Uint32Array([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+  function sha256Hex(data) {
+    const bytes = data instanceof Uint8Array ? data : utf8ToBytes(data);
+    const bitLenHi = Math.floor(bytes.length * 8 / 4294967296);
+    const bitLenLo = bytes.length * 8 >>> 0;
+    const padLen = (56 - (bytes.length + 1) % 64 + 64) % 64;
+    const totalLen = bytes.length + 1 + padLen + 8;
+    const buf = new Uint8Array(totalLen);
+    buf.set(bytes, 0);
+    buf[bytes.length] = 128;
+    const view = new DataView(buf.buffer);
+    view.setUint32(totalLen - 8, bitLenHi, false);
+    view.setUint32(totalLen - 4, bitLenLo, false);
+    let h0 = 1779033703, h1 = 3144134277, h2 = 1013904242, h3 = 2773480762;
+    let h4 = 1359893119, h5 = 2600822924, h6 = 528734635, h7 = 1541459225;
+    const W = new Uint32Array(64);
+    for (let off = 0; off < totalLen; off += 64) {
+      for (let i = 0; i < 16; i++) W[i] = view.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const x = W[i - 15];
+        const s0 = (x >>> 7 | x << 25) ^ (x >>> 18 | x << 14) ^ x >>> 3;
+        const y = W[i - 2];
+        const s1 = (y >>> 17 | y << 15) ^ (y >>> 19 | y << 13) ^ y >>> 10;
+        W[i] = W[i - 16] + s0 + W[i - 7] + s1 >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
+        const ch = e & f ^ ~e & g;
+        const t1 = h + S1 + ch + SHA256_K[i] + W[i] >>> 0;
+        const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
+        const maj = a & b ^ a & c ^ b & c;
+        const t2 = S0 + maj >>> 0;
+        h = g;
+        g = f;
+        f = e;
+        e = d + t1 >>> 0;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + t2 >>> 0;
+      }
+      h0 = h0 + a >>> 0;
+      h1 = h1 + b >>> 0;
+      h2 = h2 + c >>> 0;
+      h3 = h3 + d >>> 0;
+      h4 = h4 + e >>> 0;
+      h5 = h5 + f >>> 0;
+      h6 = h6 + g >>> 0;
+      h7 = h7 + h >>> 0;
+    }
+    return [h0, h1, h2, h3, h4, h5, h6, h7].map((n) => n.toString(16).padStart(8, "0")).join("");
+  }
   function verifyEd25519(sigBytes, msgBytes, pubBytes) {
     try {
       if (!(sigBytes instanceof Uint8Array) || sigBytes.length !== 64) return false;
@@ -29680,6 +29798,230 @@ void main() {
         return Reflect.set(target, prop, value, target);
       }
     });
+  }
+
+  // www/ota.js
+  var APP_BASE_VERSION = "1.0.0";
+  var OTA_DB_NAME = "buick_ota_db_v1";
+  var OTA_STORE_NAME = "bundles";
+  var OTA_ACTIVE_KEY = "active";
+  var OTA_FAILS_KEY = "buick_ota_pending_fails";
+  function compareSemver(a, b) {
+    const pa = String(a || "0.0.0").split(".").map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || "0.0.0").split(".").map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) {
+      const da = pa[i] || 0;
+      const db = pb[i] || 0;
+      if (da > db) return 1;
+      if (da < db) return -1;
+    }
+    return 0;
+  }
+  function getActiveVersion() {
+    if (typeof window !== "undefined" && window.__BUICK_OTA_VERSION__) {
+      return String(window.__BUICK_OTA_VERSION__);
+    }
+    return APP_BASE_VERSION;
+  }
+  function isRunningOta() {
+    return Boolean(typeof window !== "undefined" && window.__BUICK_OTA_VERSION__);
+  }
+  function markOtaBootSuccess() {
+    try {
+      if (typeof window !== "undefined") window.__BUICK_APP_BOOTED__ = true;
+      if (typeof localStorage !== "undefined") localStorage.setItem(OTA_FAILS_KEY, "0");
+    } catch {
+    }
+  }
+  function openOtaDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") {
+        return reject(new Error("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301 IndexedDB"));
+      }
+      const req = indexedDB.open(OTA_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(OTA_STORE_NAME)) {
+          db.createObjectStore(OTA_STORE_NAME);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("IndexedDB \u6253\u5F00\u5931\u8D25"));
+    });
+  }
+  async function saveOtaBundleToDb(bundle) {
+    const db = await openOtaDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(OTA_STORE_NAME, "readwrite");
+      tx.objectStore(OTA_STORE_NAME).put(bundle, OTA_ACTIVE_KEY);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error || new Error("\u70ED\u66F4\u65B0\u5305\u5199\u5165\u672C\u5730\u7F13\u5B58\u5931\u8D25"));
+      };
+    });
+  }
+  async function clearOtaBundleFromDb() {
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(OTA_FAILS_KEY, "0");
+    } catch {
+    }
+    try {
+      const db = await openOtaDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(OTA_STORE_NAME, "readwrite");
+        tx.objectStore(OTA_STORE_NAME).delete(OTA_ACTIVE_KEY);
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      });
+    } catch {
+    }
+  }
+  function getNativeHttpPlugin3() {
+    try {
+      const cap = typeof window !== "undefined" ? window.Capacitor : null;
+      if (!cap) return null;
+      const isNative = typeof cap.isNativePlatform === "function" ? cap.isNativePlatform() : !!cap.isNative;
+      if (!isNative) return null;
+      return cap.Plugins && cap.Plugins.CapacitorHttp || null;
+    } catch {
+      return null;
+    }
+  }
+  async function defaultHttpGetText(url, timeoutMs = 25e3) {
+    const nativeHttp = getNativeHttpPlugin3();
+    if (nativeHttp) {
+      const res = await nativeHttp.request({
+        url,
+        method: "GET",
+        responseType: "text",
+        connectTimeout: 12e3,
+        readTimeout: timeoutMs
+      });
+      const text = typeof res?.data === "string" ? res.data : JSON.stringify(res?.data || {});
+      return { status: Number(res?.status || 0), text };
+    }
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const resp = await fetch(url, {
+        method: "GET",
+        cache: "no-store",
+        signal: controller ? controller.signal : void 0
+      });
+      const text = await resp.text();
+      return { status: resp.status, text };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  function verifyOtaManifest(manifest, pubKeyHex = RECEIPT_PUBLIC_KEY_HEX) {
+    const pubBytes = hexToBytes(pubKeyHex);
+    if (!pubBytes || pubBytes.length !== 32) return false;
+    if (!manifest || manifest.protocol !== "B3OTA1" || !manifest.version || !manifest.sha256 || !manifest.sig) {
+      return false;
+    }
+    const sigBytes = base64UrlToBytes(manifest.sig);
+    if (!sigBytes || sigBytes.length !== 64) return false;
+    const canonical = [
+      "B3OTA1",
+      String(manifest.version),
+      String(manifest.sha256),
+      String(manifest.size || 0),
+      String(manifest.publishedAt || 0)
+    ].join("|");
+    return verifyEd25519(sigBytes, utf8ToBytes(canonical), pubBytes);
+  }
+  function createOtaUpdater(options = {}) {
+    const serverBase = String(options._testServerUrl || LICENSE_SERVER_URL).replace(/\/+$/, "");
+    const pubKeyHex = String(options._testPublicKeyHex || RECEIPT_PUBLIC_KEY_HEX);
+    const httpGetText = options.httpGetText || defaultHttpGetText;
+    const saveBundle = options.saveBundle || saveOtaBundleToDb;
+    const clearBundle = options.clearBundle || clearOtaBundleFromDb;
+    const getCurrentVer = options.getCurrentVer || getActiveVersion;
+    const isOtaActive = options.isOtaActive || isRunningOta;
+    let busy = false;
+    async function checkAndDownload() {
+      if (busy) return { status: "busy" };
+      busy = true;
+      try {
+        const latestResp = await httpGetText(`${serverBase}/api/ota/latest`, 12e3);
+        if (latestResp.status < 200 || latestResp.status >= 300) {
+          throw new Error(`\u68C0\u67E5\u66F4\u65B0\u5931\u8D25 (HTTP ${latestResp.status})`);
+        }
+        const manifest = JSON.parse(latestResp.text || "{}");
+        if (!manifest || !manifest.ok) {
+          throw new Error(manifest?.message || "\u66F4\u65B0\u6E05\u5355\u89E3\u6790\u5931\u8D25");
+        }
+        if (!manifest.hasUpdate) {
+          if (isOtaActive()) {
+            await clearBundle();
+            return { status: "rolled_back" };
+          }
+          return { status: "up_to_date", currentVersion: getCurrentVer() };
+        }
+        const currentVer = getCurrentVer();
+        if (compareSemver(manifest.version, currentVer) <= 0) {
+          return { status: "up_to_date", currentVersion: currentVer, remoteVersion: manifest.version };
+        }
+        if (!verifyOtaManifest(manifest, pubKeyHex)) {
+          const err = new Error("\u70ED\u66F4\u65B0\u6E05\u5355 Ed25519 \u7B7E\u540D\u6821\u9A8C\u4E0D\u901A\u8FC7\uFF0C\u5DF2\u62D2\u7EDD\u4E0B\u8F7D");
+          err.code = "OTA_SIGNATURE_INVALID";
+          throw err;
+        }
+        const bundleResp = await httpGetText(`${serverBase}/api/ota/bundle`, 35e3);
+        if (bundleResp.status < 200 || bundleResp.status >= 300) {
+          throw new Error(`\u4E0B\u8F7D\u66F4\u65B0\u5305\u5931\u8D25 (HTTP ${bundleResp.status})`);
+        }
+        const rawBytes = utf8ToBytes(bundleResp.text);
+        const actualHash = sha256Hex(rawBytes);
+        if (actualHash !== String(manifest.sha256).toLowerCase()) {
+          const err = new Error("\u70ED\u66F4\u65B0\u5305 SHA-256 \u5B8C\u6574\u6027\u6821\u9A8C\u5931\u8D25\uFF0C\u7591\u4F3C\u4F20\u8F93\u635F\u574F\u6216\u88AB\u7BE1\u6539");
+          err.code = "OTA_HASH_MISMATCH";
+          throw err;
+        }
+        const bundleObj = JSON.parse(bundleResp.text);
+        if (!bundleObj || bundleObj.version !== manifest.version || !bundleObj.bodyHtml || !bundleObj.appJs) {
+          throw new Error("\u70ED\u66F4\u65B0\u5305\u7ED3\u6784\u5F02\u5E38\uFF0C\u5DF2\u653E\u5F03\u5B89\u88C5");
+        }
+        await saveBundle({
+          version: bundleObj.version,
+          notes: bundleObj.notes || manifest.notes || "",
+          styleCss: bundleObj.styleCss || "",
+          bodyHtml: bundleObj.bodyHtml,
+          appJs: bundleObj.appJs,
+          sha256: actualHash,
+          savedAt: Date.now()
+        });
+        try {
+          if (typeof localStorage !== "undefined") localStorage.setItem(OTA_FAILS_KEY, "0");
+        } catch {
+        }
+        return {
+          status: "ready",
+          version: bundleObj.version,
+          notes: bundleObj.notes || manifest.notes || "",
+          size: rawBytes.length
+        };
+      } finally {
+        busy = false;
+      }
+    }
+    return {
+      checkAndDownload,
+      clearBundle,
+      getCurrentVer,
+      isOtaActive
+    };
   }
 
   // www/app.js
@@ -35367,7 +35709,82 @@ void main() {
   if (appLicense.getStoredCode()) {
     appLicense.verify(true).then(renderLicenseUI).catch(() => renderLicenseUI());
   }
+  var otaUpdater = createOtaUpdater();
+  var otaVersionText = document.querySelector("#otaVersionText");
+  var otaCheckBtn = document.querySelector("#otaCheckBtn");
+  var otaApplyNowBtn = document.querySelector("#otaApplyNowBtn");
+  var otaResetBtn = document.querySelector("#otaResetBtn");
+  var otaUpdateModal = document.querySelector("#otaUpdateModal");
+  var otaModalVerBadge = document.querySelector("#otaModalVerBadge");
+  var otaModalNotes = document.querySelector("#otaModalNotes");
+  var otaModalLaterBtn = document.querySelector("#otaModalLaterBtn");
+  var otaModalApplyBtn = document.querySelector("#otaModalApplyBtn");
+  function renderOtaVersionUI() {
+    const ver = getActiveVersion();
+    const ota = isRunningOta();
+    if (otaVersionText) {
+      otaVersionText.textContent = ota ? `v${ver}\uFF08\u5728\u7EBF\u70ED\u66F4\u65B0\u7248\uFF09` : `v${ver}\uFF08\u5185\u7F6E\u57FA\u7840\u7248\uFF09`;
+    }
+    if (otaResetBtn) otaResetBtn.hidden = !ota;
+  }
+  function showOtaReadyModal(version, notes) {
+    if (otaApplyNowBtn) {
+      otaApplyNowBtn.hidden = false;
+      otaApplyNowBtn.textContent = `\u7ACB\u5373\u5347\u7EA7 v${version}`;
+    }
+    if (otaModalVerBadge) otaModalVerBadge.textContent = `v${version}`;
+    if (otaModalNotes) {
+      otaModalNotes.textContent = notes && notes.trim() ? `${notes.trim()}
+
+\uFF08\u5DF2\u901A\u8FC7 Ed25519 \u7B7E\u540D\u4E0E SHA-256 \u6821\u9A8C\uFF0C\u65E0\u9700\u91CD\u65B0\u5B89\u88C5 IPA\uFF09` : "\u65B0\u7248\u672C\u5DF2\u901A\u8FC7 Ed25519 \u7B7E\u540D\u4E0E SHA-256 \u6821\u9A8C\u5E76\u4E0B\u8F7D\u5B8C\u6210\uFF0C\u65E0\u9700\u91CD\u65B0\u5B89\u88C5 IPA\u3002";
+    }
+    if (otaUpdateModal) otaUpdateModal.hidden = false;
+  }
+  async function runOtaCheck(manual = false) {
+    if (manual && otaCheckBtn) {
+      otaCheckBtn.disabled = true;
+      otaCheckBtn.textContent = "\u68C0\u67E5\u4E2D\u2026";
+    }
+    try {
+      const res = await otaUpdater.checkAndDownload();
+      if (res.status === "ready") {
+        addActionLog(`\u5DF2\u9759\u9ED8\u4E0B\u8F7D\u70ED\u66F4\u65B0 v${res.version}\uFF08\u5DF2\u9A8C\u7B7E\uFF09`, "ok");
+        showOtaReadyModal(res.version, res.notes);
+      } else if (res.status === "rolled_back") {
+        showToast("\u7BA1\u7406\u5458\u5DF2\u64A4\u56DE\u70ED\u66F4\u65B0\uFF0C\u6B63\u5728\u6062\u590D\u5185\u7F6E\u7248\u672C\u2026");
+        setTimeout(() => location.reload(), 900);
+      } else if (manual && res.status === "up_to_date") {
+        showToast(`\u5F53\u524D\u5DF2\u662F\u6700\u65B0\u7248\u672C v${res.currentVersion}`);
+      }
+    } catch (err) {
+      if (manual) {
+        showToast(`\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF1A${err?.message || "\u7F51\u7EDC\u5F02\u5E38"}`);
+      }
+    } finally {
+      if (manual && otaCheckBtn) {
+        otaCheckBtn.disabled = false;
+        otaCheckBtn.textContent = "\u68C0\u67E5\u66F4\u65B0";
+      }
+    }
+  }
+  otaCheckBtn?.addEventListener("click", () => runOtaCheck(true));
+  otaApplyNowBtn?.addEventListener("click", () => location.reload());
+  otaModalApplyBtn?.addEventListener("click", () => location.reload());
+  otaModalLaterBtn?.addEventListener("click", () => {
+    if (otaUpdateModal) otaUpdateModal.hidden = true;
+    showToast("\u5DF2\u5C31\u7EEA\uFF0C\u4E0B\u6B21\u6253\u5F00 App \u5C06\u81EA\u52A8\u5347\u7EA7");
+  });
+  otaResetBtn?.addEventListener("click", async () => {
+    await otaUpdater.clearBundle();
+    showToast("\u5DF2\u6E05\u9664\u70ED\u66F4\u65B0\u7F13\u5B58\uFF0C\u6B63\u5728\u6062\u590D\u5185\u7F6E\u7248\u672C\u2026");
+    setTimeout(() => location.reload(), 600);
+  });
+  renderOtaVersionUI();
   syncUIState();
+  markOtaBootSuccess();
+  setTimeout(() => {
+    runOtaCheck(false);
+  }, 2500);
 })();
 /*! Bundled license information:
 

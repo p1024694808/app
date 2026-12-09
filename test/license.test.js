@@ -488,3 +488,167 @@ test('4. Live HTTP server + www/license.js signed Ed25519 receipt, anti-MITM spo
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('5. Signed Delta OTA Hot-Update E2E: Python www extractor -> Server Ed25519 publish -> Client verify & anti-tamper -> Rollback', async () => {
+  const issued = issueFromPython([{ days: 30, maxDevices: 1, lockedVin: '' }]);
+  const dataDir = makeTempDir();
+  const otaDir = makeTempDir('buick-ota-test-');
+  const adminSecret = 'TestAdminSecret_2026_SuperStrong!';
+  const port = 29700 + Math.floor(Math.random() * 400);
+
+  const receiptKp = crypto.generateKeyPairSync('ed25519');
+  const receiptPrivB64 = receiptKp.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+  const receiptPubHex = receiptKp.publicKey.export({ type: 'spki', format: 'der' }).subarray(12).toString('hex');
+
+  // Verify Python extract_ota_payload_from_www works on real www/ directory
+  const pyCheck = execFileSync(
+    'python',
+    [
+      '-c',
+      `import json, sys; sys.path.insert(0, ${JSON.stringify(path.join(REPO_ROOT, 'tools'))}); import license_issuer as li; d = li.extract_ota_payload_from_www(${JSON.stringify(path.join(REPO_ROOT, 'www'))}); print(json.dumps({"cssLen": len(d["styleCss"]), "bodyLen": len(d["bodyHtml"]), "jsLen": len(d["appJs"])}))`,
+    ],
+    { encoding: 'utf8' }
+  );
+  const extractedStats = JSON.parse(pyCheck.trim());
+  assert.ok(extractedStats.cssLen > 5000, 'styleCss extracted');
+  assert.ok(extractedStats.bodyLen > 10000, 'bodyHtml extracted');
+  assert.ok(extractedStats.jsLen > 100000, 'appJs extracted');
+
+  const proc = spawn(process.execPath, [path.join(REPO_ROOT, 'license-server', 'server.js')], {
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      LICENSE_PUBLIC_KEY: issued.publicKey,
+      LICENSE_DATA_DIR: dataDir,
+      OTA_DATA_DIR: otaDir,
+      LICENSE_ADMIN_SECRET: adminSecret,
+      RECEIPT_PRIVATE_KEY: receiptPrivB64,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const httpGetText = urlStr =>
+    new Promise((resolve, reject) => {
+      const u = new URL(urlStr);
+      const req = http.request(
+        { hostname: u.hostname, port: u.port, path: u.pathname + u.search, method: 'GET' },
+        res => {
+          let raw = '';
+          res.on('data', c => { raw += c; });
+          res.on('end', () => resolve({ status: res.statusCode || 0, text: raw }));
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+
+  try {
+    let healthy = false;
+    for (let i = 0; i < 30; i++) {
+      try {
+        const r = await httpJson(`${baseUrl}/api/health`, 'GET');
+        if (r.status === 200 && r.data && r.data.ok && r.data.receiptSigned) {
+          healthy = true;
+          break;
+        }
+      } catch {}
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.equal(healthy, true);
+
+    const otaMod = await importEsmBundle('www/ota.js');
+    let savedBundle = null;
+    let activeVer = '1.0.0';
+    let runningOta = false;
+    const updater = otaMod.createOtaUpdater({
+      _testServerUrl: baseUrl,
+      _testPublicKeyHex: receiptPubHex,
+      httpGetText,
+      saveBundle: async b => { savedBundle = b; },
+      clearBundle: async () => { savedBundle = null; },
+      getCurrentVer: () => activeVer,
+      isOtaActive: () => runningOta,
+    });
+
+    // 1. Before any publish -> up_to_date
+    const before = await updater.checkAndDownload();
+    assert.equal(before.status, 'up_to_date');
+
+    // 2. Publish v1.0.1 via admin endpoint
+    const fakeJs = '/* buick-ota-test */ ' + 'console.log("ok");'.repeat(120);
+    const fakeBody = '<div>' + 'Buick3D OTA Body '.repeat(20) + '</div>';
+    const pub = await httpJson(
+      `${baseUrl}/api/admin/ota/publish`,
+      'POST',
+      { 'X-Admin-Secret': adminSecret },
+      { version: '1.0.1', notes: '热更新测试版', styleCss: 'body{color:#fff}', bodyHtml: fakeBody, appJs: fakeJs }
+    );
+    assert.equal(pub.status, 200);
+    assert.equal(pub.data.manifest.version, '1.0.1');
+
+    // 3. Client verifies Ed25519 manifest + SHA-256 bundle and downloads cleanly
+    const dl = await updater.checkAndDownload();
+    assert.equal(dl.status, 'ready');
+    assert.equal(dl.version, '1.0.1');
+    assert.ok(savedBundle && savedBundle.appJs === fakeJs);
+
+    // 4. Tampered manifest signature MUST be rejected
+    const badSigUpdater = otaMod.createOtaUpdater({
+      _testServerUrl: baseUrl,
+      _testPublicKeyHex: receiptPubHex,
+      httpGetText: async u => {
+        const r = await httpGetText(u);
+        if (u.endsWith('/api/ota/latest')) {
+          const obj = JSON.parse(r.text);
+          obj.sig = obj.sig.slice(0, -1) + (obj.sig.endsWith('A') ? 'B' : 'A');
+          return { status: 200, text: JSON.stringify(obj) };
+        }
+        return r;
+      },
+      saveBundle: async () => {},
+      clearBundle: async () => {},
+      getCurrentVer: () => '1.0.0',
+      isOtaActive: () => false,
+    });
+    await assert.rejects(
+      () => badSigUpdater.checkAndDownload(),
+      err => err && err.code === 'OTA_SIGNATURE_INVALID'
+    );
+
+    // 5. Tampered bundle JS MUST be rejected by SHA-256 check
+    const badHashUpdater = otaMod.createOtaUpdater({
+      _testServerUrl: baseUrl,
+      _testPublicKeyHex: receiptPubHex,
+      httpGetText: async u => {
+        const r = await httpGetText(u);
+        if (u.endsWith('/api/ota/bundle')) {
+          return { status: 200, text: r.text.replace('ok', 'hacked') };
+        }
+        return r;
+      },
+      saveBundle: async () => {},
+      clearBundle: async () => {},
+      getCurrentVer: () => '1.0.0',
+      isOtaActive: () => false,
+    });
+    await assert.rejects(
+      () => badHashUpdater.checkAndDownload(),
+      err => err && err.code === 'OTA_HASH_MISMATCH'
+    );
+
+    // 6. Admin rollback -> running OTA client clears cache and reports rolled_back
+    activeVer = '1.0.1';
+    runningOta = true;
+    const rb = await httpJson(`${baseUrl}/api/admin/ota/rollback`, 'POST', { 'X-Admin-Secret': adminSecret }, {});
+    assert.equal(rb.status, 200);
+    const afterRb = await updater.checkAndDownload();
+    assert.equal(afterRb.status, 'rolled_back');
+    assert.equal(savedBundle, null);
+  } finally {
+    proc.kill('SIGTERM');
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(otaDir, { recursive: true, force: true });
+  }
+});

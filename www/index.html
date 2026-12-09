@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon.svg">
   <title>全新一代君越 · 旗舰 3D 车控</title>
-  <style>
+  <style id="appMainStyle">
     :root {
       --bg-page: radial-gradient(120% 78% at 50% 0%, #141925 0%, #0b0e15 46%, #07090e 100%);
       --bg-solid: #080a0f;
@@ -1789,6 +1789,7 @@
   </style>
 </head>
 <body>
+  <div id="otaAppRoot"><!-- OTA_BODY_START -->
   <!-- Global DIY Uploaded Image Background Layer (Independent from 3D Car Scene) -->
   <div class="diy-bg-layer" id="diyBgLayer"></div>
 
@@ -2345,6 +2346,17 @@
               <button class="chip-btn" id="refreshLicenseBtn" type="button" style="flex:0.9;padding:10px">在线核验</button>
               <button class="chip-btn" id="clearLicenseBtn" type="button" hidden style="padding:10px 12px">换码</button>
             </div>
+            <div class="diag-row" style="margin-top:2px;padding-top:10px;border-top:1px solid var(--border)">
+              <div>
+                <div style="font-size:12px;color:var(--text-secondary)">应用版本（支持免重装热更新）</div>
+                <strong id="otaVersionText" style="font-size:12.5px">v1.0.0（内置基础版）</strong>
+              </div>
+              <div style="display:flex;gap:6px">
+                <button class="mini-pill-btn active" id="otaCheckBtn" type="button">检查更新</button>
+                <button class="mini-pill-btn" id="otaApplyNowBtn" type="button" hidden style="background:var(--success);border-color:var(--success);color:#06120c">立即重启升级</button>
+                <button class="mini-pill-btn" id="otaResetBtn" type="button" hidden>恢复内置</button>
+              </div>
+            </div>
           </div>
         </div>
         <div class="section-card">
@@ -2713,6 +2725,22 @@
     </div>
   </div>
 
+  <!-- Signed OTA Hot-Update Ready Modal -->
+  <div class="wizard-backdrop" id="otaUpdateModal" hidden>
+    <div class="wizard-sheet" style="gap:10px">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="section-title" style="font-size:15.5px">发现新版本（免重装热更新）</span>
+        <span class="badge-ok" id="otaModalVerBadge">v1.0.1</span>
+      </div>
+      <div id="otaModalNotes" style="font-size:12.5px;color:var(--text-primary);background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 12px;line-height:1.55;white-space:pre-wrap">新版本已通过 Ed25519 签名与 SHA-256 校验并下载完成，无需重新安装 IPA。</div>
+      <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px">
+        <button class="chip-btn" id="otaModalLaterBtn" type="button" style="padding:11px">下次启动生效</button>
+        <button class="chip-btn active" id="otaModalApplyBtn" type="button" style="padding:11px">立即重启生效</button>
+      </div>
+    </div>
+  </div>
+  <!-- OTA_BODY_END --></div>
+
   <script>
     window.addEventListener('error', function (e) {
       var st = document.querySelector('#status');
@@ -2721,7 +2749,127 @@
       if (st) st.textContent = '启动异常: ' + msg;
       if (sm) sm.textContent = '启动异常: ' + msg;
     });
+
+    // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
+    (function () {
+      var BASE_VER = '1.0.0';
+      var DB_NAME = 'buick_ota_db_v1';
+      var STORE = 'bundles';
+      var FAILS_KEY = 'buick_ota_pending_fails';
+      var booted = false;
+
+      function cmpSemver(a, b) {
+        var pa = String(a || '0.0.0').split('.');
+        var pb = String(b || '0.0.0').split('.');
+        for (var i = 0; i < 3; i++) {
+          var da = parseInt(pa[i], 10) || 0;
+          var db = parseInt(pb[i], 10) || 0;
+          if (da > db) return 1;
+          if (da < db) return -1;
+        }
+        return 0;
+      }
+
+      function bootBuiltIn() {
+        if (booted) return;
+        booted = true;
+        var s = document.createElement('script');
+        s.src = 'app.bundle.js';
+        s.defer = true;
+        document.body.appendChild(s);
+      }
+
+      function clearBadOta(db) {
+        try { localStorage.setItem(FAILS_KEY, '0'); } catch (_) {}
+        try {
+          if (db) {
+            var tx = db.transaction(STORE, 'readwrite');
+            tx.objectStore(STORE).delete('active');
+          }
+        } catch (_) {}
+      }
+
+      if (typeof indexedDB === 'undefined') {
+        bootBuiltIn();
+        return;
+      }
+
+      var fallbackTimer = setTimeout(bootBuiltIn, 650);
+      try {
+        var openReq = indexedDB.open(DB_NAME, 1);
+        openReq.onupgradeneeded = function () {
+          var db = openReq.result;
+          if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+        };
+        openReq.onerror = function () {
+          clearTimeout(fallbackTimer);
+          bootBuiltIn();
+        };
+        openReq.onsuccess = function () {
+          var db = openReq.result;
+          try {
+            var tx = db.transaction(STORE, 'readonly');
+            var getReq = tx.objectStore(STORE).get('active');
+            getReq.onerror = function () {
+              clearTimeout(fallbackTimer);
+              db.close();
+              bootBuiltIn();
+            };
+            getReq.onsuccess = function () {
+              clearTimeout(fallbackTimer);
+              if (booted) { db.close(); return; }
+              var rec = getReq.result;
+              if (!rec || !rec.version || !rec.bodyHtml || !rec.appJs || cmpSemver(rec.version, BASE_VER) <= 0) {
+                db.close();
+                bootBuiltIn();
+                return;
+              }
+              var fails = 0;
+              try { fails = parseInt(localStorage.getItem(FAILS_KEY) || '0', 10) || 0; } catch (_) {}
+              if (fails >= 2) {
+                // Watchdog rollback: 2 consecutive boot failures -> auto-recover to built-in IPA!
+                clearBadOta(db);
+                setTimeout(function () { try { db.close(); } catch (_) {} }, 200);
+                bootBuiltIn();
+                return;
+              }
+              booted = true;
+              try { localStorage.setItem(FAILS_KEY, String(fails + 1)); } catch (_) {}
+              try {
+                if (rec.styleCss) {
+                  var stEl = document.getElementById('appMainStyle');
+                  if (stEl) stEl.textContent = rec.styleCss;
+                }
+                var rootEl = document.getElementById('otaAppRoot');
+                if (rootEl) rootEl.innerHTML = rec.bodyHtml;
+                window.__BUICK_OTA_VERSION__ = rec.version;
+                window.__BUICK_OTA_NOTES__ = rec.notes || '';
+                var scriptEl = document.createElement('script');
+                scriptEl.textContent = rec.appJs;
+                document.body.appendChild(scriptEl);
+                // Watchdog: if OTA script fails to signal __BUICK_APP_BOOTED__ in 7s, reload so fails>=2 rolls back
+                setTimeout(function () {
+                  if (!window.__BUICK_APP_BOOTED__) {
+                    location.reload();
+                  }
+                }, 7000);
+              } catch (_) {
+                clearBadOta(db);
+                location.reload();
+              }
+              try { db.close(); } catch (_) {}
+            };
+          } catch (_) {
+            clearTimeout(fallbackTimer);
+            try { db.close(); } catch (_) {}
+            bootBuiltIn();
+          }
+        };
+      } catch (_) {
+        clearTimeout(fallbackTimer);
+        bootBuiltIn();
+      }
+    })();
   </script>
-  <script src="app.bundle.js" defer></script>
 </body>
 </html>

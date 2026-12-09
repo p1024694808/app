@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { hasNativeOnStarHttp, nativeOnStarClient as rawNativeOnStarClient } from './onstarChinaNative.js';
 import { createAppLicense, gateNativeRequests, isLicenseError } from './license.js';
+import { createOtaUpdater, markOtaBootSuccess, getActiveVersion, isRunningOta } from './ota.js';
 
 let getLicenseVin = () => '';
 const appLicense = createAppLicense({
@@ -6376,4 +6377,87 @@ if (appLicense.getStoredCode()) {
   appLicense.verify(true).then(renderLicenseUI).catch(() => renderLicenseUI());
 }
 
+// ---------- Signed Delta OTA Hot-Update UI & Auto-Check ----------
+const otaUpdater = createOtaUpdater();
+const otaVersionText = document.querySelector('#otaVersionText');
+const otaCheckBtn = document.querySelector('#otaCheckBtn');
+const otaApplyNowBtn = document.querySelector('#otaApplyNowBtn');
+const otaResetBtn = document.querySelector('#otaResetBtn');
+const otaUpdateModal = document.querySelector('#otaUpdateModal');
+const otaModalVerBadge = document.querySelector('#otaModalVerBadge');
+const otaModalNotes = document.querySelector('#otaModalNotes');
+const otaModalLaterBtn = document.querySelector('#otaModalLaterBtn');
+const otaModalApplyBtn = document.querySelector('#otaModalApplyBtn');
+
+function renderOtaVersionUI() {
+  const ver = getActiveVersion();
+  const ota = isRunningOta();
+  if (otaVersionText) {
+    otaVersionText.textContent = ota ? `v${ver}（在线热更新版）` : `v${ver}（内置基础版）`;
+  }
+  if (otaResetBtn) otaResetBtn.hidden = !ota;
+}
+
+function showOtaReadyModal(version, notes) {
+  if (otaApplyNowBtn) {
+    otaApplyNowBtn.hidden = false;
+    otaApplyNowBtn.textContent = `立即升级 v${version}`;
+  }
+  if (otaModalVerBadge) otaModalVerBadge.textContent = `v${version}`;
+  if (otaModalNotes) {
+    otaModalNotes.textContent = (notes && notes.trim())
+      ? `${notes.trim()}\n\n（已通过 Ed25519 签名与 SHA-256 校验，无需重新安装 IPA）`
+      : '新版本已通过 Ed25519 签名与 SHA-256 校验并下载完成，无需重新安装 IPA。';
+  }
+  if (otaUpdateModal) otaUpdateModal.hidden = false;
+}
+
+async function runOtaCheck(manual = false) {
+  if (manual && otaCheckBtn) {
+    otaCheckBtn.disabled = true;
+    otaCheckBtn.textContent = '检查中…';
+  }
+  try {
+    const res = await otaUpdater.checkAndDownload();
+    if (res.status === 'ready') {
+      addActionLog(`已静默下载热更新 v${res.version}（已验签）`, 'ok');
+      showOtaReadyModal(res.version, res.notes);
+    } else if (res.status === 'rolled_back') {
+      showToast('管理员已撤回热更新，正在恢复内置版本…');
+      setTimeout(() => location.reload(), 900);
+    } else if (manual && res.status === 'up_to_date') {
+      showToast(`当前已是最新版本 v${res.currentVersion}`);
+    }
+  } catch (err) {
+    if (manual) {
+      showToast(`检查更新失败：${err?.message || '网络异常'}`);
+    }
+  } finally {
+    if (manual && otaCheckBtn) {
+      otaCheckBtn.disabled = false;
+      otaCheckBtn.textContent = '检查更新';
+    }
+  }
+}
+
+otaCheckBtn?.addEventListener('click', () => runOtaCheck(true));
+otaApplyNowBtn?.addEventListener('click', () => location.reload());
+otaModalApplyBtn?.addEventListener('click', () => location.reload());
+otaModalLaterBtn?.addEventListener('click', () => {
+  if (otaUpdateModal) otaUpdateModal.hidden = true;
+  showToast('已就绪，下次打开 App 将自动升级');
+});
+otaResetBtn?.addEventListener('click', async () => {
+  await otaUpdater.clearBundle();
+  showToast('已清除热更新缓存，正在恢复内置版本…');
+  setTimeout(() => location.reload(), 600);
+});
+
+renderOtaVersionUI();
 syncUIState();
+markOtaBootSuccess();
+
+// 启动 2.5 秒后静默检查一次服务器热更新（不阻塞 3D 迎宾动画）
+setTimeout(() => {
+  runOtaCheck(false);
+}, 2500);

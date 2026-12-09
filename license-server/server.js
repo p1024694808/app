@@ -1,12 +1,15 @@
 const http = require('node:http');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { createLicenseService } = require('./licenseCore');
 
 const PORT = Number(process.env.PORT || 65535);
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_KEY = (process.env.LICENSE_PUBLIC_KEY || '').trim();
 const DATA_DIR = process.env.LICENSE_DATA_DIR || path.resolve(__dirname, 'data');
+const OTA_DIR = process.env.OTA_DATA_DIR || path.join(path.dirname(DATA_DIR), 'ota');
 const ADMIN_SECRET = (process.env.LICENSE_ADMIN_SECRET || '').trim();
 const RECEIPT_PRIVATE_KEY_RAW = (process.env.RECEIPT_PRIVATE_KEY || '').trim();
 
@@ -106,16 +109,102 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function readJsonBody(req) {
+function writeFileAtomic(filePath, buf) {
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = path.join(dir, `.${path.basename(filePath)}.${crypto.randomUUID()}.tmp`);
+  fs.writeFileSync(tmp, buf, { mode: 0o600 });
+  fs.renameSync(tmp, filePath);
+}
+
+function readOtaLatest() {
+  const manifestPath = path.join(OTA_DIR, 'latest.json');
+  const bundlePath = path.join(OTA_DIR, 'bundle.json');
+  if (!fs.existsSync(manifestPath) || !fs.existsSync(bundlePath)) return null;
+  try {
+    const obj = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    if (!obj || !obj.version || !obj.sha256 || !obj.sig) return null;
+    return obj;
+  } catch {
+    return null;
+  }
+}
+
+function publishOtaRelease({ version, notes = '', styleCss = '', bodyHtml = '', appJs = '' }) {
+  if (!receiptPrivateKey) {
+    throw Object.assign(new Error('服务端未配置 RECEIPT_PRIVATE_KEY，无法对热更新包签名'), {
+      code: 'OTA_KEY_MISSING',
+      httpStatus: 503,
+    });
+  }
+  const ver = String(version || '').trim();
+  if (!/^\d+\.\d+\.\d+$/.test(ver)) {
+    throw Object.assign(new Error('版本号格式必须为 X.Y.Z（例如 1.0.1）'), {
+      code: 'OTA_INVALID_VERSION',
+      httpStatus: 400,
+    });
+  }
+  if (!bodyHtml || String(bodyHtml).length < 100 || !appJs || String(appJs).length < 1000) {
+    throw Object.assign(new Error('热更新包内容不完整（缺少页面 HTML 或 app.bundle.js）'), {
+      code: 'OTA_INVALID_BUNDLE',
+      httpStatus: 400,
+    });
+  }
+  const cleanNotes = String(notes || '').trim().slice(0, 500);
+  const bundleObj = {
+    version: ver,
+    notes: cleanNotes,
+    styleCss: String(styleCss || ''),
+    bodyHtml: String(bodyHtml),
+    appJs: String(appJs),
+  };
+  const bundleBuf = Buffer.from(JSON.stringify(bundleObj), 'utf8');
+  const gzBuf = zlib.gzipSync(bundleBuf, { level: 6 });
+  const sha256 = crypto.createHash('sha256').update(bundleBuf).digest('hex');
+  const publishedAt = Date.now();
+  const sigMsg = `B3OTA1|${ver}|${sha256}|${bundleBuf.length}|${publishedAt}`;
+  const sig = crypto.sign(null, Buffer.from(sigMsg, 'utf8'), receiptPrivateKey).toString('base64url');
+  const manifest = {
+    protocol: 'B3OTA1',
+    version: ver,
+    notes: cleanNotes,
+    sha256,
+    size: bundleBuf.length,
+    gzipSize: gzBuf.length,
+    publishedAt,
+    sig,
+  };
+  writeFileAtomic(path.join(OTA_DIR, 'bundle.json'), bundleBuf);
+  writeFileAtomic(path.join(OTA_DIR, 'bundle.json.gz'), gzBuf);
+  writeFileAtomic(path.join(OTA_DIR, 'latest.json'), Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
+  return manifest;
+}
+
+function rollbackOtaRelease() {
+  for (const name of ['latest.json', 'bundle.json', 'bundle.json.gz']) {
+    const p = path.join(OTA_DIR, name);
+    try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch {}
+  }
+}
+
+function readJsonBody(req, maxBytes = 65_536) {
   return new Promise((resolve, reject) => {
-    let raw = '';
+    const chunks = [];
+    let total = 0;
+    let failed = false;
     req.on('data', chunk => {
-      raw += chunk;
-      if (raw.length > 65_536) {
+      if (failed) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        failed = true;
         reject(Object.assign(new Error('请求体过大'), { code: 'BODY_TOO_LARGE', httpStatus: 413 }));
+        return;
       }
+      chunks.push(chunk);
     });
     req.on('end', () => {
+      if (failed) return;
+      const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw.trim()) return resolve({});
       try {
         const parsed = JSON.parse(raw);
@@ -148,14 +237,52 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (req.method === 'GET' && pathname === '/api/health') {
+      const ota = readOtaLatest();
       return sendJson(res, 200, {
         ok: true,
         service: 'buick-license-server',
         protocol: 'B3D2-Ed25519',
         ready: licenses.ready,
         receiptSigned: Boolean(receiptPrivateKey),
+        otaVersion: ota ? ota.version : null,
         serverNow: Date.now(),
       });
+    }
+
+    // ---- Signed OTA Hot-Update Endpoints ----
+    if (req.method === 'GET' && pathname === '/api/ota/latest') {
+      const ota = readOtaLatest();
+      if (!ota) return sendJson(res, 200, { ok: true, hasUpdate: false });
+      return sendJson(res, 200, { ok: true, hasUpdate: true, ...ota });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/ota/bundle') {
+      const ota = readOtaLatest();
+      const bundlePath = path.join(OTA_DIR, 'bundle.json');
+      const gzPath = path.join(OTA_DIR, 'bundle.json.gz');
+      if (!ota || !fs.existsSync(bundlePath)) {
+        return sendJson(res, 404, { ok: false, code: 'OTA_NOT_FOUND', message: '当前暂无可用热更新包' });
+      }
+      const acceptGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+      if (acceptGzip && fs.existsSync(gzPath)) {
+        const gz = fs.readFileSync(gzPath);
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Encoding': 'gzip',
+          'Content-Length': gz.length,
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store',
+        });
+        return res.end(gz);
+      }
+      const raw = fs.readFileSync(bundlePath);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': raw.length,
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store',
+      });
+      return res.end(raw);
     }
 
     // ---- Client Activation & Status Endpoints ----
@@ -213,6 +340,19 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const rec = licenses.unbind(body.id || body.code);
       return sendJson(res, 200, { ok: true, record: rec });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/ota/publish') {
+      requireAdmin(req);
+      const body = await readJsonBody(req, 12 * 1024 * 1024);
+      const manifest = publishOtaRelease(body);
+      return sendJson(res, 200, { ok: true, manifest });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/ota/rollback') {
+      requireAdmin(req);
+      rollbackOtaRelease();
+      return sendJson(res, 200, { ok: true, rolledBack: true });
     }
 
     return sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Not Found' });

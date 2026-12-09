@@ -9,7 +9,7 @@ import shutil
 import struct
 import sys
 import tkinter as tk
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 import urllib.error
 import urllib.request
 
@@ -85,23 +85,25 @@ def fmt_ts(ms) -> str:
         return "--"
 
 
-def admin_http(server_url: str, admin_secret: str, method: str, api_path: str, payload=None) -> dict:
+def admin_http(server_url: str, admin_secret: str, method: str, api_path: str, payload=None, timeout: int = 20) -> dict:
     base = (server_url or "").strip().rstrip("/")
     if not base.startswith(("http://", "https://")):
         raise ValueError("服务器地址必须以 http:// 或 https:// 开头")
-    if not admin_secret.strip():
-        raise ValueError("请先填写管理密钥 (LICENSE_ADMIN_SECRET)")
+    if method != "GET" or api_path.startswith("/api/admin/"):
+        if not admin_secret.strip():
+            raise ValueError("请先填写管理密钥 (LICENSE_ADMIN_SECRET)")
     data = None
     headers = {
-        "X-Admin-Secret": admin_secret.strip(),
         "Accept": "application/json",
     }
+    if admin_secret.strip():
+        headers["X-Admin-Secret"] = admin_secret.strip()
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(base + api_path, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=12) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
@@ -113,6 +115,34 @@ def admin_http(server_url: str, admin_secret: str, method: str, api_path: str, p
             raise RuntimeError(f"HTTP {e.code}: {raw[:160]}")
     except Exception as e:
         raise RuntimeError(f"连接授权服务器失败：{e}")
+
+
+def extract_ota_payload_from_www(www_dir: str) -> dict:
+    root = Path(www_dir).expanduser().resolve()
+    index_path = root / "index.html"
+    bundle_path = root / "app.bundle.js"
+    if not index_path.exists():
+        raise ValueError(f"找不到 {index_path}，请选择正确的 www 目录")
+    if not bundle_path.exists():
+        raise ValueError(f"找不到 {bundle_path}，请先编译生成 app.bundle.js")
+
+    html = index_path.read_text("utf-8")
+    style_m = re.search(r'<style\s+id=["\']appMainStyle["\'][^>]*>([\s\S]*?)</style>', html)
+    if not style_m:
+        raise ValueError("index.html 中缺少 <style id=\"appMainStyle\"> 标记，请确认已使用支持热更新的版本")
+    body_m = re.search(r'<!--\s*OTA_BODY_START\s*-->([\s\S]*?)<!--\s*OTA_BODY_END\s*-->', html)
+    if not body_m:
+        raise ValueError("index.html 中缺少 OTA_BODY_START / OTA_BODY_END 标记")
+
+    app_js = bundle_path.read_text("utf-8")
+    if len(app_js) < 10000:
+        raise ValueError("app.bundle.js 内容异常过短，请先重新编译")
+
+    return {
+        "styleCss": style_m.group(1),
+        "bodyHtml": body_m.group(1),
+        "appJs": app_js,
+    }
 
 
 def resolve_portable_data_dir() -> Path:
@@ -157,6 +187,11 @@ class IssuerApp:
         self.server_url = tk.StringVar(value=DEFAULT_SERVER_URL)
         self.admin_secret = tk.StringVar(value="")
         self.admin_status = tk.StringVar(value="填写服务器地址与管理密钥后，点击「刷新列表」管理所有已激活授权")
+        default_www = Path.home() / "Desktop" / "buick-3d-ios" / "www"
+        self.ota_www_dir = tk.StringVar(value=str(default_www) if default_www.exists() else "")
+        self.ota_version = tk.StringVar(value="1.0.1")
+        self.ota_notes = tk.StringVar(value="功能优化与体验升级（免重装自动生效）")
+        self.ota_status = tk.StringVar(value="选择 www 目录并填写新版本号，点击「一键打包并发布热更新」，用户手机下次打开 App 自动升级！")
         self._load_admin_cfg()
 
         root.title("君越 3D 车控授权管理终端 (B3D2 Ed25519)")
@@ -246,19 +281,74 @@ class IssuerApp:
             row=3, column=0, columnspan=2, sticky="w", pady=(8, 0)
         )
 
+        # ---- Tab 3: One-Click Signed OTA Hot-Update Publisher ----
+        tab_ota = ttk.Frame(nb, padding=16)
+        nb.add(tab_ota, text=" 3. App 在线热更新 (OTA) ")
+        tab_ota.columnconfigure(1, weight=1)
+
+        ota_cfg = ttk.Frame(tab_ota)
+        ota_cfg.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 10))
+        ota_cfg.columnconfigure(1, weight=1)
+        ota_cfg.columnconfigure(3, weight=1)
+        ttk.Label(ota_cfg, text="服务器地址").grid(row=0, column=0, sticky="w", padx=(0, 6))
+        ttk.Entry(ota_cfg, textvariable=self.server_url).grid(row=0, column=1, sticky="ew", padx=(0, 12))
+        ttk.Label(ota_cfg, text="管理密钥").grid(row=0, column=2, sticky="w", padx=(0, 6))
+        ttk.Entry(ota_cfg, textvariable=self.admin_secret, show="*").grid(row=0, column=3, sticky="ew")
+
+        ttk.Label(tab_ota, text="前端 www 目录").grid(row=1, column=0, sticky="w", pady=6)
+        ttk.Entry(tab_ota, textvariable=self.ota_www_dir).grid(row=1, column=1, sticky="ew", pady=6, padx=(0, 8))
+        ttk.Button(tab_ota, text="浏览…", command=self.browse_ota_www).grid(row=1, column=2, pady=6)
+
+        ttk.Label(tab_ota, text="新版本号 (X.Y.Z)").grid(row=2, column=0, sticky="w", pady=6)
+        ttk.Entry(tab_ota, textvariable=self.ota_version, width=18).grid(row=2, column=1, sticky="w", pady=6)
+        ttk.Label(tab_ota, text="需高于当前内置版 1.0.0（如 1.0.1、1.0.2）", foreground="#64748b").grid(
+            row=2, column=1, sticky="w", padx=(150, 0)
+        )
+
+        ttk.Label(tab_ota, text="本次更新说明").grid(row=3, column=0, sticky="w", pady=6)
+        ttk.Entry(tab_ota, textvariable=self.ota_notes).grid(row=3, column=1, columnspan=2, sticky="ew", pady=6)
+
+        ota_btns = ttk.Frame(tab_ota)
+        ota_btns.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(14, 10))
+        ttk.Button(ota_btns, text="查询当前线上版本", command=self.check_remote_ota).pack(side="left", padx=(0, 8))
+        ttk.Button(ota_btns, text="一键打包并发布热更新", command=self.publish_ota).pack(side="left", padx=(0, 8))
+        ttk.Button(ota_btns, text="撤回热更新 (全员回退内置版)", command=self.rollback_ota).pack(side="right")
+
+        ttk.Label(tab_ota, textvariable=self.ota_status, wraplength=720, foreground="#1d4ed8").grid(
+            row=5, column=0, columnspan=3, sticky="w", pady=(8, 0)
+        )
+        ttk.Label(
+            tab_ota,
+            text="说明：热更新只传 index.html + app.bundle.js（约 1.6MB，gzip 约 400KB），不重下 44MB 3D 车模；服务端自动做 Ed25519 签名，手机端验签后静默安装且带防变砖自动回滚保护。",
+            wraplength=720,
+            foreground="#64748b",
+        ).grid(row=6, column=0, columnspan=3, sticky="w", pady=(10, 0))
+
     def _load_admin_cfg(self):
         try:
             if self.cfg_path.exists():
                 cfg = json.loads(self.cfg_path.read_text("utf-8"))
                 if cfg.get("server_url"):
                     self.server_url.set(cfg["server_url"])
+                if cfg.get("ota_www_dir") and Path(cfg["ota_www_dir"]).exists():
+                    self.ota_www_dir.set(cfg["ota_www_dir"])
         except Exception:
             pass
 
     def _save_admin_cfg(self):
         try:
             self.app_dir.mkdir(parents=True, exist_ok=True)
-            self.cfg_path.write_text(json.dumps({"server_url": self.server_url.get().strip()}, indent=2), "utf-8")
+            self.cfg_path.write_text(
+                json.dumps(
+                    {
+                        "server_url": self.server_url.get().strip(),
+                        "ota_www_dir": self.ota_www_dir.get().strip(),
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                ),
+                "utf-8",
+            )
         except Exception:
             pass
 
@@ -424,6 +514,82 @@ class IssuerApp:
             self.refresh_admin_list()
         except Exception as err:
             messagebox.showerror("解绑失败", str(err), parent=self.root)
+
+    def browse_ota_www(self):
+        picked = filedialog.askdirectory(title="选择包含 index.html 和 app.bundle.js 的 www 文件夹", parent=self.root)
+        if picked:
+            self.ota_www_dir.set(picked)
+            self._save_admin_cfg()
+
+    def check_remote_ota(self):
+        self._save_admin_cfg()
+        try:
+            res = admin_http(self.server_url.get(), "", "GET", "/api/ota/latest")
+        except Exception as err:
+            messagebox.showerror("查询失败", str(err), parent=self.root)
+            return
+        if not res.get("hasUpdate"):
+            self.ota_status.set("当前服务器暂无已发布的热更新（所有手机运行内置基础版 v1.0.0）。")
+            return
+        ver = res.get("version", "--")
+        kb = round(int(res.get("size", 0)) / 1024, 1)
+        gz_kb = round(int(res.get("gzipSize", 0)) / 1024, 1)
+        pub_t = fmt_ts(res.get("publishedAt"))
+        notes = res.get("notes") or "无"
+        self.ota_status.set(f"线上当前热更新：v{ver} | 体积 {kb} KB (gzip {gz_kb} KB) | 发布于 {pub_t} | 说明：{notes}")
+        parts = ver.split(".")
+        if len(parts) == 3 and all(p.isdigit() for p in parts):
+            self.ota_version.set(f"{parts[0]}.{parts[1]}.{int(parts[2]) + 1}")
+
+    def publish_ota(self):
+        self._save_admin_cfg()
+        ver = self.ota_version.get().strip()
+        if not re.match(r"^\d+\.\d+\.\d+$", ver):
+            messagebox.showerror("版本号格式错误", "请填写 X.Y.Z 格式版本号，例如 1.0.1", parent=self.root)
+            return
+        www_dir = self.ota_www_dir.get().strip()
+        if not www_dir:
+            messagebox.showerror("缺少目录", "请先选择包含 index.html 和 app.bundle.js 的 www 目录", parent=self.root)
+            return
+        try:
+            extracted = extract_ota_payload_from_www(www_dir)
+        except Exception as err:
+            messagebox.showerror("打包校验失败", str(err), parent=self.root)
+            return
+
+        est_kb = round((len(extracted["styleCss"]) + len(extracted["bodyHtml"]) + len(extracted["appJs"])) / 1024, 1)
+        if not messagebox.askyesno(
+            "确认发布热更新",
+            f"即将向服务器发布热更新 v{ver}（约 {est_kb} KB）。\n发布后，所有已装 App 的手机将自动拉取并免重装升级，确定继续吗？",
+            parent=self.root,
+        ):
+            return
+
+        self.ota_status.set(f"正在上传热更新 v{ver} 到服务器并生成 Ed25519 签名，请稍候…")
+        self.root.update_idletasks()
+        try:
+            payload = {
+                "version": ver,
+                "notes": self.ota_notes.get().strip(),
+                **extracted,
+            }
+            res = admin_http(self.server_url.get(), self.admin_secret.get(), "POST", "/api/admin/ota/publish", payload, timeout=60)
+            m = res.get("manifest") or {}
+            gz_kb = round(int(m.get("gzipSize", 0)) / 1024, 1)
+            self.ota_status.set(f"热更新 v{m.get('version', ver)} 发布成功！压缩体积 {gz_kb} KB，Ed25519 签名已生效。")
+            messagebox.showinfo("发布成功", f"v{m.get('version', ver)} 已上线！\n手机端下次打开 App（或在「我的」点检查更新）即可免重装自动升级。", parent=self.root)
+        except Exception as err:
+            self.ota_status.set(f"发布失败：{err}")
+            messagebox.showerror("发布失败", str(err), parent=self.root)
+
+    def rollback_ota(self):
+        if not messagebox.askyesno("撤回热更新", "确认撤回当前线上热更新？撤回后所有手机将自动恢复到内置基础版。", parent=self.root):
+            return
+        try:
+            admin_http(self.server_url.get(), self.admin_secret.get(), "POST", "/api/admin/ota/rollback", {})
+            self.ota_status.set("已撤回线上热更新，用户手机下次联网将自动回退内置版。")
+        except Exception as err:
+            messagebox.showerror("撤回失败", str(err), parent=self.root)
 
 
 def main():
