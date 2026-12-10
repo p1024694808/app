@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="君越车控">
+  <meta name="apple-mobile-web-app-title" content="别克control">
   <meta name="theme-color" content="#090c12">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="apple-touch-icon" href="./icon.svg">
-  <title>全新一代君越 · 旗舰 3D 车控</title>
+  <link rel="apple-touch-icon" href="./icon.png">
+  <title>别克control</title>
   <style id="appMainStyle">
     :root {
       --bg-page: radial-gradient(120% 78% at 50% 0%, #141925 0%, #0b0e15 46%, #07090e 100%);
@@ -201,8 +201,14 @@
     }
 
     /* Per-Tab Header Visibility (Matches ui_redesign_preview.md 1:1) */
-    .hdr-mode { display: none; width: 100%; align-items: center; justify-content: space-between; gap: 10px; }
-    html[data-active-tab="home"] .hdr-home { display: flex; }
+    .hdr-mode { display: none; width: 100%; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+    html[data-active-tab="home"] .hdr-home {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: "title actions" "details details";
+      column-gap: 10px;
+      row-gap: 4px;
+    }
     html[data-active-tab="onstar"] .hdr-onstar { display: flex; }
     html[data-active-tab="health"] .hdr-health { display: flex; }
     html[data-active-tab="location"] .hdr-location { display: flex; }
@@ -223,20 +229,32 @@
       position: relative;
       z-index: 4;
       padding: calc(16px + env(safe-area-inset-top)) 18px 6px;
+      padding-left: max(18px, env(safe-area-inset-left));
+      padding-right: max(18px, env(safe-area-inset-right));
     }
-    .car-title-wrap { min-width: 0; }
+    .hdr-home .car-title-wrap { display: contents; }
     .car-title-row {
+      grid-area: title;
       display: flex;
       align-items: center;
       gap: 7px;
     }
     .car-title {
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font-family: inherit;
       font-size: 22px;
       font-weight: 700;
       letter-spacing: -0.02em;
+      line-height: inherit;
+      text-align: left;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      cursor: pointer;
     }
     .page-title-lg {
       font-size: 22px;
@@ -252,7 +270,9 @@
       flex-shrink: 0;
     }
     .car-subtitle-row {
+      grid-area: details;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 8px;
       margin-top: 3px;
@@ -264,7 +284,9 @@
       font-size: 12px;
       color: var(--text-secondary);
       cursor: pointer;
-      white-space: nowrap;
+      min-width: 0;
+      text-align: left;
+      overflow-wrap: anywhere;
     }
     .model-switch-pill {
       display: inline-flex;
@@ -317,6 +339,16 @@
       align-items: center;
       gap: 8px;
       flex-shrink: 0;
+    }
+    .hdr-home .topbar-actions {
+      grid-area: actions;
+      gap: clamp(4px, 1.5vw, 8px);
+    }
+    @media (max-width: 340px) {
+      .topbar {
+        padding-left: max(12px, env(safe-area-inset-left));
+        padding-right: max(12px, env(safe-area-inset-right));
+      }
     }
     .icon-btn {
       width: 36px;
@@ -471,6 +503,14 @@
       height: 350px;
       margin-top: -2px;
       overflow: visible;
+    }
+    @media (max-height: 540px) {
+      .stage-wrap,
+      html[data-active-tab="onstar"] .stage-wrap,
+      html[data-active-tab="health"] .stage-wrap {
+        height: clamp(136px, calc(100vh - 240px), 350px);
+        height: clamp(136px, calc(100dvh - 240px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 350px);
+      }
     }
     .stage-wrap::before {
       content: "";
@@ -1420,6 +1460,59 @@
       flex-direction: column;
       gap: 12px;
     }
+    #homeNameInput {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      font: inherit;
+      font-size: 16px;
+    }
+    .home-name-actions {
+      display: grid;
+      grid-template-columns: 1fr 1.4fr;
+      gap: 8px;
+    }
+    .onstar-account-panel, .onstar-login-form {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .onstar-account-status {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-elevated);
+    }
+    .onstar-account-copy {
+      display: grid;
+      gap: 4px;
+    }
+    .onstar-account-copy strong {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 14px;
+    }
+    .onstar-account-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    #licenseGateModal .wizard-sheet {
+      max-height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+    }
+    #licenseGateModal .wizard-sheet > * { flex-shrink: 0; }
     .wizard-step {
       display: flex;
       gap: 10px;
@@ -1445,45 +1538,146 @@
       flex-shrink: 0;
       margin-top: 1px;
     }
-    .garage-model-card {
+    #garageModal .garage-dialog {
+      width: min(100%, 540px);
+      height: min(880px, calc(100vh - 28px));
+      height: min(880px, calc(100dvh - env(safe-area-inset-top) - 20px));
+      max-height: 100%;
+      display: flex;
+      gap: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+    #garageModal[data-page="picker"] .garage-dialog {
+      height: min(740px, 78vh);
+      height: min(740px, 78dvh, calc(100dvh - env(safe-area-inset-top) - 20px));
+    }
+    .garage-dialog-header, .garage-preview-toolbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 12px 13px;
-      border-radius: 14px;
+    }
+    .garage-dialog-header { padding: 16px 16px 12px; border-bottom: 1px solid var(--border); }
+    .garage-dialog-header h2 { margin: 0; font-size: 19px; line-height: 1.2; }
+    .garage-page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 18px; }
+    .garage-search {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 12px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
       background: var(--surface-elevated);
-      border: 1.5px solid var(--border);
+      color: var(--text-secondary);
+    }
+    .garage-search:focus-within { border-color: var(--accent); }
+    .garage-search-icon { position: relative; display: inline-block; width: 13px; height: 13px; border: 1.5px solid currentColor; border-radius: 50%; margin-right: 3px; }
+    .garage-search-icon::after { content: ""; position: absolute; width: 5px; height: 1.5px; background: currentColor; transform: rotate(45deg); right: -4px; bottom: -2px; }
+    .garage-search input { flex: 1; min-width: 0; height: 42px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 16px; }
+    .garage-status { margin: 0; padding: 9px 16px 0; color: var(--text-secondary); font-size: 12px; }
+    .garage-status:empty { display: none; }
+    .garage-brand-group h3 { margin: 18px 0 8px; color: var(--text-primary); font-size: 19px; font-weight: 700; }
+    .garage-series-list { border: 1px solid var(--border); border-radius: 14px; background: var(--surface-elevated); overflow: hidden; }
+    .garage-series-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      min-height: 54px;
+      padding: 11px 13px;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      color: var(--text-primary);
+      font: inherit;
       cursor: pointer;
     }
-    .garage-model-card.active { border-color: var(--accent); background: var(--tile-active-bg); }
-    .garage-model-card.upcoming { border-style: dashed; opacity: 0.72; cursor: default; }
-    .garage-swatch-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-    .garage-swatch-item {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 5px;
-      padding: 8px 4px;
-      border-radius: 12px;
+    .garage-series-row + .garage-series-row { border-top: 1px solid var(--border); }
+    .garage-series-row.active { box-shadow: inset 3px 0 var(--accent); background: var(--tile-active-bg); }
+    .garage-series-row strong { font-size: 15px; overflow-wrap: anywhere; }
+    .garage-model-state, .garage-empty { color: var(--text-secondary); font-size: 12px; }
+    .garage-model-state { white-space: nowrap; }
+    .garage-series-row.active .garage-model-state { color: var(--accent); }
+    .garage-model-state::after { content: " ›"; padding-left: 4px; }
+    .garage-preview-toolbar h3 { flex: 1; margin: 0; font-size: clamp(15px, 4vw, 19px); overflow-wrap: anywhere; }
+    .garage-variant-control { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 10px; color: var(--text-secondary); font-size: 12px; }
+    .garage-variant-control select { max-width: 72%; min-height: 38px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-elevated); color: var(--text-primary); font: inherit; padding: 0 6px; }
+    .garage-preview-stage {
+      position: relative;
+      height: clamp(180px, 36vh, 320px);
+      height: clamp(180px, 36dvh, 320px);
+      overflow: hidden;
       border: 1px solid var(--border);
+      border-radius: 15px;
+      background: radial-gradient(ellipse at 52% 30%, var(--tile-active-bg), var(--surface-elevated) 76%);
+    }
+    #garageStageSlot #stage { display: block; width: 100%; height: 100%; }
+    .garage-zones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin: 12px 0 10px; padding: 3px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-elevated); }
+    .garage-zones button { min-height: 36px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+    .garage-zones button.active { background: var(--tile-active-bg); border-color: var(--border-strong); color: var(--text-primary); }
+    .garage-finish-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .garage-finish-chip, .garage-color-control {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      min-height: 38px;
+      padding: 4px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
       background: var(--surface-elevated);
       color: var(--text-primary);
+      font: inherit;
       font-size: 11px;
       cursor: pointer;
     }
-    .garage-swatch-item.active { border-color: var(--accent); background: var(--tile-active-bg); }
-    .garage-swatch-dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); }
-    .garage-color-wheel-wrap {
-      position: relative;
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7, #ec4899, #ef4444);
-      border: 2px solid rgba(255, 255, 255, 0.55);
-      overflow: hidden;
+    .garage-finish-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--tile-active-bg); }
+    .garage-swatch-dot { flex: 0 0 14px; width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .45); }
+    .garage-color-wheel-wrap { background: conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7, #ef4444); }
+    .garage-color-control { padding: 4px 12px; }
+    .garage-color-control[aria-expanded="true"] { border-color: var(--accent); background: var(--tile-active-bg); }
+    .garage-color-editor {
+      position: absolute;
+      inset-inline: 0;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      width: min(calc(100% - 36px), 420px);
+      margin-inline: auto;
+      display: grid;
+      gap: 12px;
+      padding: 16px;
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      background: var(--surface-solid);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, .42);
+      transition: opacity .14s ease;
     }
-    .garage-color-wheel-wrap input[type="color"] { position: absolute; inset: -6px; width: 36px; height: 36px; opacity: 0; cursor: pointer; }
+    .garage-color-editor.is-dragging { opacity: 0; transition-duration: 0s; }
+    .garage-color-editor header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .garage-color-editor h3 { margin: 0; font-size: 16px; }
+    .garage-color-editor label { display: grid; grid-template-columns: 30px minmax(0, 1fr) 37px; align-items: center; gap: 8px; font-size: 12px; }
+    .garage-color-editor output { font-variant-numeric: tabular-nums; text-align: right; color: var(--text-secondary); }
+    .garage-color-editor input[type="range"] { appearance: none; -webkit-appearance: none; width: 100%; min-width: 0; height: 28px; margin: 0; border-radius: 99px; background: linear-gradient(90deg, var(--channel-low), var(--channel-high)); touch-action: none; }
+    .garage-color-editor input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 26px; height: 26px; border: 3px solid #fff; border-radius: 50%; background: var(--picked-color); box-shadow: 0 1px 5px #0007; }
+    .garage-color-editor input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border: 3px solid #fff; border-radius: 50%; background: var(--picked-color); }
+    #garageColorHex {
+      width: 104px;
+      min-height: 34px;
+      padding: 2px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface-solid);
+      color: var(--text-primary);
+      font: 16px ui-monospace, monospace;
+    }
+    .garage-finish-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+    .garage-finish-actions button:disabled { opacity: .45; }
+    .garage-plate-value { display: block; margin-top: 9px; color: var(--text-secondary); font-size: 11px; }
+    @media (max-width: 350px) {
+      .garage-page { padding-inline: 12px; }
+      .garage-finish-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
     .plate-preview-box {
       height: 66px;
       border-radius: 10px;
@@ -1812,7 +2006,7 @@
       <div class="hdr-mode hdr-home">
         <div class="car-title-wrap">
           <div class="car-title-row">
-            <span class="car-title" id="carTitle">君越白金款</span>
+            <button class="car-title" id="carTitle" type="button" aria-haspopup="dialog" aria-controls="homeNameModal" title="点击修改名称">君越艾维亚</button>
             <span class="bt-dot" id="connPillDot" style="background:var(--warning);box-shadow:0 0 6px var(--warning)"></span>
             <span id="connPill" hidden><span id="connPillText">未绑定</span></span>
           </div>
@@ -2347,7 +2541,7 @@
             <div class="diag-row" style="margin-top:2px;padding-top:10px;border-top:1px solid var(--border)">
               <div>
                 <div style="font-size:12px;color:var(--text-secondary)">应用版本（免重装热更新）</div>
-                <strong id="otaVersionText" style="font-size:12.5px">v1.0.0（内置基础版）</strong>
+                <strong id="otaVersionText" style="font-size:12.5px">v1.2.3（内置基础版）</strong>
               </div>
               <div style="display:flex;gap:6px">
                 <button class="mini-pill-btn active" id="otaCheckBtn" type="button">检查更新</button>
@@ -2359,18 +2553,30 @@
         </div>
         <div class="section-card">
           <div class="section-head">
-            <span class="section-title">安吉星账号登录</span>
+            <span class="section-title">安吉星账号</span>
             <span class="badge-ok" id="connModeBadge" style="background:rgba(245,165,36,0.18);color:var(--warning)">未绑定</span>
           </div>
-          <div style="display:flex;flex-direction:column;gap:8px">
-            <input id="onstarPhoneInput" type="tel" autocomplete="username" placeholder="安吉星注册手机号 / 账号" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
-            <input id="onstarPwdInput" type="password" autocomplete="current-password" placeholder="安吉星登录密码" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
-            <input id="onstarLoginPinInput" type="password" maxlength="12" placeholder="6位安吉星服务密码 PIN（控车/定位用）" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
-            <div style="display:flex;gap:8px">
-              <button class="chip-btn active" id="pwdLoginBtn" type="button" style="flex:1;padding:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent;font-weight:600">
-                账号密码登录安吉星
-              </button>
-              <button class="chip-btn" id="unbindGatewayBtn" type="button" hidden style="padding:11px 14px">退出登录</button>
+          <div class="onstar-account-panel">
+            <div class="onstar-account-status" id="onstarAccountStatus" hidden>
+              <div class="onstar-account-copy">
+                <strong><span class="bt-dot" aria-hidden="true"></span>已登录</strong>
+                <span class="section-sub" id="onstarAccountMeta"></span>
+              </div>
+              <div class="onstar-account-actions">
+                <button class="mini-pill-btn" id="reloginOnStarBtn" type="button" aria-controls="onstarLoginForm" aria-expanded="false">重新登录</button>
+                <button class="mini-pill-btn" id="unbindGatewayBtn" type="button">退出登录</button>
+              </div>
+            </div>
+            <div class="onstar-login-form" id="onstarLoginForm">
+              <input id="onstarPhoneInput" type="tel" autocomplete="username" placeholder="安吉星注册手机号 / 账号" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
+              <input id="onstarPwdInput" type="password" autocomplete="current-password" placeholder="安吉星登录密码" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
+              <input id="onstarLoginPinInput" type="password" maxlength="12" placeholder="6位安吉星服务密码 PIN（控车/定位用）" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
+              <div style="display:flex;gap:8px">
+                <button class="chip-btn active" id="pwdLoginBtn" type="button" style="flex:1;padding:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent;font-weight:600">
+                  账号密码登录安吉星
+                </button>
+                <button class="chip-btn" id="cancelOnStarReloginBtn" type="button" hidden>取消</button>
+              </div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
               <button class="mini-pill-btn" id="importConfigBtn" type="button">导入备份配置</button>
@@ -2534,56 +2740,68 @@
     </div>
   </div>
 
-  <!-- Garage: 3D Model Switcher & Paint Color Palette Modal -->
+  <div class="wizard-backdrop" id="homeNameModal" role="dialog" aria-modal="true" aria-labelledby="homeNameLabel" hidden>
+    <form class="wizard-sheet" id="homeNameForm">
+      <label class="section-title" id="homeNameLabel" for="homeNameInput">修改车辆名称</label>
+      <input id="homeNameInput" type="text" maxlength="24" placeholder="留空恢复原名" autocomplete="off">
+      <div class="home-name-actions">
+        <button class="chip-btn" id="cancelHomeNameBtn" type="button">取消</button>
+        <button class="chip-btn active" type="submit">保存</button>
+      </div>
+    </form>
+  </div>
+
   <div class="wizard-backdrop" id="garageModal" hidden>
-    <div class="wizard-sheet">
-      <div class="section-head" style="margin-bottom:2px">
-        <span class="section-title" style="font-size:15px">车型展库 &amp; 车漆配色</span>
+    <div class="wizard-sheet garage-dialog" role="dialog" aria-modal="true" aria-labelledby="garageTitle">
+      <header class="garage-dialog-header">
+        <h2 id="garageTitle">车型展库</h2>
         <button class="mini-pill-btn" id="closeGarageBtn" type="button">完成</button>
-      </div>
-      <div style="font-size:11.5px;color:var(--text-secondary)">选择 3D 展示车型（已预留多模型扩展）</div>
-      <div id="garageModelList" style="display:flex;flex-direction:column;gap:8px"></div>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px">
-        <span style="font-size:12px;font-weight:600;color:var(--text-primary)">车身颜色 &amp; 自由色盘</span>
-        <span id="garagePaintHex" style="font-size:11px;color:var(--text-secondary);font-family:ui-monospace,monospace">#05070B</span>
-      </div>
-      <div class="garage-swatch-grid" id="garageSwatchGrid">
-        <button class="garage-swatch-item active" type="button" data-garage-paint="#05070b" data-name="曜石黑">
-          <span class="garage-swatch-dot" style="background:#05070b"></span><span>曜石黑</span>
-        </button>
-        <button class="garage-swatch-item" type="button" data-garage-paint="#d8dde6" data-name="珍珠白">
-          <span class="garage-swatch-dot" style="background:#e5e9f0"></span><span>珍珠白</span>
-        </button>
-        <button class="garage-swatch-item" type="button" data-garage-paint="#0f2340" data-name="帝王蓝">
-          <span class="garage-swatch-dot" style="background:#1c3556"></span><span>帝王蓝</span>
-        </button>
-        <button class="garage-swatch-item" type="button" data-garage-paint="#5a6370" data-name="冰川银">
-          <span class="garage-swatch-dot" style="background:#7d8694"></span><span>冰川银</span>
-        </button>
-        <button class="garage-swatch-item" type="button" data-garage-paint="#3e0c16" data-name="紫檀红">
-          <span class="garage-swatch-dot" style="background:#5a1824"></span><span>紫檀红</span>
-        </button>
-        <button class="garage-swatch-item" type="button" data-garage-paint="#272e3a" data-name="星际灰">
-          <span class="garage-swatch-dot" style="background:#3a4454"></span><span>星际灰</span>
-        </button>
-        <button class="garage-swatch-item" type="button" data-garage-paint="#14332a" data-name="墨玉绿">
-          <span class="garage-swatch-dot" style="background:#1c4d3e"></span><span>墨玉绿</span>
-        </button>
-        <label class="garage-swatch-item" id="garageCustomColorCard" title="打开系统自由调色盘">
-          <span class="garage-color-wheel-wrap">
-            <input id="garagePaintPicker" type="color" value="#05070b">
-          </span>
-          <span>自由色盘</span>
+      </header>
+      <p class="garage-status" id="garagePickerStatus" role="status"></p>
+      <div class="garage-page" id="garagePickerPage">
+        <label class="garage-search">
+          <span class="garage-search-icon" aria-hidden="true"></span>
+          <input id="garageSearch" type="search" placeholder="搜索品牌、车系、年款或版本" aria-label="搜索车型" autocomplete="off">
         </label>
+        <div id="garageModelList"></div>
       </div>
-      <div class="diag-row" style="margin-top:2px">
-        <div>
-          <div style="font-size:12.5px;font-weight:600">自定义 3D 车牌</div>
-          <div style="font-size:11px;color:var(--text-secondary)" id="garagePlateSub">当前：君越白金款（也可直接点击车头车牌）</div>
+      <div class="garage-page" id="garagePreviewPage" hidden>
+        <div class="garage-preview-toolbar">
+          <button class="mini-pill-btn" id="garageBackToModels" type="button">‹ 车型</button>
+          <h3 id="garagePreviewTitle"></h3>
+          <button class="mini-pill-btn" id="garageOpenPlateBtn" type="button">车牌</button>
         </div>
-        <button class="mini-pill-btn active" id="garageOpenPlateBtn" type="button">设置车牌 ›</button>
+        <label class="garage-variant-control" for="garageVariantSelect">
+          年款 / 版本
+          <select id="garageVariantSelect"></select>
+        </label>
+        <div id="garagePreviewControls">
+          <div class="garage-preview-stage" id="garageStageSlot"></div>
+          <div class="garage-zones" role="group" aria-label="配色部位">
+            <button type="button" data-garage-zone="body" aria-pressed="true">外观</button>
+            <button type="button" data-garage-zone="interior" aria-pressed="false">内饰</button>
+            <button type="button" data-garage-zone="wheels" aria-pressed="false">轮毂</button>
+          </div>
+          <p class="garage-empty" id="garageColorNote" hidden></p>
+          <div class="garage-finish-grid" id="garageFinishSwatches"></div>
+          <div class="garage-finish-actions">
+            <button class="garage-color-control" id="garageColorToggle" type="button" aria-controls="garageColorEditor" aria-expanded="false">
+              <span class="garage-swatch-dot garage-color-wheel-wrap" aria-hidden="true"></span>
+              自由色盘
+            </button>
+            <button class="mini-pill-btn" id="garageColorReset" type="button">恢复原色</button>
+          </div>
+          <small class="garage-plate-value" id="garagePlateSub"></small>
+        </div>
       </div>
     </div>
+    <section class="garage-color-editor" id="garageColorEditor" role="group" aria-labelledby="garageColorTitle" hidden>
+      <header><h3 id="garageColorTitle">自由色盘</h3><button class="mini-pill-btn" id="garageColorClose" type="button">完成</button></header>
+      <label>红 <input type="range" min="0" max="255"><output aria-hidden="true"></output></label>
+      <label>绿 <input type="range" min="0" max="255"><output aria-hidden="true"></output></label>
+      <label>蓝 <input type="range" min="0" max="255"><output aria-hidden="true"></output></label>
+      <label>HEX <input id="garageColorHex" type="text" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
+    </section>
   </div>
 
   <!-- Custom 3D License Plate Editor Modal -->
@@ -2780,7 +2998,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '1.0.0';
+      var BASE_VER = '1.2.3';
       var DB_NAME = 'buick_ota_db_v1';
       var STORE = 'bundles';
       var FAILS_KEY = 'buick_ota_pending_fails';

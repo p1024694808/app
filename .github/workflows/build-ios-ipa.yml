@@ -21,8 +21,8 @@ jobs:
 
       - name: Install dependencies & build offline Web bundle
         run: |
-          npm install
-          npm run build:web
+          npm ci
+          npm run build:ios
 
       - name: Generate and sync Capacitor iOS project
         run: |
@@ -37,7 +37,9 @@ jobs:
           PLIST="ios/App/App/Info.plist"
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 君越3D车控" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 君越3D车控" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 别克control" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 别克control" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.2.3" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 4" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool false" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :UIViewControllerBasedStatusBarAppearance false" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 用于读取手机实时GPS车速以驱动3D车模滚动与风阻流线动效" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSLocationWhenInUseUsageDescription 用于读取手机实时GPS车速以驱动3D车模滚动与风阻流线动效" "$PLIST"
@@ -46,13 +48,10 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:1 string wechat" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:2 string iosamap" "$PLIST" || true
 
-      - name: Generate 1024x1024 iOS App Icon from icon.svg
+      - name: Install the 1024x1024 iOS app icon
         run: |
           ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
-          qlmanage -t -s 1024 -o /tmp www/icon.svg || true
-          if [ -f /tmp/icon.svg.png ]; then
-            cp /tmp/icon.svg.png "$ICON_DIR/AppIcon-512@2x.png"
-          fi
+          cp www/icon.png "$ICON_DIR/AppIcon-512@2x.png"
 
       - name: Build unsigned Release .app with Xcode
         run: |
@@ -96,12 +95,12 @@ jobs:
           mkdir -p dist/Payload
           cp -R "$APP_PATH" dist/Payload/
           cd dist
-          zip -qry Buick3DControl-unsigned.ipa Payload
-          ls -lh Buick3DControl-unsigned.ipa
+          zip -qry BuickControl-1.2.3-unsigned.ipa Payload
+          ls -lh BuickControl-1.2.3-unsigned.ipa
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Buick3DControl-unsigned-ipa
-          path: dist/Buick3DControl-unsigned.ipa
+          name: BuickControl-1.2.3-unsigned-ipa
+          path: dist/BuickControl-1.2.3-unsigned.ipa
           retention-days: 30

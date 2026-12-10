@@ -1,80 +1,156 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <radialGradient id="cyberBg" cx="50%" cy="34%" r="74%">
-      <stop offset="0%" stop-color="#151029"/>
-      <stop offset="48%" stop-color="#090b16"/>
-      <stop offset="100%" stop-color="#04050a"/>
+    <!-- 深蓝渐变背景 -->
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#06122a"/>
+      <stop offset="45%" stop-color="#0d2a5c"/>
+      <stop offset="100%" stop-color="#1b4a8f"/>
+    </linearGradient>
+
+    <!-- 背景光晕 -->
+    <radialGradient id="bgGlow" cx="50%" cy="35%" r="60%">
+      <stop offset="0%" stop-color="#6fa8ff" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#6fa8ff" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="neonRing" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#00f0ff"/>
-      <stop offset="50%" stop-color="#7c3aed"/>
-      <stop offset="100%" stop-color="#ff2a6d"/>
-    </linearGradient>
-    <linearGradient id="bladeRed" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#ff3b7f"/>
-      <stop offset="55%" stop-color="#ff0055"/>
-      <stop offset="100%" stop-color="#7a062d"/>
-    </linearGradient>
-    <linearGradient id="bladeChrome" x1="0%" y1="0%" x2="100%" y2="100%">
+
+    <!-- 银色金属 -->
+    <linearGradient id="silver" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="48%" stop-color="#d9f9ff"/>
-      <stop offset="100%" stop-color="#5b7290"/>
+      <stop offset="25%" stop-color="#dfe7f3"/>
+      <stop offset="52%" stop-color="#9aa7b8"/>
+      <stop offset="72%" stop-color="#f7faff"/>
+      <stop offset="100%" stop-color="#6f7b8c"/>
     </linearGradient>
-    <linearGradient id="bladeCyan" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#67f8ff"/>
-      <stop offset="52%" stop-color="#00d4ff"/>
-      <stop offset="100%" stop-color="#0a3d91"/>
+
+    <linearGradient id="silverEdge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#b9c5d6"/>
     </linearGradient>
-    <filter id="neonGlow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="7" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
+
+    <!-- 图标外阴影 -->
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="26" flood-color="#000000" flood-opacity="0.45"/>
     </filter>
+
+    <!-- 盾牌阴影 -->
+    <filter id="shieldShadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+
+    <!-- 盾牌裁剪，用于内部斜纹 -->
+    <clipPath id="shieldClip">
+      <path d="M -90 30
+               C -90 0 -65 -16 -32 -16
+               L 32 -16
+               C 65 -16 90 0 90 30
+               L 90 205
+               C 90 260 55 300 0 320
+               C -55 300 -90 260 -90 205 Z"/>
+    </clipPath>
   </defs>
 
-  <!-- Deep Cyber Obsidian Backdrop -->
-  <rect width="512" height="512" rx="112" fill="url(#cyberBg)"/>
+  <!-- 圆角方形 App 图标底 -->
+  <rect x="32" y="32" width="960" height="960" rx="210" fill="url(#bgGrad)" filter="url(#drop)"/>
+  <rect x="32" y="32" width="960" height="960" rx="210" fill="none" stroke="#9fc4ff" stroke-opacity="0.25" stroke-width="3"/>
+  <ellipse cx="512" cy="330" rx="430" ry="270" fill="url(#bgGlow)"/>
 
-  <!-- Subtle Cyber Perspective Scanlines & Grid -->
-  <g stroke="#00f0ff" stroke-opacity="0.09" stroke-width="1.2">
-    <line x1="48" y1="120" x2="464" y2="120"/>
-    <line x1="48" y1="240" x2="464" y2="240"/>
-    <line x1="48" y1="360" x2="464" y2="360"/>
-    <line x1="156" y1="48" x2="156" y2="464"/>
-    <line x1="356" y1="48" x2="356" y2="464"/>
+  <!-- 左侧盾牌 -->
+  <g transform="translate(300 330)" filter="url(#shieldShadow)">
+    <path d="M -90 30
+             C -90 0 -65 -16 -32 -16
+             L 32 -16
+             C 65 -16 90 0 90 30
+             L 90 205
+             C 90 260 55 300 0 320
+             C -55 300 -90 260 -90 205 Z"
+          fill="url(#silver)" stroke="url(#silverEdge)" stroke-width="4"/>
+
+    <!-- 别克盾内部斜纹 -->
+    <g clip-path="url(#shieldClip)" opacity="0.18">
+      <path d="M -140 -20 L 120 300" stroke="#ffffff" stroke-width="18"/>
+      <path d="M -110 -20 L 150 300" stroke="#ffffff" stroke-width="18"/>
+      <path d="M -80 -20 L 180 300" stroke="#ffffff" stroke-width="18"/>
+    </g>
+
+    <!-- 下沿弧形指甲刀刃口 -->
+    <path d="M -84 214 C -78 262 -42 304 0 326 C 42 304 78 262 84 214"
+          fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" opacity="0.95"/>
+    <path d="M -70 220 C -62 258 -34 292 0 310 C 34 292 62 258 70 220"
+          fill="none" stroke="#5c6675" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
+
+    <!-- 盾牌高光 -->
+    <path d="M -60 20 C -60 0 -40 -10 -20 -10"
+          fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.6"/>
   </g>
 
-  <!-- Cyberpunk HUD Corner Brackets -->
-  <g fill="none" stroke="#00f0ff" stroke-width="4" stroke-opacity="0.65" stroke-linecap="square">
-    <path d="M58 106 V68 H96"/>
-    <path d="M454 106 V68 H416"/>
-    <path d="M58 406 V444 H96"/>
-    <path d="M454 406 V444 H416"/>
+  <!-- 中间盾牌 -->
+  <g transform="translate(512 330)" filter="url(#shieldShadow)">
+    <path d="M -90 30
+             C -90 0 -65 -16 -32 -16
+             L 32 -16
+             C 65 -16 90 0 90 30
+             L 90 205
+             C 90 260 55 300 0 320
+             C -55 300 -90 260 -90 205 Z"
+          fill="url(#silver)" stroke="url(#silverEdge)" stroke-width="4"/>
+
+    <g clip-path="url(#shieldClip)" opacity="0.18">
+      <path d="M -140 -20 L 120 300" stroke="#ffffff" stroke-width="18"/>
+      <path d="M -110 -20 L 150 300" stroke="#ffffff" stroke-width="18"/>
+      <path d="M -80 -20 L 180 300" stroke="#ffffff" stroke-width="18"/>
+    </g>
+
+    <path d="M -84 214 C -78 262 -42 304 0 326 C 42 304 78 262 84 214"
+          fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" opacity="0.95"/>
+    <path d="M -70 220 C -62 258 -34 292 0 310 C 34 292 62 258 70 220"
+          fill="none" stroke="#5c6675" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
+
+    <path d="M -60 20 C -60 0 -40 -10 -20 -10"
+          fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.6"/>
   </g>
 
-  <!-- Neon Hex-Cut Outer Ring -->
-  <polygon points="256,58 416,148 416,326 256,416 96,326 96,148" fill="none" stroke="url(#neonRing)" stroke-width="5" stroke-opacity="0.88" filter="url(#neonGlow)"/>
-  <polygon points="256,74 402,156 402,318 256,400 110,318 110,156" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1.5"/>
+  <!-- 右侧盾牌 -->
+  <g transform="translate(724 330)" filter="url(#shieldShadow)">
+    <path d="M -90 30
+             C -90 0 -65 -16 -32 -16
+             L 32 -16
+             C 65 -16 90 0 90 30
+             L 90 205
+             C 90 260 55 300 0 320
+             C -55 300 -90 260 -90 205 Z"
+          fill="url(#silver)" stroke="url(#silverEdge)" stroke-width="4"/>
 
-  <!-- Cyberpunk Glowing Tri-Shield Blades -->
-  <g filter="url(#neonGlow)">
-    <!-- Glitch Offset Accent -->
-    <path d="M142 178 L194 143 V304 L142 339 Z" fill="#ff2a6d" fill-opacity="0.3" transform="translate(-5, 3)"/>
-    <path d="M318 178 L370 143 V304 L318 339 Z" fill="#00f0ff" fill-opacity="0.3" transform="translate(5, -3)"/>
+    <g clip-path="url(#shieldClip)" opacity="0.18">
+      <path d="M -140 -20 L 120 300" stroke="#ffffff" stroke-width="18"/>
+      <path d="M -110 -20 L 150 300" stroke="#ffffff" stroke-width="18"/>
+      <path d="M -80 -20 L 180 300" stroke="#ffffff" stroke-width="18"/>
+    </g>
 
-    <path d="M142 178 L194 143 V304 L142 339 Z" fill="url(#bladeRed)" stroke="#ff8cb4" stroke-width="2.5" stroke-linejoin="round"/>
-    <path d="M230 146 L282 111 V304 L230 339 Z" fill="url(#bladeChrome)" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/>
-    <path d="M318 178 L370 143 V304 L318 339 Z" fill="url(#bladeCyan)" stroke="#a8fbff" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M -84 214 C -78 262 -42 304 0 326 C 42 304 78 262 84 214"
+          fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" opacity="0.95"/>
+    <path d="M -70 220 C -62 258 -34 292 0 310 C 34 292 62 258 70 220"
+          fill="none" stroke="#5c6675" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
+
+    <path d="M -60 20 C -60 0 -40 -10 -20 -10"
+          fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.6"/>
   </g>
 
-  <!-- Horizontal Cyber Light Slash -->
-  <line x1="104" y1="238" x2="408" y2="238" stroke="#00f0ff" stroke-opacity="0.32" stroke-width="2"/>
-  <circle cx="104" cy="238" r="4" fill="#ff2a6d"/>
-  <circle cx="408" cy="238" r="4" fill="#00f0ff"/>
+  <!-- 三盾之间的细金属杠杆，暗示指甲刀杠杆原理 -->
+  <g fill="none" stroke="url(#silver)" stroke-linecap="round">
+    <!-- 左间隙 X 形杠杆 -->
+    <path d="M 378 460 L 434 525" stroke-width="6"/>
+    <path d="M 378 525 L 434 460" stroke-width="6"/>
 
-  <!-- Cyber Typography -->
-  <text x="256" y="454" text-anchor="middle" fill="#e2f8ff" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="25" font-weight="800" letter-spacing="8">LACROSSE</text>
-  <rect x="176" y="466" width="160" height="3" rx="1.5" fill="url(#neonRing)"/>
+    <!-- 右间隙 X 形杠杆 -->
+    <path d="M 590 460 L 646 525" stroke-width="6"/>
+    <path d="M 590 525 L 646 460" stroke-width="6"/>
+  </g>
+
+  <!-- 杠杆支点 -->
+  <circle cx="406" cy="492" r="9" fill="url(#silver)" stroke="#ffffff" stroke-width="2" opacity="0.95"/>
+  <circle cx="618" cy="492" r="9" fill="url(#silver)" stroke="#ffffff" stroke-width="2" opacity="0.95"/>
+
+  <!-- 底部细微反光 -->
+  <path d="M 260 820 C 380 875 644 875 764 820"
+        fill="none" stroke="#8fc2ff" stroke-width="6" stroke-linecap="round" opacity="0.18"/>
 </svg>

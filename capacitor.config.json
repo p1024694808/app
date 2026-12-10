@@ -1,7 +1,7 @@
 {
   "appId": "com.buick.lacrosse3d",
-  "appName": "君越3D车控",
-  "webDir": "www",
+  "appName": "别克control",
+  "webDir": "dist/web",
   "server": {
     "iosScheme": "capacitor",
     "allowNavigation": ["*"]

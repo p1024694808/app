@@ -29250,11 +29250,11 @@ void main() {
         } catch (e) {
         }
       }
-      const modelName = formatVehicleModel(vehicle) || void 0;
+      const modelName2 = formatVehicleModel(vehicle) || void 0;
       let telemetry = {
         vin: this.vin,
         driver: "onstar_china",
-        modelName,
+        modelName: modelName2,
         vehicle,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
@@ -29280,7 +29280,7 @@ void main() {
         username: this.username,
         permToken: this.permToken,
         vin: this.vin,
-        modelName,
+        modelName: modelName2,
         vehicle,
         telemetry,
         nativeProfile
@@ -29840,7 +29840,7 @@ void main() {
   }
 
   // www/license.js
-  var LICENSE_SERVER_URL = "http://47.97.90.134:65535";
+  var LICENSE_SERVER_URL = "https://buick-api.sunywonders.com";
   var RECEIPT_PUBLIC_KEY_HEX = "46c7381941cc9f63c93be9d3eef18f581605f49f76cd74e742c08d0614daa583";
   var SERIAL_REGEX = /^B3D2\.[A-Za-z0-9_-]{50}\.[A-Za-z0-9_-]{86}$/;
   var STORAGE_CODE_KEY = "buick_activation_code_v2";
@@ -30272,11 +30272,27 @@ void main() {
       if (typeof fn === "function") listeners.add(fn);
       return () => listeners.delete(fn);
     }
+    async function requestModelTicket(modelId) {
+      if (!isValidSerialFormat(storedCode)) {
+        throw makeLicenseError("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u6FC0\u6D3B\u5E94\u7528\u6388\u6743", "LICENSE_REQUIRED");
+      }
+      const vin = String(getVin() || "").trim().toUpperCase();
+      const { status, data } = await httpPost(`${serverBase}/api/models/access`, {
+        "X-App-License": storedCode,
+        "X-Device-Id": deviceId,
+        ...vin ? { "X-Vehicle-Vin": vin } : {}
+      }, { modelId });
+      if (status !== 200 || data?.ok !== true || !/^[A-Za-z0-9_-]{43}$/.test(data.ticket || "")) {
+        throw new Error(data?.message || "\u672A\u80FD\u53D6\u5F97\u8F66\u578B\u4E0B\u8F7D\u51ED\u8BC1\uFF0C\u8BF7\u68C0\u67E5\u5E94\u7528\u6388\u6743");
+      }
+      return data.ticket;
+    }
     return {
       serverUrl: serverBase,
       deviceId,
       activate,
       verify,
+      requestModelTicket,
       clear,
       getSummary,
       onChange,
@@ -30304,7 +30320,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "1.0.0";
+  var APP_BASE_VERSION = "1.2.3";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30588,6 +30604,16 @@ void main() {
     const buf = await getCachedModelGlb(modelId);
     return Boolean(buf);
   }
+  async function fetchCloudModelCatalog() {
+    try {
+      const response = await fetch(`${LICENSE_SERVER_URL}/api/models/catalog`, { cache: "no-store" });
+      if (!response.ok) return null;
+      const catalog = await response.json();
+      return catalog.ok && Array.isArray(catalog.models) ? catalog.models : null;
+    } catch {
+      return null;
+    }
+  }
   function isValidGlbBuffer(buf) {
     if (!buf || buf.byteLength < 1024) return false;
     const view = new DataView(buf);
@@ -30600,16 +30626,43 @@ void main() {
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return bytes.buffer;
   }
-  async function fetchOrLoadCloudModelGlb(modelId, onProgress = null) {
+  async function fetchOrLoadCloudModelGlb(modelId, requestModelTicket, onProgress = null) {
     const cached = await getCachedModelGlb(modelId);
     if (cached && isValidGlbBuffer(cached)) {
       if (onProgress) onProgress(100, true);
       return cached;
     }
     const url = `${LICENSE_SERVER_URL}/api/models/${encodeURIComponent(modelId)}.glb`;
+    const ticket = await requestModelTicket(modelId);
     let buf = null;
+    let resp;
     try {
-      const resp = await fetch(url, { method: "GET", cache: "no-store" });
+      resp = await fetch(url, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${ticket}` },
+        cache: "no-store",
+        redirect: "error"
+      });
+    } catch (fetchErr) {
+      const nativeHttp = typeof window !== "undefined" && window.Capacitor?.Plugins?.CapacitorHttp;
+      if (!nativeHttp) throw fetchErr;
+      const nativeTicket = await requestModelTicket(modelId);
+      if (onProgress) onProgress(30, false);
+      const res = await nativeHttp.request({
+        url,
+        method: "GET",
+        headers: { Authorization: `Bearer ${nativeTicket}` },
+        responseType: "blob",
+        disableRedirects: true,
+        connectTimeout: 15e3,
+        readTimeout: 6e4
+      });
+      if (Number(res?.status || 0) !== 200 || !res?.data) {
+        throw new Error(Number(res?.status) === 404 ? "\u670D\u52A1\u5668\u5C1A\u672A\u4E0A\u4F20\u8BE5 3D \u8F66\u578B\u6587\u4EF6" : `\u4E0B\u8F7D\u5931\u8D25 (HTTP ${res?.status || "ERR"})`);
+      }
+      buf = base64ToArrayBuffer(res.data);
+    }
+    if (resp) {
       if (!resp.ok) {
         throw new Error(resp.status === 404 ? "\u670D\u52A1\u5668\u5C1A\u672A\u4E0A\u4F20\u8BE5 3D \u8F66\u578B\u6587\u4EF6" : `HTTP ${resp.status}`);
       }
@@ -30640,22 +30693,6 @@ void main() {
       } else {
         buf = await resp.arrayBuffer();
       }
-    } catch (fetchErr) {
-      const cap = typeof window !== "undefined" ? window.Capacitor : null;
-      const nativeHttp = cap && cap.Plugins && cap.Plugins.CapacitorHttp;
-      if (!nativeHttp) throw fetchErr;
-      if (onProgress) onProgress(30, false);
-      const res = await nativeHttp.request({
-        url,
-        method: "GET",
-        responseType: "blob",
-        connectTimeout: 15e3,
-        readTimeout: 6e4
-      });
-      if (Number(res?.status || 0) !== 200 || !res?.data) {
-        throw new Error(Number(res?.status) === 404 ? "\u670D\u52A1\u5668\u5C1A\u672A\u4E0A\u4F20\u8BE5 3D \u8F66\u578B\u6587\u4EF6" : `\u4E0B\u8F7D\u5931\u8D25 (HTTP ${res?.status || "ERR"})`);
-      }
-      buf = base64ToArrayBuffer(res.data);
     }
     if (!isValidGlbBuffer(buf)) {
       throw new Error("\u4E0B\u8F7D\u7684 3D \u6A21\u578B\u6587\u4EF6\u6821\u9A8C\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5");
@@ -30665,12 +30702,75 @@ void main() {
     return buf;
   }
 
+  // www/vehicle-framing.js
+  var HORIZONTAL_LIMIT = 0.86;
+  var VERTICAL_LIMIT = 0.88;
+  function createVehicleFraming(root2) {
+    const bounds = new Box3();
+    const meshBounds = new Box3();
+    const rootInverse = new Matrix4();
+    const transform = new Matrix4();
+    const cameraPoint = new Vector3();
+    const corners = [];
+    function capture(meshes) {
+      root2.updateWorldMatrix(true, true);
+      rootInverse.copy(root2.matrixWorld).invert();
+      bounds.makeEmpty();
+      corners.length = 0;
+      for (const mesh of meshes) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        const box = mesh.geometry.boundingBox;
+        if (!box || box.isEmpty()) continue;
+        transform.multiplyMatrices(rootInverse, mesh.matrixWorld);
+        bounds.union(meshBounds.copy(box).applyMatrix4(transform));
+      }
+      if (bounds.isEmpty()) return;
+      for (const x of [bounds.min.x, bounds.max.x]) {
+        for (const y of [bounds.min.y, bounds.max.y]) {
+          for (const z of [bounds.min.z, bounds.max.z]) corners.push(new Vector3(x, y, z));
+        }
+      }
+    }
+    function fitFov(camera2, preferredFov, depthOffset) {
+      if (corners.length === 0 || camera2.aspect <= 0) return preferredFov;
+      root2.updateWorldMatrix(true, false);
+      camera2.updateMatrixWorld();
+      transform.multiplyMatrices(camera2.matrixWorldInverse, root2.matrixWorld);
+      let halfFovTangent = Math.tan(MathUtils.degToRad(preferredFov / 2));
+      for (const corner of corners) {
+        cameraPoint.copy(corner).applyMatrix4(transform);
+        const depth = -cameraPoint.z + depthOffset;
+        if (depth <= camera2.near) continue;
+        halfFovTangent = Math.max(
+          halfFovTangent,
+          Math.abs(cameraPoint.x) / (depth * camera2.aspect * HORIZONTAL_LIMIT),
+          Math.abs(cameraPoint.y) / (depth * VERTICAL_LIMIT)
+        );
+      }
+      return MathUtils.radToDeg(2 * Math.atan(halfFovTangent));
+    }
+    return { capture, fitFov };
+  }
+
   // www/app.js
   var getLicenseVin = () => "";
+  var latestNativeProfile = null;
+  var editingOnStarLogin = false;
   var appLicense = createAppLicense({
     getVin: () => getLicenseVin()
   });
   var nativeOnStarClient2 = gateNativeRequests(nativeOnStarClient, () => appLicense.verify(false));
+  var carTitleEl = document.querySelector("#carTitle");
+  var homeNameModal = document.querySelector("#homeNameModal");
+  var homeNameForm = document.querySelector("#homeNameForm");
+  var homeNameInput = document.querySelector("#homeNameInput");
+  var HOME_NAME_STORAGE_KEY = "buick_home_vehicle_name_v1";
+  var defaultHomeName = carTitleEl?.textContent || "\u541B\u8D8A\u827E\u7EF4\u4E9A";
+  var customHomeName = "";
+  try {
+    customHomeName = localStorage.getItem(HOME_NAME_STORAGE_KEY)?.trim() || "";
+  } catch {
+  }
   var stage = document.querySelector("#stage");
   var stageWrap = document.querySelector("#stageWrap");
   var hotspotLayer = document.querySelector("#hotspotLayer");
@@ -30680,8 +30780,14 @@ void main() {
   var garageModal = document.querySelector("#garageModal");
   var closeGarageBtn = document.querySelector("#closeGarageBtn");
   var garageModelList = document.querySelector("#garageModelList");
-  var garagePaintHex = document.querySelector("#garagePaintHex");
-  var garagePaintPicker = document.querySelector("#garagePaintPicker");
+  var garageSearch = document.querySelector("#garageSearch");
+  var garagePickerPage = document.querySelector("#garagePickerPage");
+  var garagePreviewPage = document.querySelector("#garagePreviewPage");
+  var garageStageSlot = document.querySelector("#garageStageSlot");
+  var garageColorToggle = document.querySelector("#garageColorToggle");
+  var garageColorEditor = document.querySelector("#garageColorEditor");
+  var garageColorHex = document.querySelector("#garageColorHex");
+  var garageColorChannels = Array.from(garageColorEditor?.querySelectorAll('input[type="range"]') || []);
   var garagePlateSub = document.querySelector("#garagePlateSub");
   var garageOpenPlateBtn = document.querySelector("#garageOpenPlateBtn");
   var plateModal = document.querySelector("#plateModal");
@@ -30931,6 +31037,7 @@ void main() {
   });
   var scene = new Scene();
   var camera = new PerspectiveCamera(26, 1, 0.05, 120);
+  var preferredCameraFov = camera.fov;
   var cameraViews = {
     home: { pos: new Vector3(-5.35, 1.78, -6.15), target: new Vector3(0, 0.56, 0.06) },
     front: { pos: new Vector3(-4.45, 1.54, -6.45), target: new Vector3(0, 0.55, -0.22) },
@@ -30942,6 +31049,7 @@ void main() {
     cabin: { pos: new Vector3(0, 1.07, 0.56), target: new Vector3(-0.08, 0.87, -0.55), fov: 64 }
   };
   camera.position.copy(cameraViews.home.pos);
+  var framingDistance = cameraViews.home.pos.distanceTo(cameraViews.home.target);
   var renderer = new WebGLRenderer({
     antialias: true,
     alpha: true,
@@ -31054,6 +31162,7 @@ void main() {
   function flyCameraTo(viewName, duration = 740) {
     const preset = cameraViews[viewName];
     if (!preset) return;
+    framingDistance = preset.pos.distanceTo(preset.target);
     state.activeView = viewName;
     state.inCabin = viewName === "cabin";
     document.documentElement.setAttribute("data-view", viewName);
@@ -31234,6 +31343,7 @@ void main() {
     }
   });
   var root = new Group();
+  var vehicleFraming = createVehicleFraming(root);
   var baseRootY = 0.665;
   root.position.set(0, baseRootY, introAnim.startZ);
   scene.add(root);
@@ -31780,17 +31890,19 @@ void main() {
       lampMat: "mesh_6_10_nr.1",
       tireMat: "wheel.5",
       rimMat: "wheel.6",
+      rimDetailMat: "mesh_8_57_nr.0",
       glossMat: "mesh_6_6_nr.1",
       interiorExtra: "mesh_10_97_nr.0",
-      wheelRegex: /^wheel(\.00[123])?_/,
+      // GLTFLoader strips dots from node names, but leaves material names intact.
+      wheelRegex: /^wheel(00[123])?_/,
       hoodPivotPos: [0, 0.32, -1.1],
       trunkPivotPos: [0, 0.42, 1.99],
       sunroofBasePos: [0, 0.78, 0.12],
       wheelDefs: {
         rr: { prefix: "wheel_", pos: [0.868, -0.299, 1.517] },
-        rf: { prefix: "wheel.001_", pos: [0.837, -0.302, -1.487] },
-        lr: { prefix: "wheel.002_", pos: [-0.852, -0.299, 1.518] },
-        lf: { prefix: "wheel.003_", pos: [-0.833, -0.302, -1.487] }
+        rf: { prefix: "wheel001_", pos: [0.837, -0.302, -1.487] },
+        lr: { prefix: "wheel002_", pos: [-0.852, -0.299, 1.518] },
+        lf: { prefix: "wheel003_", pos: [-0.833, -0.302, -1.487] }
       },
       doorDefs: {
         lf: { x: -0.955, z: -0.96, sign: -1, ids: [44, 46, 73, 75, 77, 94, 118, 131, 143], windowId: 143, mirrorIds: [43, 72, 142], mirrorPivot: [-0.82, 0.34, -0.77] },
@@ -31803,7 +31915,50 @@ void main() {
       sunroofIds: /* @__PURE__ */ new Set([70, 71, 99, 145]),
       clearLensIds: /* @__PURE__ */ new Set([138, 139, 146]),
       mirrorLensIds: /* @__PURE__ */ new Set([142, 150])
+    },
+    "buick-verano-pro-2022": {
+      id: "buick-verano-pro-2022",
+      source: "cloud-glb",
+      customLightBars: false,
+      useAssetMaterials: true,
+      glassMat: "glass_reconstructed",
+      plateMeshIds: [61, 74],
+      // Face bounds in the shared GLB atlas (u0, v0, u1, v1).
+      plateAtlasRect: [0.51614, 98e-5, 0.98338, 0.15151],
+      wheelRadiusM: 0.316,
+      hoodPivotPos: [0, 0.28, -1.1],
+      trunkPivotPos: [0, 0.4, 1.68],
+      sunroofBasePos: [0, 0.78, 0.15],
+      wheelDefs: {
+        lf: { ids: [77, 78, 88, 92], pos: [-0.76, -0.349, -1.362] },
+        rf: { ids: [80, 81, 89, 93], pos: [0.771, -0.338, -1.362] },
+        lr: { ids: [82, 83, 90, 94], pos: [-0.76, -0.32, 1.319] },
+        rr: { ids: [85, 86, 91, 95], pos: [0.771, -0.31, 1.319] }
+      },
+      doorDefs: {
+        lf: { x: -0.82, z: -0.895, sign: -1, ids: [6, 23, 24, 44, 64, 96, 102, 125], windowId: 125, mirrorIds: [5, 22, 43, 62], mirrorPivot: [-0.84, 0.34, -0.78] },
+        rf: { x: 0.82, z: -0.895, sign: 1, ids: [9, 26, 27, 50, 66, 97, 104, 122], windowId: 122, mirrorIds: [7, 25, 45, 65], mirrorPivot: [0.84, 0.35, -0.78] },
+        lr: { x: -0.81, z: 0.16, sign: -1, ids: [28, 29, 49, 51, 68, 98, 105, 120], windowId: 120 },
+        rr: { x: 0.81, z: 0.16, sign: 1, ids: [35, 36, 54, 55, 70, 100, 107, 117], windowId: 117 }
+      },
+      trunkIds: /* @__PURE__ */ new Set(),
+      hoodIds: /* @__PURE__ */ new Set(),
+      sunroofIds: /* @__PURE__ */ new Set()
     }
+  };
+  var lacrosseRig = MODEL_RIGS["buick-lacrosse-2025"];
+  MODEL_RIGS["buick-lacrosse-platinum-2025"] = {
+    ...lacrosseRig,
+    id: "buick-lacrosse-platinum-2025",
+    source: "cloud-glb",
+    assetPreview: true,
+    useAssetMaterials: true,
+    customLightBars: false,
+    doorDefs: {},
+    wheelDefs: Object.fromEntries(Object.entries(lacrosseRig.wheelDefs).map(([key, { pos }]) => [key, { pos, ids: [] }])),
+    trunkIds: /* @__PURE__ */ new Set(),
+    hoodIds: /* @__PURE__ */ new Set(),
+    sunroofIds: /* @__PURE__ */ new Set()
   };
   var activeRig = MODEL_RIGS["buick-lacrosse-2025"];
   var doorDefs = activeRig.doorDefs;
@@ -32317,10 +32472,25 @@ void main() {
   var originalPlateMap = null;
   var customPlateTexture = null;
   var mountedCarMeshes = [];
+  var garageFinishMaterials = { body: /* @__PURE__ */ new Map(), interior: /* @__PURE__ */ new Map(), wheels: /* @__PURE__ */ new Map() };
+  function trackPlateMaterial(material) {
+    if (!originalPlateMap && material.map) originalPlateMap = material.map;
+    plateMaterials.push(material);
+    return material;
+  }
   function mapMaterial(material, mesh, id, rig = activeRig) {
     const matName = material && material.name || "";
+    if (rig.useAssetMaterials) {
+      if (rig.plateMeshIds?.includes(id)) return trackPlateMaterial(material.clone());
+      if (matName === rig.glassMat && !tintedGlassMats.includes(material)) {
+        tintedGlassMats.push(material);
+      }
+      const zone = Object.keys(garageFinishMaterials).find((key) => rig.finishMaterials?.[key]?.includes(matName)) || rig.id === "buick-verano-pro-2022" && (matName === "mat_2" ? "body" : matName === "mat_9" && id >= 88 && id <= 95 ? "wheels" : [96, 97, 98, 100, 102, 104, 105, 107].includes(id) ? "interior" : "");
+      if (zone) return trackGarageMaterial(zone, material.clone());
+      return material;
+    }
     if (matName === rig.paintMat) {
-      return paint;
+      return trackGarageMaterial("body", paint);
     }
     if (matName === "glass") {
       if (rig.clearLensIds.has(id)) {
@@ -32408,25 +32578,28 @@ void main() {
         mapped.metalness = 0.86;
         mapped.roughness = 0.19;
         mapped.envMapIntensity = 1.45;
+        trackGarageMaterial("wheels", mapped);
       } else {
         mapped.color.set(10923705);
         mapped.metalness = 0.28;
         mapped.roughness = 0.26;
         mapped.envMapIntensity = 0.95;
       }
+    } else if (isWheelMesh && matName === rig.rimDetailMat) {
+      trackGarageMaterial("wheels", mapped);
     } else if (matName.startsWith("mesh_11_") || matName === rig.interiorExtra) {
       mapped.color.set(13159894);
       mapped.metalness = 0.04;
       mapped.roughness = 0.76;
       mapped.envMapIntensity = 0.4;
+      trackGarageMaterial("interior", mapped);
     } else if (matName === "zeekr.0" || matName === "zeekr.1") {
       mapped.color.set(14541546);
       mapped.metalness = 0.1;
       mapped.roughness = 0.42;
       mapped.envMapIntensity = 0.65;
       if (matName === "zeekr.1") {
-        if (!originalPlateMap && mapped.map) originalPlateMap = mapped.map;
-        plateMaterials.push(mapped);
+        trackPlateMaterial(mapped);
       }
     } else if (matName === rig.lampMat) {
       mesh.geometry.computeBoundingBox();
@@ -32441,6 +32614,10 @@ void main() {
     return mapped;
   }
   function clearMountedVehicle() {
+    for (const materials of Object.values(garageFinishMaterials)) {
+      for (const material of materials.keys()) if (material !== paint) material.dispose();
+      materials.clear();
+    }
     while (mountedCarMeshes.length) {
       const m = mountedCarMeshes.pop();
       if (m.parent) m.parent.remove(m);
@@ -32449,6 +32626,7 @@ void main() {
     lamps.length = 0;
     mirrorSignalMats.length = 0;
     tintedGlassMats.length = 0;
+    for (const material of plateMaterials) material.dispose();
     plateMaterials.length = 0;
     plateHitMeshes.length = 0;
     windows.length = 0;
@@ -32488,14 +32666,17 @@ void main() {
     clearMountedVehicle();
     reconfigureRigPivots(rig);
     const meshes = [];
+    if (rig.assetPreview) obj.updateWorldMatrix(true, true);
     obj.traverse((o) => {
       if (o.isMesh) meshes.push(o);
     });
     for (const mesh of meshes) {
+      if (rig.assetPreview) mesh.geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
       const rawName = mesh.name || mesh.parent && mesh.parent.name || "";
       const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
       const id = match ? Number(match[1]) : -1;
-      const isGlass = Array.isArray(mesh.material) ? mesh.material.some((m) => m && m.name === "glass") : mesh.material && mesh.material.name === "glass";
+      const glassMat = rig.glassMat || "glass";
+      const isGlass = Array.isArray(mesh.material) ? mesh.material.some((m) => m && m.name === glassMat) : mesh.material && mesh.material.name === glassMat;
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map((mat) => mapMaterial(mat, mesh, id, rig)) : mapMaterial(mesh.material, mesh, id, rig);
       mesh.castShadow = !isGlass;
       mesh.receiveShadow = !isGlass;
@@ -32503,12 +32684,12 @@ void main() {
       mesh.rotation.set(0, 0, 0);
       mesh.scale.set(1, 1, 1);
       mountedCarMeshes.push(mesh);
-      if (/^zeekr/.test(rawName)) {
+      if (/^zeekr/.test(rawName) || rig.plateMeshIds?.includes(id)) {
         plateHitMeshes.push(mesh);
       }
       let wheelAttached = false;
       for (const [wk, wdef] of Object.entries(rig.wheelDefs)) {
-        if (rawName.startsWith(wdef.prefix)) {
+        if (wdef.ids ? wdef.ids.includes(id) : rawName.startsWith(wdef.prefix)) {
           const wp = wheelPivots[wk];
           wp.add(mesh);
           mesh.position.sub(wp.position);
@@ -32564,6 +32745,8 @@ void main() {
         root.add(mesh);
       }
     }
+    vehicleFraming.capture(mountedCarMeshes);
+    applySavedGarageColors(rig.id);
     state.ready = true;
     renderer.shadowMap.needsUpdate = true;
     if (loadingOverlay) loadingOverlay.hidden = true;
@@ -32613,10 +32796,10 @@ void main() {
         const lt = loadingOverlay.querySelector(".loader-text");
         if (lt) lt.textContent = "\u6B63\u5728\u51C6\u5907\u4E91\u7AEF 3D \u8F66\u578B\u2026";
       }
-      const buf = await fetchOrLoadCloudModelGlb(rig.id, (pct, fromCache) => {
+      const buf = await fetchOrLoadCloudModelGlb(rig.id, appLicense.requestModelTicket, (pct, fromCache) => {
         if (!loadingOverlay) return;
         const lt = loadingOverlay.querySelector(".loader-text");
-        if (lt) lt.textContent = fromCache ? "\u6B63\u5728\u4ECE\u672C\u5730\u79D2\u8F7D 2024\u6B3E\u541B\u5A01\u2026" : `\u6B63\u5728\u4E0B\u8F7D 2024\u6B3E\u541B\u5A01 3D \u6A21\u578B ${pct}%\u2026`;
+        if (lt) lt.textContent = fromCache ? "\u6B63\u5728\u52A0\u8F7D\u5DF2\u7F13\u5B58\u8F66\u578B\u2026" : `\u6B63\u5728\u4E0B\u8F7D 3D \u8F66\u578B ${pct}%\u2026`;
       });
       const gltfScene = await parseGlbArrayBuffer(buf);
       mountVehicleObject(gltfScene, rig, isInitialBoot);
@@ -32636,10 +32819,11 @@ void main() {
     }
   }
   var MODEL_MANUAL_VIN_KEY = "buick_car_model_manual_vin_v1";
-  function matchCarModelFromOnStar({ modelName = "", vin = "" } = {}) {
-    const txt = String(modelName || "").trim().toLowerCase();
+  function matchCarModelFromOnStar({ modelName: modelName2 = "", vin = "" } = {}) {
+    const txt = String(modelName2 || "").trim().toLowerCase();
     const v = String(vin || "").trim().toUpperCase();
     if (txt) {
+      if (/(威朗|verano)/i.test(txt)) return "buick-verano-pro-2022";
       if (/(君威|regal)/i.test(txt)) return "buick-regal-2024";
       if (/(君越|lacrosse)/i.test(txt)) return "buick-lacrosse-2025";
     }
@@ -32649,8 +32833,8 @@ void main() {
     }
     return null;
   }
-  async function autoSelectVehicleModelByOnStar({ modelName = "", vin = "" } = {}, forceOnLogin = false) {
-    const matchedId = matchCarModelFromOnStar({ modelName, vin });
+  async function autoSelectVehicleModelByOnStar({ modelName: modelName2 = "", vin = "" } = {}, forceOnLogin = false) {
+    const matchedId = matchCarModelFromOnStar({ modelName: modelName2, vin });
     if (!matchedId || !MODEL_RIGS[matchedId]) return false;
     const cleanVin = String(vin || "").trim().toUpperCase();
     const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || "";
@@ -32666,7 +32850,7 @@ void main() {
     if (matchedId === currentModelId && activeRig && activeRig.id === matchedId) {
       return false;
     }
-    const meta = CAR_MODELS.find((m) => m.id === matchedId);
+    const meta = garageModel(matchedId);
     const ok = await loadVehicleModelById(matchedId, false);
     if (ok) {
       currentModelId = matchedId;
@@ -32677,8 +32861,8 @@ void main() {
       syncModelHeaderLabels();
       renderGarageModels();
       if (meta) {
-        showToast(`\u5DF2\u6839\u636E\u5B89\u5409\u661F\u8F66\u578B\u81EA\u52A8\u5339\u914D\uFF1A${meta.name}`);
-        addActionLog(`\u6309\u5B89\u5409\u661F\u8F66\u578B\u81EA\u52A8\u5207\u6362 3D \u8F66\u6A21\uFF1A${meta.name}`, "ok");
+        showToast(`\u5DF2\u6839\u636E\u5B89\u5409\u661F\u8F66\u578B\u81EA\u52A8\u5339\u914D\uFF1A${modelName2(meta)}`);
+        addActionLog(`\u6309\u5B89\u5409\u661F\u8F66\u578B\u81EA\u52A8\u5207\u6362 3D \u8F66\u6A21\uFF1A${modelName2(meta)}`, "ok");
       }
       return true;
     }
@@ -32712,8 +32896,13 @@ void main() {
     const cachedCloud = needCloud && await hasCachedModelGlb(targetId);
     await loadVehicleModelById(cachedCloud ? targetId : "buick-lacrosse-2025", true);
     if (needCloud && !cachedCloud) {
-      setTimeout(() => {
-        autoSelectVehicleModelByOnStar({ modelName: savedGw.modelName, vin: savedGw.vin }, true);
+      setTimeout(async () => {
+        if (currentModelId !== targetId || activeRig.id === targetId) return;
+        const loaded = await loadVehicleModelById(targetId);
+        if (!loaded && currentModelId === targetId && activeRig.id !== targetId) {
+          currentModelId = activeRig.id;
+          syncModelHeaderLabels();
+        }
       }, 1800);
     }
   })();
@@ -33177,6 +33366,13 @@ void main() {
   function useNativeChinaDirect() {
     return hasNativeOnStarHttp() && !(gatewayConfig.url && gatewayConfig.url.trim());
   }
+  function getOnStarConnectionLabel() {
+    if (!useNativeChinaDirect()) return "\u4E2D\u8F6C\u8FDE\u63A5";
+    const platform = window.Capacitor?.getPlatform?.();
+    if (platform === "android") return "android\u672C\u673A\u76F4\u8FDE";
+    if (platform === "ios") return "iPhone\u672C\u673A\u76F4\u8FDE";
+    return "\u672C\u673A\u76F4\u8FDE";
+  }
   var connModeBadge = document.querySelector("#connModeBadge");
   var connPillDot = document.querySelector("#connPillDot");
   var connPillText = document.querySelector("#connPillText");
@@ -33513,7 +33709,7 @@ void main() {
       const el = document.querySelector(sel);
       if (el) el.textContent = txt;
     };
-    setText("#carTitle", "\u541B\u8D8A\u767D\u91D1\u6B3E");
+    syncHomeVehicleTitle("\u541B\u8D8A\u827E\u7EF4\u4E9A");
     setText("#carSubtitle", "\u5B89\u5409\u661F\u672A\u7ED1\u5B9A \xB7 \u70B9\u6B64\u767B\u5F55");
     setText("#meVehicleModel", "\u672A\u7ED1\u5B9A");
     setText("#odoValue", "--");
@@ -33563,9 +33759,8 @@ void main() {
         /\s+(20\d{2})$/,
         (m, yr, idx, full) => full.slice(0, idx).includes(yr) ? "" : m
       ).trim();
-      const titleEl = document.querySelector("#carTitle");
       const meModelEl = document.querySelector("#meVehicleModel");
-      if (titleEl) titleEl.textContent = cleanModelName;
+      syncHomeVehicleTitle(cleanModelName);
       if (meModelEl) meModelEl.textContent = cleanModelName;
       if (gatewayConfig && gatewayConfig.modelName !== cleanModelName) {
         gatewayConfig.modelName = cleanModelName;
@@ -33810,10 +34005,32 @@ void main() {
     }
     syncUIState();
   }
+  function syncOnStarAccountCard(bound) {
+    const form = document.querySelector("#onstarLoginForm");
+    const status = document.querySelector("#onstarAccountStatus");
+    const meta = document.querySelector("#onstarAccountMeta");
+    const expand = document.querySelector("#reloginOnStarBtn");
+    const cancel = document.querySelector("#cancelOnStarReloginBtn");
+    const editing = bound && editingOnStarLogin;
+    if (form) {
+      const hideForm = bound && !editing;
+      if (hideForm && !form.hidden || !bound && editingOnStarLogin) {
+        for (const input of form.querySelectorAll('input[type="password"]')) input.value = "";
+      }
+      form.hidden = hideForm;
+    }
+    if (status) status.hidden = !bound;
+    if (meta && bound) {
+      meta.textContent = `${getOnStarConnectionLabel()} \xB7 \u670D\u52A1\u5BC6\u7801${gatewayConfig.pin ? "\u5DF2\u586B\u5199" : "\u672A\u586B\u5199"}`;
+    }
+    if (expand) expand.setAttribute("aria-expanded", String(editing));
+    if (cancel) cancel.hidden = !editing;
+  }
   function syncGatewayUI() {
     const bound = isBound();
-    const modeText = useNativeChinaDirect() ? "iPhone\u672C\u673A\u76F4\u8FDE" : "\u4E2D\u8F6C\u76F4\u8FDE";
+    const modeText = getOnStarConnectionLabel();
     if (connModeBadge) {
+      connModeBadge.hidden = bound;
       connModeBadge.textContent = bound ? `\u5DF2\u8FDE\u63A5 (${modeText})` : "\u672A\u7ED1\u5B9A";
       connModeBadge.style.background = bound ? "" : "rgba(245,165,36,0.18)";
       connModeBadge.style.color = bound ? "" : "var(--warning)";
@@ -33844,6 +34061,8 @@ void main() {
     if (unbindGatewayBtn) {
       unbindGatewayBtn.hidden = !bound;
     }
+    syncOnStarAccountCard(bound);
+    if (!bound) editingOnStarLogin = false;
     if (gwUser) gwUser.value = gatewayConfig.username || "";
     if (gwPermToken) gwPermToken.value = gatewayConfig.permToken || "";
     if (gwUrl) gwUrl.value = gatewayConfig.url || "";
@@ -34051,6 +34270,7 @@ void main() {
     if (mapCarMarker) mapCarMarker.hidden = true;
     if (mapCtrlStack) mapCtrlStack.hidden = true;
     localStorage.removeItem("buick_native_profile_v1");
+    latestNativeProfile = null;
     syncGatewayUI();
     resetTelemetryDisplayToUnbound();
     addActionLog("\u5DF2\u89E3\u7ED1\u5B89\u5409\u661F\u8F66\u8F86\u4FE1\u606F", "info");
@@ -34338,7 +34558,7 @@ void main() {
       return;
     }
     if (hasNativeOnStarHttp() && !gatewayConfig.url) {
-      setBanner("\u6B63\u5728\u901A\u8FC7 iPhone \u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F (api.shanghaionstar.com)\u2026", "busy");
+      setBanner(`\u6B63\u5728\u8FDE\u63A5\u5B89\u5409\u661F\uFF08${getOnStarConnectionLabel()}\uFF09\u2026`, "busy");
       try {
         const data = await nativeOnStarClient2.login({
           username: gatewayConfig.username,
@@ -34445,9 +34665,21 @@ void main() {
     thumbOffset: 0,
     maxThumbOffset: 240
   };
-  if (onstarLoginPinInput && gatewayConfig.pin) {
+  if (onstarLoginPinInput && !isBound() && gatewayConfig.pin) {
     onstarLoginPinInput.value = gatewayConfig.pin;
   }
+  var reloginOnStarBtn = document.querySelector("#reloginOnStarBtn");
+  reloginOnStarBtn?.addEventListener("click", () => {
+    if (!isBound()) return;
+    editingOnStarLogin = !editingOnStarLogin;
+    syncOnStarAccountCard(true);
+    if (editingOnStarLogin) onstarPhoneInput?.focus();
+  });
+  document.querySelector("#cancelOnStarReloginBtn")?.addEventListener("click", () => {
+    editingOnStarLogin = false;
+    syncOnStarAccountCard(isBound());
+    reloginOnStarBtn?.focus({ preventScroll: true });
+  });
   function setCaptchaSliderOffset(px2) {
     const clamped = Math.max(0, Math.min(captchaState.maxThumbOffset, px2));
     captchaState.thumbOffset = clamped;
@@ -34519,6 +34751,7 @@ void main() {
     gatewayConfig.token = data.token || "native-direct";
     localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
     if (onstarPwdInput) onstarPwdInput.value = "";
+    editingOnStarLogin = false;
     if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
     syncGatewayUI();
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
@@ -34533,7 +34766,6 @@ void main() {
     addActionLog(`\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u76F4\u767B\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
   }
   var NATIVE_PROFILE_STORAGE_KEY = "buick_native_profile_v1";
-  var latestNativeProfile = null;
   function extractUniqueCityNames(citiesRaw) {
     const out = [];
     if (!Array.isArray(citiesRaw)) return out;
@@ -35664,123 +35896,428 @@ void main() {
   var PAINT_STORAGE_KEY = "buick_paint_hex_v1";
   var PLATE_STORAGE_KEY = "buick_custom_plate_v1";
   var MODEL_STORAGE_KEY = "buick_car_model_v1";
+  var BUILTIN_MODEL_ID = "buick-lacrosse-2025";
+  var GARAGE_CATALOG_KEY = "buick_garage_catalog_v1";
+  var GARAGE_FINISH_KEY = "buick_garage_finishes_v1";
   var CAR_MODELS = [
-    {
-      id: "buick-lacrosse-2025",
-      shortName: "2025\u6B3E\u541B\u8D8A",
-      titleName: "\u541B\u8D8A\u767D\u91D1\u6B3E",
-      name: "2025\u6B3E \u522B\u514B\u541B\u8D8A \u767D\u91D1\u6B3E",
-      desc: "Avenir \u827E\u7EF4\u4E9A \xB7 2.0T \xB7 \u5185\u7F6E\u79BB\u7EBF\u7CBE\u6A21",
-      cloud: false,
-      available: true
-    },
-    {
-      id: "buick-regal-2024",
-      shortName: "2024\u6B3E\u541B\u5A01",
-      titleName: "\u522B\u514B\u541B\u5A01",
-      name: "2024\u6B3E \u522B\u514B\u541B\u5A01 GS / \u7EB5\u4EAB\u7248",
-      desc: "\u5168\u65B0\u98DE\u6A90\u5C55\u7FFC\u524D\u8138 \xB7 \u4E91\u7AEF\u6309\u9700\u4E0B\u8F7D \xB7 \u672C\u5730\u6C38\u4E45\u7F13\u5B58",
-      cloud: true,
-      available: true
-    }
+    { id: BUILTIN_MODEL_ID, brand: "\u522B\u514B", series: "\u541B\u8D8A", year: 2025, trim: "\u827E\u7EF4\u4E9A", cloud: false },
+    { id: "buick-lacrosse-platinum-2025", brand: "\u522B\u514B", series: "\u541B\u8D8A", year: 2025, trim: "\u767D\u91D1\u6B3E", cloud: true },
+    { id: "buick-regal-2024", brand: "\u522B\u514B", series: "\u541B\u5A01", year: 2024, trim: "GS / \u7EB5\u4EAB\u7248", cloud: true },
+    { id: "buick-verano-pro-2022", brand: "\u522B\u514B", series: "\u5A01\u6717 Pro", year: 2022, trim: "533T \u4E50\u8DA3\u7248", cloud: true }
   ];
-  var currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || CAR_MODELS[0].id;
-  if (!CAR_MODELS.some((m) => m.id === currentModelId)) currentModelId = CAR_MODELS[0].id;
+  function modelName(model) {
+    return `${model.year}\u6B3E ${model.brand}${model.series} ${model.trim}`.trim();
+  }
+  function mergeGarageCatalog(rows) {
+    if (!Array.isArray(rows)) return null;
+    const known = new Map(CAR_MODELS.map((model) => [model.id, model]));
+    const listed = /* @__PURE__ */ new Map([[BUILTIN_MODEL_ID, CAR_MODELS[0]]]);
+    for (const row of rows) {
+      if (typeof row?.id !== "string" || !/^[a-z0-9-]{2,64}$/.test(row.id) || row.id === BUILTIN_MODEL_ID) continue;
+      const fallback = known.get(row.id);
+      const text = (key, max) => (typeof row[key] === "string" ? row[key].trim().slice(0, max) : "") || fallback?.[key] || "";
+      const brand = text("brand", 25);
+      const series = text("series", 35);
+      const trim = text("trim", 35);
+      const year = Number(row.year || fallback?.year);
+      if (!brand || !series || !Number.isInteger(year) || year < 1900 || year > 2100) continue;
+      const materialNames = Object.fromEntries(Object.keys(garageFinishMaterials).map((key) => [
+        key,
+        Array.isArray(row.materials?.[key]) ? row.materials[key].filter((name) => typeof name === "string").slice(0, 48) : []
+      ]));
+      if (!MODEL_RIGS[row.id] || MODEL_RIGS[row.id].assetPreview) {
+        MODEL_RIGS[row.id] = {
+          ...MODEL_RIGS["buick-lacrosse-platinum-2025"],
+          id: row.id,
+          finishMaterials: materialNames
+        };
+      }
+      listed.set(row.id, { id: row.id, cloud: true, brand, series, year, trim });
+    }
+    return [...listed.values()];
+  }
+  var garageCatalog = [CAR_MODELS[0]];
+  try {
+    garageCatalog = mergeGarageCatalog(JSON.parse(localStorage.getItem(GARAGE_CATALOG_KEY))) || garageCatalog;
+  } catch {
+  }
+  var currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || BUILTIN_MODEL_ID;
+  if (!MODEL_RIGS[currentModelId]) currentModelId = BUILTIN_MODEL_ID;
+  var garageZone = "body";
+  var garageEntryView = null;
+  var garageCatalogRequest = null;
+  var savedGarageFinishes = {};
+  try {
+    savedGarageFinishes = JSON.parse(localStorage.getItem(GARAGE_FINISH_KEY)) || {};
+  } catch {
+  }
+  function garageModel(id) {
+    return garageCatalog.find((model) => model.id === id) || CAR_MODELS.find((model) => model.id === id);
+  }
+  function syncHomeVehicleTitle(original = defaultHomeName) {
+    defaultHomeName = original;
+    if (carTitleEl) carTitleEl.textContent = customHomeName || defaultHomeName;
+  }
+  function closeHomeNameModal() {
+    if (!homeNameModal) return;
+    homeNameModal.hidden = true;
+    carTitleEl?.focus({ preventScroll: true });
+  }
+  carTitleEl?.addEventListener("click", () => {
+    if (!homeNameModal || !homeNameInput) return;
+    homeNameInput.value = customHomeName;
+    homeNameModal.hidden = false;
+    homeNameInput.focus();
+  });
+  document.querySelector("#cancelHomeNameBtn")?.addEventListener("click", closeHomeNameModal);
+  homeNameModal?.addEventListener("click", (event) => {
+    if (event.target === homeNameModal) closeHomeNameModal();
+  });
+  homeNameModal?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeHomeNameModal();
+  });
+  homeNameForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = homeNameInput?.value.trim() || "";
+    try {
+      if (name) localStorage.setItem(HOME_NAME_STORAGE_KEY, name);
+      else localStorage.removeItem(HOME_NAME_STORAGE_KEY);
+    } catch {
+      showToast("\u65E0\u6CD5\u4FDD\u5B58\u540D\u79F0\uFF0C\u8BF7\u68C0\u67E5\u672C\u673A\u5B58\u50A8");
+      return;
+    }
+    customHomeName = name;
+    syncHomeVehicleTitle();
+    closeHomeNameModal();
+    showToast(name ? "\u9996\u9875\u8F66\u8F86\u540D\u79F0\u5DF2\u4FDD\u5B58" : "\u5DF2\u6062\u590D\u8F66\u8F86\u539F\u540D");
+  });
   function syncModelHeaderLabels() {
-    const cur = CAR_MODELS.find((m) => m.id === currentModelId) || CAR_MODELS[0];
-    if (modelSwitchLabel) modelSwitchLabel.textContent = cur.shortName;
-    const titleEl = document.querySelector("#carTitle");
-    if (titleEl && !gatewayConfig?.modelName) {
-      titleEl.textContent = cur.titleName;
-    }
+    const model = garageModel(currentModelId) || CAR_MODELS[0];
+    if (modelSwitchLabel) modelSwitchLabel.textContent = `${model.series}${model.trim ? ` \xB7 ${model.trim}` : ""}`;
+    syncHomeVehicleTitle(gatewayConfig?.modelName || `${model.series}${model.trim}`);
   }
-  async function renderGarageModels() {
-    if (!garageModelList) return;
-    garageModelList.innerHTML = "";
-    for (const m of CAR_MODELS) {
-      const active = m.id === currentModelId;
-      const cached = m.cloud ? await hasCachedModelGlb(m.id) : true;
-      const badgeText = active ? "\u5F53\u524D\u8F66\u578B" : cached ? "\u5DF2\u7F13\u5B58 \xB7 \u79D2\u5207" : "\u4E91\u7AEF\u4E0B\u8F7D";
-      const card = document.createElement("div");
-      card.className = "garage-model-card" + (active ? " active" : "");
-      card.innerHTML = `<div><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">${m.name}</div><div style="font-size:11px;color:var(--text-secondary);margin-top:2px">${m.desc}</div></div><span class="badge-ok" style="flex-shrink:0">${badgeText}</span>`;
-      card.addEventListener("click", async () => {
-        if (m.id === currentModelId) {
-          if (garageModal) garageModal.hidden = true;
-          return;
+  async function refreshGarageCatalog() {
+    if (!garageCatalogRequest) {
+      garageCatalogRequest = fetchCloudModelCatalog().then((rows) => {
+        const models = mergeGarageCatalog(rows);
+        if (!models) return;
+        garageCatalog = models;
+        try {
+          localStorage.setItem(GARAGE_CATALOG_KEY, JSON.stringify(rows));
+        } catch {
         }
-        if (garageModal) garageModal.hidden = true;
-        showToast(cached ? `\u6B63\u5728\u5207\u6362\uFF1A${m.name}\u2026` : `\u6B63\u5728\u4ECE\u4E91\u7AEF\u4E0B\u8F7D ${m.name}\uFF08\u9996\u6B21\u7EA6 4.5MB\uFF0C\u4E4B\u540E\u79BB\u7EBF\u79D2\u5207\uFF09\u2026`);
-        const ok = await loadVehicleModelById(m.id, false);
-        if (ok) {
-          currentModelId = m.id;
-          localStorage.setItem(MODEL_STORAGE_KEY, m.id);
-          try {
-            localStorage.setItem(MODEL_MANUAL_VIN_KEY, (gatewayConfig?.vin || "manual").toUpperCase());
-          } catch {
-          }
-          syncModelHeaderLabels();
-          renderGarageModels();
-          showToast(`\u5DF2\u5207\u6362\u4E3A\uFF1A${m.name}`);
-        }
+        renderGarageModels();
+        syncGaragePreview();
+      }).finally(() => {
+        garageCatalogRequest = null;
       });
-      garageModelList.appendChild(card);
     }
-    const upcoming = document.createElement("div");
-    upcoming.className = "garage-model-card upcoming";
-    upcoming.innerHTML = `<div><div style="font-size:12.5px;font-weight:600;color:var(--text-secondary)">+ \u66F4\u591A 3D \u8F66\u578B\u4E91\u7AEF\u6301\u7EED\u6269\u5145</div><div style="font-size:10.5px;color:var(--text-muted);margin-top:2px">\u652F\u6301\u670D\u52A1\u5668\u514D\u91CD\u88C5\u4E0A\u67B6\u65B0\u8F66\u578B\uFF0C\u6309\u9700\u4E0B\u8F7D\u5E76\u672C\u5730\u7F13\u5B58</div></div><span style="font-size:11px;color:var(--text-muted);flex-shrink:0">OTA \u4E91\u5C55\u5E93</span>`;
-    garageModelList.appendChild(upcoming);
+    return garageCatalogRequest;
   }
+  function renderGarageModels() {
+    if (!garageModelList) return;
+    const terms = garageSearch?.value.trim().toLowerCase().split(/\s+/).filter(Boolean) || [];
+    const brands = /* @__PURE__ */ new Map();
+    for (const model of garageCatalog) {
+      const description = `${model.brand} ${model.series} ${model.year}\u6B3E ${model.trim}`.toLowerCase();
+      if (!terms.every((term) => description.includes(term) || modelName(model).toLowerCase().includes(term))) continue;
+      if (!brands.has(model.brand)) brands.set(model.brand, /* @__PURE__ */ new Map());
+      const series = brands.get(model.brand);
+      if (!series.has(model.series)) series.set(model.series, []);
+      series.get(model.series).push(model);
+    }
+    garageModelList.replaceChildren();
+    for (const [brand, series] of brands) {
+      const section = document.createElement("section");
+      section.className = "garage-brand-group";
+      const title = document.createElement("h3");
+      title.textContent = brand;
+      section.append(title);
+      const rows = document.createElement("div");
+      rows.className = "garage-series-list";
+      for (const [name, models] of series) {
+        const current = models.find((item) => item.id === currentModelId);
+        const model = current || models.sort((a, b) => b.year - a.year)[0];
+        const button = document.createElement("button");
+        const active = currentModelId === model.id;
+        button.type = "button";
+        button.className = `garage-series-row${active ? " active" : ""}`;
+        if (active) button.setAttribute("aria-current", "true");
+        const seriesName = document.createElement("strong");
+        seriesName.textContent = name;
+        const status = document.createElement("span");
+        status.className = "garage-model-state";
+        status.textContent = active ? "\u5F53\u524D" : models.length > 1 ? "\u9009\u7248\u672C" : model.cloud ? "\u4E0B\u8F7D" : "\u5185\u7F6E";
+        if (model.cloud && !active && models.length === 1) void hasCachedModelGlb(model.id).then((cached) => {
+          if (cached) status.textContent = "\u5DF2\u7F13\u5B58";
+        });
+        button.append(seriesName, status);
+        button.addEventListener("click", () => {
+          if (models.length > 1 && !current) {
+            showGaragePreview(model);
+            return;
+          }
+          void selectGarageModel(model);
+        });
+        rows.append(button);
+      }
+      section.append(rows);
+      garageModelList.append(section);
+    }
+    if (!brands.size) {
+      const empty = document.createElement("p");
+      empty.className = "garage-empty";
+      empty.textContent = "\u6CA1\u6709\u627E\u5230\u5DF2\u4E0A\u67B6\u8F66\u578B";
+      garageModelList.append(empty);
+    }
+  }
+  async function selectGarageModel(model) {
+    if (modelLoadBusy) return;
+    const status = document.querySelector("#garagePickerStatus");
+    if (status) status.textContent = model.id === activeRig.id ? "" : `\u6B63\u5728\u52A0\u8F7D ${modelName(model)}\u2026`;
+    if (model.id !== activeRig.id && !await loadVehicleModelById(model.id, false)) {
+      if (status) status.textContent = "\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u8F66\u578B\u4ECD\u53EF\u4F7F\u7528";
+      syncGaragePreview();
+      return;
+    }
+    currentModelId = model.id;
+    try {
+      localStorage.setItem(MODEL_STORAGE_KEY, model.id);
+      localStorage.setItem(MODEL_MANUAL_VIN_KEY, (gatewayConfig?.vin || "manual").toUpperCase());
+    } catch {
+    }
+    if (status) status.textContent = "";
+    syncModelHeaderLabels();
+    renderGarageModels();
+    if (garageModal && !garageModal.hidden) showGaragePreview();
+  }
+  var garagePreviewSeries = null;
+  function syncGaragePreview() {
+    const current = garageModel(currentModelId) || CAR_MODELS[0];
+    const model = garagePreviewSeries || current;
+    const pending = current.brand !== model.brand || current.series !== model.series;
+    const title = document.querySelector("#garagePreviewTitle");
+    if (title) title.textContent = `${model.brand} ${model.series}`;
+    const selector = document.querySelector("#garageVariantSelect");
+    if (selector) {
+      const variants = garageCatalog.filter((item) => item.brand === model.brand && item.series === model.series);
+      if (!pending && !variants.some((item) => item.id === current.id)) variants.unshift(current);
+      const options = variants.sort((a, b) => b.year - a.year).map((item) => new Option(`${item.year}\u6B3E \xB7 ${item.trim || "\u6807\u51C6\u7248"}`, item.id, false, !pending && item.id === current.id));
+      if (pending) {
+        const prompt = new Option("\u8BF7\u9009\u62E9\u7248\u672C", "", false, true);
+        prompt.disabled = true;
+        options.unshift(prompt);
+      }
+      selector.replaceChildren(...options);
+    }
+    const controls2 = document.querySelector("#garagePreviewControls");
+    if (controls2) controls2.hidden = pending;
+    if (garageOpenPlateBtn) garageOpenPlateBtn.hidden = pending;
+    renderGarageColors();
+  }
+  function showGaragePicker() {
+    if (!garagePickerPage || !garagePreviewPage) return;
+    setGarageColorEditorOpen(false);
+    garageModal.dataset.page = "picker";
+    garagePreviewPage.hidden = true;
+    garagePickerPage.hidden = false;
+    garagePreviewSeries = null;
+    if (stage.parentElement === garageStageSlot) {
+      const homeStageAnchor = document.querySelector("#tpmsLeadersSvg");
+      stageWrap.insertBefore(stage, homeStageAnchor);
+      resize();
+    }
+    renderGarageModels();
+  }
+  function showGaragePreview(series = null) {
+    if (!garagePickerPage || !garagePreviewPage || !garageStageSlot) return;
+    setGarageColorEditorOpen(false);
+    garageModal.dataset.page = "preview";
+    garagePreviewSeries = series;
+    garagePickerPage.hidden = true;
+    garagePreviewPage.hidden = false;
+    garageStageSlot.append(stage);
+    garageZone = "body";
+    if (state.activeView !== "home") flyCameraTo("home", 360);
+    syncGaragePreview();
+    resize();
+  }
+  garageSearch?.addEventListener("input", renderGarageModels);
+  document.querySelector("#garageBackToModels")?.addEventListener("click", showGaragePicker);
+  document.querySelector("#garageVariantSelect")?.addEventListener("change", (event) => {
+    const model = garageCatalog.find((item) => item.id === event.target.value);
+    if (model) void selectGarageModel(model);
+  });
   syncModelHeaderLabels();
-  function applyPaintColor(hex, save = true) {
-    if (!hex) return;
-    const norm = String(hex).toLowerCase();
-    paint.color.set(norm);
-    if (paintInput) paintInput.value = norm;
-    if (garagePaintPicker) garagePaintPicker.value = norm;
-    if (garagePaintHex) garagePaintHex.textContent = norm.toUpperCase();
-    document.querySelectorAll(".swatch").forEach((s) => {
-      s.classList.toggle("active", (s.dataset.paint || "").toLowerCase() === norm);
-    });
-    let matchedPreset = false;
-    document.querySelectorAll("[data-garage-paint]").forEach((el) => {
-      const on = (el.dataset.garagePaint || "").toLowerCase() === norm;
-      el.classList.toggle("active", on);
-      if (on) matchedPreset = true;
-    });
-    document.querySelector("#garageCustomColorCard")?.classList.toggle("active", !matchedPreset);
-    if (save) {
+  var GARAGE_COLORS = {
+    body: [
+      ["\u66DC\u77F3\u9ED1", "#05070b"],
+      ["\u73CD\u73E0\u767D", "#d8dde6"],
+      ["\u5E1D\u738B\u84DD", "#0f2340"],
+      ["\u51B0\u5DDD\u94F6", "#5a6370"],
+      ["\u7D2B\u6A80\u7EA2", "#3e0c16"],
+      ["\u661F\u9645\u7070", "#272e3a"],
+      ["\u58A8\u7389\u7EFF", "#14332a"]
+    ],
+    interior: [
+      ["\u66DC\u77F3\u9ED1", "#242125"],
+      ["\u6696\u6C99\u7C73", "#c2a481"],
+      ["\u7425\u73C0\u68D5", "#794a36"],
+      ["\u77F3\u58A8\u7070", "#5b626b"]
+    ],
+    wheels: [
+      ["\u673A\u68B0\u94F6", "#b2bac6"],
+      ["\u54D1\u5149\u9ED1", "#23272e"],
+      ["\u67AA\u7070", "#525c6a"],
+      ["\u949B\u53E4\u94DC", "#8d7255"]
+    ]
+  };
+  var GARAGE_COLOR_NAMES = { body: "\u5916\u89C2", interior: "\u5185\u9970", wheels: "\u8F6E\u6BC2" };
+  function trackGarageMaterial(zone, material) {
+    const materials = garageFinishMaterials[zone];
+    if (!materials.has(material)) materials.set(material, material.color.clone());
+    return material;
+  }
+  function storedGarageColor(modelId, zone) {
+    const color = savedGarageFinishes[modelId]?.[zone];
+    return /^#[\da-f]{6}$/i.test(color || "") ? color : "";
+  }
+  function applySavedGarageColors(modelId) {
+    let legacyBody = "";
+    if (modelId === BUILTIN_MODEL_ID) {
       try {
-        localStorage.setItem(PAINT_STORAGE_KEY, norm);
-      } catch (e) {
+        legacyBody = localStorage.getItem(PAINT_STORAGE_KEY) || "";
+      } catch {
+      }
+    }
+    for (const [zone, materials] of Object.entries(garageFinishMaterials)) {
+      const color = storedGarageColor(modelId, zone) || (zone === "body" && materials.has(paint) && /^#[\da-f]{6}$/i.test(legacyBody) ? legacyBody : "");
+      for (const [material, original] of materials) {
+        if (color) material.color.set(color);
+        else if (material === paint) material.color.set("#05070b");
+        else material.color.copy(original);
       }
     }
   }
-  document.querySelectorAll(".swatch").forEach((s) => {
-    s.addEventListener("click", () => {
-      applyPaintColor(s.dataset.paint);
-      showToast(`\u8F66\u6F06\u5DF2\u5207\u6362\uFF1A${s.title}`);
-    });
-  });
-  document.querySelectorAll("[data-garage-paint]").forEach((el) => {
-    el.addEventListener("click", () => {
-      applyPaintColor(el.dataset.garagePaint);
-      showToast(`\u8F66\u6F06\u5DF2\u5207\u6362\uFF1A${el.dataset.name || el.dataset.garagePaint}`);
-    });
-  });
-  if (paintInput) {
-    paintInput.addEventListener("input", (e) => applyPaintColor(e.target.value));
-  }
-  if (garagePaintPicker) {
-    garagePaintPicker.addEventListener("input", (e) => applyPaintColor(e.target.value));
-  }
-  try {
-    const savedPaint = localStorage.getItem(PAINT_STORAGE_KEY);
-    if (savedPaint && /^#[0-9a-f]{6}$/i.test(savedPaint)) {
-      applyPaintColor(savedPaint, false);
+  function saveGarageColor(zone, hex) {
+    if (hex && !/^#[\da-f]{6}$/i.test(hex)) return;
+    const modelId = activeRig.id;
+    const finishes = savedGarageFinishes[modelId] || {};
+    if (hex) finishes[zone] = hex.toLowerCase();
+    else delete finishes[zone];
+    savedGarageFinishes[modelId] = finishes;
+    try {
+      localStorage.setItem(GARAGE_FINISH_KEY, JSON.stringify(savedGarageFinishes));
+      if (zone === "body" && modelId === BUILTIN_MODEL_ID) {
+        if (hex) localStorage.setItem(PAINT_STORAGE_KEY, hex.toLowerCase());
+        else localStorage.removeItem(PAINT_STORAGE_KEY);
+      }
+    } catch {
     }
-  } catch (e) {
+    applySavedGarageColors(modelId);
+    renderGarageColors();
   }
+  function setGarageColorEditorOpen(open) {
+    if (!garageColorToggle || !garageColorEditor) return;
+    garageColorToggle.setAttribute("aria-expanded", String(open));
+    garageColorEditor.hidden = !open;
+    if (!open) garageColorEditor.classList.remove("is-dragging");
+  }
+  function updateGarageColorEditor(hex, syncSliders = true) {
+    if (!garageColorHex) return;
+    garageColorHex.value = hex;
+    garageColorEditor.style.setProperty("--picked-color", hex);
+    garageColorChannels.forEach((channel, index) => {
+      const offset = 1 + index * 2;
+      if (syncSliders) channel.value = parseInt(hex.slice(offset, offset + 2), 16);
+      channel.nextElementSibling.value = channel.value;
+      channel.style.setProperty("--channel-low", `${hex.slice(0, offset)}00${hex.slice(offset + 2)}`);
+      channel.style.setProperty("--channel-high", `${hex.slice(0, offset)}ff${hex.slice(offset + 2)}`);
+    });
+  }
+  function garageColorFromChannels() {
+    return `#${garageColorChannels.map((channel) => Number(channel.value).toString(16).padStart(2, "0")).join("")}`;
+  }
+  function renderGarageColors() {
+    const grid = document.querySelector("#garageFinishSwatches");
+    const reset = document.querySelector("#garageColorReset");
+    const note = document.querySelector("#garageColorNote");
+    if (!grid || !garageColorToggle || !reset || !note) return;
+    const supported = garageFinishMaterials[garageZone].size > 0;
+    const firstMaterial = garageFinishMaterials[garageZone].keys().next().value;
+    const selected = firstMaterial ? `#${firstMaterial.color.getHexString()}` : "";
+    const configured = storedGarageColor(activeRig.id, garageZone);
+    grid.replaceChildren();
+    for (const button of document.querySelectorAll("[data-garage-zone]")) {
+      const on = button.dataset.garageZone === garageZone;
+      button.classList.toggle("active", on);
+      button.setAttribute("aria-pressed", String(on));
+    }
+    note.hidden = supported;
+    note.textContent = supported ? "" : `\u6B64\u8F66\u6A21\u6682\u65E0\u72EC\u7ACB\u7684${GARAGE_COLOR_NAMES[garageZone]}\u6750\u8D28`;
+    garageColorToggle.hidden = !supported;
+    reset.hidden = !supported;
+    if (!supported) {
+      setGarageColorEditorOpen(false);
+      return;
+    }
+    updateGarageColorEditor(selected);
+    for (const [label, hex] of GARAGE_COLORS[garageZone]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "garage-finish-chip";
+      button.setAttribute("aria-pressed", String(hex === selected));
+      const dot = document.createElement("span");
+      dot.className = "garage-swatch-dot";
+      dot.style.backgroundColor = hex;
+      button.append(dot, label);
+      button.addEventListener("click", () => saveGarageColor(garageZone, hex));
+      grid.append(button);
+    }
+    reset.disabled = !configured && !(garageZone === "body" && garageFinishMaterials.body.has(paint) && selected !== "#05070b");
+  }
+  for (const button of document.querySelectorAll("[data-garage-zone]")) {
+    button.addEventListener("click", () => {
+      if (garageZone !== button.dataset.garageZone) setGarageColorEditorOpen(false);
+      garageZone = button.dataset.garageZone;
+      const view = garageZone === "interior" ? "cabin" : garageZone === "wheels" ? "side" : "home";
+      if (state.activeView !== view) flyCameraTo(view, 380);
+      renderGarageColors();
+    });
+  }
+  garageColorToggle?.addEventListener("click", () => setGarageColorEditorOpen(garageColorEditor.hidden));
+  document.querySelector("#garageColorClose")?.addEventListener("click", () => {
+    setGarageColorEditorOpen(false);
+    garageColorToggle.focus();
+  });
+  for (const channel of garageColorChannels) {
+    channel.addEventListener("pointerdown", (event) => {
+      if (event.isPrimary && event.button === 0) garageColorEditor.classList.add("is-dragging");
+    });
+    channel.addEventListener("input", () => {
+      const hex = garageColorFromChannels();
+      updateGarageColorEditor(hex, false);
+      for (const material of garageFinishMaterials[garageZone].keys()) material.color.set(hex);
+    });
+    channel.addEventListener("change", () => saveGarageColor(garageZone, garageColorFromChannels()));
+    channel.addEventListener("pointercancel", () => {
+      applySavedGarageColors(activeRig.id);
+      renderGarageColors();
+    });
+  }
+  for (const event of ["pointerup", "pointercancel", "blur"]) {
+    window.addEventListener(event, () => garageColorEditor?.classList.remove("is-dragging"), true);
+  }
+  garageColorHex?.addEventListener("change", () => {
+    const hex = garageColorHex.value.trim();
+    if (/^#?[\da-f]{6}$/i.test(hex)) saveGarageColor(garageZone, `#${hex.replace(/^#/, "")}`);
+    else renderGarageColors();
+  });
+  document.querySelector("#garageColorReset")?.addEventListener("click", () => saveGarageColor(garageZone, ""));
+  document.querySelectorAll(".swatch").forEach((swatch) => {
+    swatch.addEventListener("click", () => saveGarageColor("body", swatch.dataset.paint));
+  });
+  paintInput?.addEventListener("input", (event) => saveGarageColor("body", event.target.value));
   var DEFAULT_PLATE_CFG = { style: "showroom", text: "\u541B\u8D8A\u767D\u91D1\u6B3E" };
   var currentPlateCfg = loadSavedPlateConfig();
   var editingPlateStyle = currentPlateCfg.style;
@@ -35874,7 +36411,25 @@ void main() {
       ctx.fillStyle = "#334155";
       ctx.fillText("AVENIR \u827E\u7EF4\u4E9A", w / 2, h * 0.78, w - 120);
     }
-    const tex = new CanvasTexture(cv);
+    const atlasImage = originalPlateMap?.image;
+    let plateImage = cv;
+    if (activeRig.plateAtlasRect && atlasImage) {
+      const [u0, v0, u1, v1] = activeRig.plateAtlasRect;
+      plateImage = document.createElement("canvas");
+      plateImage.width = atlasImage.width;
+      plateImage.height = atlasImage.height;
+      const atlasCtx = plateImage.getContext("2d");
+      atlasCtx.drawImage(atlasImage, 0, 0);
+      atlasCtx.drawImage(
+        cv,
+        u0 * plateImage.width,
+        v0 * plateImage.height,
+        (u1 - u0) * plateImage.width,
+        (v1 - v0) * plateImage.height
+      );
+    }
+    const tex = new CanvasTexture(plateImage);
+    tex.flipY = originalPlateMap?.flipY ?? activeRig.source === "builtin-obj";
     tex.colorSpace = SRGBColorSpace;
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     tex.needsUpdate = true;
@@ -35883,7 +36438,7 @@ void main() {
   function updatePlateLabelsUI(cfg) {
     const label = cfg.text || "\u541B\u8D8A\u767D\u91D1\u6B3E";
     if (mePlateText) mePlateText.textContent = label;
-    if (garagePlateSub) garagePlateSub.textContent = `\u5F53\u524D\uFF1A${label}\uFF08\u70B9\u51FB\u8F66\u5934/\u8F66\u5C3E\u8F66\u724C\u53EF\u76F4\u63A5\u4FEE\u6539\uFF09`;
+    if (garagePlateSub) garagePlateSub.textContent = `\u5C55\u793A\u8F66\u724C \xB7 ${label}`;
   }
   function applyCustomPlate(cfg, save = true) {
     const next = {
@@ -35906,7 +36461,7 @@ void main() {
       }
       for (const m of plateMaterials) {
         m.map = originalPlateMap;
-        m.color.set(14541546);
+        m.color.set(activeRig.useAssetMaterials ? 16777215 : 14541546);
         m.needsUpdate = true;
       }
       return;
@@ -35930,12 +36485,21 @@ void main() {
     });
   }
   function openGarageModal() {
-    renderGarageModels();
+    if (!garageModal) return;
+    garageEntryView = state.activeView;
+    if (garageSearch) garageSearch.value = "";
+    garageModal.hidden = false;
+    showGaragePicker();
     updatePlateLabelsUI(currentPlateCfg);
-    if (garageModal) garageModal.hidden = false;
+    void refreshGarageCatalog();
   }
   function closeGarageModal() {
-    if (garageModal) garageModal.hidden = true;
+    if (!garageModal || garageModal.hidden) return;
+    showGaragePicker();
+    garageModal.hidden = true;
+    if (garageEntryView && state.activeView !== garageEntryView) flyCameraTo(garageEntryView, 360);
+    garageEntryView = null;
+    resize();
   }
   function openPlateModal() {
     closeGarageModal();
@@ -36115,7 +36679,7 @@ void main() {
       },
       (err) => {
         const reasons = {
-          1: "\u8BF7\u5728 iPhone \u8BBE\u7F6E \u2192 \u9690\u79C1\u4E0E\u5B89\u5168\u6027 \u2192 \u5B9A\u4F4D\u670D\u52A1 \u4E2D\u5141\u8BB8\u300C\u541B\u8D8A3D\u8F66\u63A7\u300D\u4F7F\u7528\u4F4D\u7F6E",
+          1: "\u8BF7\u5728\u7CFB\u7EDF\u8BBE\u7F6E\u4E2D\u5141\u8BB8\u300C\u522B\u514Bcontrol\u300D\u4F7F\u7528\u4F4D\u7F6E",
           2: "\u6682\u65F6\u65E0\u6CD5\u83B7\u53D6 GPS \u4FE1\u53F7\uFF08\u5BA4\u5185/\u5730\u5E93\u4FE1\u53F7\u8F83\u5F31\uFF09",
           3: "\u83B7\u53D6 GPS \u4FE1\u53F7\u8D85\u65F6\uFF0C\u8BF7\u5230\u5BA4\u5916\u5F00\u9614\u5904\u91CD\u8BD5"
         };
@@ -36365,7 +36929,7 @@ void main() {
   var bodyRaycaster = new Raycaster();
   var bodyPtrNdc = new Vector2();
   function handleStageBodyTap(clientX, clientY) {
-    if (!state.ready || !introAnim.done || state.inCabin) return;
+    if (!state.ready || !introAnim.done || state.inCabin || garageModal && !garageModal.hidden) return;
     const rect = renderer.domElement.getBoundingClientRect();
     bodyPtrNdc.x = (clientX - rect.left) / rect.width * 2 - 1;
     bodyPtrNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -36465,7 +37029,8 @@ void main() {
     if (!width || !height) return;
     camera.aspect = width / height;
     if (!state.inCabin && state.activeView !== "top") {
-      camera.fov = getResponsiveExteriorFov();
+      preferredCameraFov = getResponsiveExteriorFov();
+      if (cameraTween) cameraTween.endFov = preferredCameraFov;
     }
     camera.updateProjectionMatrix();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -36549,7 +37114,7 @@ void main() {
         introAnim.prevZ = nextZ;
         root.position.z = nextZ;
         if (deltaForward > 1e-4) {
-          const introWheelDelta = deltaForward / WHEEL_RADIUS_M;
+          const introWheelDelta = deltaForward / (activeRig.wheelRadiusM || WHEEL_RADIUS_M);
           for (const wp of Object.values(wheelPivots)) {
             wp.rotation.x -= introWheelDelta;
           }
@@ -36626,8 +37191,7 @@ void main() {
       camera.position.lerpVectors(cameraTween.startPos, cameraTween.endPos, ease);
       controls.target.lerpVectors(cameraTween.startTarget, cameraTween.endTarget, ease);
       if (cameraTween.startFov != null && cameraTween.endFov != null) {
-        camera.fov = MathUtils.lerp(cameraTween.startFov, cameraTween.endFov, ease);
-        camera.updateProjectionMatrix();
+        preferredCameraFov = MathUtils.lerp(cameraTween.startFov, cameraTween.endFov, ease);
       }
       if (t >= 1) cameraTween = null;
     }
@@ -36792,7 +37356,7 @@ void main() {
     const aeroNorm = MathUtils.clamp((state.currentSpeedKmh - 4) / 175, 0, 1);
     const aeroFactor = state.currentSpeedKmh >= 4 ? 0.16 + Math.pow(aeroNorm, 0.72) * 0.96 : 0;
     if (state.currentSpeedKmh > 0.2) {
-      const wheelDelta = speedMs / WHEEL_RADIUS_M * dt;
+      const wheelDelta = speedMs / (activeRig.wheelRadiusM || WHEEL_RADIUS_M) * dt;
       for (const wp of Object.values(wheelPivots)) {
         wp.rotation.x -= wheelDelta;
       }
@@ -36834,6 +37398,11 @@ void main() {
       if (Math.abs(touchVelPhi) <= 1e-4) touchVelPhi = 0;
     }
     controls.update();
+    const fittedFov = !state.inCabin && introAnim.done ? vehicleFraming.fitFov(camera, preferredCameraFov, framingDistance - controls.getDistance()) : preferredCameraFov;
+    if (Math.abs(camera.fov - fittedFov) > 0.01) {
+      camera.fov = fittedFov;
+      camera.updateProjectionMatrix();
+    }
     renderer.render(scene, camera);
     if (state.ready && introAnim.done && hotspotLayer) {
       const sw = stage.clientWidth;

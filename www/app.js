@@ -7,15 +7,27 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { hasNativeOnStarHttp, nativeOnStarClient as rawNativeOnStarClient } from './onstarChinaNative.js';
 import { createAppLicense, gateNativeRequests, isLicenseError } from './license.js';
 import { createOtaUpdater, markOtaBootSuccess, getActiveVersion, isRunningOta } from './ota.js';
-import { fetchOrLoadCloudModelGlb, hasCachedModelGlb } from './modelStore.js';
+import { fetchCloudModelCatalog, fetchOrLoadCloudModelGlb, hasCachedModelGlb } from './modelStore.js';
+import { createVehicleFraming } from './vehicle-framing.js';
 
 let getLicenseVin = () => '';
+let latestNativeProfile = null;
+let editingOnStarLogin = false;
 const appLicense = createAppLicense({
   getVin: () => getLicenseVin(),
 });
 const nativeOnStarClient = gateNativeRequests(rawNativeOnStarClient, () => appLicense.verify(false));
 
 // ---------- DOM References ----------
+const carTitleEl = document.querySelector('#carTitle');
+const homeNameModal = document.querySelector('#homeNameModal');
+const homeNameForm = document.querySelector('#homeNameForm');
+const homeNameInput = document.querySelector('#homeNameInput');
+const HOME_NAME_STORAGE_KEY = 'buick_home_vehicle_name_v1';
+let defaultHomeName = carTitleEl?.textContent || '君越艾维亚';
+let customHomeName = '';
+try { customHomeName = localStorage.getItem(HOME_NAME_STORAGE_KEY)?.trim() || ''; } catch {}
+
 const stage = document.querySelector('#stage');
 const stageWrap = document.querySelector('#stageWrap');
 const hotspotLayer = document.querySelector('#hotspotLayer');
@@ -25,8 +37,14 @@ const modelSwitchLabel = document.querySelector('#modelSwitchLabel');
 const garageModal = document.querySelector('#garageModal');
 const closeGarageBtn = document.querySelector('#closeGarageBtn');
 const garageModelList = document.querySelector('#garageModelList');
-const garagePaintHex = document.querySelector('#garagePaintHex');
-const garagePaintPicker = document.querySelector('#garagePaintPicker');
+const garageSearch = document.querySelector('#garageSearch');
+const garagePickerPage = document.querySelector('#garagePickerPage');
+const garagePreviewPage = document.querySelector('#garagePreviewPage');
+const garageStageSlot = document.querySelector('#garageStageSlot');
+const garageColorToggle = document.querySelector('#garageColorToggle');
+const garageColorEditor = document.querySelector('#garageColorEditor');
+const garageColorHex = document.querySelector('#garageColorHex');
+const garageColorChannels = Array.from(garageColorEditor?.querySelectorAll('input[type="range"]') || []);
 const garagePlateSub = document.querySelector('#garagePlateSub');
 const garageOpenPlateBtn = document.querySelector('#garageOpenPlateBtn');
 const plateModal = document.querySelector('#plateModal');
@@ -295,6 +313,7 @@ clearLogBtn?.addEventListener('click', () => {
 // ---------- Three.js Scene & Renderer (Seamless Alpha + Telephoto + 2.5x Supersampling) ----------
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(26, 1, 0.05, 120);
+let preferredCameraFov = camera.fov;
 const cameraViews = {
   home: { pos: new THREE.Vector3(-5.35, 1.78, -6.15), target: new THREE.Vector3(0, 0.56, 0.06) },
   front: { pos: new THREE.Vector3(-4.45, 1.54, -6.45), target: new THREE.Vector3(0, 0.55, -0.22) },
@@ -306,6 +325,7 @@ const cameraViews = {
   cabin: { pos: new THREE.Vector3(0.0, 1.07, 0.56), target: new THREE.Vector3(-0.08, 0.87, -0.55), fov: 64 },
 };
 camera.position.copy(cameraViews.home.pos);
+let framingDistance = cameraViews.home.pos.distanceTo(cameraViews.home.target);
 
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
@@ -445,6 +465,7 @@ let cameraTween = null;
 function flyCameraTo(viewName, duration = 740) {
   const preset = cameraViews[viewName];
   if (!preset) return;
+  framingDistance = preset.pos.distanceTo(preset.target);
   state.activeView = viewName;
   state.inCabin = viewName === 'cabin';
   document.documentElement.setAttribute('data-view', viewName);
@@ -638,6 +659,7 @@ document.addEventListener('visibilitychange', () => {
 
 // Root Vehicle Group (starts back at z=+4.8 for drive-in intro animation)
 const root = new THREE.Group();
+const vehicleFraming = createVehicleFraming(root);
 const baseRootY = 0.665;
 root.position.set(0, baseRootY, introAnim.startZ);
 scene.add(root);
@@ -1181,17 +1203,19 @@ const MODEL_RIGS = {
     lampMat: 'mesh_6_10_nr.1',
     tireMat: 'wheel.5',
     rimMat: 'wheel.6',
+    rimDetailMat: 'mesh_8_57_nr.0',
     glossMat: 'mesh_6_6_nr.1',
     interiorExtra: 'mesh_10_97_nr.0',
-    wheelRegex: /^wheel(\.00[123])?_/,
+    // GLTFLoader strips dots from node names, but leaves material names intact.
+    wheelRegex: /^wheel(00[123])?_/,
     hoodPivotPos: [0, 0.32, -1.10],
     trunkPivotPos: [0, 0.42, 1.99],
     sunroofBasePos: [0, 0.78, 0.12],
     wheelDefs: {
       rr: { prefix: 'wheel_', pos: [0.868, -0.299, 1.517] },
-      rf: { prefix: 'wheel.001_', pos: [0.837, -0.302, -1.487] },
-      lr: { prefix: 'wheel.002_', pos: [-0.852, -0.299, 1.518] },
-      lf: { prefix: 'wheel.003_', pos: [-0.833, -0.302, -1.487] },
+      rf: { prefix: 'wheel001_', pos: [0.837, -0.302, -1.487] },
+      lr: { prefix: 'wheel002_', pos: [-0.852, -0.299, 1.518] },
+      lf: { prefix: 'wheel003_', pos: [-0.833, -0.302, -1.487] },
     },
     doorDefs: {
       lf: { x: -0.955, z: -0.96, sign: -1, ids: [44, 46, 73, 75, 77, 94, 118, 131, 143], windowId: 143, mirrorIds: [43, 72, 142], mirrorPivot: [-0.82, 0.34, -0.77] },
@@ -1205,6 +1229,49 @@ const MODEL_RIGS = {
     clearLensIds: new Set([138, 139, 146]),
     mirrorLensIds: new Set([142, 150]),
   },
+  'buick-verano-pro-2022': {
+    id: 'buick-verano-pro-2022',
+    source: 'cloud-glb',
+    customLightBars: false,
+    useAssetMaterials: true,
+    glassMat: 'glass_reconstructed',
+    plateMeshIds: [61, 74],
+    // Face bounds in the shared GLB atlas (u0, v0, u1, v1).
+    plateAtlasRect: [0.51614, 0.00098, 0.98338, 0.15151],
+    wheelRadiusM: 0.316,
+    hoodPivotPos: [0, 0.28, -1.10],
+    trunkPivotPos: [0, 0.40, 1.68],
+    sunroofBasePos: [0, 0.78, 0.15],
+    wheelDefs: {
+      lf: { ids: [77, 78, 88, 92], pos: [-0.760, -0.349, -1.362] },
+      rf: { ids: [80, 81, 89, 93], pos: [0.771, -0.338, -1.362] },
+      lr: { ids: [82, 83, 90, 94], pos: [-0.760, -0.320, 1.319] },
+      rr: { ids: [85, 86, 91, 95], pos: [0.771, -0.310, 1.319] },
+    },
+    doorDefs: {
+      lf: { x: -0.82, z: -0.895, sign: -1, ids: [6, 23, 24, 44, 64, 96, 102, 125], windowId: 125, mirrorIds: [5, 22, 43, 62], mirrorPivot: [-0.84, 0.34, -0.78] },
+      rf: { x: 0.82, z: -0.895, sign: 1, ids: [9, 26, 27, 50, 66, 97, 104, 122], windowId: 122, mirrorIds: [7, 25, 45, 65], mirrorPivot: [0.84, 0.35, -0.78] },
+      lr: { x: -0.81, z: 0.16, sign: -1, ids: [28, 29, 49, 51, 68, 98, 105, 120], windowId: 120 },
+      rr: { x: 0.81, z: 0.16, sign: 1, ids: [35, 36, 54, 55, 70, 100, 107, 117], windowId: 117 },
+    },
+    trunkIds: new Set(),
+    hoodIds: new Set(),
+    sunroofIds: new Set(),
+  },
+};
+const lacrosseRig = MODEL_RIGS['buick-lacrosse-2025'];
+MODEL_RIGS['buick-lacrosse-platinum-2025'] = {
+  ...lacrosseRig,
+  id: 'buick-lacrosse-platinum-2025',
+  source: 'cloud-glb',
+  assetPreview: true,
+  useAssetMaterials: true,
+  customLightBars: false,
+  doorDefs: {},
+  wheelDefs: Object.fromEntries(Object.entries(lacrosseRig.wheelDefs).map(([key, { pos }]) => [key, { pos, ids: [] }])),
+  trunkIds: new Set(),
+  hoodIds: new Set(),
+  sunroofIds: new Set(),
 };
 let activeRig = MODEL_RIGS['buick-lacrosse-2025'];
 const doorDefs = activeRig.doorDefs;
@@ -1813,11 +1880,30 @@ let originalPlateMap = null;
 let customPlateTexture = null;
 
 const mountedCarMeshes = [];
+const garageFinishMaterials = { body: new Map(), interior: new Map(), wheels: new Map() };
+
+function trackPlateMaterial(material) {
+  if (!originalPlateMap && material.map) originalPlateMap = material.map;
+  plateMaterials.push(material);
+  return material;
+}
 
 function mapMaterial(material, mesh, id, rig = activeRig) {
   const matName = (material && material.name) || '';
+  if (rig.useAssetMaterials) {
+    if (rig.plateMeshIds?.includes(id)) return trackPlateMaterial(material.clone());
+    if (matName === rig.glassMat && !tintedGlassMats.includes(material)) {
+      tintedGlassMats.push(material);
+    }
+    const zone = Object.keys(garageFinishMaterials).find(key => rig.finishMaterials?.[key]?.includes(matName)) ||
+      (rig.id === 'buick-verano-pro-2022' && (matName === 'mat_2' ? 'body' :
+        matName === 'mat_9' && id >= 88 && id <= 95 ? 'wheels' :
+        [96, 97, 98, 100, 102, 104, 105, 107].includes(id) ? 'interior' : ''));
+    if (zone) return trackGarageMaterial(zone, material.clone());
+    return material;
+  }
   if (matName === rig.paintMat) {
-    return paint;
+    return trackGarageMaterial('body', paint);
   }
 
   if (matName === 'glass') {
@@ -1913,6 +1999,7 @@ function mapMaterial(material, mesh, id, rig = activeRig) {
       mapped.metalness = 0.86;
       mapped.roughness = 0.19;
       mapped.envMapIntensity = 1.45;
+      trackGarageMaterial('wheels', mapped);
     } else {
       // Satin piano black grille, window trim, pillars, lower splitter
       mapped.color.set(0xa6aeb9);
@@ -1920,12 +2007,15 @@ function mapMaterial(material, mesh, id, rig = activeRig) {
       mapped.roughness = 0.26;
       mapped.envMapIntensity = 0.95;
     }
+  } else if (isWheelMesh && matName === rig.rimDetailMat) {
+    trackGarageMaterial('wheels', mapped);
   } else if (matName.startsWith('mesh_11_') || matName === rig.interiorExtra) {
     // Rich matte-satin cabin leather & trim
     mapped.color.set(0xc8cdd6);
     mapped.metalness = 0.04;
     mapped.roughness = 0.76;
     mapped.envMapIntensity = 0.4;
+    trackGarageMaterial('interior', mapped);
   } else if (matName === 'zeekr.0' || matName === 'zeekr.1') {
     // License plate crisp matte enamel
     mapped.color.set(0xdde2ea);
@@ -1933,8 +2023,7 @@ function mapMaterial(material, mesh, id, rig = activeRig) {
     mapped.roughness = 0.42;
     mapped.envMapIntensity = 0.65;
     if (matName === 'zeekr.1') {
-      if (!originalPlateMap && mapped.map) originalPlateMap = mapped.map;
-      plateMaterials.push(mapped);
+      trackPlateMaterial(mapped);
     }
   } else if (matName === rig.lampMat) {
     mesh.geometry.computeBoundingBox();
@@ -1951,6 +2040,10 @@ function mapMaterial(material, mesh, id, rig = activeRig) {
 }
 
 function clearMountedVehicle() {
+  for (const materials of Object.values(garageFinishMaterials)) {
+    for (const material of materials.keys()) if (material !== paint) material.dispose();
+    materials.clear();
+  }
   while (mountedCarMeshes.length) {
     const m = mountedCarMeshes.pop();
     if (m.parent) m.parent.remove(m);
@@ -1959,6 +2052,7 @@ function clearMountedVehicle() {
   lamps.length = 0;
   mirrorSignalMats.length = 0;
   tintedGlassMats.length = 0;
+  for (const material of plateMaterials) material.dispose();
   plateMaterials.length = 0;
   plateHitMeshes.length = 0;
   windows.length = 0;
@@ -2002,17 +2096,20 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
   reconfigureRigPivots(rig);
 
   const meshes = [];
+  if (rig.assetPreview) obj.updateWorldMatrix(true, true);
   obj.traverse(o => {
     if (o.isMesh) meshes.push(o);
   });
 
   for (const mesh of meshes) {
+    if (rig.assetPreview) mesh.geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
     const rawName = mesh.name || (mesh.parent && mesh.parent.name) || '';
     const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
     const id = match ? Number(match[1]) : -1;
+    const glassMat = rig.glassMat || 'glass';
     const isGlass = Array.isArray(mesh.material)
-      ? mesh.material.some(m => m && m.name === 'glass')
-      : mesh.material && mesh.material.name === 'glass';
+      ? mesh.material.some(m => m && m.name === glassMat)
+      : mesh.material && mesh.material.name === glassMat;
     mesh.material = Array.isArray(mesh.material)
       ? mesh.material.map(mat => mapMaterial(mat, mesh, id, rig))
       : mapMaterial(mesh.material, mesh, id, rig);
@@ -2023,14 +2120,14 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     mesh.scale.set(1, 1, 1);
     mountedCarMeshes.push(mesh);
 
-    if (/^zeekr/.test(rawName)) {
+    if (/^zeekr/.test(rawName) || rig.plateMeshIds?.includes(id)) {
       plateHitMeshes.push(mesh);
     }
 
     // 1. Check 4 wheels
     let wheelAttached = false;
     for (const [wk, wdef] of Object.entries(rig.wheelDefs)) {
-      if (rawName.startsWith(wdef.prefix)) {
+      if (wdef.ids ? wdef.ids.includes(id) : rawName.startsWith(wdef.prefix)) {
         const wp = wheelPivots[wk];
         wp.add(mesh);
         mesh.position.sub(wp.position);
@@ -2097,6 +2194,8 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     }
   }
 
+  vehicleFraming.capture(mountedCarMeshes);
+  applySavedGarageColors(rig.id);
   state.ready = true;
   renderer.shadowMap.needsUpdate = true;
   if (loadingOverlay) loadingOverlay.hidden = true;
@@ -2150,10 +2249,10 @@ async function loadVehicleModelById(modelId, isInitialBoot = false) {
       const lt = loadingOverlay.querySelector('.loader-text');
       if (lt) lt.textContent = '正在准备云端 3D 车型…';
     }
-    const buf = await fetchOrLoadCloudModelGlb(rig.id, (pct, fromCache) => {
+    const buf = await fetchOrLoadCloudModelGlb(rig.id, appLicense.requestModelTicket, (pct, fromCache) => {
       if (!loadingOverlay) return;
       const lt = loadingOverlay.querySelector('.loader-text');
-      if (lt) lt.textContent = fromCache ? '正在从本地秒载 2024款君威…' : `正在下载 2024款君威 3D 模型 ${pct}%…`;
+      if (lt) lt.textContent = fromCache ? '正在加载已缓存车型…' : `正在下载 3D 车型 ${pct}%…`;
     });
     const gltfScene = await parseGlbArrayBuffer(buf);
     mountVehicleObject(gltfScene, rig, isInitialBoot);
@@ -2181,6 +2280,7 @@ function matchCarModelFromOnStar({ modelName = '', vin = '' } = {}) {
   const txt = String(modelName || '').trim().toLowerCase();
   const v = String(vin || '').trim().toUpperCase();
   if (txt) {
+    if (/(威朗|verano)/i.test(txt)) return 'buick-verano-pro-2022';
     if (/(君威|regal)/i.test(txt)) return 'buick-regal-2024';
     if (/(君越|lacrosse)/i.test(txt)) return 'buick-lacrosse-2025';
   }
@@ -2210,7 +2310,7 @@ async function autoSelectVehicleModelByOnStar({ modelName = '', vin = '' } = {},
     return false;
   }
 
-  const meta = CAR_MODELS.find(m => m.id === matchedId);
+  const meta = garageModel(matchedId);
   const ok = await loadVehicleModelById(matchedId, false);
   if (ok) {
     currentModelId = matchedId;
@@ -2218,8 +2318,8 @@ async function autoSelectVehicleModelByOnStar({ modelName = '', vin = '' } = {},
     syncModelHeaderLabels();
     renderGarageModels();
     if (meta) {
-      showToast(`已根据安吉星车型自动匹配：${meta.name}`);
-      addActionLog(`按安吉星车型自动切换 3D 车模：${meta.name}`, 'ok');
+      showToast(`已根据安吉星车型自动匹配：${modelName(meta)}`);
+      addActionLog(`按安吉星车型自动切换 3D 车模：${modelName(meta)}`, 'ok');
     }
     return true;
   }
@@ -2252,8 +2352,13 @@ async function autoSelectVehicleModelByOnStar({ modelName = '', vin = '' } = {},
   const cachedCloud = needCloud && (await hasCachedModelGlb(targetId));
   await loadVehicleModelById(cachedCloud ? targetId : 'buick-lacrosse-2025', true);
   if (needCloud && !cachedCloud) {
-    setTimeout(() => {
-      autoSelectVehicleModelByOnStar({ modelName: savedGw.modelName, vin: savedGw.vin }, true);
+    setTimeout(async () => {
+      if (currentModelId !== targetId || activeRig.id === targetId) return;
+      const loaded = await loadVehicleModelById(targetId);
+      if (!loaded && currentModelId === targetId && activeRig.id !== targetId) {
+        currentModelId = activeRig.id;
+        syncModelHeaderLabels();
+      }
     }, 1800);
   }
 })();
@@ -2769,6 +2874,14 @@ function useNativeChinaDirect() {
   return hasNativeOnStarHttp() && !(gatewayConfig.url && gatewayConfig.url.trim());
 }
 
+function getOnStarConnectionLabel() {
+  if (!useNativeChinaDirect()) return '中转连接';
+  const platform = window.Capacitor?.getPlatform?.();
+  if (platform === 'android') return 'android本机直连';
+  if (platform === 'ios') return 'iPhone本机直连';
+  return '本机直连';
+}
+
 const connModeBadge = document.querySelector('#connModeBadge');
 const connPillDot = document.querySelector('#connPillDot');
 const connPillText = document.querySelector('#connPillText');
@@ -3144,7 +3257,7 @@ function renderHeroFuelSegments(pct) {
 
 function resetTelemetryDisplayToUnbound() {
   const setText = (sel, txt) => { const el = document.querySelector(sel); if (el) el.textContent = txt; };
-  setText('#carTitle', '君越白金款');
+  syncHomeVehicleTitle('君越艾维亚');
   setText('#carSubtitle', '安吉星未绑定 · 点此登录');
   setText('#meVehicleModel', '未绑定');
   setText('#odoValue', '--');
@@ -3192,9 +3305,8 @@ function applyRemoteTelemetry(data, persist = true) {
     const cleanModelName = String(data.modelName).replace(/\s+(20\d{2})$/, (m, yr, idx, full) =>
       full.slice(0, idx).includes(yr) ? '' : m
     ).trim();
-    const titleEl = document.querySelector('#carTitle');
     const meModelEl = document.querySelector('#meVehicleModel');
-    if (titleEl) titleEl.textContent = cleanModelName;
+    syncHomeVehicleTitle(cleanModelName);
     if (meModelEl) meModelEl.textContent = cleanModelName;
     if (gatewayConfig && gatewayConfig.modelName !== cleanModelName) {
       gatewayConfig.modelName = cleanModelName;
@@ -3462,10 +3574,33 @@ function applyRemoteTelemetry(data, persist = true) {
   syncUIState();
 }
 
+function syncOnStarAccountCard(bound) {
+  const form = document.querySelector('#onstarLoginForm');
+  const status = document.querySelector('#onstarAccountStatus');
+  const meta = document.querySelector('#onstarAccountMeta');
+  const expand = document.querySelector('#reloginOnStarBtn');
+  const cancel = document.querySelector('#cancelOnStarReloginBtn');
+  const editing = bound && editingOnStarLogin;
+  if (form) {
+    const hideForm = bound && !editing;
+    if ((hideForm && !form.hidden) || (!bound && editingOnStarLogin)) {
+      for (const input of form.querySelectorAll('input[type="password"]')) input.value = '';
+    }
+    form.hidden = hideForm;
+  }
+  if (status) status.hidden = !bound;
+  if (meta && bound) {
+    meta.textContent = `${getOnStarConnectionLabel()} · 服务密码${gatewayConfig.pin ? '已填写' : '未填写'}`;
+  }
+  if (expand) expand.setAttribute('aria-expanded', String(editing));
+  if (cancel) cancel.hidden = !editing;
+}
+
 function syncGatewayUI() {
   const bound = isBound();
-  const modeText = useNativeChinaDirect() ? 'iPhone本机直连' : '中转直连';
+  const modeText = getOnStarConnectionLabel();
   if (connModeBadge) {
+    connModeBadge.hidden = bound;
     connModeBadge.textContent = bound ? `已连接 (${modeText})` : '未绑定';
     connModeBadge.style.background = bound ? '' : 'rgba(245,165,36,0.18)';
     connModeBadge.style.color = bound ? '' : 'var(--warning)';
@@ -3496,6 +3631,8 @@ function syncGatewayUI() {
   if (unbindGatewayBtn) {
     unbindGatewayBtn.hidden = !bound;
   }
+  syncOnStarAccountCard(bound);
+  if (!bound) editingOnStarLogin = false;
   if (gwUser) gwUser.value = gatewayConfig.username || '';
   if (gwPermToken) gwPermToken.value = gatewayConfig.permToken || '';
   if (gwUrl) gwUrl.value = gatewayConfig.url || '';
@@ -3690,6 +3827,7 @@ unbindGatewayBtn?.addEventListener('click', () => {
   if (mapCarMarker) mapCarMarker.hidden = true;
   if (mapCtrlStack) mapCtrlStack.hidden = true;
   localStorage.removeItem('buick_native_profile_v1');
+  latestNativeProfile = null;
   syncGatewayUI();
   resetTelemetryDisplayToUnbound();
   addActionLog('已解绑安吉星车辆信息', 'info');
@@ -3997,9 +4135,9 @@ async function connectOnStarDirect() {
     return;
   }
 
-  // iPhone App 内留空自定义网关时，直接使用原生 CapacitorHttp 本机直连安吉星
+  // App 内未配置中转网关时，通过原生网络连接安吉星。
   if (hasNativeOnStarHttp() && !gatewayConfig.url) {
-    setBanner('正在通过 iPhone 本机直连安吉星 (api.shanghaionstar.com)…', 'busy');
+    setBanner(`正在连接安吉星（${getOnStarConnectionLabel()}）…`, 'busy');
     try {
       const data = await nativeOnStarClient.login({
         username: gatewayConfig.username,
@@ -4113,9 +4251,22 @@ const captchaState = {
   maxThumbOffset: 240,
 };
 
-if (onstarLoginPinInput && gatewayConfig.pin) {
+if (onstarLoginPinInput && !isBound() && gatewayConfig.pin) {
   onstarLoginPinInput.value = gatewayConfig.pin;
 }
+
+const reloginOnStarBtn = document.querySelector('#reloginOnStarBtn');
+reloginOnStarBtn?.addEventListener('click', () => {
+  if (!isBound()) return;
+  editingOnStarLogin = !editingOnStarLogin;
+  syncOnStarAccountCard(true);
+  if (editingOnStarLogin) onstarPhoneInput?.focus();
+});
+document.querySelector('#cancelOnStarReloginBtn')?.addEventListener('click', () => {
+  editingOnStarLogin = false;
+  syncOnStarAccountCard(isBound());
+  reloginOnStarBtn?.focus({ preventScroll: true });
+});
 
 function setCaptchaSliderOffset(px) {
   const clamped = Math.max(0, Math.min(captchaState.maxThumbOffset, px));
@@ -4193,6 +4344,7 @@ async function finishPasswordLoginSuccess(data, pin) {
   gatewayConfig.token = data.token || 'native-direct';
   localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
   if (onstarPwdInput) onstarPwdInput.value = '';
+  editingOnStarLogin = false;
   if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
   syncGatewayUI();
   if (data.telemetry) applyRemoteTelemetry(data.telemetry);
@@ -4209,7 +4361,6 @@ async function finishPasswordLoginSuccess(data, pin) {
 
 // ---------- 安吉星原生车辆档案：自动真车牌、服务剩余天数、保险/驾照、年度足迹城市 ----------
 const NATIVE_PROFILE_STORAGE_KEY = 'buick_native_profile_v1';
-let latestNativeProfile = null;
 
 function extractUniqueCityNames(citiesRaw) {
   const out = [];
@@ -5544,128 +5695,428 @@ const PAINT_STORAGE_KEY = 'buick_paint_hex_v1';
 const PLATE_STORAGE_KEY = 'buick_custom_plate_v1';
 const MODEL_STORAGE_KEY = 'buick_car_model_v1';
 
+const BUILTIN_MODEL_ID = 'buick-lacrosse-2025';
+const GARAGE_CATALOG_KEY = 'buick_garage_catalog_v1';
+const GARAGE_FINISH_KEY = 'buick_garage_finishes_v1';
 const CAR_MODELS = [
-  {
-    id: 'buick-lacrosse-2025',
-    shortName: '2025款君越',
-    titleName: '君越白金款',
-    name: '2025款 别克君越 白金款',
-    desc: 'Avenir 艾维亚 · 2.0T · 内置离线精模',
-    cloud: false,
-    available: true,
-  },
-  {
-    id: 'buick-regal-2024',
-    shortName: '2024款君威',
-    titleName: '别克君威',
-    name: '2024款 别克君威 GS / 纵享版',
-    desc: '全新飞檐展翼前脸 · 云端按需下载 · 本地永久缓存',
-    cloud: true,
-    available: true,
-  },
+  { id: BUILTIN_MODEL_ID, brand: '别克', series: '君越', year: 2025, trim: '艾维亚', cloud: false },
+  { id: 'buick-lacrosse-platinum-2025', brand: '别克', series: '君越', year: 2025, trim: '白金款', cloud: true },
+  { id: 'buick-regal-2024', brand: '别克', series: '君威', year: 2024, trim: 'GS / 纵享版', cloud: true },
+  { id: 'buick-verano-pro-2022', brand: '别克', series: '威朗 Pro', year: 2022, trim: '533T 乐趣版', cloud: true },
 ];
-let currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || CAR_MODELS[0].id;
-if (!CAR_MODELS.some(m => m.id === currentModelId)) currentModelId = CAR_MODELS[0].id;
+
+function modelName(model) {
+  return `${model.year}款 ${model.brand}${model.series} ${model.trim}`.trim();
+}
+
+function mergeGarageCatalog(rows) {
+  if (!Array.isArray(rows)) return null;
+  const known = new Map(CAR_MODELS.map(model => [model.id, model]));
+  const listed = new Map([[BUILTIN_MODEL_ID, CAR_MODELS[0]]]);
+  for (const row of rows) {
+    if (typeof row?.id !== 'string' || !/^[a-z0-9-]{2,64}$/.test(row.id) || row.id === BUILTIN_MODEL_ID) continue;
+    const fallback = known.get(row.id);
+    const text = (key, max) => (typeof row[key] === 'string' ? row[key].trim().slice(0, max) : '') || fallback?.[key] || '';
+    const brand = text('brand', 25);
+    const series = text('series', 35);
+    const trim = text('trim', 35);
+    const year = Number(row.year || fallback?.year);
+    if (!brand || !series || !Number.isInteger(year) || year < 1900 || year > 2100) continue;
+    const materialNames = Object.fromEntries(Object.keys(garageFinishMaterials).map(key => [
+      key, Array.isArray(row.materials?.[key]) ? row.materials[key].filter(name => typeof name === 'string').slice(0, 48) : [],
+    ]));
+    if (!MODEL_RIGS[row.id] || MODEL_RIGS[row.id].assetPreview) {
+      MODEL_RIGS[row.id] = {
+        ...MODEL_RIGS['buick-lacrosse-platinum-2025'],
+        id: row.id,
+        finishMaterials: materialNames,
+      };
+    }
+    listed.set(row.id, { id: row.id, cloud: true, brand, series, year, trim });
+  }
+  return [...listed.values()];
+}
+
+let garageCatalog = [CAR_MODELS[0]];
+try { garageCatalog = mergeGarageCatalog(JSON.parse(localStorage.getItem(GARAGE_CATALOG_KEY))) || garageCatalog; } catch {}
+let currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || BUILTIN_MODEL_ID;
+if (!MODEL_RIGS[currentModelId]) currentModelId = BUILTIN_MODEL_ID;
+let garageZone = 'body';
+let garageEntryView = null;
+let garageCatalogRequest = null;
+let savedGarageFinishes = {};
+try { savedGarageFinishes = JSON.parse(localStorage.getItem(GARAGE_FINISH_KEY)) || {}; } catch {}
+
+function garageModel(id) {
+  return garageCatalog.find(model => model.id === id) || CAR_MODELS.find(model => model.id === id);
+}
+
+function syncHomeVehicleTitle(original = defaultHomeName) {
+  defaultHomeName = original;
+  if (carTitleEl) carTitleEl.textContent = customHomeName || defaultHomeName;
+}
+
+function closeHomeNameModal() {
+  if (!homeNameModal) return;
+  homeNameModal.hidden = true;
+  carTitleEl?.focus({ preventScroll: true });
+}
+
+carTitleEl?.addEventListener('click', () => {
+  if (!homeNameModal || !homeNameInput) return;
+  homeNameInput.value = customHomeName;
+  homeNameModal.hidden = false;
+  homeNameInput.focus();
+});
+document.querySelector('#cancelHomeNameBtn')?.addEventListener('click', closeHomeNameModal);
+homeNameModal?.addEventListener('click', event => {
+  if (event.target === homeNameModal) closeHomeNameModal();
+});
+homeNameModal?.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeHomeNameModal();
+});
+homeNameForm?.addEventListener('submit', event => {
+  event.preventDefault();
+  const name = homeNameInput?.value.trim() || '';
+  try {
+    if (name) localStorage.setItem(HOME_NAME_STORAGE_KEY, name);
+    else localStorage.removeItem(HOME_NAME_STORAGE_KEY);
+  } catch {
+    showToast('无法保存名称，请检查本机存储');
+    return;
+  }
+  customHomeName = name;
+  syncHomeVehicleTitle();
+  closeHomeNameModal();
+  showToast(name ? '首页车辆名称已保存' : '已恢复车辆原名');
+});
 
 function syncModelHeaderLabels() {
-  const cur = CAR_MODELS.find(m => m.id === currentModelId) || CAR_MODELS[0];
-  if (modelSwitchLabel) modelSwitchLabel.textContent = cur.shortName;
-  const titleEl = document.querySelector('#carTitle');
-  if (titleEl && !gatewayConfig?.modelName) {
-    titleEl.textContent = cur.titleName;
+  const model = garageModel(currentModelId) || CAR_MODELS[0];
+  if (modelSwitchLabel) modelSwitchLabel.textContent = `${model.series}${model.trim ? ` · ${model.trim}` : ''}`;
+  syncHomeVehicleTitle(gatewayConfig?.modelName || `${model.series}${model.trim}`);
+}
+
+async function refreshGarageCatalog() {
+  if (!garageCatalogRequest) {
+    garageCatalogRequest = fetchCloudModelCatalog().then(rows => {
+      const models = mergeGarageCatalog(rows);
+      if (!models) return;
+      garageCatalog = models;
+      try { localStorage.setItem(GARAGE_CATALOG_KEY, JSON.stringify(rows)); } catch {}
+      renderGarageModels();
+      syncGaragePreview();
+    }).finally(() => { garageCatalogRequest = null; });
+  }
+  return garageCatalogRequest;
+}
+
+function renderGarageModels() {
+  if (!garageModelList) return;
+  const terms = garageSearch?.value.trim().toLowerCase().split(/\s+/).filter(Boolean) || [];
+  const brands = new Map();
+  for (const model of garageCatalog) {
+    const description = `${model.brand} ${model.series} ${model.year}款 ${model.trim}`.toLowerCase();
+    if (!terms.every(term => description.includes(term) || modelName(model).toLowerCase().includes(term))) continue;
+    if (!brands.has(model.brand)) brands.set(model.brand, new Map());
+    const series = brands.get(model.brand);
+    if (!series.has(model.series)) series.set(model.series, []);
+    series.get(model.series).push(model);
+  }
+  garageModelList.replaceChildren();
+  for (const [brand, series] of brands) {
+    const section = document.createElement('section');
+    section.className = 'garage-brand-group';
+    const title = document.createElement('h3');
+    title.textContent = brand;
+    section.append(title);
+    const rows = document.createElement('div');
+    rows.className = 'garage-series-list';
+    for (const [name, models] of series) {
+      const current = models.find(item => item.id === currentModelId);
+      const model = current || models.sort((a, b) => b.year - a.year)[0];
+      const button = document.createElement('button');
+      const active = currentModelId === model.id;
+      button.type = 'button';
+      button.className = `garage-series-row${active ? ' active' : ''}`;
+      if (active) button.setAttribute('aria-current', 'true');
+      const seriesName = document.createElement('strong');
+      seriesName.textContent = name;
+      const status = document.createElement('span');
+      status.className = 'garage-model-state';
+      status.textContent = active ? '当前' : models.length > 1 ? '选版本' : model.cloud ? '下载' : '内置';
+      if (model.cloud && !active && models.length === 1) void hasCachedModelGlb(model.id).then(cached => {
+        if (cached) status.textContent = '已缓存';
+      });
+      button.append(seriesName, status);
+      button.addEventListener('click', () => {
+        if (models.length > 1 && !current) {
+          showGaragePreview(model);
+          return;
+        }
+        void selectGarageModel(model);
+      });
+      rows.append(button);
+    }
+    section.append(rows);
+    garageModelList.append(section);
+  }
+  if (!brands.size) {
+    const empty = document.createElement('p');
+    empty.className = 'garage-empty';
+    empty.textContent = '没有找到已上架车型';
+    garageModelList.append(empty);
   }
 }
 
-async function renderGarageModels() {
-  if (!garageModelList) return;
-  garageModelList.innerHTML = '';
-  for (const m of CAR_MODELS) {
-    const active = m.id === currentModelId;
-    const cached = m.cloud ? await hasCachedModelGlb(m.id) : true;
-    const badgeText = active ? '当前车型' : cached ? '已缓存 · 秒切' : '云端下载';
-    const card = document.createElement('div');
-    card.className = 'garage-model-card' + (active ? ' active' : '');
-    card.innerHTML =
-      `<div><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">${m.name}</div>` +
-      `<div style="font-size:11px;color:var(--text-secondary);margin-top:2px">${m.desc}</div></div>` +
-      `<span class="badge-ok" style="flex-shrink:0">${badgeText}</span>`;
-    card.addEventListener('click', async () => {
-      if (m.id === currentModelId) {
-        if (garageModal) garageModal.hidden = true;
-        return;
-      }
-      if (garageModal) garageModal.hidden = true;
-      showToast(cached ? `正在切换：${m.name}…` : `正在从云端下载 ${m.name}（首次约 4.5MB，之后离线秒切）…`);
-      const ok = await loadVehicleModelById(m.id, false);
-      if (ok) {
-        currentModelId = m.id;
-        localStorage.setItem(MODEL_STORAGE_KEY, m.id);
-        try { localStorage.setItem(MODEL_MANUAL_VIN_KEY, (gatewayConfig?.vin || 'manual').toUpperCase()); } catch {}
-        syncModelHeaderLabels();
-        renderGarageModels();
-        showToast(`已切换为：${m.name}`);
-      }
-    });
-    garageModelList.appendChild(card);
+async function selectGarageModel(model) {
+  if (modelLoadBusy) return;
+  const status = document.querySelector('#garagePickerStatus');
+  if (status) status.textContent = model.id === activeRig.id ? '' : `正在加载 ${modelName(model)}…`;
+  if (model.id !== activeRig.id && !await loadVehicleModelById(model.id, false)) {
+    if (status) status.textContent = '加载失败，当前车型仍可使用';
+    syncGaragePreview();
+    return;
   }
-  const upcoming = document.createElement('div');
-  upcoming.className = 'garage-model-card upcoming';
-  upcoming.innerHTML =
-    `<div><div style="font-size:12.5px;font-weight:600;color:var(--text-secondary)">+ 更多 3D 车型云端持续扩充</div>` +
-    `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px">支持服务器免重装上架新车型，按需下载并本地缓存</div></div>` +
-    `<span style="font-size:11px;color:var(--text-muted);flex-shrink:0">OTA 云展库</span>`;
-  garageModelList.appendChild(upcoming);
+  currentModelId = model.id;
+  try {
+    localStorage.setItem(MODEL_STORAGE_KEY, model.id);
+    localStorage.setItem(MODEL_MANUAL_VIN_KEY, (gatewayConfig?.vin || 'manual').toUpperCase());
+  } catch {}
+  if (status) status.textContent = '';
+  syncModelHeaderLabels();
+  renderGarageModels();
+  if (garageModal && !garageModal.hidden) showGaragePreview();
 }
+
+let garagePreviewSeries = null;
+function syncGaragePreview() {
+  const current = garageModel(currentModelId) || CAR_MODELS[0];
+  const model = garagePreviewSeries || current;
+  const pending = current.brand !== model.brand || current.series !== model.series;
+  const title = document.querySelector('#garagePreviewTitle');
+  if (title) title.textContent = `${model.brand} ${model.series}`;
+  const selector = document.querySelector('#garageVariantSelect');
+  if (selector) {
+    const variants = garageCatalog.filter(item => item.brand === model.brand && item.series === model.series);
+    if (!pending && !variants.some(item => item.id === current.id)) variants.unshift(current);
+    const options = variants.sort((a, b) => b.year - a.year).map(item =>
+      new Option(`${item.year}款 · ${item.trim || '标准版'}`, item.id, false, !pending && item.id === current.id));
+    if (pending) {
+      const prompt = new Option('请选择版本', '', false, true);
+      prompt.disabled = true;
+      options.unshift(prompt);
+    }
+    selector.replaceChildren(...options);
+  }
+  const controls = document.querySelector('#garagePreviewControls');
+  if (controls) controls.hidden = pending;
+  if (garageOpenPlateBtn) garageOpenPlateBtn.hidden = pending;
+  renderGarageColors();
+}
+
+function showGaragePicker() {
+  if (!garagePickerPage || !garagePreviewPage) return;
+  setGarageColorEditorOpen(false);
+  garageModal.dataset.page = 'picker';
+  garagePreviewPage.hidden = true;
+  garagePickerPage.hidden = false;
+  garagePreviewSeries = null;
+  if (stage.parentElement === garageStageSlot) {
+    const homeStageAnchor = document.querySelector('#tpmsLeadersSvg');
+    stageWrap.insertBefore(stage, homeStageAnchor);
+    resize();
+  }
+  renderGarageModels();
+}
+
+function showGaragePreview(series = null) {
+  if (!garagePickerPage || !garagePreviewPage || !garageStageSlot) return;
+  setGarageColorEditorOpen(false);
+  garageModal.dataset.page = 'preview';
+  garagePreviewSeries = series;
+  garagePickerPage.hidden = true;
+  garagePreviewPage.hidden = false;
+  garageStageSlot.append(stage);
+  garageZone = 'body';
+  if (state.activeView !== 'home') flyCameraTo('home', 360);
+  syncGaragePreview();
+  resize();
+}
+
+garageSearch?.addEventListener('input', renderGarageModels);
+document.querySelector('#garageBackToModels')?.addEventListener('click', showGaragePicker);
+document.querySelector('#garageVariantSelect')?.addEventListener('change', event => {
+  const model = garageCatalog.find(item => item.id === event.target.value);
+  if (model) void selectGarageModel(model);
+});
 syncModelHeaderLabels();
 
-function applyPaintColor(hex, save = true) {
-  if (!hex) return;
-  const norm = String(hex).toLowerCase();
-  paint.color.set(norm);
-  if (paintInput) paintInput.value = norm;
-  if (garagePaintPicker) garagePaintPicker.value = norm;
-  if (garagePaintHex) garagePaintHex.textContent = norm.toUpperCase();
-  document.querySelectorAll('.swatch').forEach(s => {
-    s.classList.toggle('active', (s.dataset.paint || '').toLowerCase() === norm);
-  });
-  let matchedPreset = false;
-  document.querySelectorAll('[data-garage-paint]').forEach(el => {
-    const on = (el.dataset.garagePaint || '').toLowerCase() === norm;
-    el.classList.toggle('active', on);
-    if (on) matchedPreset = true;
-  });
-  document.querySelector('#garageCustomColorCard')?.classList.toggle('active', !matchedPreset);
-  if (save) {
-    try { localStorage.setItem(PAINT_STORAGE_KEY, norm); } catch (e) {}
+const GARAGE_COLORS = {
+  body: [
+    ['曜石黑', '#05070b'], ['珍珠白', '#d8dde6'], ['帝王蓝', '#0f2340'], ['冰川银', '#5a6370'],
+    ['紫檀红', '#3e0c16'], ['星际灰', '#272e3a'], ['墨玉绿', '#14332a'],
+  ],
+  interior: [
+    ['曜石黑', '#242125'], ['暖沙米', '#c2a481'], ['琥珀棕', '#794a36'], ['石墨灰', '#5b626b'],
+  ],
+  wheels: [
+    ['机械银', '#b2bac6'], ['哑光黑', '#23272e'], ['枪灰', '#525c6a'], ['钛古铜', '#8d7255'],
+  ],
+};
+const GARAGE_COLOR_NAMES = { body: '外观', interior: '内饰', wheels: '轮毂' };
+
+function trackGarageMaterial(zone, material) {
+  const materials = garageFinishMaterials[zone];
+  if (!materials.has(material)) materials.set(material, material.color.clone());
+  return material;
+}
+
+function storedGarageColor(modelId, zone) {
+  const color = savedGarageFinishes[modelId]?.[zone];
+  return /^#[\da-f]{6}$/i.test(color || '') ? color : '';
+}
+
+function applySavedGarageColors(modelId) {
+  let legacyBody = '';
+  if (modelId === BUILTIN_MODEL_ID) {
+    try { legacyBody = localStorage.getItem(PAINT_STORAGE_KEY) || ''; } catch {}
+  }
+  for (const [zone, materials] of Object.entries(garageFinishMaterials)) {
+    const color = storedGarageColor(modelId, zone) ||
+      (zone === 'body' && materials.has(paint) && /^#[\da-f]{6}$/i.test(legacyBody) ? legacyBody : '');
+    for (const [material, original] of materials) {
+      if (color) material.color.set(color);
+      else if (material === paint) material.color.set('#05070b');
+      else material.color.copy(original);
+    }
   }
 }
 
-document.querySelectorAll('.swatch').forEach(s => {
-  s.addEventListener('click', () => {
-    applyPaintColor(s.dataset.paint);
-    showToast(`车漆已切换：${s.title}`);
-  });
-});
-document.querySelectorAll('[data-garage-paint]').forEach(el => {
-  el.addEventListener('click', () => {
-    applyPaintColor(el.dataset.garagePaint);
-    showToast(`车漆已切换：${el.dataset.name || el.dataset.garagePaint}`);
-  });
-});
-if (paintInput) {
-  paintInput.addEventListener('input', e => applyPaintColor(e.target.value));
-}
-if (garagePaintPicker) {
-  garagePaintPicker.addEventListener('input', e => applyPaintColor(e.target.value));
+function saveGarageColor(zone, hex) {
+  if (hex && !/^#[\da-f]{6}$/i.test(hex)) return;
+  const modelId = activeRig.id;
+  const finishes = savedGarageFinishes[modelId] || {};
+  if (hex) finishes[zone] = hex.toLowerCase();
+  else delete finishes[zone];
+  savedGarageFinishes[modelId] = finishes;
+  try {
+    localStorage.setItem(GARAGE_FINISH_KEY, JSON.stringify(savedGarageFinishes));
+    if (zone === 'body' && modelId === BUILTIN_MODEL_ID) {
+      if (hex) localStorage.setItem(PAINT_STORAGE_KEY, hex.toLowerCase());
+      else localStorage.removeItem(PAINT_STORAGE_KEY);
+    }
+  } catch {}
+  applySavedGarageColors(modelId);
+  renderGarageColors();
 }
 
-// Restore saved paint color on boot
-try {
-  const savedPaint = localStorage.getItem(PAINT_STORAGE_KEY);
-  if (savedPaint && /^#[0-9a-f]{6}$/i.test(savedPaint)) {
-    applyPaintColor(savedPaint, false);
+function setGarageColorEditorOpen(open) {
+  if (!garageColorToggle || !garageColorEditor) return;
+  garageColorToggle.setAttribute('aria-expanded', String(open));
+  garageColorEditor.hidden = !open;
+  if (!open) garageColorEditor.classList.remove('is-dragging');
+}
+
+function updateGarageColorEditor(hex, syncSliders = true) {
+  if (!garageColorHex) return;
+  garageColorHex.value = hex;
+  garageColorEditor.style.setProperty('--picked-color', hex);
+  garageColorChannels.forEach((channel, index) => {
+    const offset = 1 + index * 2;
+    if (syncSliders) channel.value = parseInt(hex.slice(offset, offset + 2), 16);
+    channel.nextElementSibling.value = channel.value;
+    channel.style.setProperty('--channel-low', `${hex.slice(0, offset)}00${hex.slice(offset + 2)}`);
+    channel.style.setProperty('--channel-high', `${hex.slice(0, offset)}ff${hex.slice(offset + 2)}`);
+  });
+}
+
+function garageColorFromChannels() {
+  return `#${garageColorChannels.map(channel => Number(channel.value).toString(16).padStart(2, '0')).join('')}`;
+}
+
+function renderGarageColors() {
+  const grid = document.querySelector('#garageFinishSwatches');
+  const reset = document.querySelector('#garageColorReset');
+  const note = document.querySelector('#garageColorNote');
+  if (!grid || !garageColorToggle || !reset || !note) return;
+  const supported = garageFinishMaterials[garageZone].size > 0;
+  const firstMaterial = garageFinishMaterials[garageZone].keys().next().value;
+  const selected = firstMaterial ? `#${firstMaterial.color.getHexString()}` : '';
+  const configured = storedGarageColor(activeRig.id, garageZone);
+  grid.replaceChildren();
+  for (const button of document.querySelectorAll('[data-garage-zone]')) {
+    const on = button.dataset.garageZone === garageZone;
+    button.classList.toggle('active', on);
+    button.setAttribute('aria-pressed', String(on));
   }
-} catch (e) {}
+  note.hidden = supported;
+  note.textContent = supported ? '' : `此车模暂无独立的${GARAGE_COLOR_NAMES[garageZone]}材质`;
+  garageColorToggle.hidden = !supported;
+  reset.hidden = !supported;
+  if (!supported) {
+    setGarageColorEditorOpen(false);
+    return;
+  }
+  updateGarageColorEditor(selected);
+  for (const [label, hex] of GARAGE_COLORS[garageZone]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'garage-finish-chip';
+    button.setAttribute('aria-pressed', String(hex === selected));
+    const dot = document.createElement('span');
+    dot.className = 'garage-swatch-dot';
+    dot.style.backgroundColor = hex;
+    button.append(dot, label);
+    button.addEventListener('click', () => saveGarageColor(garageZone, hex));
+    grid.append(button);
+  }
+  reset.disabled = !configured && !(garageZone === 'body' && garageFinishMaterials.body.has(paint) && selected !== '#05070b');
+}
+
+for (const button of document.querySelectorAll('[data-garage-zone]')) {
+  button.addEventListener('click', () => {
+    if (garageZone !== button.dataset.garageZone) setGarageColorEditorOpen(false);
+    garageZone = button.dataset.garageZone;
+    const view = garageZone === 'interior' ? 'cabin' : garageZone === 'wheels' ? 'side' : 'home';
+    if (state.activeView !== view) flyCameraTo(view, 380);
+    renderGarageColors();
+  });
+}
+garageColorToggle?.addEventListener('click', () => setGarageColorEditorOpen(garageColorEditor.hidden));
+document.querySelector('#garageColorClose')?.addEventListener('click', () => {
+  setGarageColorEditorOpen(false);
+  garageColorToggle.focus();
+});
+for (const channel of garageColorChannels) {
+  channel.addEventListener('pointerdown', event => {
+    if (event.isPrimary && event.button === 0) garageColorEditor.classList.add('is-dragging');
+  });
+  channel.addEventListener('input', () => {
+    const hex = garageColorFromChannels();
+    updateGarageColorEditor(hex, false);
+    for (const material of garageFinishMaterials[garageZone].keys()) material.color.set(hex);
+  });
+  channel.addEventListener('change', () => saveGarageColor(garageZone, garageColorFromChannels()));
+  channel.addEventListener('pointercancel', () => {
+    applySavedGarageColors(activeRig.id);
+    renderGarageColors();
+  });
+}
+for (const event of ['pointerup', 'pointercancel', 'blur']) {
+  window.addEventListener(event, () => garageColorEditor?.classList.remove('is-dragging'), true);
+}
+garageColorHex?.addEventListener('change', () => {
+  const hex = garageColorHex.value.trim();
+  if (/^#?[\da-f]{6}$/i.test(hex)) saveGarageColor(garageZone, `#${hex.replace(/^#/, '')}`);
+  else renderGarageColors();
+});
+document.querySelector('#garageColorReset')?.addEventListener('click', () => saveGarageColor(garageZone, ''));
+
+document.querySelectorAll('.swatch').forEach(swatch => {
+  swatch.addEventListener('click', () => saveGarageColor('body', swatch.dataset.paint));
+});
+paintInput?.addEventListener('input', event => saveGarageColor('body', event.target.value));
 
 // Custom 3D License Plate Texture Generator & Modal
 const DEFAULT_PLATE_CFG = { style: 'showroom', text: '君越白金款' };
@@ -5777,7 +6228,21 @@ function buildPlateCanvasTexture(cfg) {
     ctx.fillText('AVENIR 艾维亚', w / 2, h * 0.78, w - 120);
   }
 
-  const tex = new THREE.CanvasTexture(cv);
+  const atlasImage = originalPlateMap?.image;
+  let plateImage = cv;
+  if (activeRig.plateAtlasRect && atlasImage) {
+    const [u0, v0, u1, v1] = activeRig.plateAtlasRect;
+    plateImage = document.createElement('canvas');
+    plateImage.width = atlasImage.width;
+    plateImage.height = atlasImage.height;
+    const atlasCtx = plateImage.getContext('2d');
+    atlasCtx.drawImage(atlasImage, 0, 0);
+    atlasCtx.drawImage(cv, u0 * plateImage.width, v0 * plateImage.height,
+      (u1 - u0) * plateImage.width, (v1 - v0) * plateImage.height);
+  }
+
+  const tex = new THREE.CanvasTexture(plateImage);
+  tex.flipY = originalPlateMap?.flipY ?? (activeRig.source === 'builtin-obj');
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   tex.needsUpdate = true;
@@ -5787,7 +6252,7 @@ function buildPlateCanvasTexture(cfg) {
 function updatePlateLabelsUI(cfg) {
   const label = cfg.text || '君越白金款';
   if (mePlateText) mePlateText.textContent = label;
-  if (garagePlateSub) garagePlateSub.textContent = `当前：${label}（点击车头/车尾车牌可直接修改）`;
+  if (garagePlateSub) garagePlateSub.textContent = `展示车牌 · ${label}`;
 }
 
 function applyCustomPlate(cfg, save = true) {
@@ -5809,7 +6274,7 @@ function applyCustomPlate(cfg, save = true) {
     }
     for (const m of plateMaterials) {
       m.map = originalPlateMap;
-      m.color.set(0xdde2ea);
+      m.color.set(activeRig.useAssetMaterials ? 0xffffff : 0xdde2ea);
       m.needsUpdate = true;
     }
     return;
@@ -5836,12 +6301,21 @@ function syncPlateModalPreview() {
 }
 
 function openGarageModal() {
-  renderGarageModels();
+  if (!garageModal) return;
+  garageEntryView = state.activeView;
+  if (garageSearch) garageSearch.value = '';
+  garageModal.hidden = false;
+  showGaragePicker();
   updatePlateLabelsUI(currentPlateCfg);
-  if (garageModal) garageModal.hidden = false;
+  void refreshGarageCatalog();
 }
 function closeGarageModal() {
-  if (garageModal) garageModal.hidden = true;
+  if (!garageModal || garageModal.hidden) return;
+  showGaragePicker();
+  garageModal.hidden = true;
+  if (garageEntryView && state.activeView !== garageEntryView) flyCameraTo(garageEntryView, 360);
+  garageEntryView = null;
+  resize();
 }
 
 function openPlateModal() {
@@ -6035,7 +6509,7 @@ function startGpsSpeedWatch(silent = false) {
     },
     err => {
       const reasons = {
-        1: '请在 iPhone 设置 → 隐私与安全性 → 定位服务 中允许「君越3D车控」使用位置',
+        1: '请在系统设置中允许「别克control」使用位置',
         2: '暂时无法获取 GPS 信号（室内/地库信号较弱）',
         3: '获取 GPS 信号超时，请到室外开阔处重试',
       };
@@ -6315,7 +6789,7 @@ function toggleTpmsMode(on) {
 const bodyRaycaster = new THREE.Raycaster();
 const bodyPtrNdc = new THREE.Vector2();
 function handleStageBodyTap(clientX, clientY) {
-  if (!state.ready || !introAnim.done || state.inCabin) return;
+  if (!state.ready || !introAnim.done || state.inCabin || (garageModal && !garageModal.hidden)) return;
   const rect = renderer.domElement.getBoundingClientRect();
   bodyPtrNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   bodyPtrNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -6427,7 +6901,8 @@ function resize() {
   if (!width || !height) return;
   camera.aspect = width / height;
   if (!state.inCabin && state.activeView !== 'top') {
-    camera.fov = getResponsiveExteriorFov();
+    preferredCameraFov = getResponsiveExteriorFov();
+    if (cameraTween) cameraTween.endFov = preferredCameraFov;
   }
   camera.updateProjectionMatrix();
   // Cap DPR at 2.0 on iPhone Pro 3x displays: cuts fragment fill-rate by ~55% for silky 60 FPS!
@@ -6530,7 +7005,7 @@ renderer.setAnimationLoop(() => {
       introAnim.prevZ = nextZ;
       root.position.z = nextZ;
       if (deltaForward > 0.0001) {
-        const introWheelDelta = deltaForward / WHEEL_RADIUS_M;
+        const introWheelDelta = deltaForward / (activeRig.wheelRadiusM || WHEEL_RADIUS_M);
         for (const wp of Object.values(wheelPivots)) {
           wp.rotation.x -= introWheelDelta;
         }
@@ -6622,8 +7097,7 @@ renderer.setAnimationLoop(() => {
     camera.position.lerpVectors(cameraTween.startPos, cameraTween.endPos, ease);
     controls.target.lerpVectors(cameraTween.startTarget, cameraTween.endTarget, ease);
     if (cameraTween.startFov != null && cameraTween.endFov != null) {
-      camera.fov = THREE.MathUtils.lerp(cameraTween.startFov, cameraTween.endFov, ease);
-      camera.updateProjectionMatrix();
+      preferredCameraFov = THREE.MathUtils.lerp(cameraTween.startFov, cameraTween.endFov, ease);
     }
     if (t >= 1) cameraTween = null;
   }
@@ -6816,7 +7290,7 @@ renderer.setAnimationLoop(() => {
   const aeroFactor = state.currentSpeedKmh >= 4 ? (0.16 + Math.pow(aeroNorm, 0.72) * 0.96) : 0;
   if (state.currentSpeedKmh > 0.2) {
     // Physical tire rolling angular velocity: omega = v / R (negative X rotation rolls top of tire forward toward -Z)
-    const wheelDelta = (speedMs / WHEEL_RADIUS_M) * dt;
+    const wheelDelta = (speedMs / (activeRig.wheelRadiusM || WHEEL_RADIUS_M)) * dt;
     for (const wp of Object.values(wheelPivots)) {
       wp.rotation.x -= wheelDelta;
     }
@@ -6868,6 +7342,14 @@ renderer.setAnimationLoop(() => {
   }
 
   controls.update();
+  // Fit at the preset distance so manual zoom still changes the visible car size.
+  const fittedFov = !state.inCabin && introAnim.done
+    ? vehicleFraming.fitFov(camera, preferredCameraFov, framingDistance - controls.getDistance())
+    : preferredCameraFov;
+  if (Math.abs(camera.fov - fittedFov) > 0.01) {
+    camera.fov = fittedFov;
+    camera.updateProjectionMatrix();
+  }
   renderer.render(scene, camera);
 
   // 8. Project Unified 3D Interactive Lock/Window/Plate Hotspots & Non-Overlapping 4-Wheel TPMS Cards

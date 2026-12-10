@@ -5,7 +5,9 @@
   "description": "全新一代君越 3D 智能车控 iOS App (Capacitor + Three.js + OnStar Relay Gateway)",
   "scripts": {
     "build:web": "esbuild www/app.js --bundle --format=iife --target=safari15 --outfile=www/app.bundle.js",
-    "cap:sync": "npm run build:web && npx cap sync ios",
+    "build:ios": "node tools/build-ios-web.js",
+    "build:android": "npm run build:ios && node tools/prepare-android.js",
+    "cap:sync": "npm run build:ios && npx cap sync ios",
     "gateway": "node gateway/server.js"
   },
   "dependencies": {
@@ -13,6 +15,7 @@
     "three": "0.170.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^6.2.1",
     "@capacitor/cli": "^6.1.2",
     "@capacitor/ios": "^6.1.2",
     "esbuild": "^0.24.0"

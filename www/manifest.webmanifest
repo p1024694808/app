@@ -1,6 +1,6 @@
 {
-  "name": "全新一代君越 · 3D智能车控",
-  "short_name": "君越车控",
+  "name": "别克control",
+  "short_name": "别克control",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait",

@@ -19,8 +19,14 @@ Windows 本机没有 macOS + Xcode 无法编译 iOS ARM64 可执行程序；本�
    git remote add origin https://github.com/<你的用户名>/buick-3d-ios.git
    git push -u origin main
    ```
-3. 打开 GitHub 仓库网页 → 点击顶部 **Actions** → 选中 **Build Unsigned iOS IPA**（推送后已自动触发，也可手动点 `Run workflow`）→ 等约 4 分钟编译完成后，在页面下方 **Artifacts** 中下载 **`Buick3DControl-unsigned-ipa`**，解压得到 **`Buick3DControl-unsigned.ipa`**。
-4. 把 `Buick3DControl-unsigned.ipa` 直接导入你的 **万能签** 签名安装到 iPhone 即可！
+3. 打开 GitHub 仓库的 **Actions** → **Build Unsigned iOS IPA**。推送主分支会触发 macOS 上的 Xcode 编译，也可以手动运行。完成后，从 **Artifacts** 下载 `BuickControl-1.2.3-unsigned-ipa`。
+4. 解压后导入 `BuickControl-1.2.3-unsigned.ipa`，签名后安装。
+
+本地可运行 `npm run build:ios` 生成 iOS 发布资源 `dist/web`，运行 `npm run cap:sync` 可重新构建并同步资源。发布包内的 JS 已压缩，离线车模也随包分发。安吉星账号配置请在安装后通过 App 内导入，发布包不会打入 `www/onstar-config.json`。
+
+发布 OTA 热更新前也请运行 `npm run build:ios`，并在热更新工具中使用 `dist/web`，以便分发同一份压缩脚本。
+
+安卓使用 JDK 17 和 Android SDK 34。先运行 `npm run build:android` 生成原生工程并同步同一份发布资源，再在 `android` 目录用 Gradle 执行 `assembleRelease`，最后使用既有签名密钥签名 APK。Release 构建启用 R8，方便安装覆盖的前提是 APK 签名与旧版本一致。
 
 ---
 

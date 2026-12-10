@@ -73,6 +73,17 @@ export async function hasCachedModelGlb(modelId) {
   return Boolean(buf);
 }
 
+export async function fetchCloudModelCatalog() {
+  try {
+    const response = await fetch(`${LICENSE_SERVER_URL}/api/models/catalog`, { cache: 'no-store' });
+    if (!response.ok) return null;
+    const catalog = await response.json();
+    return catalog.ok && Array.isArray(catalog.models) ? catalog.models : null;
+  } catch {
+    return null;
+  }
+}
+
 function isValidGlbBuffer(buf) {
   if (!buf || buf.byteLength < 1024) return false;
   const view = new DataView(buf);
@@ -87,7 +98,7 @@ function base64ToArrayBuffer(b64) {
   return bytes.buffer;
 }
 
-export async function fetchOrLoadCloudModelGlb(modelId, onProgress = null) {
+export async function fetchOrLoadCloudModelGlb(modelId, requestModelTicket, onProgress = null) {
   const cached = await getCachedModelGlb(modelId);
   if (cached && isValidGlbBuffer(cached)) {
     if (onProgress) onProgress(100, true);
@@ -95,11 +106,38 @@ export async function fetchOrLoadCloudModelGlb(modelId, onProgress = null) {
   }
 
   const url = `${LICENSE_SERVER_URL}/api/models/${encodeURIComponent(modelId)}.glb`;
+  const ticket = await requestModelTicket(modelId);
   let buf = null;
+  let resp;
 
-  // Prefer streaming fetch (server sends CORS * and gzip) for smooth real-time progress bar
   try {
-    const resp = await fetch(url, { method: 'GET', cache: 'no-store' });
+    resp = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${ticket}` },
+      cache: 'no-store',
+      redirect: 'error',
+    });
+  } catch (fetchErr) {
+    // A failed browser request may already have used its ticket on the server.
+    const nativeHttp = typeof window !== 'undefined' && window.Capacitor?.Plugins?.CapacitorHttp;
+    if (!nativeHttp) throw fetchErr;
+    const nativeTicket = await requestModelTicket(modelId);
+    if (onProgress) onProgress(30, false);
+    const res = await nativeHttp.request({
+      url,
+      method: 'GET',
+      headers: { Authorization: `Bearer ${nativeTicket}` },
+      responseType: 'blob',
+      disableRedirects: true,
+      connectTimeout: 15000,
+      readTimeout: 60000,
+    });
+    if (Number(res?.status || 0) !== 200 || !res?.data) {
+      throw new Error(Number(res?.status) === 404 ? '服务器尚未上传该 3D 车型文件' : `下载失败 (HTTP ${res?.status || 'ERR'})`);
+    }
+    buf = base64ToArrayBuffer(res.data);
+  }
+  if (resp) {
     if (!resp.ok) {
       throw new Error(resp.status === 404 ? '服务器尚未上传该 3D 车型文件' : `HTTP ${resp.status}`);
     }
@@ -130,23 +168,6 @@ export async function fetchOrLoadCloudModelGlb(modelId, onProgress = null) {
     } else {
       buf = await resp.arrayBuffer();
     }
-  } catch (fetchErr) {
-    // Fallback to native CapacitorHttp on iOS if fetch is blocked
-    const cap = typeof window !== 'undefined' ? window.Capacitor : null;
-    const nativeHttp = cap && cap.Plugins && cap.Plugins.CapacitorHttp;
-    if (!nativeHttp) throw fetchErr;
-    if (onProgress) onProgress(30, false);
-    const res = await nativeHttp.request({
-      url,
-      method: 'GET',
-      responseType: 'blob',
-      connectTimeout: 15000,
-      readTimeout: 60000,
-    });
-    if (Number(res?.status || 0) !== 200 || !res?.data) {
-      throw new Error(Number(res?.status) === 404 ? '服务器尚未上传该 3D 车型文件' : `下载失败 (HTTP ${res?.status || 'ERR'})`);
-    }
-    buf = base64ToArrayBuffer(res.data);
   }
 
   if (!isValidGlbBuffer(buf)) {

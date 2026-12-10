@@ -1,6 +1,8 @@
 node_modules/
 ios/
+/android/
 dist/
 *.ipa
 .DS_Store
 gateway/.env
+_max_import/

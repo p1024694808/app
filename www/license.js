@@ -15,7 +15,7 @@ import {
   utf8ToBytes,
 } from './ed25519Verify.js';
 
-export const LICENSE_SERVER_URL = 'http://47.97.90.134:65535';
+export const LICENSE_SERVER_URL = 'https://buick-api.sunywonders.com';
 export const RECEIPT_PUBLIC_KEY_HEX = '46c7381941cc9f63c93be9d3eef18f581605f49f76cd74e742c08d0614daa583';
 export const SERIAL_REGEX = /^B3D2\.[A-Za-z0-9_-]{50}\.[A-Za-z0-9_-]{86}$/;
 
@@ -501,11 +501,28 @@ export function createAppLicense(options = {}) {
     return () => listeners.delete(fn);
   }
 
+  async function requestModelTicket(modelId) {
+    if (!isValidSerialFormat(storedCode)) {
+      throw makeLicenseError('请先在「我的」激活应用授权', 'LICENSE_REQUIRED');
+    }
+    const vin = String(getVin() || '').trim().toUpperCase();
+    const { status, data } = await httpPost(`${serverBase}/api/models/access`, {
+      'X-App-License': storedCode,
+      'X-Device-Id': deviceId,
+      ...(vin ? { 'X-Vehicle-Vin': vin } : {}),
+    }, { modelId });
+    if (status !== 200 || data?.ok !== true || !/^[A-Za-z0-9_-]{43}$/.test(data.ticket || '')) {
+      throw new Error(data?.message || '未能取得车型下载凭证，请检查应用授权');
+    }
+    return data.ticket;
+  }
+
   return {
     serverUrl: serverBase,
     deviceId,
     activate,
     verify,
+    requestModelTicket,
     clear,
     getSummary,
     onChange,
