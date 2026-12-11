@@ -7,7 +7,8 @@
     "build:web": "esbuild www/app.js --bundle --format=iife --target=safari15 --outfile=www/app.bundle.js",
     "build:ios": "node tools/build-ios-web.js",
     "build:android": "npm run build:ios && node tools/prepare-android.js",
-    "cap:sync": "npm run build:ios && npx cap sync ios",
+    "build:android:hypercar": "npm run build:android && node tools/android/hypercar/prepare.js",
+    "cap:sync": "npm run build:ios && npx cap sync ios && node tools/prepare-ios-map.js && node tools/prepare-ios-widget.js",
     "gateway": "node gateway/server.js"
   },
   "dependencies": {

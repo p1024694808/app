@@ -20920,84 +20920,6 @@ void main() {
       return this;
     }
   };
-  var MeshPhongMaterial = class extends Material {
-    static get type() {
-      return "MeshPhongMaterial";
-    }
-    constructor(parameters) {
-      super();
-      this.isMeshPhongMaterial = true;
-      this.color = new Color(16777215);
-      this.specular = new Color(1118481);
-      this.shininess = 30;
-      this.map = null;
-      this.lightMap = null;
-      this.lightMapIntensity = 1;
-      this.aoMap = null;
-      this.aoMapIntensity = 1;
-      this.emissive = new Color(0);
-      this.emissiveIntensity = 1;
-      this.emissiveMap = null;
-      this.bumpMap = null;
-      this.bumpScale = 1;
-      this.normalMap = null;
-      this.normalMapType = TangentSpaceNormalMap;
-      this.normalScale = new Vector2(1, 1);
-      this.displacementMap = null;
-      this.displacementScale = 1;
-      this.displacementBias = 0;
-      this.specularMap = null;
-      this.alphaMap = null;
-      this.envMap = null;
-      this.envMapRotation = new Euler();
-      this.combine = MultiplyOperation;
-      this.reflectivity = 1;
-      this.refractionRatio = 0.98;
-      this.wireframe = false;
-      this.wireframeLinewidth = 1;
-      this.wireframeLinecap = "round";
-      this.wireframeLinejoin = "round";
-      this.flatShading = false;
-      this.fog = true;
-      this.setValues(parameters);
-    }
-    copy(source) {
-      super.copy(source);
-      this.color.copy(source.color);
-      this.specular.copy(source.specular);
-      this.shininess = source.shininess;
-      this.map = source.map;
-      this.lightMap = source.lightMap;
-      this.lightMapIntensity = source.lightMapIntensity;
-      this.aoMap = source.aoMap;
-      this.aoMapIntensity = source.aoMapIntensity;
-      this.emissive.copy(source.emissive);
-      this.emissiveMap = source.emissiveMap;
-      this.emissiveIntensity = source.emissiveIntensity;
-      this.bumpMap = source.bumpMap;
-      this.bumpScale = source.bumpScale;
-      this.normalMap = source.normalMap;
-      this.normalMapType = source.normalMapType;
-      this.normalScale.copy(source.normalScale);
-      this.displacementMap = source.displacementMap;
-      this.displacementScale = source.displacementScale;
-      this.displacementBias = source.displacementBias;
-      this.specularMap = source.specularMap;
-      this.alphaMap = source.alphaMap;
-      this.envMap = source.envMap;
-      this.envMapRotation.copy(source.envMapRotation);
-      this.combine = source.combine;
-      this.reflectivity = source.reflectivity;
-      this.refractionRatio = source.refractionRatio;
-      this.wireframe = source.wireframe;
-      this.wireframeLinewidth = source.wireframeLinewidth;
-      this.wireframeLinecap = source.wireframeLinecap;
-      this.wireframeLinejoin = source.wireframeLinejoin;
-      this.flatShading = source.flatShading;
-      this.fog = source.fog;
-      return this;
-    }
-  };
   function convertArray(array, type, forceClone) {
     if (!array || // let 'undefined' and 'null' pass
     !forceClone && array.constructor === type) return array;
@@ -23850,792 +23772,6 @@ void main() {
     }
   }
 
-  // node_modules/three/examples/jsm/loaders/OBJLoader.js
-  var _object_pattern = /^[og]\s*(.+)?/;
-  var _material_library_pattern = /^mtllib /;
-  var _material_use_pattern = /^usemtl /;
-  var _map_use_pattern = /^usemap /;
-  var _face_vertex_data_separator_pattern = /\s+/;
-  var _vA2 = new Vector3();
-  var _vB2 = new Vector3();
-  var _vC2 = new Vector3();
-  var _ab = new Vector3();
-  var _cb = new Vector3();
-  var _color2 = new Color();
-  function ParserState() {
-    const state2 = {
-      objects: [],
-      object: {},
-      vertices: [],
-      normals: [],
-      colors: [],
-      uvs: [],
-      materials: {},
-      materialLibraries: [],
-      startObject: function(name, fromDeclaration) {
-        if (this.object && this.object.fromDeclaration === false) {
-          this.object.name = name;
-          this.object.fromDeclaration = fromDeclaration !== false;
-          return;
-        }
-        const previousMaterial = this.object && typeof this.object.currentMaterial === "function" ? this.object.currentMaterial() : void 0;
-        if (this.object && typeof this.object._finalize === "function") {
-          this.object._finalize(true);
-        }
-        this.object = {
-          name: name || "",
-          fromDeclaration: fromDeclaration !== false,
-          geometry: {
-            vertices: [],
-            normals: [],
-            colors: [],
-            uvs: [],
-            hasUVIndices: false
-          },
-          materials: [],
-          smooth: true,
-          startMaterial: function(name2, libraries) {
-            const previous = this._finalize(false);
-            if (previous && (previous.inherited || previous.groupCount <= 0)) {
-              this.materials.splice(previous.index, 1);
-            }
-            const material = {
-              index: this.materials.length,
-              name: name2 || "",
-              mtllib: Array.isArray(libraries) && libraries.length > 0 ? libraries[libraries.length - 1] : "",
-              smooth: previous !== void 0 ? previous.smooth : this.smooth,
-              groupStart: previous !== void 0 ? previous.groupEnd : 0,
-              groupEnd: -1,
-              groupCount: -1,
-              inherited: false,
-              clone: function(index) {
-                const cloned = {
-                  index: typeof index === "number" ? index : this.index,
-                  name: this.name,
-                  mtllib: this.mtllib,
-                  smooth: this.smooth,
-                  groupStart: 0,
-                  groupEnd: -1,
-                  groupCount: -1,
-                  inherited: false
-                };
-                cloned.clone = this.clone.bind(cloned);
-                return cloned;
-              }
-            };
-            this.materials.push(material);
-            return material;
-          },
-          currentMaterial: function() {
-            if (this.materials.length > 0) {
-              return this.materials[this.materials.length - 1];
-            }
-            return void 0;
-          },
-          _finalize: function(end) {
-            const lastMultiMaterial = this.currentMaterial();
-            if (lastMultiMaterial && lastMultiMaterial.groupEnd === -1) {
-              lastMultiMaterial.groupEnd = this.geometry.vertices.length / 3;
-              lastMultiMaterial.groupCount = lastMultiMaterial.groupEnd - lastMultiMaterial.groupStart;
-              lastMultiMaterial.inherited = false;
-            }
-            if (end && this.materials.length > 1) {
-              for (let mi = this.materials.length - 1; mi >= 0; mi--) {
-                if (this.materials[mi].groupCount <= 0) {
-                  this.materials.splice(mi, 1);
-                }
-              }
-            }
-            if (end && this.materials.length === 0) {
-              this.materials.push({
-                name: "",
-                smooth: this.smooth
-              });
-            }
-            return lastMultiMaterial;
-          }
-        };
-        if (previousMaterial && previousMaterial.name && typeof previousMaterial.clone === "function") {
-          const declared = previousMaterial.clone(0);
-          declared.inherited = true;
-          this.object.materials.push(declared);
-        }
-        this.objects.push(this.object);
-      },
-      finalize: function() {
-        if (this.object && typeof this.object._finalize === "function") {
-          this.object._finalize(true);
-        }
-      },
-      parseVertexIndex: function(value, len) {
-        const index = parseInt(value, 10);
-        return (index >= 0 ? index - 1 : index + len / 3) * 3;
-      },
-      parseNormalIndex: function(value, len) {
-        const index = parseInt(value, 10);
-        return (index >= 0 ? index - 1 : index + len / 3) * 3;
-      },
-      parseUVIndex: function(value, len) {
-        const index = parseInt(value, 10);
-        return (index >= 0 ? index - 1 : index + len / 2) * 2;
-      },
-      addVertex: function(a, b, c) {
-        const src = this.vertices;
-        const dst = this.object.geometry.vertices;
-        dst.push(src[a + 0], src[a + 1], src[a + 2]);
-        dst.push(src[b + 0], src[b + 1], src[b + 2]);
-        dst.push(src[c + 0], src[c + 1], src[c + 2]);
-      },
-      addVertexPoint: function(a) {
-        const src = this.vertices;
-        const dst = this.object.geometry.vertices;
-        dst.push(src[a + 0], src[a + 1], src[a + 2]);
-      },
-      addVertexLine: function(a) {
-        const src = this.vertices;
-        const dst = this.object.geometry.vertices;
-        dst.push(src[a + 0], src[a + 1], src[a + 2]);
-      },
-      addNormal: function(a, b, c) {
-        const src = this.normals;
-        const dst = this.object.geometry.normals;
-        dst.push(src[a + 0], src[a + 1], src[a + 2]);
-        dst.push(src[b + 0], src[b + 1], src[b + 2]);
-        dst.push(src[c + 0], src[c + 1], src[c + 2]);
-      },
-      addFaceNormal: function(a, b, c) {
-        const src = this.vertices;
-        const dst = this.object.geometry.normals;
-        _vA2.fromArray(src, a);
-        _vB2.fromArray(src, b);
-        _vC2.fromArray(src, c);
-        _cb.subVectors(_vC2, _vB2);
-        _ab.subVectors(_vA2, _vB2);
-        _cb.cross(_ab);
-        _cb.normalize();
-        dst.push(_cb.x, _cb.y, _cb.z);
-        dst.push(_cb.x, _cb.y, _cb.z);
-        dst.push(_cb.x, _cb.y, _cb.z);
-      },
-      addColor: function(a, b, c) {
-        const src = this.colors;
-        const dst = this.object.geometry.colors;
-        if (src[a] !== void 0) dst.push(src[a + 0], src[a + 1], src[a + 2]);
-        if (src[b] !== void 0) dst.push(src[b + 0], src[b + 1], src[b + 2]);
-        if (src[c] !== void 0) dst.push(src[c + 0], src[c + 1], src[c + 2]);
-      },
-      addUV: function(a, b, c) {
-        const src = this.uvs;
-        const dst = this.object.geometry.uvs;
-        dst.push(src[a + 0], src[a + 1]);
-        dst.push(src[b + 0], src[b + 1]);
-        dst.push(src[c + 0], src[c + 1]);
-      },
-      addDefaultUV: function() {
-        const dst = this.object.geometry.uvs;
-        dst.push(0, 0);
-        dst.push(0, 0);
-        dst.push(0, 0);
-      },
-      addUVLine: function(a) {
-        const src = this.uvs;
-        const dst = this.object.geometry.uvs;
-        dst.push(src[a + 0], src[a + 1]);
-      },
-      addFace: function(a, b, c, ua, ub, uc, na, nb, nc) {
-        const vLen = this.vertices.length;
-        let ia = this.parseVertexIndex(a, vLen);
-        let ib = this.parseVertexIndex(b, vLen);
-        let ic = this.parseVertexIndex(c, vLen);
-        this.addVertex(ia, ib, ic);
-        this.addColor(ia, ib, ic);
-        if (na !== void 0 && na !== "") {
-          const nLen = this.normals.length;
-          ia = this.parseNormalIndex(na, nLen);
-          ib = this.parseNormalIndex(nb, nLen);
-          ic = this.parseNormalIndex(nc, nLen);
-          this.addNormal(ia, ib, ic);
-        } else {
-          this.addFaceNormal(ia, ib, ic);
-        }
-        if (ua !== void 0 && ua !== "") {
-          const uvLen = this.uvs.length;
-          ia = this.parseUVIndex(ua, uvLen);
-          ib = this.parseUVIndex(ub, uvLen);
-          ic = this.parseUVIndex(uc, uvLen);
-          this.addUV(ia, ib, ic);
-          this.object.geometry.hasUVIndices = true;
-        } else {
-          this.addDefaultUV();
-        }
-      },
-      addPointGeometry: function(vertices) {
-        this.object.geometry.type = "Points";
-        const vLen = this.vertices.length;
-        for (let vi = 0, l = vertices.length; vi < l; vi++) {
-          const index = this.parseVertexIndex(vertices[vi], vLen);
-          this.addVertexPoint(index);
-          this.addColor(index);
-        }
-      },
-      addLineGeometry: function(vertices, uvs) {
-        this.object.geometry.type = "Line";
-        const vLen = this.vertices.length;
-        const uvLen = this.uvs.length;
-        for (let vi = 0, l = vertices.length; vi < l; vi++) {
-          this.addVertexLine(this.parseVertexIndex(vertices[vi], vLen));
-        }
-        for (let uvi = 0, l = uvs.length; uvi < l; uvi++) {
-          this.addUVLine(this.parseUVIndex(uvs[uvi], uvLen));
-        }
-      }
-    };
-    state2.startObject("", false);
-    return state2;
-  }
-  var OBJLoader = class extends Loader {
-    constructor(manager) {
-      super(manager);
-      this.materials = null;
-    }
-    load(url, onLoad, onProgress, onError) {
-      const scope = this;
-      const loader = new FileLoader(this.manager);
-      loader.setPath(this.path);
-      loader.setRequestHeader(this.requestHeader);
-      loader.setWithCredentials(this.withCredentials);
-      loader.load(url, function(text) {
-        try {
-          onLoad(scope.parse(text));
-        } catch (e) {
-          if (onError) {
-            onError(e);
-          } else {
-            console.error(e);
-          }
-          scope.manager.itemError(url);
-        }
-      }, onProgress, onError);
-    }
-    setMaterials(materials) {
-      this.materials = materials;
-      return this;
-    }
-    parse(text) {
-      const state2 = new ParserState();
-      if (text.indexOf("\r\n") !== -1) {
-        text = text.replace(/\r\n/g, "\n");
-      }
-      if (text.indexOf("\\\n") !== -1) {
-        text = text.replace(/\\\n/g, "");
-      }
-      const lines = text.split("\n");
-      let result = [];
-      for (let i = 0, l = lines.length; i < l; i++) {
-        const line = lines[i].trimStart();
-        if (line.length === 0) continue;
-        const lineFirstChar = line.charAt(0);
-        if (lineFirstChar === "#") continue;
-        if (lineFirstChar === "v") {
-          const data = line.split(_face_vertex_data_separator_pattern);
-          switch (data[0]) {
-            case "v":
-              state2.vertices.push(
-                parseFloat(data[1]),
-                parseFloat(data[2]),
-                parseFloat(data[3])
-              );
-              if (data.length >= 7) {
-                _color2.setRGB(
-                  parseFloat(data[4]),
-                  parseFloat(data[5]),
-                  parseFloat(data[6]),
-                  SRGBColorSpace
-                );
-                state2.colors.push(_color2.r, _color2.g, _color2.b);
-              } else {
-                state2.colors.push(void 0, void 0, void 0);
-              }
-              break;
-            case "vn":
-              state2.normals.push(
-                parseFloat(data[1]),
-                parseFloat(data[2]),
-                parseFloat(data[3])
-              );
-              break;
-            case "vt":
-              state2.uvs.push(
-                parseFloat(data[1]),
-                parseFloat(data[2])
-              );
-              break;
-          }
-        } else if (lineFirstChar === "f") {
-          const lineData = line.slice(1).trim();
-          const vertexData = lineData.split(_face_vertex_data_separator_pattern);
-          const faceVertices = [];
-          for (let j = 0, jl = vertexData.length; j < jl; j++) {
-            const vertex2 = vertexData[j];
-            if (vertex2.length > 0) {
-              const vertexParts = vertex2.split("/");
-              faceVertices.push(vertexParts);
-            }
-          }
-          const v1 = faceVertices[0];
-          for (let j = 1, jl = faceVertices.length - 1; j < jl; j++) {
-            const v2 = faceVertices[j];
-            const v3 = faceVertices[j + 1];
-            state2.addFace(
-              v1[0],
-              v2[0],
-              v3[0],
-              v1[1],
-              v2[1],
-              v3[1],
-              v1[2],
-              v2[2],
-              v3[2]
-            );
-          }
-        } else if (lineFirstChar === "l") {
-          const lineParts = line.substring(1).trim().split(" ");
-          let lineVertices = [];
-          const lineUVs = [];
-          if (line.indexOf("/") === -1) {
-            lineVertices = lineParts;
-          } else {
-            for (let li = 0, llen = lineParts.length; li < llen; li++) {
-              const parts = lineParts[li].split("/");
-              if (parts[0] !== "") lineVertices.push(parts[0]);
-              if (parts[1] !== "") lineUVs.push(parts[1]);
-            }
-          }
-          state2.addLineGeometry(lineVertices, lineUVs);
-        } else if (lineFirstChar === "p") {
-          const lineData = line.slice(1).trim();
-          const pointData = lineData.split(" ");
-          state2.addPointGeometry(pointData);
-        } else if ((result = _object_pattern.exec(line)) !== null) {
-          const name = (" " + result[0].slice(1).trim()).slice(1);
-          state2.startObject(name);
-        } else if (_material_use_pattern.test(line)) {
-          state2.object.startMaterial(line.substring(7).trim(), state2.materialLibraries);
-        } else if (_material_library_pattern.test(line)) {
-          state2.materialLibraries.push(line.substring(7).trim());
-        } else if (_map_use_pattern.test(line)) {
-          console.warn('THREE.OBJLoader: Rendering identifier "usemap" not supported. Textures must be defined in MTL files.');
-        } else if (lineFirstChar === "s") {
-          result = line.split(" ");
-          if (result.length > 1) {
-            const value = result[1].trim().toLowerCase();
-            state2.object.smooth = value !== "0" && value !== "off";
-          } else {
-            state2.object.smooth = true;
-          }
-          const material = state2.object.currentMaterial();
-          if (material) material.smooth = state2.object.smooth;
-        } else {
-          if (line === "\0") continue;
-          console.warn('THREE.OBJLoader: Unexpected line: "' + line + '"');
-        }
-      }
-      state2.finalize();
-      const container = new Group();
-      container.materialLibraries = [].concat(state2.materialLibraries);
-      const hasPrimitives = !(state2.objects.length === 1 && state2.objects[0].geometry.vertices.length === 0);
-      if (hasPrimitives === true) {
-        for (let i = 0, l = state2.objects.length; i < l; i++) {
-          const object = state2.objects[i];
-          const geometry = object.geometry;
-          const materials = object.materials;
-          const isLine = geometry.type === "Line";
-          const isPoints = geometry.type === "Points";
-          let hasVertexColors = false;
-          if (geometry.vertices.length === 0) continue;
-          const buffergeometry = new BufferGeometry();
-          buffergeometry.setAttribute("position", new Float32BufferAttribute(geometry.vertices, 3));
-          if (geometry.normals.length > 0) {
-            buffergeometry.setAttribute("normal", new Float32BufferAttribute(geometry.normals, 3));
-          }
-          if (geometry.colors.length > 0) {
-            hasVertexColors = true;
-            buffergeometry.setAttribute("color", new Float32BufferAttribute(geometry.colors, 3));
-          }
-          if (geometry.hasUVIndices === true) {
-            buffergeometry.setAttribute("uv", new Float32BufferAttribute(geometry.uvs, 2));
-          }
-          const createdMaterials = [];
-          for (let mi = 0, miLen = materials.length; mi < miLen; mi++) {
-            const sourceMaterial = materials[mi];
-            const materialHash = sourceMaterial.name + "_" + sourceMaterial.smooth + "_" + hasVertexColors;
-            let material = state2.materials[materialHash];
-            if (this.materials !== null) {
-              material = this.materials.create(sourceMaterial.name);
-              if (isLine && material && !(material instanceof LineBasicMaterial)) {
-                const materialLine = new LineBasicMaterial();
-                Material.prototype.copy.call(materialLine, material);
-                materialLine.color.copy(material.color);
-                material = materialLine;
-              } else if (isPoints && material && !(material instanceof PointsMaterial)) {
-                const materialPoints = new PointsMaterial({ size: 10, sizeAttenuation: false });
-                Material.prototype.copy.call(materialPoints, material);
-                materialPoints.color.copy(material.color);
-                materialPoints.map = material.map;
-                material = materialPoints;
-              }
-            }
-            if (material === void 0) {
-              if (isLine) {
-                material = new LineBasicMaterial();
-              } else if (isPoints) {
-                material = new PointsMaterial({ size: 1, sizeAttenuation: false });
-              } else {
-                material = new MeshPhongMaterial();
-              }
-              material.name = sourceMaterial.name;
-              material.flatShading = sourceMaterial.smooth ? false : true;
-              material.vertexColors = hasVertexColors;
-              state2.materials[materialHash] = material;
-            }
-            createdMaterials.push(material);
-          }
-          let mesh;
-          if (createdMaterials.length > 1) {
-            for (let mi = 0, miLen = materials.length; mi < miLen; mi++) {
-              const sourceMaterial = materials[mi];
-              buffergeometry.addGroup(sourceMaterial.groupStart, sourceMaterial.groupCount, mi);
-            }
-            if (isLine) {
-              mesh = new LineSegments(buffergeometry, createdMaterials);
-            } else if (isPoints) {
-              mesh = new Points(buffergeometry, createdMaterials);
-            } else {
-              mesh = new Mesh(buffergeometry, createdMaterials);
-            }
-          } else {
-            if (isLine) {
-              mesh = new LineSegments(buffergeometry, createdMaterials[0]);
-            } else if (isPoints) {
-              mesh = new Points(buffergeometry, createdMaterials[0]);
-            } else {
-              mesh = new Mesh(buffergeometry, createdMaterials[0]);
-            }
-          }
-          mesh.name = object.name;
-          container.add(mesh);
-        }
-      } else {
-        if (state2.vertices.length > 0) {
-          const material = new PointsMaterial({ size: 1, sizeAttenuation: false });
-          const buffergeometry = new BufferGeometry();
-          buffergeometry.setAttribute("position", new Float32BufferAttribute(state2.vertices, 3));
-          if (state2.colors.length > 0 && state2.colors[0] !== void 0) {
-            buffergeometry.setAttribute("color", new Float32BufferAttribute(state2.colors, 3));
-            material.vertexColors = true;
-          }
-          const points = new Points(buffergeometry, material);
-          container.add(points);
-        }
-      }
-      return container;
-    }
-  };
-
-  // node_modules/three/examples/jsm/loaders/MTLLoader.js
-  var MTLLoader = class extends Loader {
-    constructor(manager) {
-      super(manager);
-    }
-    /**
-     * Loads and parses a MTL asset from a URL.
-     *
-     * @param {String} url - URL to the MTL file.
-     * @param {Function} [onLoad] - Callback invoked with the loaded object.
-     * @param {Function} [onProgress] - Callback for download progress.
-     * @param {Function} [onError] - Callback for download errors.
-     *
-     * @see setPath setResourcePath
-     *
-     * @note In order for relative texture references to resolve correctly
-     * you must call setResourcePath() explicitly prior to load.
-     */
-    load(url, onLoad, onProgress, onError) {
-      const scope = this;
-      const path = this.path === "" ? LoaderUtils.extractUrlBase(url) : this.path;
-      const loader = new FileLoader(this.manager);
-      loader.setPath(this.path);
-      loader.setRequestHeader(this.requestHeader);
-      loader.setWithCredentials(this.withCredentials);
-      loader.load(url, function(text) {
-        try {
-          onLoad(scope.parse(text, path));
-        } catch (e) {
-          if (onError) {
-            onError(e);
-          } else {
-            console.error(e);
-          }
-          scope.manager.itemError(url);
-        }
-      }, onProgress, onError);
-    }
-    setMaterialOptions(value) {
-      this.materialOptions = value;
-      return this;
-    }
-    /**
-     * Parses a MTL file.
-     *
-     * @param {String} text - Content of MTL file
-     * @return {MaterialCreator}
-     *
-     * @see setPath setResourcePath
-     *
-     * @note In order for relative texture references to resolve correctly
-     * you must call setResourcePath() explicitly prior to parse.
-     */
-    parse(text, path) {
-      const lines = text.split("\n");
-      let info = {};
-      const delimiter_pattern = /\s+/;
-      const materialsInfo = {};
-      for (let i = 0; i < lines.length; i++) {
-        let line = lines[i];
-        line = line.trim();
-        if (line.length === 0 || line.charAt(0) === "#") {
-          continue;
-        }
-        const pos = line.indexOf(" ");
-        let key = pos >= 0 ? line.substring(0, pos) : line;
-        key = key.toLowerCase();
-        let value = pos >= 0 ? line.substring(pos + 1) : "";
-        value = value.trim();
-        if (key === "newmtl") {
-          info = { name: value };
-          materialsInfo[value] = info;
-        } else {
-          if (key === "ka" || key === "kd" || key === "ks" || key === "ke") {
-            const ss = value.split(delimiter_pattern, 3);
-            info[key] = [parseFloat(ss[0]), parseFloat(ss[1]), parseFloat(ss[2])];
-          } else {
-            info[key] = value;
-          }
-        }
-      }
-      const materialCreator = new MaterialCreator(this.resourcePath || path, this.materialOptions);
-      materialCreator.setCrossOrigin(this.crossOrigin);
-      materialCreator.setManager(this.manager);
-      materialCreator.setMaterials(materialsInfo);
-      return materialCreator;
-    }
-  };
-  var MaterialCreator = class {
-    constructor(baseUrl = "", options = {}) {
-      this.baseUrl = baseUrl;
-      this.options = options;
-      this.materialsInfo = {};
-      this.materials = {};
-      this.materialsArray = [];
-      this.nameLookup = {};
-      this.crossOrigin = "anonymous";
-      this.side = this.options.side !== void 0 ? this.options.side : FrontSide;
-      this.wrap = this.options.wrap !== void 0 ? this.options.wrap : RepeatWrapping;
-    }
-    setCrossOrigin(value) {
-      this.crossOrigin = value;
-      return this;
-    }
-    setManager(value) {
-      this.manager = value;
-    }
-    setMaterials(materialsInfo) {
-      this.materialsInfo = this.convert(materialsInfo);
-      this.materials = {};
-      this.materialsArray = [];
-      this.nameLookup = {};
-    }
-    convert(materialsInfo) {
-      if (!this.options) return materialsInfo;
-      const converted = {};
-      for (const mn in materialsInfo) {
-        const mat = materialsInfo[mn];
-        const covmat = {};
-        converted[mn] = covmat;
-        for (const prop in mat) {
-          let save = true;
-          let value = mat[prop];
-          const lprop = prop.toLowerCase();
-          switch (lprop) {
-            case "kd":
-            case "ka":
-            case "ks":
-              if (this.options && this.options.normalizeRGB) {
-                value = [value[0] / 255, value[1] / 255, value[2] / 255];
-              }
-              if (this.options && this.options.ignoreZeroRGBs) {
-                if (value[0] === 0 && value[1] === 0 && value[2] === 0) {
-                  save = false;
-                }
-              }
-              break;
-            default:
-              break;
-          }
-          if (save) {
-            covmat[lprop] = value;
-          }
-        }
-      }
-      return converted;
-    }
-    preload() {
-      for (const mn in this.materialsInfo) {
-        this.create(mn);
-      }
-    }
-    getIndex(materialName) {
-      return this.nameLookup[materialName];
-    }
-    getAsArray() {
-      let index = 0;
-      for (const mn in this.materialsInfo) {
-        this.materialsArray[index] = this.create(mn);
-        this.nameLookup[mn] = index;
-        index++;
-      }
-      return this.materialsArray;
-    }
-    create(materialName) {
-      if (this.materials[materialName] === void 0) {
-        this.createMaterial_(materialName);
-      }
-      return this.materials[materialName];
-    }
-    createMaterial_(materialName) {
-      const scope = this;
-      const mat = this.materialsInfo[materialName];
-      const params = {
-        name: materialName,
-        side: this.side
-      };
-      function resolveURL(baseUrl, url) {
-        if (typeof url !== "string" || url === "")
-          return "";
-        if (/^https?:\/\//i.test(url)) return url;
-        return baseUrl + url;
-      }
-      function setMapForType(mapType, value) {
-        if (params[mapType]) return;
-        const texParams = scope.getTextureParams(value, params);
-        const map = scope.loadTexture(resolveURL(scope.baseUrl, texParams.url));
-        map.repeat.copy(texParams.scale);
-        map.offset.copy(texParams.offset);
-        map.wrapS = scope.wrap;
-        map.wrapT = scope.wrap;
-        if (mapType === "map" || mapType === "emissiveMap") {
-          map.colorSpace = SRGBColorSpace;
-        }
-        params[mapType] = map;
-      }
-      for (const prop in mat) {
-        const value = mat[prop];
-        let n;
-        if (value === "") continue;
-        switch (prop.toLowerCase()) {
-          // Ns is material specular exponent
-          case "kd":
-            params.color = ColorManagement.toWorkingColorSpace(new Color().fromArray(value), SRGBColorSpace);
-            break;
-          case "ks":
-            params.specular = ColorManagement.toWorkingColorSpace(new Color().fromArray(value), SRGBColorSpace);
-            break;
-          case "ke":
-            params.emissive = ColorManagement.toWorkingColorSpace(new Color().fromArray(value), SRGBColorSpace);
-            break;
-          case "map_kd":
-            setMapForType("map", value);
-            break;
-          case "map_ks":
-            setMapForType("specularMap", value);
-            break;
-          case "map_ke":
-            setMapForType("emissiveMap", value);
-            break;
-          case "norm":
-            setMapForType("normalMap", value);
-            break;
-          case "map_bump":
-          case "bump":
-            setMapForType("bumpMap", value);
-            break;
-          case "map_d":
-            setMapForType("alphaMap", value);
-            params.transparent = true;
-            break;
-          case "ns":
-            params.shininess = parseFloat(value);
-            break;
-          case "d":
-            n = parseFloat(value);
-            if (n < 1) {
-              params.opacity = n;
-              params.transparent = true;
-            }
-            break;
-          case "tr":
-            n = parseFloat(value);
-            if (this.options && this.options.invertTrProperty) n = 1 - n;
-            if (n > 0) {
-              params.opacity = 1 - n;
-              params.transparent = true;
-            }
-            break;
-          default:
-            break;
-        }
-      }
-      this.materials[materialName] = new MeshPhongMaterial(params);
-      return this.materials[materialName];
-    }
-    getTextureParams(value, matParams) {
-      const texParams = {
-        scale: new Vector2(1, 1),
-        offset: new Vector2(0, 0)
-      };
-      const items = value.split(/\s+/);
-      let pos;
-      pos = items.indexOf("-bm");
-      if (pos >= 0) {
-        matParams.bumpScale = parseFloat(items[pos + 1]);
-        items.splice(pos, 2);
-      }
-      pos = items.indexOf("-s");
-      if (pos >= 0) {
-        texParams.scale.set(parseFloat(items[pos + 1]), parseFloat(items[pos + 2]));
-        items.splice(pos, 4);
-      }
-      pos = items.indexOf("-o");
-      if (pos >= 0) {
-        texParams.offset.set(parseFloat(items[pos + 1]), parseFloat(items[pos + 2]));
-        items.splice(pos, 4);
-      }
-      texParams.url = items.join(" ").trim();
-      return texParams;
-    }
-    loadTexture(url, mapping, onLoad, onProgress, onError) {
-      const manager = this.manager !== void 0 ? this.manager : DefaultLoadingManager;
-      let loader = manager.getHandler(url);
-      if (loader === null) {
-        loader = new TextureLoader(manager);
-      }
-      if (loader.setCrossOrigin) loader.setCrossOrigin(this.crossOrigin);
-      const texture = loader.load(url, onLoad, onProgress, onError);
-      if (mapping !== void 0) texture.mapping = mapping;
-      return texture;
-    }
-  };
-
   // node_modules/three/examples/jsm/utils/BufferGeometryUtils.js
   function toTrianglesDrawMode(geometry, drawMode) {
     if (drawMode === TrianglesDrawMode) {
@@ -26389,14 +25525,14 @@ void main() {
         return this.sourceCache[sourceIndex].then((texture) => texture.clone());
       }
       const sourceDef = json.images[sourceIndex];
-      const URL2 = self.URL || self.webkitURL;
+      const URL = self.URL || self.webkitURL;
       let sourceURI = sourceDef.uri || "";
       let isObjectURL = false;
       if (sourceDef.bufferView !== void 0) {
         sourceURI = parser.getDependency("bufferView", sourceDef.bufferView).then(function(bufferView) {
           isObjectURL = true;
           const blob = new Blob([bufferView], { type: sourceDef.mimeType });
-          sourceURI = URL2.createObjectURL(blob);
+          sourceURI = URL.createObjectURL(blob);
           return sourceURI;
         });
       } else if (sourceDef.uri === void 0) {
@@ -26416,7 +25552,7 @@ void main() {
         });
       }).then(function(texture) {
         if (isObjectURL === true) {
-          URL2.revokeObjectURL(sourceURI);
+          URL.revokeObjectURL(sourceURI);
         }
         assignExtrasToUserData(texture, sourceDef);
         texture.userData.mimeType = sourceDef.mimeType || getImageURIMimeType(sourceDef.uri);
@@ -27389,6 +26525,29 @@ void main() {
   var CMD_CANCEL_FLASH = "cancelAlert";
   var CMD_LOCATION = "location";
   var CMD_DIAGNOSTICS = "diagnostics";
+  function renewalSource(apiPath, body) {
+    if (apiPath.includes("/lastDiagnostics")) return "\u8F66\u51B5\u5FEB\u7167";
+    if (apiPath.startsWith("/sos/package/") || apiPath.startsWith("/sos/vehInfo/")) return "\u8F66\u8F86\u6863\u6848/\u670D\u52A1\u671F\u9650";
+    if (apiPath.endsWith("/suite")) return "\u83B7\u53D6\u8F66\u8F86\u5217\u8868";
+    if (apiPath.endsWith("/verifyPin")) return "\u6821\u9A8C\u670D\u52A1\u5BC6\u7801";
+    if (apiPath.endsWith("/remote/control")) return body?.type === CMD_LOCK ? "\u4E0A\u9501\xB7\u63D0\u4EA4\u6307\u4EE4" : "\u8F66\u63A7\xB7\u63D0\u4EA4\u6307\u4EE4";
+    if (apiPath.endsWith("/remote/result")) return "\u8F66\u63A7\xB7\u67E5\u8BE2\u56DE\u6267";
+    return "\u5B89\u5409\u661F\u4E1A\u52A1\u8BF7\u6C42";
+  }
+  function summarizeRenewalError(outer) {
+    const rawCode = outer?.error || outer?.bizCode || outer?.code || "";
+    const code = String(rawCode).trim().toLowerCase();
+    const knownCode = /^(server_error|temporarily_unavailable|invalid_grant|invalid_token|invalid_user_credentials|invalid_request|invalid_client|unauthorized_client|unsupported_grant_type|invalid_scope|access_denied|interaction_required|login_required|user_locked|rate_limit_exceeded|[ec]\d{4,6}(_\d{1,3})?)$/i.test(code);
+    const description = String(outer?.error_description || outer?.bizMsg || outer?.message || "").slice(0, 500);
+    let category = "";
+    if (/expired|expiration|过期/i.test(description)) category = "\u51ED\u636E\u5DF2\u8FC7\u671F";
+    else if (/audience|\baud\b/i.test(description)) category = "\u4EE4\u724C\u53D7\u4F17\u6821\u9A8C";
+    else if (/signature|签名/i.test(description)) category = "\u7B7E\u540D\u6821\u9A8C";
+    else if (/device|设备/i.test(description)) category = "\u8BBE\u5907\u6821\u9A8C";
+    else if (/scope|权限范围/i.test(description)) category = "\u6388\u6743\u8303\u56F4\u6821\u9A8C";
+    else if (description) category = "\u5176\u4ED6\u9519\u8BEF\u8BF4\u660E";
+    return { code: knownCode ? code : code ? "\u5176\u4ED6\u9519\u8BEF\u7801" : "", description: category };
+  }
   var CMD_REQUEST_CHANNELS = {
     [CMD_CANCEL_FLASH]: "microService",
     [CMD_LOCATION]: "microService"
@@ -27918,6 +27077,10 @@ void main() {
     }
     return hex.toUpperCase();
   }
+  var createOnStarPasswordProof = sha256HexUpper;
+  function renewalFingerprint(token) {
+    return token ? sha256HexUpper(token).slice(0, 12).toLowerCase() : null;
+  }
   function hmacSha256Bytes(keyBytes, msgBytes) {
     const k = keyBytes.length > 64 ? sha256Bytes(keyBytes) : keyBytes;
     const ipad = new Uint8Array(64 + msgBytes.length);
@@ -27965,6 +27128,17 @@ void main() {
       return null;
     }
   }
+  function describeJwtExpiry(token, nowMs) {
+    const payload = decodeJwtPayload(token);
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return { seconds: null, issue: "JWT \u8D1F\u8F7D\u65E0\u6CD5\u89E3\u6790" };
+    }
+    if (!Object.prototype.hasOwnProperty.call(payload, "exp")) {
+      return { seconds: null, issue: "JWT \u7F3A\u5C11 exp" };
+    }
+    if (!Number.isFinite(payload.exp)) return { seconds: null, issue: "JWT \u7684 exp \u683C\u5F0F\u65E0\u6548" };
+    return { seconds: Math.floor(payload.exp - nowMs / 1e3), issue: null };
+  }
   function getPersistentOnStarDeviceId() {
     const KEY = "buick_onstar_native_device_id_v1";
     try {
@@ -27978,27 +27152,10 @@ void main() {
       return "00000000-a308-4e79-ae90-111111111111";
     }
   }
-  function findFieldDeep(obj, keyRegex, depth = 0) {
-    if (!obj || typeof obj !== "object" || depth > 5) return "";
-    if (Array.isArray(obj)) {
-      for (const item of obj) {
-        const hit = findFieldDeep(item, keyRegex, depth + 1);
-        if (hit) return hit;
-      }
-      return "";
-    }
-    for (const [k, v] of Object.entries(obj)) {
-      if (keyRegex.test(k) && v != null && String(v).trim()) {
-        return String(v).trim();
-      }
-    }
-    for (const v of Object.values(obj)) {
-      if (v && typeof v === "object") {
-        const hit = findFieldDeep(v, keyRegex, depth + 1);
-        if (hit) return hit;
-      }
-    }
-    return "";
+  function accessTokenLifetime(expiresIn) {
+    const value = Number(expiresIn);
+    if (!Number.isFinite(value) || value <= 0) return 1800;
+    return value > 86400 ? value / 1e3 : value;
   }
   var GEO_A = 6378245;
   var GEO_EE = 0.006693421622965943;
@@ -28095,35 +27252,55 @@ void main() {
     constructor() {
       this.username = "";
       this.permToken = "";
+      this.refreshGrant = "";
       this.vin = "";
       this.pin = null;
       this.accessToken = null;
       this.expiresAt = 0;
       this.expiresIn = 0;
+      this.refreshRequest = null;
+      this.accessSessionRejected = false;
       this.pinVerifiedAt = 0;
       this.cookies = /* @__PURE__ */ new Map();
       this.vehicle = null;
+      this.vehicleSuites = /* @__PURE__ */ new Map();
       this.subscriberId = "";
       this.accountId = "";
       this.lastResult = null;
       this.lastLocation = null;
     }
-    configure({ username, permToken, vin, pin }) {
+    configure({ username, permToken, refreshGrant, accessSession, vin, pin }) {
       const nextUser = String(username || "").trim();
       const nextPerm = String(permToken || "").trim();
+      const nextGrant = refreshGrant === "miniapp" ? "none" : refreshGrant || "";
       const nextVin = String(vin || "").trim().toUpperCase();
       const nextPin = String(pin || "").trim() || null;
-      if (nextUser !== this.username || nextPerm !== this.permToken) {
+      if (nextUser !== this.username || nextPerm !== this.permToken || nextGrant !== this.refreshGrant) {
+        this.refreshRequest = null;
+        this.accessSessionRejected = false;
         this.accessToken = null;
         this.expiresAt = 0;
+        if (nextUser && typeof accessSession?.accessToken === "string" && accessSession.accessToken.trim() && Number.isFinite(accessSession.expiresAt) && accessSession.expiresAt > Date.now() / 1e3) {
+          this.accessToken = accessSession.accessToken;
+          this.expiresAt = accessSession.expiresAt;
+        }
         this.cookies.clear();
         this.pinVerifiedAt = 0;
+      }
+      if (nextUser !== this.username) this.vehicleSuites.clear();
+      if (nextUser !== this.username || nextVin !== this.vin) {
+        this.vehicle = null;
+        this.accountId = "";
+        this.subscriberId = "";
+        this.lastResult = null;
+        this.lastLocation = null;
       }
       if (nextPin !== this.pin || nextVin !== this.vin) {
         this.pinVerifiedAt = 0;
       }
       this.username = nextUser;
       this.permToken = nextPerm;
+      this.refreshGrant = nextGrant;
       this.vin = nextVin;
       this.pin = nextPin;
     }
@@ -28141,6 +27318,22 @@ void main() {
       if (this.cookies.size === 0) return "";
       return Array.from(this.cookies.entries()).map(([k, v]) => `${k}=${v}`).join("; ");
     }
+    _accessSession() {
+      return this.accessToken ? { accessToken: this.accessToken, expiresAt: this.expiresAt } : null;
+    }
+    _invalidateAccessSession(accessToken) {
+      if (!accessToken || accessToken !== this.accessToken) return;
+      this.accessSessionRejected = true;
+      this.accessToken = null;
+      this.expiresAt = 0;
+      this.pinVerifiedAt = 0;
+      this.onSessionChanged?.({
+        username: this.username,
+        previousToken: this.permToken,
+        permToken: this.permToken,
+        accessSession: null
+      });
+    }
     async _request(method, apiPath, body = null, extra = {}, auth = true) {
       const httpPlugin = getNativeHttpPlugin();
       if (!httpPlugin) {
@@ -28157,8 +27350,9 @@ void main() {
       if (method === "POST" || method === "PUT") {
         headers["Content-Type"] = "application/json";
       }
-      if (auth && this.accessToken) {
-        headers.Authorization = `Bearer ${this.accessToken}`;
+      const accessToken = auth ? this.accessToken : null;
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
       }
       const cookieStr = this._cookieHeader();
       if (cookieStr) {
@@ -28183,6 +27377,12 @@ void main() {
         throw new Error(`\u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F\u5931\u8D25\uFF1A${msg}`);
       }
       this._storeCookiesFromHeaders(res.headers);
+      if (res.status === 401 && auth) {
+        this._invalidateAccessSession(accessToken);
+        const err = new Error("\u767B\u5F55\u4F1A\u8BDD\u5DF2\u5931\u6548 (HTTP 401)");
+        err.isAuthExpired = true;
+        throw err;
+      }
       let data = res.data;
       if (typeof data === "string") {
         try {
@@ -28194,13 +27394,6 @@ void main() {
       if (!data || typeof data !== "object") {
         throw new Error(`\u5B89\u5409\u661F\u54CD\u5E94\u4E3A\u7A7A (HTTP ${res.status})`);
       }
-      if (res.status === 401 && auth) {
-        this.accessToken = null;
-        this.expiresAt = 0;
-        const err = new Error(`\u767B\u5F55\u4F1A\u8BDD\u5DF2\u5931\u6548 (HTTP 401)`);
-        err.isAuthExpired = true;
-        throw err;
-      }
       return data;
     }
     _isAuthErrorPayload(d) {
@@ -28210,23 +27403,20 @@ void main() {
       if (code === "E0000") return false;
       return /^(401|E401|E1001|E1002|E1003|40101)$/i.test(code) || /(token|unauth|登录过期|会话失效|未授权|失效)/i.test(msg);
     }
-    async _requestWithAuthRetry(method, apiPath, body = null, extra = {}) {
+    async _requestWithAuthRetry(method, apiPath, body = null, extra = {}, source = renewalSource(apiPath, body)) {
       for (const attempt of [1, 2]) {
-        await this.ensureToken();
+        await this.ensureToken(source);
+        const { accessToken } = this;
         try {
           const d = await this._request(method, apiPath, body, extra, true);
-          if (attempt === 1 && this._isAuthErrorPayload(d)) {
-            this.accessToken = null;
-            this.expiresAt = 0;
-            this.pinVerifiedAt = 0;
-            continue;
+          if (this._isAuthErrorPayload(d)) {
+            this._invalidateAccessSession(accessToken);
+            if (attempt === 1) continue;
           }
           return d;
         } catch (err) {
           if (attempt === 1 && err && err.isAuthExpired) {
-            this.accessToken = null;
-            this.expiresAt = 0;
-            this.pinVerifiedAt = 0;
+            this._invalidateAccessSession(accessToken);
             continue;
           }
           throw err;
@@ -28234,8 +27424,8 @@ void main() {
       }
       return {};
     }
-    _postWithAuthRetry(apiPath, body, extra = {}) {
-      return this._requestWithAuthRetry("POST", apiPath, body, extra);
+    _postWithAuthRetry(apiPath, body, extra = {}, source) {
+      return this._requestWithAuthRetry("POST", apiPath, body, extra, source);
     }
     _putWithAuthRetry(apiPath, body, extra = {}) {
       return this._requestWithAuthRetry("PUT", apiPath, body, extra);
@@ -28246,7 +27436,7 @@ void main() {
     _get(apiPath, extra = {}, auth = true) {
       return this._request("GET", apiPath, null, extra, auth);
     }
-    async _postNativeOAuthJwt(payloadObj, qs = "") {
+    async _postNativeOAuthJwt(payloadObj, qs = "", checkSession) {
       const httpPlugin = getNativeHttpPlugin();
       if (!httpPlugin) {
         throw new Error("\u5F53\u524D\u73AF\u5883\u672A\u68C0\u6D4B\u5230 CapacitorHttp \u539F\u751F\u7F51\u7EDC\u63D2\u4EF6\uFF0C\u8BF7\u5728 iPhone App \u5185\u767B\u5F55");
@@ -28279,6 +27469,7 @@ void main() {
         const msg = err && (err.message || err.errorMessage) || String(err || "\u7F51\u7EDC\u8BF7\u6C42\u5931\u8D25");
         throw new Error(`\u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F\u5931\u8D25\uFF1A${msg}`);
       }
+      checkSession?.();
       this._storeCookiesFromHeaders(res.headers);
       let outer = null;
       const rawData = res.data;
@@ -28310,90 +27501,297 @@ void main() {
       }
       return { res, outer };
     }
-    async refresh() {
-      if (typeof this.permToken === "string" && this.permToken.split(".").length === 3) {
-        const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 65535).toString(16).padStart(4, "0")}`;
-        const { res, outer } = await this._postNativeOAuthJwt({
-          username: this.username,
-          device_id: getPersistentOnStarDeviceId(),
-          scope: "msso onstar mag_subscriber mag_visitor",
+    refresh(source = "\u5B89\u5409\u661F\u76F4\u8FDE", reason = "\u4E3B\u52A8\u53D1\u8D77\u7EED\u671F", { keepAssertion = false } = {}) {
+      if (this.refreshRequest) {
+        if (keepAssertion) return Promise.reject(new Error("\u5DF2\u6709\u7EED\u671F\u8BF7\u6C42\u6B63\u5728\u8FDB\u884C\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5"));
+        return this.refreshRequest;
+      }
+      const { username, permToken: previousToken, refreshGrant } = this;
+      let method = "\u65E0\u53EF\u7528\u7EED\u671F\u51ED\u636E";
+      if (refreshGrant === "refresh_token") method = "refresh_token";
+      else if (!refreshGrant && previousToken.split(".").length === 3) method = "jwt-bearer";
+      const assertionRetainedForTest = keepAssertion && method === "jwt-bearer";
+      const started = Date.now();
+      const { accessToken } = this;
+      const credentialFingerprint = method === "\u65E0\u53EF\u7528\u7EED\u671F\u51ED\u636E" ? null : renewalFingerprint(previousToken);
+      const accessFingerprint = renewalFingerprint(accessToken);
+      const assertionExpiry = method === "jwt-bearer" ? describeJwtExpiry(previousToken, started) : null;
+      const secondsLeft = (expires) => Math.floor(expires - started / 1e3);
+      const accessSeconds = accessToken && Number.isFinite(this.expiresAt) ? secondsLeft(this.expiresAt) : null;
+      const accessTokenState = accessToken ? this.expiresAt > started / 1e3 ? "\u4ECD\u6709\u6548" : "\u5DF2\u5230\u671F" : this.accessSessionRejected ? "\u5DF2\u88AB\u63A5\u53E3\u62D2\u7EDD" : "\u672C\u5730\u65E0\u8BBF\u95EE\u4EE4\u724C";
+      const attempts = [];
+      const report = (result, status, outcome = {}) => {
+        const diagnostic = {
+          source,
+          reason,
+          method,
+          result,
+          details: {
+            startedAt: new Date(started).toISOString(),
+            elapsedMs: Date.now() - started,
+            accessTokenState,
+            accessSeconds,
+            accessFingerprint,
+            credentialFingerprint,
+            assertionSeconds: assertionExpiry?.seconds ?? null,
+            assertionExpiryIssue: assertionExpiry?.issue ?? null,
+            attempts: attempts.slice(),
+            ...outcome
+          }
+        };
+        if (Number.isInteger(status) && status >= 100 && status <= 599) diagnostic.status = status;
+        try {
+          this.onRenewalDiagnostic?.(diagnostic);
+        } catch {
+        }
+      };
+      const checkSession = () => {
+        if (this.refreshRequest !== request) {
+          throw new Error("\u5B89\u5409\u661F\u767B\u5F55\u72B6\u6001\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u64CD\u4F5C");
+        }
+      };
+      const canRecoverFromTemporaryFailure = () => !keepAssertion && Boolean(this.getRecoveryCredential) && !(this.accessToken && this.expiresAt > Date.now() / 1e3);
+      const request = Promise.resolve().then(async () => {
+        checkSession();
+        report("\u5F00\u59CB");
+        let session;
+        let recovered = false;
+        try {
+          session = await this._refreshSession(username, previousToken, refreshGrant, checkSession, attempts, canRecoverFromTemporaryFailure);
+        } catch (error) {
+          const canRecover = error.canRecoverWithPassword || error.isTemporaryRenewalFailure && canRecoverFromTemporaryFailure();
+          if (keepAssertion || !canRecover || !this.getRecoveryCredential) throw error;
+          checkSession();
+          const recoveryVin = this.vin;
+          const credential = await this.getRecoveryCredential(username, recoveryVin, () => this.onRecoveryState?.("recovering"));
+          checkSession();
+          if (!credential) throw error;
+          const checkRecoverySession = () => {
+            checkSession();
+            if (this.vin !== recoveryVin) throw new Error("\u7ED1\u5B9A\u8F66\u8F86\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u64CD\u4F5C");
+          };
+          checkRecoverySession();
+          const recoveryCookies = new Map(this.cookies);
+          try {
+            session = await this._exchangePasswordSession(credential, checkRecoverySession);
+            checkRecoverySession();
+            if (session.username !== username) throw Object.assign(new Error("\u6062\u590D\u7684\u5B89\u5409\u661F\u8D26\u53F7\u4E0D\u4E00\u81F4"), { code: "RECOVERY_ACCOUNT_MISMATCH" });
+            recovered = true;
+          } catch (cause) {
+            checkRecoverySession();
+            this.cookies = recoveryCookies;
+            if (cause.needCaptcha) {
+              this.onRecoveryState?.("rejected");
+              throw Object.assign(new Error("\u5B89\u5409\u661F\u9700\u8981\u5B89\u5168\u9A8C\u8BC1\uFF0C\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u767B\u5F55"), { code: "RECOVERY_VERIFICATION_REQUIRED" });
+            }
+            if (/^(invalid_user_credentials|invalid_grant|bad_credentials|user_locked|RECOVERY_ACCOUNT_MISMATCH)$/i.test(cause.code || "")) {
+              this.onRecoveryState?.("rejected");
+              throw Object.assign(new Error("\u5DF2\u4FDD\u5B58\u7684\u5B89\u5409\u661F\u767B\u5F55\u51ED\u636E\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u767B\u5F55"), { code: "RECOVERY_CREDENTIAL_REJECTED" });
+            }
+            throw new Error("\u6682\u65F6\u65E0\u6CD5\u6062\u590D\u5B89\u5409\u661F\u8FDE\u63A5\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+          }
+        }
+        checkSession();
+        const nextCredential = assertionRetainedForTest ? previousToken : session.permToken;
+        if (recovered) {
+          this.refreshGrant = session.refreshGrant;
+          this.pinVerifiedAt = 0;
+        }
+        this.accessToken = session.accessToken;
+        this.accessSessionRejected = false;
+        this.permToken = nextCredential;
+        this.expiresIn = session.expiresIn;
+        this.expiresAt = Date.now() / 1e3 + session.expiresIn;
+        this.onSessionChanged?.({
+          username,
+          previousToken,
+          permToken: nextCredential,
+          ...recovered ? { refreshGrant: this.refreshGrant } : {},
+          accessSession: this._accessSession()
+        });
+        if (recovered) this.onRecoveryState?.("recovered");
+        const lastAttempt = attempts[attempts.length - 1];
+        report("\u6210\u529F", void 0, {
+          ...recovered ? { recoveryUsed: true } : {},
+          newAccessSeconds: session.expiresIn,
+          newAccessFingerprint: renewalFingerprint(session.accessToken),
+          nextCredentialFingerprint: renewalFingerprint(nextCredential),
+          renewalCredentialResponse: lastAttempt?.renewalCredentialResponse,
+          returnedRefreshToken: lastAttempt?.returnedRefreshToken,
+          returnedIdTokenExpiry: lastAttempt?.returnedIdTokenExpiry,
+          returnedIdTokenFingerprint: lastAttempt?.returnedIdTokenFingerprint,
+          assertionRetainedForTest,
+          renewalCredentialChanged: previousToken !== nextCredential
+        });
+        return { ...session, permToken: nextCredential };
+      }).catch((error) => {
+        if (this.refreshRequest === request) this.onRecoveryState?.("finished");
+        report("\u5931\u8D25", error?.renewalHttpStatus, {
+          oldAccessUsable: Boolean(error?.isTemporaryRenewalFailure && accessToken && accessToken === this.accessToken && this.expiresAt > Date.now() / 1e3)
+        });
+        throw error;
+      }).finally(() => {
+        if (this.refreshRequest === request) this.refreshRequest = null;
+      });
+      this.refreshRequest = request;
+      return request;
+    }
+    async _refreshSession(username, permToken, refreshGrant, checkSession, attempts, canRecoverFromTemporaryFailure) {
+      const useRefreshToken = refreshGrant === "refresh_token";
+      const useAssertion = !refreshGrant && typeof permToken === "string" && permToken.split(".").length === 3;
+      if (useRefreshToken || useAssertion) {
+        const grant = useRefreshToken ? { grant_type: "refresh_token", refresh_token: permToken } : {
           grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+          scope: "msso onstar mag_subscriber mag_visitor",
+          assertion: permToken
+        };
+        const renew = () => this._postNativeOAuthJwt({
+          username,
+          device_id: getPersistentOnStarDeviceId(),
           timestamp: String(Date.now()),
           client_id: "ONSTAR_CHINA_MOBILE_AND_80",
-          nonce,
-          assertion: this.permToken
-        });
-        if (res.status < 200 || res.status >= 300 || !outer || !outer.access_token) {
-          const msg = outer && (outer.error_description || outer.error || outer.message) || `HTTP ${res.status}`;
-          throw new Error(`\u5B89\u5409\u661F\u539F\u751F\u4F1A\u8BDD\u7EED\u671F\u5931\u8D25 (${msg})\uFF0C\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u8F93\u5165\u8D26\u53F7\u5BC6\u7801\u767B\u5F55`);
+          nonce: `${Date.now().toString(16)}${Math.floor(Math.random() * 65535).toString(16).padStart(4, "0")}`,
+          ...grant
+        }, "", checkSession);
+        let outer;
+        for (const attempt of [1, 2]) {
+          checkSession();
+          const attemptStarted = Date.now();
+          let response;
+          try {
+            response = await renew();
+          } catch (error2) {
+            attempts.push({ elapsedMs: Date.now() - attemptStarted, noResponse: true });
+            throw error2;
+          }
+          checkSession();
+          const status = response.res.status;
+          outer = response.outer;
+          const requestId = Object.entries(response.res.headers || {}).find(
+            ([name, value]) => /^(x-request-id|x-correlation-id)$/i.test(name) && typeof value === "string" && /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(value.trim())
+          )?.[1].trim();
+          attempts.push({
+            elapsedMs: Date.now() - attemptStarted,
+            status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
+            ...requestId ? { requestId } : {},
+            ...summarizeRenewalError(outer)
+          });
+          if (status >= 200 && status < 300 && String(outer?.access_token || outer?.accessToken || "").trim()) break;
+          const code = String(outer?.error || "").trim().toLowerCase();
+          const errorCode = /^[a-z0-9_]{1,40}$/.test(code) ? `${code}, ` : "";
+          let method = "refresh_token";
+          let assertionExpired = false;
+          if (useAssertion) {
+            const exp = decodeJwtPayload(permToken)?.exp;
+            assertionExpired = typeof exp === "number" && exp <= Date.now() / 1e3;
+            method = assertionExpired ? "jwt-bearer, ID \u4EE4\u724C\u5DF2\u8FC7\u671F" : "jwt-bearer";
+          }
+          const reason = `${errorCode}HTTP ${status}, ${method}`;
+          if (/^(invalid_grant|invalid_token|invalid_user_credentials|login_required)$/.test(code) || status === 401 && !code || status === 400 && assertionExpired && code === "invalid_request") {
+            const error2 = new Error(`\u5B89\u5409\u661F\u767B\u5F55\u51ED\u8BC1\u5DF2\u5931\u6548 (${reason})\uFF0C\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u767B\u5F55`);
+            error2.renewalHttpStatus = status;
+            error2.canRecoverWithPassword = true;
+            throw error2;
+          }
+          const transient = status >= 500 || /^(server_error|temporarily_unavailable)$/.test(code);
+          if (transient && attempt === 1 && !canRecoverFromTemporaryFailure()) {
+            await sleep(750);
+            continue;
+          }
+          const error = new Error(`\u5B89\u5409\u661F\u4F1A\u8BDD\u7EED\u671F\u6682\u65F6\u5931\u8D25 (${reason})\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF0C\u82E5\u6301\u7EED\u5931\u8D25\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u767B\u5F55`);
+          error.isTemporaryRenewalFailure = transient;
+          error.renewalHttpStatus = status;
+          throw error;
         }
-        this.accessToken = String(outer.access_token).trim();
-        if (typeof outer.id_token === "string" && outer.id_token.split(".").length === 3) {
-          this.permToken = outer.id_token.trim();
-        }
-        const rawExp = Number(outer.expires_in || 18e5);
-        this.expiresIn = Math.max(60, rawExp > 86400 ? Math.floor(rawExp / 1e3) : Math.floor(rawExp));
-        this.expiresAt = Date.now() / 1e3 + this.expiresIn;
+        const nextToken = useRefreshToken ? String(outer.refresh_token || outer.refreshToken || "").trim() : String(outer.id_token || "").trim();
+        const usableNextToken = nextToken && (useRefreshToken || nextToken.split(".").length === 3);
+        const lastAttempt = attempts[attempts.length - 1];
+        lastAttempt.renewalCredentialResponse = !nextToken ? "\u672A\u8FD4\u56DE" : !usableNextToken ? "\u683C\u5F0F\u65E0\u6548" : nextToken === permToken ? "\u8FD4\u56DE\u539F\u503C" : "\u5DF2\u66F4\u6362";
+        lastAttempt.returnedRefreshToken = [outer.refresh_token, outer.refreshToken].some((token) => typeof token === "string" && token.trim() !== "");
+        const returnedIdToken = typeof outer.id_token === "string" ? outer.id_token.trim() : "";
+        lastAttempt.returnedIdTokenExpiry = returnedIdToken ? describeJwtExpiry(returnedIdToken, Date.now()) : null;
+        lastAttempt.returnedIdTokenFingerprint = renewalFingerprint(returnedIdToken);
         return {
-          accessToken: this.accessToken,
-          permToken: this.permToken,
-          expiresIn: this.expiresIn
+          accessToken: String(outer.access_token || outer.accessToken).trim(),
+          permToken: usableNextToken ? nextToken : permToken,
+          expiresIn: accessTokenLifetime(outer.expires_in)
         };
       }
-      const d = await this._post(
-        "/sos/miniapp/v1/oauth/refresh",
-        { permToken: this.permToken, username: this.username },
-        {},
-        false
-      );
-      if (d.bizCode !== "E0000") {
-        throw new Error(`token \u5237\u65B0\u5931\u8D25: ${d.bizCode || "UNKNOWN"} ${d.bizMsg || "\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u4F7F\u7528\u8D26\u53F7\u5BC6\u7801\u767B\u5F55"}`);
-      }
-      const biz = d.bizData || {};
-      if (biz.statusCode != null && String(biz.statusCode) !== "200" && biz.message) {
-        if (String(biz.subStatusCode || "") === "C401_1") {
-          throw new Error("\u5F53\u524D\u51ED\u636E\u4E3A\u65E7\u7248\u767B\u5F55\u683C\u5F0F\uFF0C\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u70B9\u4E00\u6B21\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u5373\u53EF\u6C38\u4E45\u65E0\u611F\u7EED\u671F");
-        }
-        throw new Error(`token \u5237\u65B0\u5931\u8D25: ${biz.subStatusCode || biz.statusCode} ${biz.message}`);
-      }
-      const inner = biz.data;
-      if (!inner || typeof inner !== "object" || !inner.access_token) {
-        throw new Error("token \u5237\u65B0\u54CD\u5E94\u7F3A\u5C11 access_token\uFF0C\u8BF7\u91CD\u8BD5");
-      }
-      this.accessToken = inner.access_token;
-      if (inner.perm_token) {
-        this.permToken = inner.perm_token;
-      }
-      this.expiresIn = Math.floor(Number(inner.expires_in || 18e5) / 1e3);
-      this.expiresAt = Date.now() / 1e3 + this.expiresIn;
-      return {
-        accessToken: this.accessToken,
-        permToken: this.permToken,
-        expiresIn: this.expiresIn
-      };
+      throw Object.assign(new Error("\u5F53\u524D\u767B\u5F55\u672A\u63D0\u4F9B\u539F\u751F\u7EED\u671F\u51ED\u636E\uFF0C\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u767B\u5F55\u5B89\u5409\u661F"), { canRecoverWithPassword: true });
     }
-    async ensureToken() {
-      if (!this.accessToken || Date.now() / 1e3 > this.expiresAt - TOKEN_MARGIN_SEC) {
-        await this.refresh();
+    async ensureToken(source = "\u5B89\u5409\u661F\u4E1A\u52A1\u8BF7\u6C42") {
+      const { accessToken } = this;
+      const canRenew = this.refreshGrant === "refresh_token" || !this.refreshGrant && this.permToken.split(".").length === 3;
+      const refreshAt = this.expiresAt - (canRenew ? TOKEN_MARGIN_SEC : 0);
+      const now = Date.now() / 1e3;
+      if (accessToken && now < refreshAt) return;
+      let reason = "\u65E0\u53EF\u7528\u7684\u672C\u5730\u8BBF\u95EE\u4EE4\u724C";
+      if (accessToken) reason = now >= this.expiresAt ? "\u8BBF\u95EE\u4EE4\u724C\u5DF2\u5230\u671F" : "\u8FDB\u5165\u63D0\u524D\u7EED\u671F\u7A97\u53E3";
+      else if (this.accessSessionRejected) reason = "\u8BBF\u95EE\u4EE4\u724C\u88AB\u63A5\u53E3\u62D2\u7EDD";
+      try {
+        await this.refresh(source, reason);
+      } catch (error) {
+        if (error.isTemporaryRenewalFailure && accessToken && accessToken === this.accessToken && Date.now() / 1e3 < this.expiresAt) {
+          return;
+        }
+        throw error;
       }
+    }
+    async getVehicleList() {
+      const username = this.username;
+      const d = await this._requestWithAuthRetry("GET", `/sos/mobileaggr/v1/user/${encodeURIComponent(this.username)}/suite`);
+      if (username !== this.username) throw new Error("\u5B89\u5409\u661F\u8D26\u53F7\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6\u8F66\u8F86\u5217\u8868");
+      const suites = /* @__PURE__ */ new Map();
+      const add = (vehicle, suite) => {
+        const vin = String(vehicle?.vin || "").trim().toUpperCase();
+        if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return;
+        const previous = suites.get(vin);
+        suites.set(vin, {
+          vehicle: previous?.vehicle || vehicle,
+          subscriberId: previous?.subscriberId || suite.subscriber?.subscriberId || suite.subscriberId || d?.subscriber?.subscriberId || "",
+          accountId: previous?.accountId || suite.account?.accountId || suite.accountId || vehicle.accountId || ""
+        });
+      };
+      if (d?.currentSuite?.vehicle) add(d.currentSuite.vehicle, d.currentSuite);
+      const pending = [d];
+      while (pending.length) {
+        const node = pending.pop();
+        if (!node || typeof node !== "object") continue;
+        if (node.vehicle) add(node.vehicle, node);
+        for (const key of ["vehicles", "vehicleList"]) {
+          if (Array.isArray(node[key])) node[key].forEach((vehicle) => add(vehicle, node));
+        }
+        for (const value of Object.values(node).reverse()) {
+          if (value && typeof value === "object") pending.push(value);
+        }
+      }
+      this.vehicleSuites = suites;
+      return Array.from(suites, ([vin, suite]) => ({ vin, modelName: formatVehicleModel(suite.vehicle) }));
+    }
+    selectVehicle(vin) {
+      const suite = this.vehicleSuites.get(vin);
+      if (!suite) throw new Error("\u8BE5\u8F66\u8F86\u4E0D\u5728\u5F53\u524D\u5B89\u5409\u661F\u8D26\u53F7\u8FD4\u56DE\u7684\u8F66\u8F86\u5217\u8868\u4E2D");
+      this.configure({ username: this.username, permToken: this.permToken, refreshGrant: this.refreshGrant, pin: this.pin, vin });
+      this.vehicle = suite.vehicle;
+      this.subscriberId = suite.subscriberId;
+      this.accountId = suite.accountId;
+      return this.vehicle;
     }
     async getVehicleInfo() {
-      const d = await this._requestWithAuthRetry("GET", `/sos/mobileaggr/v1/user/${encodeURIComponent(this.username)}/suite`);
-      const suite = d && d.currentSuite || {};
-      const vehicle = suite.vehicle || {};
-      this.vehicle = vehicle;
-      const subId = d && d.subscriber && d.subscriber.subscriberId || findFieldDeep(suite, /^subscriberId$/i) || findFieldDeep(d, /^subscriberId$/i);
-      const accId = suite && suite.account && suite.account.accountId || findFieldDeep(suite, /^accountId$/i) || findFieldDeep(d, /^accountId$/i);
-      if (subId) this.subscriberId = subId;
-      if (accId) this.accountId = accId;
-      return vehicle;
+      const available = await this.getVehicleList();
+      const vin = this.vin || available[0]?.vin;
+      if (!vin || !this.vehicleSuites.has(vin)) return {};
+      return this.selectVehicle(vin);
     }
     // ---------- 安吉星原生 iOS 车辆扩展档案 / 服务套餐剩余天数 / 足迹汇总 ----------
-    async getExtraVehicleInfo() {
+    async getExtraVehicleInfo(source) {
       if (!this.vin) return null;
       const d = await this._requestWithAuthRetry(
         "GET",
-        `/sos/vehInfo/v1/user/vehicles/${encodeURIComponent(this.vin)}/extravehinfo`
+        `/sos/vehInfo/v1/user/vehicles/${encodeURIComponent(this.vin)}/extravehinfo`,
+        null,
+        {},
+        source
       );
       const src = d && d.data && typeof d.data === "object" ? d.data : d;
       if (!src || typeof src !== "object") return null;
@@ -28457,10 +27855,10 @@ void main() {
         dataPackageCount: dataList.length
       };
     }
-    async getNativeVehicleProfile() {
+    async getNativeVehicleProfile(source) {
       if (!this.vin) return null;
       const [extraR, pkgR, citiesR] = await Promise.allSettled([
-        this.getExtraVehicleInfo(),
+        this.getExtraVehicleInfo(source),
         this.getServicePackageInfo(),
         this.getVisitedCities()
       ]);
@@ -28585,6 +27983,7 @@ void main() {
       if ((method === "POST" || method === "PUT") && body !== null) {
         opts.data = body;
       }
+      const accessToken = auth ? this.accessToken : null;
       let res;
       try {
         res = await httpPlugin.request(opts);
@@ -28602,8 +28001,7 @@ void main() {
         }
       }
       if (res.status === 401 && auth) {
-        this.accessToken = null;
-        this.expiresAt = 0;
+        this._invalidateAccessSession(accessToken);
         const err = new Error("\u767B\u5F55\u4F1A\u8BDD\u5DF2\u5931\u6548 (HTTP 401)");
         err.isAuthExpired = true;
         throw err;
@@ -28614,7 +28012,8 @@ void main() {
     async _trailRequest(method, apiPath, body = null, referer = "https://www.onstar.com.cn/mweb/ma80/recenttravel/") {
       let lastErr = null;
       for (const attempt of [1, 2]) {
-        await this.ensureToken();
+        await this.ensureToken("\u8FD1\u671F\u884C\u7A0B/\u4E91\u7AEF\u62A5\u544A");
+        const { accessToken } = this;
         const cookieStr = this._cookieHeader();
         const variants = [
           {
@@ -28666,10 +28065,9 @@ void main() {
             lastErr = err;
           }
         }
-        if (attempt === 1 && authFailed) {
-          this.accessToken = null;
-          this.expiresAt = 0;
-          continue;
+        if (authFailed) {
+          this._invalidateAccessSession(accessToken);
+          if (attempt === 1) continue;
         }
         break;
       }
@@ -28801,14 +28199,15 @@ void main() {
     _pinFresh() {
       return this.pinVerifiedAt > 0 && Date.now() / 1e3 - this.pinVerifiedAt < PIN_TTL_SEC;
     }
-    async verifyPin() {
+    async verifyPin(source) {
       if (!this.pin) {
         throw new Error("\u672A\u914D\u7F6E\u670D\u52A1\u5BC6\u7801\uFF08PIN\uFF09\u3002\u9501\u8F66/\u89E3\u9501/\u8FDC\u7A0B\u542F\u52A8/\u9E23\u7B1B/\u5B9A\u4F4D\u7B49\u5199\u64CD\u4F5C\u5FC5\u987B\u586B\u5199\u5B89\u5409\u661F\u670D\u52A1\u5BC6\u7801\u3002");
       }
       const d = await this._postWithAuthRetry(
         "/sos/personoa/v1/pin/verifyPin",
         { pin: this.pin, vin: this.vin },
-        { "client-user-id": this.username, channel: "SOSWMP" }
+        { "client-user-id": this.username, channel: "SOSWMP" },
+        source
       );
       if (d.bizCode !== "E0000") {
         throw new Error(`\u670D\u52A1\u5BC6\u7801\u6821\u9A8C\u5931\u8D25\uFF1A${d.bizMsg || d.bizCode}\uFF08\u8BF7\u786E\u8BA4 6 \u4F4D\u670D\u52A1\u5BC6\u7801\u662F\u5426\u6B63\u786E\uFF09`);
@@ -28821,7 +28220,7 @@ void main() {
       let reqChannel = CMD_REQUEST_CHANNELS[cmd] || "legacy";
       for (const attempt of [1, 2, 3]) {
         if (needPin && (attempt > 1 || !this._pinFresh())) {
-          await this.verifyPin();
+          await this.verifyPin(cmd === CMD_LOCK ? "\u4E0A\u9501\xB7\u6821\u9A8C\u670D\u52A1\u5BC6\u7801" : "\u8F66\u63A7\xB7\u6821\u9A8C\u670D\u52A1\u5BC6\u7801");
         }
         const d = await this._postWithAuthRetry(
           "/sos/vehoa/v2/remote/control",
@@ -28854,7 +28253,8 @@ void main() {
       const d = await this._postWithAuthRetry(
         "/sos/vehoa/v2/remote/result",
         { requestChannel: reqChannel, vin: this.vin, requestId },
-        { "client-user-id": this.username, channel: "SOSWMP" }
+        { "client-user-id": this.username, channel: "SOSWMP" },
+        cmd === CMD_LOCK ? "\u4E0A\u9501\xB7\u67E5\u8BE2\u56DE\u6267" : void 0
       );
       return {
         bizCode: d.bizCode || "",
@@ -28883,6 +28283,7 @@ void main() {
       }
       const startedAt = Date.now();
       const deadline = startedAt + timeoutSec * 1e3;
+      if (typeof onProgress === "function") onProgress({ elapsedSec: 0, status: "waiting" });
       let last = {};
       let lastBizCode = "";
       let lastBizMsg = "";
@@ -29177,18 +28578,13 @@ void main() {
         bgPicHeight: Number(b.bgPicHeight || 338)
       };
     }
-    async loginWithPassword({ phone, password, pin = "", x = null, y = null, picId = "" }) {
-      const cleanPhone = String(phone || "").trim();
-      const cleanPwd = String(password || "");
-      const cleanPin = String(pin || "").trim();
-      if (!cleanPhone) throw new Error("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u624B\u673A\u53F7\u6216\u8D26\u53F7");
-      if (!cleanPwd) throw new Error("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u5BC6\u7801");
+    async _exchangePasswordSession({ phone, passwordProof, x = null, y = null, picId = "" }, checkSession) {
       const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 65535).toString(16).padStart(4, "0")}`;
       const qs = picId ? `?x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}` : "";
       const { res, outer } = await this._postNativeOAuthJwt(
         {
-          username: cleanPhone,
-          password: sha256HexUpper(cleanPwd),
+          username: phone,
+          password: passwordProof,
           device_id: getPersistentOnStarDeviceId(),
           scope: "msso onstar mag_subscriber mag_visitor",
           grant_type: "password",
@@ -29197,7 +28593,8 @@ void main() {
           nonce,
           assertion: null
         },
-        qs
+        qs,
+        checkSession
       );
       if (res.status < 200 || res.status >= 300 || outer && outer.error && !outer.access_token) {
         const errCode = String(outer && (outer.error || outer.bizCode || outer.code) || `HTTP_${res.status}`);
@@ -29225,25 +28622,40 @@ void main() {
         throw new Error(`\u5B89\u5409\u661F\u767B\u5F55\u54CD\u5E94\u7F3A\u5C11 access_token (HTTP ${res.status} ${ct} ${sample})`);
       }
       const idpUserId = String(
-        outer.idpUserId || outer.idp_user_id || outer.user_info && outer.user_info.idpUserId || outer.onstar_account_info && outer.onstar_account_info.idpUserId || idTokenPayload && (idTokenPayload.idpUserId || idTokenPayload.idp_user_id || idTokenPayload.sub || idTokenPayload.username) || outer.username || outer.sub || `N${cleanPhone}`
+        outer.idpUserId || outer.idp_user_id || outer.user_info && outer.user_info.idpUserId || outer.onstar_account_info && outer.onstar_account_info.idpUserId || idTokenPayload && (idTokenPayload.idpUserId || idTokenPayload.idp_user_id || idTokenPayload.sub || idTokenPayload.username) || outer.username || outer.sub || `N${phone}`
       ).trim();
-      const permToken = String(
-        (typeof outer.id_token === "string" && outer.id_token.split(".").length === 3 ? outer.id_token : "") || outer.perm_token || outer.permToken || idTokenPayload && (idTokenPayload.perm_token || idTokenPayload.permToken || idTokenPayload.permtoken || findFieldDeep(idTokenPayload, /^perm[_]?token$/i) || idTokenPayload.refresh_token || idTokenPayload.refreshToken) || outer.refresh_token || outer.refreshToken || ""
-      ).trim();
-      const rawExp = Number(outer.expires_in || 1800);
-      const expiresInSec = Number.isFinite(rawExp) && rawExp > 0 ? rawExp > 86400 ? Math.floor(rawExp / 1e3) : Math.floor(rawExp) : 1800;
-      this.configure({ username: idpUserId, permToken, vin: "", pin: cleanPin });
+      const nativeRefreshToken = String(outer.refresh_token || outer.refreshToken || "").trim();
+      const idToken = typeof outer.id_token === "string" ? outer.id_token.trim() : "";
+      const permToken = nativeRefreshToken || (idToken.split(".").length === 3 ? idToken : "");
+      const refreshGrant = nativeRefreshToken ? "refresh_token" : "";
+      return { username: idpUserId, accessToken, permToken, refreshGrant, expiresIn: accessTokenLifetime(outer.expires_in) };
+    }
+    async loginWithPassword({ phone, password, pin = "", x = null, y = null, picId = "", chooseVehicle }) {
+      const cleanPhone = String(phone || "").trim();
+      const cleanPwd = String(password || "");
+      if (!cleanPhone) throw new Error("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u624B\u673A\u53F7\u6216\u8D26\u53F7");
+      if (!cleanPwd) throw new Error("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u5BC6\u7801");
+      const { username, accessToken, permToken, refreshGrant, expiresIn } = await this._exchangePasswordSession({
+        phone: cleanPhone,
+        passwordProof: createOnStarPasswordProof(cleanPwd),
+        x,
+        y,
+        picId
+      });
+      this.configure({ username, permToken, refreshGrant, vin: "", pin });
       this.accessToken = accessToken;
-      this.expiresIn = Math.max(60, expiresInSec);
+      this.accessSessionRejected = false;
+      this.expiresIn = expiresIn;
       this.expiresAt = Date.now() / 1e3 + this.expiresIn;
-      let vehicle = {};
+      let vehicles = [];
       try {
-        vehicle = await this.getVehicleInfo();
-        if (vehicle && vehicle.vin) {
-          this.vin = String(vehicle.vin).trim().toUpperCase();
-        }
+        vehicles = await this.getVehicleList();
       } catch (e) {
+        if (chooseVehicle) throw e;
       }
+      if (chooseVehicle && !vehicles.length) throw new Error("\u5B89\u5409\u661F\u6682\u672A\u8FD4\u56DE\u7ED1\u5B9A\u8F66\u8F86\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      const vin = vehicles.length && chooseVehicle ? await chooseVehicle(vehicles) : vehicles[0]?.vin;
+      const vehicle = vin ? this.selectVehicle(vin) : {};
       if (this.pin && this.vin) {
         try {
           await this.verifyPin();
@@ -29279,6 +28691,8 @@ void main() {
         token: "native-direct",
         username: this.username,
         permToken: this.permToken,
+        refreshGrant: this.refreshGrant,
+        accessSession: this._accessSession(),
         vin: this.vin,
         modelName: modelName2,
         vehicle,
@@ -29322,13 +28736,14 @@ void main() {
         token: "native-direct",
         vin: this.vin,
         permToken: this.permToken,
+        accessSession: this._accessSession(),
         vehicle,
         telemetry
       };
     }
-    async getTelemetry(live = false) {
+    async getTelemetry(live = false, onProgress = null) {
       if (live) {
-        const outcome = await this.runCommand(CMD_DIAGNOSTICS, 90, 2500);
+        const outcome = await this.runCommand(CMD_DIAGNOSTICS, 90, 2500, onProgress);
         if (outcome.completed) {
           const parsed = this.parseDiagnostics(outcome.commandResponse);
           if (Object.keys(parsed).some((k) => k !== "_meta")) {
@@ -30155,7 +29570,7 @@ void main() {
       applyVerifiedInfo(data, vin);
       return getSummary();
     }
-    async function verify(force = false) {
+    async function verify(force = false, requestedVin) {
       if (!storedCode) {
         clearLease();
         lastState = "unactivated";
@@ -30170,17 +29585,18 @@ void main() {
         notify();
         throw makeLicenseError(lastErrorMsg, "LICENSE_INVALID");
       }
-      const vin = String(getVin() || "").trim().toUpperCase();
+      const checkingSelection = requestedVin !== void 0;
+      const vin = String((checkingSelection ? requestedVin : getVin()) || "").trim().toUpperCase();
       const now = nowFn();
       const vinChanged = Boolean(vin && leaseVin && vin !== leaseVin);
       const vinNewlyBound = Boolean(vin && !leaseVin && !(lastServerInfo && lastServerInfo.boundVin));
       if (!force && !vinChanged && !vinNewlyBound && now < leaseUntil && now < leaseExpiresAtLocal) {
         return getSummary();
       }
-      if (inflightPromise && !force) {
+      if (inflightPromise && !force && !checkingSelection) {
         return inflightPromise;
       }
-      inflightPromise = (async () => {
+      const request = (async () => {
         try {
           const nonce = generateNonce();
           const { status, data } = await httpPost(
@@ -30200,6 +29616,9 @@ void main() {
             }
           );
           if (status < 200 || status >= 300 || !data || data.ok !== true) {
+            if (checkingSelection && data?.code === "LICENSE_VIN_MISMATCH") {
+              throw makeLicenseError(data.message || "\u5F53\u524D\u6388\u6743\u4E0E\u6240\u9009\u8F66\u8F86\u4E0D\u5339\u914D", data.code, { httpStatus: status });
+            }
             handleServerFailure(status, data);
           }
           verifySignedReceiptOrThrow(data, storedCode, nonce);
@@ -30221,10 +29640,11 @@ void main() {
           }
           throw err;
         } finally {
-          inflightPromise = null;
+          if (!checkingSelection) inflightPromise = null;
         }
       })();
-      return inflightPromise;
+      if (!checkingSelection) inflightPromise = request;
+      return request;
     }
     function clear() {
       storedCode = "";
@@ -30319,8 +29739,243 @@ void main() {
     });
   }
 
+  // www/onstar-recovery.js
+  var RECORD_KEY = "buick_onstar_recovery_v1";
+  var DELETE_KEY = "buick_onstar_recovery_pending_deletes_v1";
+  function createOnStarRecoveryClient({ license, storage = localStorage, post = defaultHttpPostJson }) {
+    const read = (name, fallback) => {
+      try {
+        return JSON.parse(storage.getItem(name)) ?? fallback;
+      } catch {
+        return fallback;
+      }
+    };
+    const record = (account) => {
+      const saved = read(RECORD_KEY, null);
+      return saved?.account === account ? saved : null;
+    };
+    const pending = () => {
+      const value = read(DELETE_KEY, []);
+      return Array.isArray(value) ? value : [];
+    };
+    const request = (action, body, vin = "") => post(`${license.serverUrl}/api/onstar/recovery/${action}`, vin ? {
+      "X-App-License": license.getStoredCode(),
+      "X-Device-Id": license.deviceId,
+      "X-Vehicle-Vin": vin
+    } : {}, body);
+    let deletions;
+    function flushDeletes() {
+      if (deletions) return deletions;
+      deletions = (async () => {
+        let handle;
+        while (handle = pending()[0]) {
+          try {
+            const { status, data } = await request("remove", { handle });
+            if (status !== 200 || !data?.ok) break;
+            storage.setItem(DELETE_KEY, JSON.stringify(pending().filter((item) => item !== handle)));
+          } catch {
+            break;
+          }
+        }
+      })().finally(() => {
+        deletions = void 0;
+      });
+      return deletions;
+    }
+    function queueDeletion(handle) {
+      storage.setItem(DELETE_KEY, JSON.stringify([.../* @__PURE__ */ new Set([...pending(), handle])]));
+      return flushDeletes();
+    }
+    function forget(account) {
+      const saved = record(account);
+      if (!saved) return Promise.resolve();
+      storage.removeItem(RECORD_KEY);
+      return queueDeletion(saved.handle);
+    }
+    async function remember({ account, vin, phone, passwordProof }, stillCurrent) {
+      if (!license.serverUrl.startsWith("https://")) throw new Error("\u81EA\u52A8\u6062\u590D\u9700\u8981 HTTPS \u8FDE\u63A5");
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const handle = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const previous = read(RECORD_KEY, null);
+      try {
+        const { status, data } = await request("save", { account, handle, phone, passwordProof }, vin);
+        if (status !== 200 || !data?.ok) throw new Error("\u6682\u65F6\u65E0\u6CD5\u5F00\u542F\u5B89\u5409\u661F\u81EA\u52A8\u6062\u590D");
+        if (!stillCurrent()) {
+          void queueDeletion(handle);
+          return false;
+        }
+        storage.setItem(RECORD_KEY, JSON.stringify({ account, handle }));
+      } catch (error) {
+        void queueDeletion(handle);
+        throw error;
+      }
+      if (previous?.handle) void queueDeletion(previous.handle);
+      return true;
+    }
+    async function get(account, vin, onStart) {
+      const saved = record(account);
+      if (!saved || !vin || !license.serverUrl.startsWith("https://")) return null;
+      onStart?.();
+      let response;
+      try {
+        response = await request("recover", { account, handle: saved.handle }, vin);
+      } catch {
+      }
+      if (response?.status === 404 && response.data?.code === "RECOVERY_NOT_FOUND") {
+        void forget(account);
+        throw new Error("\u8BF7\u5728\u300C\u6211\u7684\u300D\u91CD\u65B0\u767B\u5F55\u5E76\u5F00\u542F\u5B89\u5409\u661F\u81EA\u52A8\u6062\u590D");
+      }
+      const credential = response?.data?.credential;
+      if (response?.status !== 200 || !response.data?.ok || typeof credential?.phone !== "string" || !/^[0-9A-F]{64}$/.test(credential.passwordProof || "")) {
+        throw new Error("\u6682\u65F6\u65E0\u6CD5\u6062\u590D\u5B89\u5409\u661F\u8FDE\u63A5\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      }
+      if (record(account)?.handle !== saved.handle) throw new Error("\u5B89\u5409\u661F\u81EA\u52A8\u6062\u590D\u5DF2\u5173\u95ED");
+      return credential;
+    }
+    return { has: (account) => Boolean(record(account)), remember, forget, get, flushDeletes };
+  }
+
+  // www/vehicle-widget.mjs
+  function widgetNumber(value, max) {
+    if (typeof value !== "number" && typeof value !== "string" || String(value).trim() === "") return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 && number <= max ? Math.round(number) : null;
+  }
+  function timestamp(value) {
+    if (value == null || value === "") return null;
+    const numeric = Number(value);
+    const parsed = Number.isFinite(numeric) ? numeric < 1e12 ? numeric * 1e3 : numeric : Date.parse(String(value).replace(" ", "T"));
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
+    const rangeKm = widgetNumber(data.fuelRangeKm, 3e3);
+    const fuelPercent = widgetNumber(data.fuelPct, 100);
+    const odometerKm = widgetNumber(data.odometer, 3e6);
+    const locked = typeof data.locked === "boolean" ? data.locked : null;
+    const updatedAt = timestamp(data.dataTime) ?? timestamp(data.updatedAt) ?? fallbackTime;
+    if ([rangeKm, fuelPercent, odometerKm, locked].every((value) => value == null) || updatedAt == null || updatedAt < (previous?.updatedAt ?? 0)) return previous;
+    const model = String(name ?? "").trim();
+    return {
+      name: model && !/\bVIN\b|\b[A-HJ-NPR-Z0-9]{17}\b/i.test(model) ? model.slice(0, 28) : "\u522B\u514B\u8F66\u8F86",
+      rangeKm: rangeKm ?? previous?.rangeKm ?? null,
+      fuelPercent: fuelPercent ?? previous?.fuelPercent ?? null,
+      odometerKm: odometerKm ?? previous?.odometerKm ?? null,
+      locked: locked ?? previous?.locked ?? null,
+      updatedAt
+    };
+  }
+  function publishWidgetSnapshot(snapshot) {
+    const capacitor = window.Capacitor;
+    if (capacitor?.getPlatform?.() !== "ios") return;
+    const widget = capacitor.Plugins?.VehicleWidget;
+    const pending = snapshot ? widget?.setSnapshot(snapshot) : widget?.clearSnapshot();
+    pending?.catch(() => {
+    });
+  }
+  var widgetActions = /* @__PURE__ */ new Map([
+    ["lock", "lock"],
+    ["windows", "toggleWindows"],
+    ["trunk", "toggleTrunk"],
+    ["start", "start"],
+    ["find", "horn"]
+  ]);
+  function widgetVehicleAction(action) {
+    return widgetActions.get(action) ?? null;
+  }
+  function iosVehicleWidget() {
+    const capacitor = window.Capacitor;
+    return capacitor?.getPlatform?.() === "ios" ? capacitor.Plugins?.VehicleWidget : null;
+  }
+
+  // www/vehicle-widget-art.mjs
+  function renderWidgetVehicle(renderer2, source, environment, privateMeshes, privateMaterials) {
+    const width = 720;
+    const height = 390;
+    const car = source.clone(true);
+    const original = [];
+    source.traverse((object) => original.push(object));
+    let index = 0;
+    car.traverse((object) => {
+      const sourceObject = original[index++];
+      const materials = Array.isArray(sourceObject.material) ? sourceObject.material : [sourceObject.material];
+      if (privateMeshes.includes(sourceObject) || materials.some((material) => privateMaterials.includes(material))) {
+        object.visible = false;
+      }
+    });
+    car.position.set(0, 0, 0);
+    car.rotation.set(0, 0, 0);
+    car.updateMatrixWorld(true);
+    const bounds = new Box3().setFromObject(car);
+    if (bounds.isEmpty()) return "";
+    const center = bounds.getCenter(new Vector3());
+    const size = bounds.getSize(new Vector3());
+    const scene2 = new Scene();
+    scene2.environment = environment;
+    scene2.add(car, new HemisphereLight(14478079, 2634313, 1.4));
+    const key = new DirectionalLight(15069183, 3);
+    key.position.set(-3, 5, -4);
+    scene2.add(key);
+    const side = new DirectionalLight(11917823, 1.5);
+    side.position.set(3, 4, 5);
+    scene2.add(side);
+    const view = new OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
+    view.position.copy(center).addScaledVector(new Vector3(-1.32, 0.27, -1.05), Math.max(size.x, size.z));
+    view.lookAt(center);
+    view.updateMatrixWorld(true);
+    const projected = new Box3();
+    for (const x of [bounds.min.x, bounds.max.x]) {
+      for (const y of [bounds.min.y, bounds.max.y]) {
+        for (const z of [bounds.min.z, bounds.max.z]) {
+          projected.expandByPoint(new Vector3(x, y, z).applyMatrix4(view.matrixWorldInverse));
+        }
+      }
+    }
+    const frame = projected.getSize(new Vector3());
+    const aspect2 = width / height;
+    const halfHeight = Math.max(frame.y, frame.x / aspect2) * 0.55;
+    view.left = -halfHeight * aspect2;
+    view.right = halfHeight * aspect2;
+    view.top = halfHeight;
+    view.bottom = -halfHeight;
+    view.updateProjectionMatrix();
+    const target = new WebGLRenderTarget(width, height, { colorSpace: SRGBColorSpace });
+    target.samples = 4;
+    const previousTarget = renderer2.getRenderTarget();
+    const previousClear = renderer2.getClearColor(new Color()).clone();
+    const previousAlpha = renderer2.getClearAlpha();
+    const pixels = new Uint8Array(width * height * 4);
+    try {
+      renderer2.setRenderTarget(target);
+      renderer2.setClearColor(0, 0);
+      renderer2.clear();
+      renderer2.render(scene2, view);
+      renderer2.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+    } finally {
+      renderer2.setRenderTarget(previousTarget);
+      renderer2.setClearColor(previousClear, previousAlpha);
+      target.dispose();
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    const bitmap = context.createImageData(width, height);
+    const stride = width * 4;
+    for (let y = 0; y < height; y++) {
+      const sourceRow = (height - y - 1) * stride;
+      bitmap.data.set(pixels.subarray(sourceRow, sourceRow + stride), y * stride);
+    }
+    context.putImageData(bitmap, 0, 0);
+    return canvas.toDataURL("image/png").split(",")[1];
+  }
+
+  // www/mobile-release.mjs
+  function mobileReleaseOptions(platform, hideInterconnect) {
+    return { appleMaps: platform !== "android", androidInterconnect: platform === "android" && !hideInterconnect };
+  }
+
   // www/ota.js
-  var APP_BASE_VERSION = "1.2.3";
+  var APP_BASE_VERSION = "1.6.1";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30546,6 +30201,7 @@ void main() {
   // www/modelStore.js
   var MODEL_DB_NAME = "buick_models_db_v1";
   var MODEL_STORE_NAME = "glb_files";
+  var revisionKey = (modelId) => `revision:${modelId}`;
   function openModelDb() {
     return new Promise((resolve, reject) => {
       if (typeof indexedDB === "undefined") {
@@ -30562,37 +30218,43 @@ void main() {
       req.onerror = () => reject(req.error || new Error("\u6253\u5F00\u6A21\u578B\u7F13\u5B58\u5931\u8D25"));
     });
   }
-  async function getCachedModelGlb(modelId) {
+  async function getCachedModel(modelId) {
     try {
       const db = await openModelDb();
       return await new Promise((resolve, reject) => {
         const tx = db.transaction(MODEL_STORE_NAME, "readonly");
-        const req = tx.objectStore(MODEL_STORE_NAME).get(modelId);
-        req.onsuccess = () => {
+        const store = tx.objectStore(MODEL_STORE_NAME);
+        const model = store.get(modelId);
+        const revision = store.get(revisionKey(modelId));
+        tx.oncomplete = () => {
           db.close();
-          const val = req.result;
-          resolve(val && val.byteLength > 1024 ? val : null);
+          resolve(isValidGlbBuffer(model.result) ? { buffer: model.result, revision: revision.result ?? null } : null);
         };
-        req.onerror = () => {
+        tx.onabort = () => {
           db.close();
-          reject(req.error);
+          reject(tx.error);
         };
       });
     } catch {
       return null;
     }
   }
-  async function saveCachedModelGlb(modelId, arrayBuffer) {
+  async function getCachedModelGlb(modelId) {
+    return (await getCachedModel(modelId))?.buffer || null;
+  }
+  async function saveCachedModelGlb(modelId, arrayBuffer, revision = null) {
     try {
       const db = await openModelDb();
       await new Promise((resolve, reject) => {
         const tx = db.transaction(MODEL_STORE_NAME, "readwrite");
-        tx.objectStore(MODEL_STORE_NAME).put(arrayBuffer, modelId);
+        const store = tx.objectStore(MODEL_STORE_NAME);
+        store.put(arrayBuffer, modelId);
+        store.put(revision, revisionKey(modelId));
         tx.oncomplete = () => {
           db.close();
           resolve();
         };
-        tx.onerror = () => {
+        tx.onabort = () => {
           db.close();
           reject(tx.error);
         };
@@ -30605,17 +30267,25 @@ void main() {
     return Boolean(buf);
   }
   async function fetchCloudModelCatalog() {
+    const abort = new AbortController();
+    const timeout = setTimeout(() => abort.abort(), 4e3);
     try {
-      const response = await fetch(`${LICENSE_SERVER_URL}/api/models/catalog`, { cache: "no-store" });
+      const response = await fetch(`${LICENSE_SERVER_URL}/api/models/catalog`, { cache: "no-store", signal: abort.signal });
       if (!response.ok) return null;
       const catalog = await response.json();
       return catalog.ok && Array.isArray(catalog.models) ? catalog.models : null;
     } catch {
       return null;
+    } finally {
+      clearTimeout(timeout);
     }
   }
+  function getCloudModelRevision(model) {
+    if (!Number.isFinite(model?.updatedAt) || !Number.isSafeInteger(model?.size) || model.size <= 0) return null;
+    return `${model.updatedAt}:${model.size}`;
+  }
   function isValidGlbBuffer(buf) {
-    if (!buf || buf.byteLength < 1024) return false;
+    if (!(buf instanceof ArrayBuffer) || buf.byteLength < 1024) return false;
     const view = new DataView(buf);
     return view.getUint32(0, true) === 1179937895;
   }
@@ -30626,12 +30296,31 @@ void main() {
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return bytes.buffer;
   }
-  async function fetchOrLoadCloudModelGlb(modelId, requestModelTicket, onProgress = null) {
-    const cached = await getCachedModelGlb(modelId);
-    if (cached && isValidGlbBuffer(cached)) {
-      if (onProgress) onProgress(100, true);
-      return cached;
+  async function fetchOrLoadCloudModelGlb(modelId, requestModelTicket, onProgress = null, options = {}) {
+    const cached = await getCachedModel(modelId);
+    const catalog = options.catalog === void 0 ? await fetchCloudModelCatalog() : options.catalog;
+    const entry = catalog?.find((model) => model.id === modelId);
+    const revision = getCloudModelRevision(entry);
+    const useCached = () => {
+      onProgress?.(100, true);
+      options.onRevision?.(cached.revision);
+      return cached.buffer;
+    };
+    if (cached && (!revision || revision === cached.revision)) return useCached();
+    try {
+      const buffer = await downloadCloudModelGlb(modelId, requestModelTicket, onProgress);
+      if (revision && buffer.byteLength !== entry.size) throw new Error("\u8F66\u6A21\u6587\u4EF6\u521A\u66F4\u65B0\uFF0C\u8BF7\u91CD\u8BD5");
+      if (options.validateDownload) await options.validateDownload(buffer);
+      await saveCachedModelGlb(modelId, buffer, revision);
+      onProgress?.(100, false);
+      options.onRevision?.(revision);
+      return buffer;
+    } catch (err) {
+      if (cached) return useCached();
+      throw err;
     }
+  }
+  async function downloadCloudModelGlb(modelId, requestModelTicket, onProgress) {
     const url = `${LICENSE_SERVER_URL}/api/models/${encodeURIComponent(modelId)}.glb`;
     const ticket = await requestModelTicket(modelId);
     let buf = null;
@@ -30697,8 +30386,6 @@ void main() {
     if (!isValidGlbBuffer(buf)) {
       throw new Error("\u4E0B\u8F7D\u7684 3D \u6A21\u578B\u6587\u4EF6\u6821\u9A8C\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5");
     }
-    await saveCachedModelGlb(modelId, buf);
-    if (onProgress) onProgress(100, false);
     return buf;
   }
 
@@ -30752,14 +30439,273 @@ void main() {
     return { capture, fitFov };
   }
 
+  // www/android-interconnect.js
+  function mountAndroidInterconnect(showError, confirmOpen) {
+    const plugin = window.Capacitor?.Plugins?.AndroidInterconnect;
+    const card = document.getElementById("androidInterconnectCard");
+    const button = document.getElementById("androidInterconnectBtn");
+    if (window.Capacitor?.getPlatform?.() !== "android" || !plugin || !card || !button) return;
+    plugin.availability().then(({ available }) => {
+      card.hidden = !available;
+    }).catch(() => {
+    });
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        if (await confirmOpen()) await plugin.open();
+      } catch {
+        showError("\u672A\u80FD\u6253\u5F00\u5B89\u5353\u4E92\u8054\uFF0C\u8BF7\u91CD\u8BD5");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  // www/vehicle-map.mjs
+  var TILE_SIZE = 256;
+  var MAX_LATITUDE = 85.05112878;
+  function projectMapPoint(lat, lon, zoom) {
+    const scale = TILE_SIZE * 2 ** zoom;
+    const sinLat = Math.sin(Math.max(-MAX_LATITUDE, Math.min(MAX_LATITUDE, lat)) * Math.PI / 180);
+    return {
+      x: (lon + 180) / 360 * scale,
+      y: (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale
+    };
+  }
+  function unprojectMapPoint(x, y, zoom) {
+    const scale = TILE_SIZE * 2 ** zoom;
+    const limitedY = Math.max(0, Math.min(scale, y));
+    return {
+      lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * limitedY / scale))) * 180 / Math.PI,
+      lon: x / scale * 360 - 180
+    };
+  }
+  function longitudeNear(lon, reference) {
+    return lon + 360 * Math.round((reference - lon) / 360);
+  }
+  function moveMapCamera(camera2, from, to, zoomFactor = 1) {
+    const zoom = Math.max(2, Math.min(19, camera2.zoom + Math.log2(zoomFactor)));
+    const point = projectMapPoint(camera2.lat, camera2.lon, camera2.zoom);
+    const scale = 2 ** (zoom - camera2.zoom);
+    return {
+      ...unprojectMapPoint((point.x + from.x) * scale - to.x, (point.y + from.y) * scale - to.y, zoom),
+      zoom
+    };
+  }
+  function normalizeTrack(rawPoints) {
+    const points = [];
+    for (const row of Array.isArray(rawPoints) ? rawPoints : []) {
+      const rawLat = row?.LATITUDE ?? row?.latitude ?? row?.lat;
+      const rawLon = row?.LONGITUDE ?? row?.longitude ?? row?.lon ?? row?.lng;
+      if (rawLat == null || rawLon == null || String(rawLat).trim() === "" || String(rawLon).trim() === "") continue;
+      const lat = Number(rawLat);
+      const lon = Number(rawLon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
+      const last = points[points.length - 1];
+      if (last?.lat !== lat || last?.lon !== lon) {
+        const point = { lat, lon };
+        const rawSpeed = row.SPEED ?? row.speed ?? row.speedKmh;
+        const speed = Number(rawSpeed);
+        if (rawSpeed != null && String(rawSpeed).trim() && Number.isFinite(speed) && speed >= 0) point.speed = speed;
+        points.push(point);
+      }
+    }
+    return points;
+  }
+  function trackColorSegments(points) {
+    const segments = [];
+    for (let i = 1; i < points.length; i++) {
+      const speed = points[i].speed ?? points[i - 1].speed;
+      let color = "#69c9ff";
+      if (speed != null && speed < 40) color = "#46e0b3";
+      else if (speed >= 110) color = "#ff8294";
+      else if (speed >= 80) color = "#ffc46d";
+      const last = segments[segments.length - 1];
+      if (last?.color === color) last.end = i;
+      else segments.push({ color, start: i - 1, end: i });
+    }
+    return segments;
+  }
+  function fitTripCamera(points, width, height) {
+    let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
+    for (const point of points) {
+      const px2 = projectMapPoint(point.lat, longitudeNear(point.lon, points[0].lon), 0);
+      xMin = Math.min(xMin, px2.x);
+      xMax = Math.max(xMax, px2.x);
+      yMin = Math.min(yMin, px2.y);
+      yMax = Math.max(yMax, px2.y);
+    }
+    const zoom = Math.max(2, Math.min(17, Math.log2(Math.min(
+      Math.max(1, width - 80) / Math.max(xMax - xMin, 1e-9),
+      Math.max(1, height - 80) / Math.max(yMax - yMin, 1e-9)
+    ))));
+    return { ...unprojectMapPoint((xMin + xMax) / 2, (yMin + yMax) / 2, 0), zoom };
+  }
+  function mapNavigationLinks(provider, platform, gcj, gps) {
+    if (provider === "apple") {
+      const query = new URLSearchParams({ daddr: gps.lat + "," + gps.lon, dirflg: "d" });
+      return { app: platform === "ios" ? "maps://?" + query : null, web: "https://maps.apple.com/?" + query };
+    }
+    const app = { ios: "iosamap", android: "androidamap" }[platform];
+    const nativeQuery = new URLSearchParams({
+      sourceApplication: "buick-control",
+      poiname: "\u6211\u7684\u7231\u8F66",
+      lat: gcj.lat,
+      lon: gcj.lon,
+      dev: "0",
+      style: "0"
+    });
+    const webQuery = new URLSearchParams({
+      to: gcj.lon + "," + gcj.lat + ",\u6211\u7684\u7231\u8F66",
+      mode: "car",
+      coordinate: "gaode",
+      callnative: "0",
+      src: "buick-control"
+    });
+    return { app: app ? app + "://navi?" + nativeQuery : null, web: "https://uri.amap.com/navigation?" + webQuery };
+  }
+
+  // www/fuel-local.mjs
+  async function phoneRegion() {
+    const { coords } = await new Promise((ok, fail) => navigator.geolocation.getCurrentPosition(ok, fail, { maximumAge: 3e5, timeout: 12e3 }));
+    const { province, city } = await window.Capacitor.Plugins.MapNavigation.reverseGeocode({
+      lat: coords.latitude,
+      lon: coords.longitude
+    });
+    if (!province) throw Error("\u65E0\u6CD5\u8BC6\u522B\u7701\u4EFD");
+    return { province, city: city || province };
+  }
+  function readQuote(html, province, grade) {
+    const json = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+    const list = JSON.parse(json).props.pageProps.baseData.oilPriceInfo.oilPrices;
+    const item = list.find((row) => row.provinceName && province.startsWith(row.provinceName));
+    const price = Number(item?.["oilPrice" + grade]);
+    const date = item?.dateTime;
+    const age = Date.now() - Date.parse(date + "T00:00:00+08:00");
+    if (!(price > 0 && price < 100 && age >= 0 && age < 4 * 864e5)) throw Error("\u6682\u65E0\u8FD1\u671F\u62A5\u4EF7");
+    return { price, date };
+  }
+  function estimateDays(rows, average, price) {
+    let estimatedCost = 0;
+    for (const row of rows) {
+      if (!(row.distance > 0)) continue;
+      if (row.economy == null && average > 0) {
+        row.economy = average;
+        row.economyEstimated = true;
+      }
+      if (row.cost == null && row.economy != null && price > 0) {
+        row.cost = row.distance * row.economy * price / 100;
+        row.costEstimated = true;
+        estimatedCost += row.cost;
+      }
+    }
+    return estimatedCost;
+  }
+  function fuelArchive(owner, items = []) {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open("buickFuelHistory", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("observations", { keyPath: ["owner", "key"] });
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction("observations", items.length ? "readwrite" : "readonly");
+        const table = tx.objectStore("observations");
+        for (const row of items) {
+          if (row.date) table.put({ owner, key: row.id ? "trip:" + row.id : "day:" + row.date, row });
+        }
+        const read = !items.length && table.getAll(IDBKeyRange.bound([owner], [owner, []]));
+        tx.oncomplete = () => {
+          db.close();
+          resolve(read ? read.result.map((record) => record.row) : []);
+        };
+        tx.onabort = () => {
+          db.close();
+          reject(tx.error);
+        };
+      };
+    });
+  }
+
+  // www/fuel-report.mjs
+  function fuelNumber(value, minimum = 0) {
+    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= minimum ? number : null;
+  }
+  function fuelDate(value) {
+    const match = String(value ?? "").match(/^(\d{4})[-/]?(\d{2})[-/]?(\d{2})(?:$|[^\d])/);
+    if (!match) return "";
+    const date = match.slice(1).join("-");
+    const day = /* @__PURE__ */ new Date(date + "T00:00:00Z");
+    return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === date ? date : "";
+  }
+  function dailyFuelEntry(day) {
+    if (!day) return null;
+    const cost = fuelNumber(day.dayfuelCosts, -Infinity);
+    const entry = {
+      date: fuelDate(day.date),
+      economy: fuelNumber(day.compFuelRatio, Number.MIN_VALUE),
+      cost: cost == null ? null : Math.abs(cost),
+      comparison: fuelNumber(day.dailyFuelRatioCompare, -Infinity),
+      rank: fuelNumber(day.compRatioRank, 1),
+      percentile: fuelNumber(day.beatPercentum)
+    };
+    if (entry.percentile > 100) entry.percentile = null;
+    return Object.entries(entry).some(([key, value]) => key !== "date" && value !== null) ? entry : null;
+  }
+  function mergeDailyFuel(previous, entry) {
+    if (!entry?.date) return previous;
+    const rows = new Map(previous.map((row) => [row.date, row]));
+    const current = rows.get(entry.date) || {};
+    rows.set(entry.date, { ...current, ...Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== null)) });
+    return [...rows.values()].sort((a, b) => b.date.localeCompare(a.date));
+  }
+  function fuelTripsFromPage(page) {
+    return (Array.isArray(page?.trips) ? page.trips : []).flatMap(
+      (group) => (Array.isArray(group?.list) ? group.list : []).map((trip) => {
+        const date = fuelDate(trip?.firstRecordTimstm) || fuelDate(trip?.formatFirstRecordTimstm) || fuelDate(group.date);
+        const distance = fuelNumber(trip?.tripMileage);
+        const id = trip?.tripID || (trip?.firstRecordTimstm && date ? [date, trip.firstRecordTimstm, trip.lastRecordTimstm, distance].join("/") : "");
+        return { id, date, distance };
+      })
+    );
+  }
+  function summarizeFuelPeriod(fuelDays, trips, cutoff = "") {
+    const days = /* @__PURE__ */ new Map();
+    for (const fuelDay of fuelDays) {
+      if (fuelDay.date >= cutoff) days.set(fuelDay.date, { ...fuelDay, distance: null, count: 0 });
+    }
+    for (const trip of trips) {
+      if (!trip.date || trip.date < cutoff) continue;
+      const day = days.get(trip.date) || { date: trip.date, distance: null, count: 0 };
+      if (trip.distance != null) day.distance = (day.distance ?? 0) + trip.distance;
+      day.count++;
+      days.set(trip.date, day);
+    }
+    const rows = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
+    const total = (key) => rows.reduce((sum, row) => row[key] == null ? sum : (sum ?? 0) + row[key], null);
+    return { rows, distance: total("distance"), cost: total("cost"), trips: total("count") ?? 0 };
+  }
+
   // www/app.js
   var getLicenseVin = () => "";
   var latestNativeProfile = null;
   var editingOnStarLogin = false;
+  var vehicleSwitching = false;
+  var passwordLoginBusy = false;
+  var nativeTelemetryRequests = 0;
   var appLicense = createAppLicense({
     getVin: () => getLicenseVin()
   });
+  var onStarRecovery = createOnStarRecoveryClient({ license: appLicense });
   var nativeOnStarClient2 = gateNativeRequests(nativeOnStarClient, () => appLicense.verify(false));
+  var THEME_STORAGE_KEY = "buick_showroom_theme_v1";
+  var initialTheme = "dark";
+  try {
+    if (localStorage.getItem(THEME_STORAGE_KEY) === "light") initialTheme = "light";
+  } catch {
+  }
+  document.documentElement.dataset.theme = initialTheme;
   var carTitleEl = document.querySelector("#carTitle");
   var homeNameModal = document.querySelector("#homeNameModal");
   var homeNameForm = document.querySelector("#homeNameForm");
@@ -30778,6 +30724,7 @@ void main() {
   var openGarageBtn = document.querySelector("#openGarageBtn");
   var modelSwitchLabel = document.querySelector("#modelSwitchLabel");
   var garageModal = document.querySelector("#garageModal");
+  var garageDialogHeader = garageModal?.querySelector(".garage-dialog-header");
   var closeGarageBtn = document.querySelector("#closeGarageBtn");
   var garageModelList = document.querySelector("#garageModelList");
   var garageSearch = document.querySelector("#garageSearch");
@@ -30806,6 +30753,9 @@ void main() {
   var cabinSunroofBtn = document.querySelector("#cabinSunroofBtn");
   var statusEl = document.querySelector("#status");
   var loadingOverlay = document.querySelector("#loadingOverlay");
+  var modelLoadPlaceholder = document.querySelector("#modelLoadPlaceholder");
+  var modelLoadStatus = document.querySelector("#modelLoadStatus");
+  var retryModelLoadBtn = document.querySelector("#retryModelLoadBtn");
   var introOverlay = document.querySelector("#introOverlay");
   var syncBanner = document.querySelector("#syncBanner");
   var syncDot = document.querySelector("#syncDot");
@@ -30852,12 +30802,9 @@ void main() {
   };
   function finishBootShowroomReveal() {
     document.documentElement.classList.remove("boot-dark");
-    scene.environmentIntensity = 1;
-    keyLight.intensity = 1.35;
-    hemiLight.intensity = 0.28;
+    applyShowroomTheme();
     rimLight.intensity = 0.95;
     fillLight.intensity = 0.24;
-    shadowMat.opacity = 0.95;
     camera.position.copy(cameraViews.home.pos);
     controls.target.copy(cameraViews.home.target);
     controls.update();
@@ -30871,6 +30818,14 @@ void main() {
   function startIntroReveal() {
     if (introAnim.started) return;
     introAnim.started = true;
+    if (state.theme === "light") {
+      introAnim.done = true;
+      root.position.z = 0;
+      controls.autoRotate = state.autoRotate;
+      if (introOverlay) introOverlay.hidden = true;
+      finishBootShowroomReveal();
+      return;
+    }
     if (introOverlay) {
       introOverlay.classList.add("reveal");
       setTimeout(() => {
@@ -30906,7 +30861,7 @@ void main() {
   }, 9500);
   var state = {
     ready: false,
-    theme: "dark",
+    theme: initialTheme,
     sceneMode: "studio",
     // 'studio' | 'city' | 'snow' | 'desert'
     soundEnabled: true,
@@ -31113,7 +31068,7 @@ void main() {
     dark: buildAutomotiveStudioEnv("dark"),
     light: buildAutomotiveStudioEnv("light")
   };
-  scene.environment = envTextures.dark;
+  scene.environment = envTextures[state.theme];
   scene.environmentIntensity = 1;
   var hemiLight = new HemisphereLight(14478079, 790552, 0.28);
   scene.add(hemiLight);
@@ -31852,10 +31807,10 @@ void main() {
   var MODEL_RIGS = {
     "buick-lacrosse-2025": {
       id: "buick-lacrosse-2025",
-      source: "builtin-obj",
+      source: "cloud-glb",
+      useOriginalNodeNames: true,
       customLightBars: true,
       paintMat: "mesh_8_57_nr.0",
-      lampMat: "mesh_6_11_nr.1",
       tireMat: "mesh_7_22_nr.2",
       rimMat: "mesh_7_21_nr.0",
       glossMat: "mesh_6_8_nr.0",
@@ -31887,10 +31842,8 @@ void main() {
       source: "cloud-glb",
       customLightBars: false,
       paintMat: "mesh_7_31_nr.0",
-      lampMat: "mesh_6_10_nr.1",
       tireMat: "wheel.5",
       rimMat: "wheel.6",
-      rimDetailMat: "mesh_8_57_nr.0",
       glossMat: "mesh_6_6_nr.1",
       interiorExtra: "mesh_10_97_nr.0",
       // GLTFLoader strips dots from node names, but leaves material names intact.
@@ -31952,6 +31905,7 @@ void main() {
     id: "buick-lacrosse-platinum-2025",
     source: "cloud-glb",
     assetPreview: true,
+    useOriginalNodeNames: false,
     useAssetMaterials: true,
     customLightBars: false,
     doorDefs: {},
@@ -32465,6 +32419,7 @@ void main() {
     }
   }
   var lamps = [];
+  var renderedLights = null;
   var mirrorSignalMats = [];
   var tintedGlassMats = [];
   var plateMaterials = [];
@@ -32478,6 +32433,39 @@ void main() {
     plateMaterials.push(material);
     return material;
   }
+  function matchesModelMaterial(rules, material, mesh) {
+    const nodeName = mesh.userData.name || mesh.name;
+    return rules?.some((rule) => typeof rule === "string" ? rule === material?.name : rule.name === material?.name && rule.nodes.includes(nodeName));
+  }
+  function createLampMaterial(source, front) {
+    const material = source.clone();
+    material.emissive.set(front ? 15004159 : 16721435);
+    material.emissiveMap = source.emissiveMap || source.map;
+    material.emissiveIntensity = 0;
+    lamps.push({ material, intensity: front ? 5 : 3, front });
+    return material;
+  }
+  function splitLampMesh(mesh, material) {
+    const geometry = mesh.geometry;
+    const positions = geometry.getAttribute("position");
+    const index = geometry.getIndex();
+    const front = [];
+    const rear = [];
+    for (let i = 0; i < (index?.count ?? positions.count); i += 3) {
+      const a = index ? index.getX(i) : i;
+      const b = index ? index.getX(i + 1) : i + 1;
+      const c = index ? index.getX(i + 2) : i + 2;
+      const side = positions.getZ(a) + positions.getZ(b) + positions.getZ(c) < 0 ? front : rear;
+      side.push(a, b, c);
+    }
+    if (!front.length || !rear.length) return createLampMaterial(material, Boolean(front.length));
+    mesh.geometry = geometry.clone();
+    mesh.geometry.setIndex(front.concat(rear));
+    mesh.geometry.clearGroups();
+    mesh.geometry.addGroup(0, front.length, 0);
+    mesh.geometry.addGroup(front.length, rear.length, 1);
+    return [createLampMaterial(material, true), createLampMaterial(material, false)];
+  }
   function mapMaterial(material, mesh, id, rig = activeRig) {
     const matName = material && material.name || "";
     if (rig.useAssetMaterials) {
@@ -32485,12 +32473,10 @@ void main() {
       if (matName === rig.glassMat && !tintedGlassMats.includes(material)) {
         tintedGlassMats.push(material);
       }
-      const zone = Object.keys(garageFinishMaterials).find((key) => rig.finishMaterials?.[key]?.includes(matName)) || rig.id === "buick-verano-pro-2022" && (matName === "mat_2" ? "body" : matName === "mat_9" && id >= 88 && id <= 95 ? "wheels" : [96, 97, 98, 100, 102, 104, 105, 107].includes(id) ? "interior" : "");
-      if (zone) return trackGarageMaterial(zone, material.clone());
       return material;
     }
     if (matName === rig.paintMat) {
-      return trackGarageMaterial("body", paint);
+      return paint;
     }
     if (matName === "glass") {
       if (rig.clearLensIds.has(id)) {
@@ -32578,21 +32564,17 @@ void main() {
         mapped.metalness = 0.86;
         mapped.roughness = 0.19;
         mapped.envMapIntensity = 1.45;
-        trackGarageMaterial("wheels", mapped);
       } else {
         mapped.color.set(10923705);
         mapped.metalness = 0.28;
         mapped.roughness = 0.26;
         mapped.envMapIntensity = 0.95;
       }
-    } else if (isWheelMesh && matName === rig.rimDetailMat) {
-      trackGarageMaterial("wheels", mapped);
     } else if (matName.startsWith("mesh_11_") || matName === rig.interiorExtra) {
       mapped.color.set(13159894);
       mapped.metalness = 0.04;
       mapped.roughness = 0.76;
       mapped.envMapIntensity = 0.4;
-      trackGarageMaterial("interior", mapped);
     } else if (matName === "zeekr.0" || matName === "zeekr.1") {
       mapped.color.set(14541546);
       mapped.metalness = 0.1;
@@ -32601,15 +32583,6 @@ void main() {
       if (matName === "zeekr.1") {
         trackPlateMaterial(mapped);
       }
-    } else if (matName === rig.lampMat) {
-      mesh.geometry.computeBoundingBox();
-      const front = mesh.geometry.boundingBox.max.z < 0;
-      mapped.roughness = 0.18;
-      mapped.metalness = 0.12;
-      mapped.emissive.set(front ? 15004159 : 16721435);
-      mapped.emissiveMap = material.map;
-      mapped.emissiveIntensity = 0;
-      lamps.push({ material: mapped, intensity: front ? 7.8 : 5, front });
     }
     return mapped;
   }
@@ -32618,12 +32591,15 @@ void main() {
       for (const material of materials.keys()) if (material !== paint) material.dispose();
       materials.clear();
     }
+    paint.color.set("#05070b");
     while (mountedCarMeshes.length) {
       const m = mountedCarMeshes.pop();
       if (m.parent) m.parent.remove(m);
       if (m.geometry) m.geometry.dispose();
     }
+    for (const lamp of lamps) lamp.material.dispose();
     lamps.length = 0;
+    renderedLights = null;
     mirrorSignalMats.length = 0;
     tintedGlassMats.length = 0;
     for (const material of plateMaterials) material.dispose();
@@ -32672,12 +32648,24 @@ void main() {
     });
     for (const mesh of meshes) {
       if (rig.assetPreview) mesh.geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
-      const rawName = mesh.name || mesh.parent && mesh.parent.name || "";
+      const rawName = rig.useOriginalNodeNames && mesh.userData.name || mesh.name || mesh.parent && mesh.parent.name || "";
       const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
       const id = match ? Number(match[1]) : -1;
       const glassMat = rig.glassMat || "glass";
       const isGlass = Array.isArray(mesh.material) ? mesh.material.some((m) => m && m.name === glassMat) : mesh.material && mesh.material.name === glassMat;
-      mesh.material = Array.isArray(mesh.material) ? mesh.material.map((mat) => mapMaterial(mat, mesh, id, rig)) : mapMaterial(mesh.material, mesh, id, rig);
+      const multiMaterial = Array.isArray(mesh.material);
+      const mapMeshMaterial = (source) => {
+        const mapped = mapMaterial(source, mesh, id, rig);
+        const front = matchesModelMaterial(rig.lights?.front, source, mesh);
+        const rear = matchesModelMaterial(rig.lights?.rear, source, mesh);
+        if (mapped.emissive) {
+          if (front && rear && !multiMaterial) return splitLampMesh(mesh, mapped);
+          if (Boolean(front) !== Boolean(rear)) return createLampMaterial(mapped, Boolean(front));
+        }
+        const zone = Object.keys(garageFinishMaterials).find((key) => matchesModelMaterial(rig.finishMaterials?.[key], source, mesh));
+        return zone ? trackGarageMaterial(zone, mapped === source ? mapped.clone() : mapped) : mapped;
+      };
+      mesh.material = multiMaterial ? mesh.material.map(mapMeshMaterial) : mapMeshMaterial(mesh.material);
       mesh.castShadow = !isGlass;
       mesh.receiveShadow = !isGlass;
       mesh.position.set(0, 0, 0);
@@ -32750,25 +32738,14 @@ void main() {
     state.ready = true;
     renderer.shadowMap.needsUpdate = true;
     if (loadingOverlay) loadingOverlay.hidden = true;
+    if (modelLoadPlaceholder) modelLoadPlaceholder.hidden = true;
     applyCustomPlate(loadSavedPlateConfig(), false);
+    queueWidgetArtwork();
     buildInteractiveHotspots();
     syncUIState();
     if (isInitialBoot) {
       setTimeout(() => startIntroReveal(), 120);
     }
-  }
-  function loadBuiltInLaCrosseObj() {
-    return new Promise((resolve, reject) => {
-      new MTLLoader().setPath("./assets/").load(
-        "1.mtl",
-        (mtl) => {
-          mtl.preload();
-          new OBJLoader().setMaterials(mtl).setPath("./assets/").load("1.obj", resolve, void 0, reject);
-        },
-        void 0,
-        reject
-      );
-    });
   }
   function parseGlbArrayBuffer(arrayBuffer) {
     return new Promise((resolve, reject) => {
@@ -32776,48 +32753,83 @@ void main() {
     });
   }
   var modelLoadBusy = false;
-  async function loadVehicleModelById(modelId, isInitialBoot = false) {
+  var activeModelRevision = null;
+  function appearanceMappingChanged(rig) {
+    return JSON.stringify(activeRig.finishMaterials || {}) !== JSON.stringify(rig?.finishMaterials || {}) || JSON.stringify(activeRig.lights || {}) !== JSON.stringify(rig?.lights || {});
+  }
+  async function loadVehicleModelById(modelId, isInitialBoot = false, catalog) {
     if (modelLoadBusy) return false;
-    const rig = MODEL_RIGS[modelId] || MODEL_RIGS["buick-lacrosse-2025"];
+    const rig = MODEL_RIGS[modelId];
+    if (!rig) return false;
     modelLoadBusy = true;
     try {
-      if (rig.source === "builtin-obj") {
-        if (!isInitialBoot && loadingOverlay) {
-          loadingOverlay.hidden = false;
-          const lt = loadingOverlay.querySelector(".loader-text");
-          if (lt) lt.textContent = "\u6B63\u5728\u5207\u6362 2025\u6B3E\u541B\u8D8A\u2026";
-        }
-        const obj = await loadBuiltInLaCrosseObj();
-        mountVehicleObject(obj, rig, isInitialBoot);
-        return true;
+      if (catalog === void 0) {
+        await refreshGarageCatalog();
+        catalog = garageCatalogRows;
       }
-      if (loadingOverlay) {
+      if (!state.ready && modelLoadStatus) modelLoadStatus.textContent = "\u6B63\u5728\u51C6\u5907\u4E91\u7AEF 3D \u8F66\u578B\u2026";
+      if (retryModelLoadBtn) retryModelLoadBtn.disabled = true;
+      if (loadingOverlay && (!state.ready || !garageModal || garageModal.hidden)) {
         loadingOverlay.hidden = false;
         const lt = loadingOverlay.querySelector(".loader-text");
         if (lt) lt.textContent = "\u6B63\u5728\u51C6\u5907\u4E91\u7AEF 3D \u8F66\u578B\u2026";
       }
+      let gltfScene;
+      let revision;
       const buf = await fetchOrLoadCloudModelGlb(rig.id, appLicense.requestModelTicket, (pct, fromCache) => {
+        if (garageModal && !garageModal.hidden) {
+          const status = document.querySelector("#garagePickerStatus");
+          if (status) status.textContent = fromCache ? "\u6B63\u5728\u6253\u5F00\u5DF2\u7F13\u5B58\u7684\u8F66\u6A21\u2026" : `\u6B63\u5728\u4E0B\u8F7D 3D \u8F66\u578B ${pct}%\u2026`;
+        }
         if (!loadingOverlay) return;
         const lt = loadingOverlay.querySelector(".loader-text");
         if (lt) lt.textContent = fromCache ? "\u6B63\u5728\u52A0\u8F7D\u5DF2\u7F13\u5B58\u8F66\u578B\u2026" : `\u6B63\u5728\u4E0B\u8F7D 3D \u8F66\u578B ${pct}%\u2026`;
+        if (!state.ready && modelLoadStatus) modelLoadStatus.textContent = lt?.textContent || "\u6B63\u5728\u52A0\u8F7D\u8F66\u6A21\u2026";
+      }, {
+        catalog,
+        onRevision: (value) => {
+          revision = value;
+        },
+        validateDownload: async (buffer) => {
+          gltfScene = await parseGlbArrayBuffer(buffer);
+        }
       });
-      const gltfScene = await parseGlbArrayBuffer(buf);
-      mountVehicleObject(gltfScene, rig, isInitialBoot);
+      const latestRig = MODEL_RIGS[modelId];
+      if (!state.ready || activeRig.id !== modelId || activeModelRevision !== revision || appearanceMappingChanged(latestRig) || isInitialBoot) {
+        mountVehicleObject(gltfScene || await parseGlbArrayBuffer(buf), latestRig, isInitialBoot);
+        activeModelRevision = revision;
+      } else if (loadingOverlay) {
+        loadingOverlay.hidden = true;
+      }
       return true;
     } catch (err) {
       console.error("[ModelLoader]", err);
-      if (isInitialBoot && rig.id !== "buick-lacrosse-2025") {
-        const fallbackObj = await loadBuiltInLaCrosseObj();
-        mountVehicleObject(fallbackObj, MODEL_RIGS["buick-lacrosse-2025"], true);
-        return false;
+      if (!state.ready) {
+        if (modelLoadStatus) modelLoadStatus.textContent = err?.message || "\u8F66\u6A21\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5";
+        if (modelLoadPlaceholder) modelLoadPlaceholder.hidden = false;
       }
       if (loadingOverlay) loadingOverlay.hidden = true;
       showToast(`\u6A21\u578B\u5207\u6362\u5931\u8D25\uFF1A${err?.message || "\u8BF7\u68C0\u67E5\u7F51\u7EDC"}`);
       return false;
     } finally {
       modelLoadBusy = false;
+      if (retryModelLoadBtn) retryModelLoadBtn.disabled = false;
     }
   }
+  async function loadShowroomModelIfNeeded() {
+    if (!state.ready && !modelLoadBusy && appLicense.getSummary().active) {
+      await loadVehicleModelById(currentModelId);
+    }
+  }
+  retryModelLoadBtn?.addEventListener("click", async () => {
+    try {
+      await appLicense.verify(false);
+      await loadShowroomModelIfNeeded();
+    } catch (err) {
+      if (isLicenseError(err)) openLicenseGateModal(err.message);
+      else showToast(err.message);
+    }
+  });
   var MODEL_MANUAL_VIN_KEY = "buick_car_model_manual_vin_v1";
   function matchCarModelFromOnStar({ modelName: modelName2 = "", vin = "" } = {}) {
     const txt = String(modelName2 || "").trim().toLowerCase();
@@ -32835,7 +32847,10 @@ void main() {
   }
   async function autoSelectVehicleModelByOnStar({ modelName: modelName2 = "", vin = "" } = {}, forceOnLogin = false) {
     const matchedId = matchCarModelFromOnStar({ modelName: modelName2, vin });
-    if (!matchedId || !MODEL_RIGS[matchedId]) return false;
+    if (!matchedId || !MODEL_RIGS[matchedId]) {
+      if (forceOnLogin) void loadShowroomModelIfNeeded();
+      return false;
+    }
     const cleanVin = String(vin || "").trim().toUpperCase();
     const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || "";
     if (!forceOnLogin && manualVin && (manualVin === cleanVin || !cleanVin && manualVin === "manual")) {
@@ -32847,7 +32862,7 @@ void main() {
       } catch {
       }
     }
-    if (matchedId === currentModelId && activeRig && activeRig.id === matchedId) {
+    if (state.ready && matchedId === currentModelId && activeRig && activeRig.id === matchedId) {
       return false;
     }
     const meta = garageModel(matchedId);
@@ -32870,15 +32885,10 @@ void main() {
   }
   (async () => {
     await Promise.resolve();
-    let savedGw = {};
-    try {
-      savedGw = JSON.parse(localStorage.getItem("buick_onstar_gateway_v1") || "{}") || {};
-    } catch {
-    }
-    const autoMatched = matchCarModelFromOnStar({ modelName: savedGw.modelName, vin: savedGw.vin });
+    const autoMatched = matchCarModelFromOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin });
     const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || "";
     const savedModel = localStorage.getItem("buick_car_model_v1") || "";
-    let targetId = "buick-lacrosse-2025";
+    let targetId = DEFAULT_MODEL_ID;
     if (manualVin && savedModel && MODEL_RIGS[savedModel]) {
       targetId = savedModel;
     } else if (autoMatched && MODEL_RIGS[autoMatched]) {
@@ -32891,20 +32901,15 @@ void main() {
     } else if (savedModel && MODEL_RIGS[savedModel]) {
       targetId = savedModel;
     }
+    currentModelId = targetId;
     syncModelHeaderLabels();
-    const needCloud = targetId !== "buick-lacrosse-2025";
-    const cachedCloud = needCloud && await hasCachedModelGlb(targetId);
-    await loadVehicleModelById(cachedCloud ? targetId : "buick-lacrosse-2025", true);
-    if (needCloud && !cachedCloud) {
-      setTimeout(async () => {
-        if (currentModelId !== targetId || activeRig.id === targetId) return;
-        const loaded = await loadVehicleModelById(targetId);
-        if (!loaded && currentModelId === targetId && activeRig.id !== targetId) {
-          currentModelId = activeRig.id;
-          syncModelHeaderLabels();
-        }
-      }, 1800);
-    }
+    if (await hasCachedModelGlb(targetId) && await loadVehicleModelById(targetId, true)) return;
+    introAnim.started = true;
+    introAnim.done = true;
+    root.position.z = 0;
+    if (introOverlay) introOverlay.hidden = true;
+    if (modelLoadPlaceholder) modelLoadPlaceholder.hidden = false;
+    finishBootShowroomReveal();
   })();
   function triggerSignalFlash(pulses = 2) {
     state.signalPulsePeriod = 340;
@@ -33013,8 +33018,6 @@ void main() {
     const tileStates = {
       start: bound && state.engineOn,
       cancelStart: false,
-      unlock: bound && !state.locked,
-      lock: bound && state.locked,
       openWindows: bound && state.windowsOpen,
       closeWindows: false,
       openTrunk: bound && state.trunkOpen,
@@ -33242,6 +33245,10 @@ void main() {
         break;
       }
       case "lights": {
+        if (!lamps.length && !activeRig.customLightBars) {
+          showToast("\u5F53\u524D\u8F66\u6A21\u6682\u65E0\u72EC\u7ACB\u8F66\u706F");
+          break;
+        }
         state.lightsOn = !state.lightsOn;
         setBanner(state.lightsOn ? "\u5C55\u5385\u8FCE\u5BBE\u8F66\u706F\u5DF2\u5F00\u542F" : "\u5C55\u5385\u8F66\u706F\u5DF2\u5173\u95ED");
         showToast(state.lightsOn ? "\u5C55\u5385\u8F66\u706F\u5DF2\u5F00\u542F" : "\u5C55\u5385\u8F66\u706F\u5DF2\u5173\u95ED");
@@ -33341,13 +33348,69 @@ void main() {
   }
   var GATEWAY_STORAGE_KEY = "buick_onstar_gateway_cfg_v2";
   var TELEMETRY_STORAGE_KEY = "buick_onstar_last_telemetry_v1";
+  var vehicleWidgetSnapshot = null;
+  var mobileRelease = mobileReleaseOptions(
+    window.Capacitor?.getPlatform?.(),
+    typeof __BUICK_HIDE_ANDROID_INTERCONNECT__ !== "undefined" && __BUICK_HIDE_ANDROID_INTERCONNECT__
+  );
   var TRIP_HISTORY_STORAGE_KEY = "buick_onstar_trip_history_v1";
+  var fuelVehicleAverage = null;
+  function logOnStarDiagnostic(detail, level = "info") {
+    addActionLog(`\u5B89\u5409\u661F\u7EED\u671F\u8BCA\u65AD v${getActiveVersion()} \xB7 ${detail}`, level);
+  }
+  nativeOnStarClient.onRenewalDiagnostic = ({ source, reason, method, result, status, details = {} }) => {
+    const parts = [source, reason, method, result];
+    if (status) parts.push(`HTTP ${status}`);
+    if (details.credentialFingerprint) {
+      const label = method === "jwt-bearer" ? "\u63D0\u4EA4 assertion" : "\u63D0\u4EA4 refresh_token";
+      const expiry = method === "jwt-bearer" ? `\uFF0C${formatRenewalLifetime(details.assertionSeconds, details.assertionExpiryIssue)}` : "";
+      parts.push(`${label} #${details.credentialFingerprint}${expiry}`);
+    }
+    if (details.accessFingerprint) {
+      parts.push(`\u7EED\u671F\u524D access_token #${details.accessFingerprint}\uFF0C${formatRenewalLifetime(details.accessSeconds)}`);
+    } else if (details.accessTokenState) {
+      parts.push(details.accessTokenState);
+    }
+    if (result === "\u6210\u529F") {
+      parts.push(`\u8FD4\u56DE access_token #${details.newAccessFingerprint}\uFF0C\u6709\u6548\u671F ${details.newAccessSeconds} \u79D2`);
+      if (details.recoveryUsed) {
+        parts.push("\u5DF2\u4F7F\u7528\u4FDD\u5B58\u7684\u51ED\u636E\u91CD\u65B0\u767B\u5F55");
+      } else {
+        if (details.assertionRetainedForTest) {
+          const response = details.returnedIdTokenFingerprint ? `#${details.returnedIdTokenFingerprint}` : "\u672A\u8FD4\u56DE";
+          parts.push(`\u54CD\u5E94 id_token ${response}\uFF0C\u5BF9\u7167\u6D4B\u8BD5\u4FDD\u7559\u539F assertion\uFF0C\u4E0B\u6B21\u4F7F\u7528 #${details.nextCredentialFingerprint}`);
+        } else {
+          const label = method === "jwt-bearer" ? "id_token" : "refresh_token";
+          parts.push(`${label} ${details.renewalCredentialResponse}\uFF0C\u4E0B\u6B21\u4F7F\u7528 #${details.nextCredentialFingerprint}`);
+        }
+        parts.push(`\u54CD\u5E94 ${details.returnedRefreshToken ? "\u5DF2\u8FD4\u56DE" : "\u672A\u8FD4\u56DE"} refresh_token`);
+        if (details.returnedIdTokenExpiry) {
+          const { seconds, issue } = details.returnedIdTokenExpiry;
+          parts.push(`\u54CD\u5E94 id_token ${formatRenewalLifetime(seconds, issue)}`);
+        }
+      }
+    } else if (result === "\u5931\u8D25" && details.accessFingerprint) {
+      parts.push(details.oldAccessUsable ? "\u53EF\u7EE7\u7EED\u7528\u539F access_token \u53D1\u8D77\u4E1A\u52A1\u8BF7\u6C42" : "\u672A\u56DE\u9000\u5230\u539F access_token");
+    }
+    for (const [index, attempt] of (details.attempts || []).entries()) {
+      const response = attempt.noResponse ? "\u65E0\u54CD\u5E94" : attempt.status ? `HTTP ${attempt.status}` : "\u72B6\u6001\u672A\u77E5";
+      const outcome = [response, attempt.code, attempt.description, `${attempt.elapsedMs} ms`];
+      if (attempt.requestId) outcome.push(`\u8BF7\u6C42 ID ${attempt.requestId}`);
+      parts.push(`\u7B2C ${index + 1} \u6B21 ${outcome.filter(Boolean).join(" / ")}`);
+    }
+    logOnStarDiagnostic(parts.join(" \xB7 "), result === "\u5931\u8D25" ? "err" : "info");
+  };
+  function formatRenewalLifetime(seconds, issue) {
+    if (!Number.isFinite(seconds)) return issue ? `\u5269\u4F59\u6709\u6548\u671F\u672A\u77E5\uFF08${issue}\uFF09` : "\u5269\u4F59\u6709\u6548\u671F\u672A\u77E5";
+    return seconds < 0 ? `\u5DF2\u5230\u671F ${Math.abs(seconds)} \u79D2` : `\u5269\u4F59 ${seconds} \u79D2`;
+  }
   var gatewayConfig = {
     mode: "gateway",
     driver: "onstar_china",
     url: "",
     username: "",
     permToken: "",
+    refreshGrant: "",
     vin: "",
     token: "",
     pin: "",
@@ -33357,14 +33420,58 @@ void main() {
     const saved = JSON.parse(localStorage.getItem(GATEWAY_STORAGE_KEY) || "null");
     if (saved && typeof saved === "object") {
       gatewayConfig = { ...gatewayConfig, ...saved, mode: "gateway", driver: "onstar_china" };
+      if (gatewayConfig.username && gatewayConfig.token === "native-direct") {
+        const session = gatewayConfig.accessSession;
+        let restored = "\u672A\u4FDD\u5B58\u8BBF\u95EE\u4EE4\u724C";
+        if (session?.accessToken) {
+          restored = session.expiresAt > Date.now() / 1e3 ? "\u5DF2\u4FDD\u5B58\u672A\u8FC7\u671F\u7684\u8BBF\u95EE\u4EE4\u724C" : "\u4FDD\u5B58\u7684\u8BBF\u95EE\u4EE4\u724C\u5DF2\u5230\u671F";
+        }
+        logOnStarDiagnostic(`\u542F\u52A8\u8BFB\u53D6\u4F1A\u8BDD \xB7 ${restored}`);
+      }
+      if (gatewayConfig.accessSession && !(gatewayConfig.accessSession.expiresAt > Date.now() / 1e3)) {
+        delete gatewayConfig.accessSession;
+        localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+      }
     }
   } catch (e) {
   }
   function isBound() {
-    return Boolean(gatewayConfig.username && gatewayConfig.permToken && gatewayConfig.token);
+    return Boolean(gatewayConfig.username && gatewayConfig.token && (gatewayConfig.permToken || gatewayConfig.token === "native-direct" && useNativeChinaDirect()));
   }
   function useNativeChinaDirect() {
     return hasNativeOnStarHttp() && !(gatewayConfig.url && gatewayConfig.url.trim());
+  }
+  var recoveryMessage = "\u6B63\u5728\u8FDE\u63A5\u5B89\u5409\u661F";
+  nativeOnStarClient.getRecoveryCredential = (account, vin, onStart) => onStarRecovery.get(account, vin, onStart);
+  nativeOnStarClient.onRecoveryState = (state2) => {
+    if (state2 === "recovering") setBanner(recoveryMessage, "busy");
+    else if (state2 === "recovered" && syncMsg?.textContent === recoveryMessage) setBanner("\u5B89\u5409\u661F\u8FDE\u63A5\u5DF2\u6062\u590D");
+    else if (state2 === "finished" && syncMsg?.textContent === recoveryMessage) syncBanner.hidden = true;
+    else if (state2 === "rejected") {
+      void onStarRecovery.forget(gatewayConfig.username);
+      syncOnStarRecoveryUI();
+    }
+  };
+  nativeOnStarClient.onSessionChanged = ({ username, previousToken, permToken, refreshGrant, accessSession }) => {
+    if (!isBound() || !useNativeChinaDirect()) return;
+    if (gatewayConfig.username !== username || gatewayConfig.permToken !== previousToken) return;
+    gatewayConfig.permToken = permToken;
+    if (refreshGrant !== void 0) gatewayConfig.refreshGrant = refreshGrant;
+    gatewayConfig.accessSession = accessSession;
+    try {
+      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    } catch {
+    }
+  };
+  void onStarRecovery.flushDeletes();
+  window.addEventListener("online", () => {
+    void onStarRecovery.flushDeletes();
+  });
+  function syncOnStarRecoveryUI() {
+    const consentRow = document.getElementById("onstarRecoveryConsentRow");
+    const disableBtn = document.getElementById("disableOnStarRecoveryBtn");
+    if (consentRow) consentRow.hidden = !hasNativeOnStarHttp();
+    if (disableBtn) disableBtn.hidden = !isBound() || !useNativeChinaDirect() || !onStarRecovery.has(gatewayConfig.username);
   }
   function getOnStarConnectionLabel() {
     if (!useNativeChinaDirect()) return "\u4E2D\u8F6C\u8FDE\u63A5";
@@ -33381,11 +33488,11 @@ void main() {
   var gwPermToken = document.querySelector("#gwPermToken");
   var gwUrl = document.querySelector("#gwUrl");
   var gwVin = document.querySelector("#gwVin");
+  var boundVehicleBtn = document.querySelector("#boundVehicleBtn");
+  var boundVehicleModal = document.querySelector("#boundVehicleModal");
+  var boundVehicleList = document.querySelector("#boundVehicleList");
   var gwPin = document.querySelector("#gwPin");
   var pasteCredBtn = document.querySelector("#pasteCredBtn");
-  var importConfigBtn = document.querySelector("#importConfigBtn");
-  var importConfigInput = document.querySelector("#importConfigInput");
-  var exportConfigBtn = document.querySelector("#exportConfigBtn");
   var saveGatewayBtn = document.querySelector("#saveGatewayBtn");
   var unbindGatewayBtn = document.querySelector("#unbindGatewayBtn");
   var fetchLocationBtn = document.querySelector("#fetchLocationBtn");
@@ -33426,186 +33533,429 @@ void main() {
   }
   var realMapBox = document.querySelector("#realMapBox");
   var realMapTiles = document.querySelector("#realMapTiles");
+  var mapTrackSvg = document.querySelector("#mapTrackSvg");
   var mapCarMarker = document.querySelector("#mapCarMarker");
   var mapCtrlStack = document.querySelector("#mapCtrlStack");
   var mapEmptyMask = document.querySelector("#mapEmptyMask");
-  var mapZoomIn = document.querySelector("#mapZoomIn");
-  var mapZoomOut = document.querySelector("#mapZoomOut");
-  var mapRecenter = document.querySelector("#mapRecenter");
+  var mapStatus = document.querySelector("#locStatusSub");
+  var mapAttribution = document.querySelector("#mapAttribution");
+  var mapTileStatus = document.querySelector("#mapTileStatus");
+  var routeReplay = document.querySelector("#mapReplayTrack");
+  var mapExpand = document.querySelector("#mapExpand");
+  var layerButtons = document.querySelectorAll("[data-map-layer]");
+  var locationMapHost = document.querySelector("#locationMapHost");
+  var tripMapHost = document.querySelector("#tripMapHost");
+  var mapSheet = document.querySelector("#mapSheet");
+  var mapSheetPanel = document.querySelector("#mapSheetPanel");
+  var mapSheetHost = document.querySelector("#mapSheetHost");
+  var mapTripProgress = document.querySelector("#mapTripProgress");
+  var mapTripSummary = document.querySelector("#mapTripSummary");
+  var mapTripPlayback = document.querySelector("#mapTripPlayback");
+  var tileImages = /* @__PURE__ */ new Map();
+  var locationMapPreview;
   var mapView = {
     carLat: null,
-    // GCJ-02 native for Amap tiles
     carLon: null,
-    centerLat: null,
-    centerLon: null,
-    zoom: 16,
-    trackPoints: []
-    // Optional cloud trip GPS route [{ lat, lon }]
+    carGps: null,
+    locationStatus: "",
+    camera: null,
+    layer: "road",
+    trackPoints: [],
+    satelliteTrack: [],
+    progress: 1,
+    tripActive: false,
+    trip: null,
+    tripMessage: "",
+    locationCamera: null
   };
-  function latLonToWorldPx(lat, lon, zoom) {
-    const scale = 256 * Math.pow(2, zoom);
-    const x = (lon + 180) / 360 * scale;
-    const sinLat = Math.sin(lat * Math.PI / 180);
-    const clamped = Math.max(-0.9999, Math.min(0.9999, sinLat));
-    const y = (0.5 - Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) * scale;
-    return { x, y };
-  }
-  function worldPxToLatLon(x, y, zoom) {
-    const scale = 256 * Math.pow(2, zoom);
-    const lon = x / scale * 360 - 180;
-    const n = Math.PI - 2 * Math.PI * y / scale;
-    const lat = 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-    return { lat, lon };
-  }
-  function renderAmapView() {
-    const hasCar = mapView.carLat != null && mapView.carLon != null;
-    const hasTrack = Array.isArray(mapView.trackPoints) && mapView.trackPoints.length >= 2;
-    if (!realMapBox || !realMapTiles || !hasCar && !hasTrack) return;
-    if (mapView.centerLat == null || mapView.centerLon == null) {
-      const pt = hasCar ? { lat: mapView.carLat, lon: mapView.carLon } : mapView.trackPoints[0];
-      mapView.centerLat = pt.lat;
-      mapView.centerLon = pt.lon;
-    }
-    if (mapEmptyMask) mapEmptyMask.hidden = true;
-    if (mapCarMarker) mapCarMarker.hidden = !hasCar;
-    if (mapCtrlStack) mapCtrlStack.hidden = false;
-    realMapTiles.classList.toggle("dark-filter", state.theme === "dark");
-    const w = realMapBox.clientWidth || 360;
-    const h = realMapBox.clientHeight || 228;
-    const z = mapView.zoom;
-    const maxTile = Math.pow(2, z);
-    const centerPx = latLonToWorldPx(mapView.centerLat, mapView.centerLon, z);
-    const topLeftX = centerPx.x - w / 2;
-    const topLeftY = centerPx.y - h / 2;
-    const startTx = Math.floor(topLeftX / 256);
-    const endTx = Math.floor((topLeftX + w) / 256);
-    const startTy = Math.floor(topLeftY / 256);
-    const endTy = Math.floor((topLeftY + h) / 256);
-    const frag = document.createDocumentFragment();
-    for (let tx = startTx; tx <= endTx; tx++) {
-      for (let ty = startTy; ty <= endTy; ty++) {
-        if (ty < 0 || ty >= maxTile) continue;
-        const wrappedTx = (tx % maxTile + maxTile) % maxTile;
-        const hostIdx = (wrappedTx + ty & 3) + 1;
-        const img = document.createElement("img");
-        img.alt = "";
-        img.decoding = "async";
-        img.src = `https://webrd0${hostIdx}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x=${wrappedTx}&y=${ty}&z=${z}`;
-        img.style.left = `${Math.round(tx * 256 - topLeftX)}px`;
-        img.style.top = `${Math.round(ty * 256 - topLeftY)}px`;
-        frag.appendChild(img);
-      }
-    }
-    realMapTiles.innerHTML = "";
-    realMapTiles.appendChild(frag);
-    const trackSvg = document.querySelector("#mapTrackSvg");
-    if (trackSvg) {
-      trackSvg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-      if (hasTrack) {
-        const coords = mapView.trackPoints.map((pt) => {
-          const px2 = latLonToWorldPx(pt.lat, pt.lon, z);
-          return [px2.x - topLeftX, px2.y - topLeftY];
-        });
-        const ptsStr = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-        const [sx, sy] = coords[0];
-        const [ex, ey] = coords[coords.length - 1];
-        trackSvg.innerHTML = `<polyline points="${ptsStr}" fill="none" stroke="rgba(56,189,248,0.34)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><polyline points="${ptsStr}" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6" fill="#22d37a" stroke="#ffffff" stroke-width="1.8"/><circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="6" fill="#f87171" stroke="#ffffff" stroke-width="1.8"/>`;
-      } else {
-        trackSvg.innerHTML = "";
-      }
-    }
-    if (mapCarMarker && hasCar) {
-      const carPx = latLonToWorldPx(mapView.carLat, mapView.carLon, z);
-      mapCarMarker.style.left = `${Math.round(carPx.x - topLeftX)}px`;
-      mapCarMarker.style.top = `${Math.round(carPx.y - topLeftY)}px`;
-    }
-  }
-  function showTrackOnAmap(rawPoints, titleLabel = "") {
-    const pts = (rawPoints || []).map((p) => ({
-      lat: Number(p.LATITUDE ?? p.latitude ?? p.lat),
-      lon: Number(p.LONGITUDE ?? p.longitude ?? p.lon ?? p.lng)
-    })).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180);
-    if (pts.length < 2) {
-      showToast("\u8BE5\u884C\u7A0B\u6682\u65E0\u6709\u6548\u8F68\u8FF9\u5750\u6807\u70B9");
+  var mapRenderFrame = 0;
+  var playbackFrame = 0;
+  var trackRequestId = 0;
+  var playbackShape = null;
+  function updateMapTileStatus() {
+    if (!tileImages.size) {
+      mapTileStatus.hidden = true;
       return;
     }
-    mapView.trackPoints = pts;
-    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
-    for (const p of pts) {
-      if (p.lat < minLat) minLat = p.lat;
-      if (p.lat > maxLat) maxLat = p.lat;
-      if (p.lon < minLon) minLon = p.lon;
-      if (p.lon > maxLon) maxLon = p.lon;
+    const tiles = [...tileImages.values()];
+    mapTileStatus.hidden = tiles.some((tile) => tile.complete && tile.naturalWidth > 0);
+    if (!mapTileStatus.hidden) {
+      const layerName = mapView.layer === "satellite" ? "\u536B\u661F\u5F71\u50CF" : "\u9AD8\u5FB7\u5730\u56FE";
+      mapTileStatus.textContent = tiles.every((tile) => tile.complete) ? layerName + "\u52A0\u8F7D\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5" : "\u6B63\u5728\u52A0\u8F7D" + layerName + "\u2026";
     }
-    mapView.centerLat = (minLat + maxLat) / 2;
-    mapView.centerLon = (minLon + maxLon) / 2;
-    const span = Math.max(maxLat - minLat, maxLon - minLon, 2e-3);
-    let z = 16;
-    if (span > 0.25) z = 10;
-    else if (span > 0.12) z = 11;
-    else if (span > 0.06) z = 12;
-    else if (span > 0.028) z = 13;
-    else if (span > 0.012) z = 14;
-    else if (span > 5e-3) z = 15;
-    mapView.zoom = z;
+  }
+  function mapSize() {
+    return { width: realMapBox.clientWidth || 360, height: realMapBox.clientHeight || 400 };
+  }
+  function displayedTrack() {
+    if (!mapView.tripActive) return [];
+    return mapView.layer === "satellite" ? mapView.satelliteTrack : mapView.trackPoints;
+  }
+  function displayedCar() {
+    if (mapView.carLat == null) return null;
+    return mapView.layer === "satellite" ? mapView.carGps : { lat: mapView.carLat, lon: mapView.carLon };
+  }
+  function renderMapTiles(center, width, height, zoom) {
+    const tileZoom = Math.floor(zoom);
+    const tileSize = 256 * 2 ** (zoom - tileZoom);
+    const tileCount = 2 ** tileZoom;
+    const left = (center.x - width / 2) / tileSize;
+    const top = (center.y - height / 2) / tileSize;
+    const visible = /* @__PURE__ */ new Set();
+    for (let x = Math.floor(left); x <= Math.floor(left + width / tileSize); x++) {
+      for (let y = Math.max(0, Math.floor(top)); y < tileCount && y <= Math.floor(top + height / tileSize); y++) {
+        const key = [mapView.layer, tileZoom, x, y].join("/");
+        visible.add(key);
+        let tile = tileImages.get(key);
+        if (!tile) {
+          const wrappedX = (x % tileCount + tileCount) % tileCount;
+          tile = document.createElement("img");
+          tile.alt = "";
+          tile.decoding = "async";
+          tile.draggable = false;
+          tile.addEventListener("load", updateMapTileStatus);
+          tile.addEventListener("error", updateMapTileStatus);
+          if (mapView.layer === "satellite") {
+            tile.src = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + [tileZoom, y, wrappedX].join("/");
+          } else {
+            const host = (wrappedX + y & 3) + 1;
+            tile.src = "https://webrd0" + host + ".is.autonavi.com/appmaptile?" + new URLSearchParams({ lang: "zh_cn", size: "1", scale: "2", style: "8", x: wrappedX, y, z: tileZoom });
+          }
+          realMapTiles.append(tile);
+          tileImages.set(key, tile);
+        }
+        const x0 = Math.round((x - left) * tileSize);
+        const y0 = Math.round((y - top) * tileSize);
+        tile.style.left = x0 + "px";
+        tile.style.top = y0 + "px";
+        tile.style.width = Math.round((x + 1 - left) * tileSize) - x0 + "px";
+        tile.style.height = Math.round((y + 1 - top) * tileSize) - y0 + "px";
+      }
+    }
+    for (const [key, tile] of tileImages) {
+      if (!visible.has(key)) {
+        tile.remove();
+        tileImages.delete(key);
+      }
+    }
+    updateMapTileStatus();
+  }
+  function updateTrackProgress() {
+    mapTripProgress.value = mapView.progress;
+    if (!playbackShape) return;
+    const { line, marker, length } = playbackShape;
+    line.setAttribute("stroke-dashoffset", String(length * (1 - mapView.progress)));
+    line.style.visibility = mapView.progress === 0 ? "hidden" : "visible";
+    const point = line.getPointAtLength(length * mapView.progress);
+    marker.setAttribute("cx", point.x);
+    marker.setAttribute("cy", point.y);
+    marker.classList.toggle("is-finished", mapView.progress === 1);
+  }
+  function renderAmapView() {
+    if (!realMapBox.clientWidth) return;
+    const track = displayedTrack();
+    const hasTrack = track.length >= 2;
+    const car = displayedCar();
+    mapEmptyMask.hidden = !!mapView.camera;
+    document.querySelector("#mapEmptyTitle").textContent = mapView.tripActive ? "\u884C\u7A0B\u8F68\u8FF9" : "\u5C1A\u672A\u83B7\u53D6\u8F66\u8F86\u4F4D\u7F6E";
+    document.querySelector("#mapEmptyMessage").textContent = mapView.tripActive ? mapView.tripMessage || "\u8BF7\u4ECE\u8FD1\u671F\u884C\u7A0B\u9009\u62E9\u4E00\u6761\u8BB0\u5F55" : "\u7ED1\u5B9A\u5B89\u5409\u661F\u540E\uFF0C\u53EF\u83B7\u53D6\u8F66\u8F86\u6700\u65B0\u4F4D\u7F6E";
+    mapCtrlStack.hidden = !mapView.camera;
+    mapCarMarker.hidden = !car || mapView.tripActive;
+    routeReplay.hidden = !hasTrack;
+    mapTripSummary.hidden = !mapView.tripActive || !mapView.trip;
+    mapTripPlayback.hidden = !hasTrack;
+    document.querySelector("#mapSpeedLegend").hidden = !track.some((point) => point.speed != null);
+    realMapBox.querySelector(".map-layer-controls").hidden = mapView.tripActive;
+    if (!mapView.camera) {
+      playbackShape = null;
+      mapTrackSvg.replaceChildren();
+      mapAttribution.textContent = "";
+      tileImages.clear();
+      realMapTiles.replaceChildren();
+      updateMapTileStatus();
+      return;
+    }
+    mapAttribution.textContent = mapView.layer === "satellite" ? "\u5F71\u50CF \xA9 Esri, Vantor, Earthstar Geographics, GIS User Community" : "\u5730\u56FE \xA9 \u9AD8\u5FB7\u5730\u56FE";
+    realMapTiles.classList.toggle("dark-filter", mapView.layer === "road");
+    const { width, height } = mapSize();
+    const { lat, lon, zoom } = mapView.camera;
+    const center = projectMapPoint(lat, lon, zoom);
+    renderMapTiles(center, width, height, zoom);
+    const viewportPoint = (point) => {
+      const world = projectMapPoint(point.lat, longitudeNear(point.lon, lon), zoom);
+      return [world.x - center.x + width / 2, world.y - center.y + height / 2];
+    };
+    mapTrackSvg.setAttribute("viewBox", "0 0 " + width + " " + height);
+    playbackShape = null;
+    if (hasTrack) {
+      const coordinates = track.map(viewportPoint);
+      const points = coordinates.map((point) => point.join(","));
+      const [sx, sy] = coordinates[0];
+      const [ex, ey] = coordinates[coordinates.length - 1];
+      mapTrackSvg.innerHTML = '<defs><mask id="tripRouteReveal" maskUnits="userSpaceOnUse" x="0" y="0" width="' + width + '" height="' + height + '"><polyline class="map-track-reveal" stroke="white" stroke-width="14" points="' + points.join(" ") + '"/></mask></defs><g mask="url(#tripRouteReveal)">' + trackColorSegments(track).map(({ color, start, end }) => '<polyline class="map-track-progress" stroke="' + color + '" points="' + points.slice(start, end + 1).join(" ") + '"/>').join("") + '</g><circle class="map-track-start" r="10" cx="' + sx + '" cy="' + sy + '"/><text x="' + sx + '" y="' + sy + '">\u8D77</text><circle class="map-track-end" r="10" cx="' + ex + '" cy="' + ey + '"/><text x="' + ex + '" y="' + ey + '">\u7EC8</text><circle class="map-track-marker" r="7" cx="' + sx + '" cy="' + sy + '"/>';
+      const line = mapTrackSvg.querySelector(".map-track-reveal");
+      const length = line.getTotalLength();
+      line.setAttribute("stroke-dasharray", length + " " + length);
+      playbackShape = { line, marker: mapTrackSvg.querySelector(".map-track-marker"), length };
+      updateTrackProgress();
+    } else {
+      mapTrackSvg.replaceChildren();
+    }
+    if (car && !mapView.tripActive) {
+      const [x, y] = viewportPoint(car);
+      mapCarMarker.style.left = x + "px";
+      mapCarMarker.style.top = y + "px";
+    }
+  }
+  function queueMapRender() {
+    if (mapRenderFrame) return;
+    mapRenderFrame = requestAnimationFrame(() => {
+      mapRenderFrame = 0;
+      renderAmapView();
+    });
+  }
+  function fitDisplayedTrack() {
+    const { width, height } = mapSize();
+    mapView.camera = fitTripCamera(displayedTrack(), width - 28, height - 57);
+  }
+  function placeInlineMap() {
+    (mapView.tripActive ? tripMapHost : locationMapHost).append(realMapBox);
+  }
+  function setTripMapActive(active) {
+    if (mapView.tripActive === active) return;
+    if (active) {
+      locationMapPreview = realMapBox.cloneNode(true);
+      mapView.locationCamera = mapView.camera;
+      mapView.locationLayer = mapView.layer;
+      mapView.layer = "road";
+    } else {
+      cancelAnimationFrame(playbackFrame);
+      mapView.layer = mapView.locationLayer || "road";
+    }
+    mapView.tripActive = active;
+    placeInlineMap();
+    syncMapViewport(true);
+  }
+  function syncMapViewport(recenter = false) {
+    if (mapView.tripActive) {
+      if (displayedTrack().length >= 2) fitDisplayedTrack();
+      else mapView.camera = null;
+    } else if (recenter) {
+      mapView.camera = mapView.locationCamera;
+    }
+    for (const button of layerButtons) button.setAttribute("aria-pressed", String(button.dataset.mapLayer === mapView.layer));
     renderAmapView();
-    const subEl = document.querySelector("#locStatusSub");
-    if (subEl && titleLabel) subEl.textContent = `\u8F68\u8FF9\u56DE\u653E\uFF1A${titleLabel} (${pts.length}\u70B9)`;
-    realMapBox?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
-  var mapDragStart = null;
-  function startMapDrag(x, y) {
-    if (mapView.centerLat == null) return;
-    const c = latLonToWorldPx(mapView.centerLat, mapView.centerLon, mapView.zoom);
-    mapDragStart = { x, y, cx: c.x, cy: c.y };
-  }
-  function moveMapDrag(x, y) {
-    if (!mapDragStart) return;
-    const next = worldPxToLatLon(mapDragStart.cx - (x - mapDragStart.x), mapDragStart.cy - (y - mapDragStart.y), mapView.zoom);
-    mapView.centerLat = next.lat;
-    mapView.centerLon = next.lon;
+  function playMapTrack() {
+    cancelAnimationFrame(playbackFrame);
+    mapView.progress = 0;
     renderAmapView();
+    resumeMapTrack();
   }
-  function endMapDrag() {
-    mapDragStart = null;
+  function resumeMapTrack() {
+    cancelAnimationFrame(playbackFrame);
+    if (mapView.progress >= 1 || !playbackShape || document.documentElement.dataset.activeTab !== "trip") return;
+    let previousTime;
+    const tick = (now) => {
+      const elapsed = previousTime == null ? 0 : Math.min(now - previousTime, 100);
+      previousTime = now;
+      mapView.progress = Math.min(mapView.progress + elapsed / 6800, 1);
+      updateTrackProgress();
+      if (mapView.progress < 1) playbackFrame = requestAnimationFrame(tick);
+    };
+    playbackFrame = requestAnimationFrame(tick);
   }
-  realMapTiles?.addEventListener("mousedown", (e) => startMapDrag(e.clientX, e.clientY));
-  window.addEventListener("mousemove", (e) => moveMapDrag(e.clientX, e.clientY));
-  window.addEventListener("mouseup", endMapDrag);
-  realMapTiles?.addEventListener("touchstart", (e) => {
-    if (e.touches.length === 1) {
-      e.preventDefault();
-      startMapDrag(e.touches[0].clientX, e.touches[0].clientY);
+  function showTrackOnAmap(rawPoints) {
+    const track = normalizeTrack(rawPoints);
+    if (track.length < 2) return false;
+    mapView.trackPoints = track;
+    mapView.satelliteTrack = track.map((point) => ({ ...point, ...gcj02ToWgs84(point.lat, point.lon) }));
+    mapView.progress = 0;
+    if (mapView.tripActive) {
+      fitDisplayedTrack();
+      playMapTrack();
     }
+    return true;
+  }
+  var mapPointers = /* @__PURE__ */ new Map();
+  function mapGesture() {
+    const points = [...mapPointers.values()];
+    if (points.length < 2) return { center: points[0], distance: 1 };
+    const [first, second] = points;
+    return {
+      center: { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 },
+      distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y))
+    };
+  }
+  function mapPointerPosition(event) {
+    const bounds = realMapBox.getBoundingClientRect();
+    return { x: event.clientX - bounds.left - bounds.width / 2, y: event.clientY - bounds.top - bounds.height / 2 };
+  }
+  realMapTiles?.addEventListener("pointerdown", (event) => {
+    if (!mapView.camera || event.pointerType === "mouse" && event.button !== 0 || mapPointers.size >= 2) return;
+    mapPointers.set(event.pointerId, mapPointerPosition(event));
+    realMapTiles.setPointerCapture(event.pointerId);
+  });
+  realMapTiles?.addEventListener("pointermove", (event) => {
+    if (!mapPointers.has(event.pointerId) || !mapView.camera) return;
+    const before = mapGesture();
+    mapPointers.set(event.pointerId, mapPointerPosition(event));
+    const after = mapGesture();
+    mapView.camera = moveMapCamera(mapView.camera, before.center, after.center, after.distance / before.distance);
+    queueMapRender();
+  });
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    realMapTiles?.addEventListener(event, (pointer) => mapPointers.delete(pointer.pointerId));
+  }
+  for (const [selector, factor] of [["#mapZoomIn", 2], ["#mapZoomOut", 0.5]]) {
+    document.querySelector(selector)?.addEventListener("click", () => {
+      if (!mapView.camera) return;
+      const center = { x: 0, y: 0 };
+      mapView.camera = moveMapCamera(mapView.camera, center, center, factor);
+      renderAmapView();
+    });
+  }
+  for (const button of layerButtons) {
+    button.addEventListener("click", () => {
+      if (mapView.layer === button.dataset.mapLayer) {
+        for (const [key, tile] of tileImages) {
+          if (tile.complete && !tile.naturalWidth) {
+            tile.remove();
+            tileImages.delete(key);
+          }
+        }
+        renderAmapView();
+        return;
+      }
+      mapView.layer = button.dataset.mapLayer;
+      for (const layerButton of layerButtons) layerButton.setAttribute("aria-pressed", String(layerButton === button));
+      if (displayedTrack().length >= 2) fitDisplayedTrack();
+      else if (displayedCar()) mapView.camera = { ...displayedCar(), zoom: mapView.camera?.zoom ?? 16 };
+      renderAmapView();
+    });
+  }
+  var sheetAnimation;
+  var sheetClosing = false;
+  var sheetSwipe = null;
+  var sheetInlinePreview;
+  function toggleMapSheet(open, instant = false) {
+    if (open === !mapSheet.hidden && !sheetClosing) return;
+    if (sheetClosing && !instant) return;
+    sheetAnimation?.cancel();
+    mapExpand.setAttribute("aria-expanded", String(open));
+    mapExpand.hidden = open;
+    const reduceMotion = instant || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const frames = [{ transform: "translateY(105%)" }, { transform: "translateY(0)" }];
+    const timing = { duration: open ? 340 : 300, easing: "cubic-bezier(.22,.72,.25,1)", fill: "both" };
+    if (open) {
+      document.querySelector("#mapSheetTitle").textContent = mapView.tripActive ? "\u884C\u7A0B\u5730\u56FE" : "\u8F66\u8F86\u4F4D\u7F6E";
+      mapSheet.hidden = false;
+      document.querySelector(".app-shell").inert = true;
+      sheetInlinePreview = realMapBox.cloneNode(true);
+      sheetInlinePreview.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
+      sheetInlinePreview.removeAttribute("id");
+      sheetInlinePreview.setAttribute("aria-hidden", "true");
+      const inlineMask = sheetInlinePreview.querySelector("mask");
+      if (inlineMask) {
+        inlineMask.id = "inlineTripRouteReveal";
+        sheetInlinePreview.querySelector("g[mask]").setAttribute("mask", "url(#inlineTripRouteReveal)");
+      }
+      realMapBox.before(sheetInlinePreview);
+      mapSheetHost.append(realMapBox);
+      syncMapViewport();
+      if (!reduceMotion) sheetAnimation = mapSheetPanel.animate(frames, timing);
+      document.querySelector("#mapSheetClose").focus({ preventScroll: true });
+      return;
+    }
+    sheetClosing = true;
+    const finish = () => {
+      mapSheet.hidden = true;
+      document.querySelector(".app-shell").inert = false;
+      sheetClosing = false;
+      sheetSwipe = null;
+      sheetInlinePreview?.remove();
+      sheetInlinePreview = null;
+      placeInlineMap();
+      syncMapViewport();
+      if (!instant) mapExpand.focus({ preventScroll: true });
+    };
+    if (reduceMotion) finish();
+    else {
+      sheetAnimation = mapSheetPanel.animate(frames.reverse(), timing);
+      sheetAnimation.onfinish = finish;
+    }
+  }
+  mapExpand.addEventListener("click", () => toggleMapSheet(true));
+  document.querySelector("#mapSheetClose").addEventListener("click", () => toggleMapSheet(false));
+  mapSheet.querySelector(".map-sheet-dismiss").addEventListener("click", () => toggleMapSheet(false));
+  mapSheet.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") toggleMapSheet(false);
+  });
+  mapSheet.addEventListener("touchstart", (event) => {
+    sheetSwipe = null;
+    if (event.touches.length !== 1 || event.target.closest("button:not(.map-sheet-dismiss)")) return;
+    const touch = event.touches[0];
+    if (event.target.closest("#realMapBox") && touch.clientX > 34 && touch.clientX < window.innerWidth - 34) return;
+    sheetSwipe = { x: touch.clientX, y: touch.clientY };
+  }, { passive: true });
+  mapSheet.addEventListener("touchmove", (event) => {
+    if (!sheetSwipe) return;
+    const touch = event.touches[0];
+    if (event.touches.length !== 1 || Math.abs(touch.clientY - sheetSwipe.y) > 42) sheetSwipe = null;
+  }, { passive: true });
+  mapSheet.addEventListener("touchcancel", () => {
+    sheetSwipe = null;
+  });
+  mapSheet.addEventListener("touchend", (event) => {
+    const start = sheetSwipe;
+    sheetSwipe = null;
+    if (!start || event.touches.length) return;
+    const touch = event.changedTouches[0];
+    const distance = Math.abs(touch.clientX - start.x);
+    if (distance < 72 || distance < Math.abs(touch.clientY - start.y) * 1.8) return;
+    event.preventDefault();
+    toggleMapSheet(false);
   }, { passive: false });
-  realMapTiles?.addEventListener("touchmove", (e) => {
-    if (e.touches.length === 1 && mapDragStart) {
-      e.preventDefault();
-      moveMapDrag(e.touches[0].clientX, e.touches[0].clientY);
-    }
-  }, { passive: false });
-  realMapTiles?.addEventListener("touchend", endMapDrag, { passive: true });
-  realMapTiles?.addEventListener("touchcancel", endMapDrag, { passive: true });
-  mapZoomIn?.addEventListener("click", () => {
-    if (mapView.zoom < 18) {
-      mapView.zoom++;
-      renderAmapView();
-    }
+  document.querySelector("#mapRecenter")?.addEventListener("click", () => {
+    if (displayedTrack().length >= 2) fitDisplayedTrack();
+    else if (displayedCar()) mapView.camera = { ...displayedCar(), zoom: 16 };
+    renderAmapView();
   });
-  mapZoomOut?.addEventListener("click", () => {
-    if (mapView.zoom > 11) {
-      mapView.zoom--;
-      renderAmapView();
-    }
+  routeReplay?.addEventListener("click", () => {
+    fitDisplayedTrack();
+    playMapTrack();
   });
-  mapRecenter?.addEventListener("click", () => {
-    if (mapView.carLat != null) {
-      mapView.centerLat = mapView.carLat;
-      mapView.centerLon = mapView.carLon;
-      mapView.zoom = 16;
-      renderAmapView();
-    }
-  });
+  if (realMapBox && "ResizeObserver" in window) new ResizeObserver(queueMapRender).observe(realMapBox);
+  for (const [selector, provider] of [["#openAmapLink", "amap"], ["#openAppleMapLink", "apple"]]) {
+    document.querySelector(selector)?.addEventListener("click", async () => {
+      if (!mapView.carGps) return;
+      const capacitor = window.Capacitor;
+      const platform = capacitor?.getPlatform?.();
+      const { app, web } = mapNavigationLinks(
+        provider,
+        platform,
+        { lat: mapView.carLat, lon: mapView.carLon },
+        mapView.carGps
+      );
+      const launcher = capacitor?.Plugins?.MapNavigation;
+      if (capacitor?.isNativePlatform?.()) {
+        try {
+          if (platform === "ios") {
+            if ((await launcher?.open({ url: app || web, fallbackUrl: web }))?.opened) return;
+          } else if (launcher) {
+            if (app && (await launcher.open({ url: app })).opened) return;
+            if ((await launcher.open({ url: web })).opened) return;
+          }
+        } catch {
+        }
+        if (platform === "ios") {
+          showToast("\u65E0\u6CD5\u6253\u5F00\u5BFC\u822A\uFF0C\u8BF7\u786E\u8BA4\u5730\u56FE\u5E94\u7528\u6216\u7CFB\u7EDF\u6D4F\u89C8\u5668\u53EF\u7528");
+          return;
+        }
+      }
+      window.open(web, "_blank", "noopener");
+    });
+  }
   var tripHistoryList = document.querySelector("#tripHistoryList");
   var tripHistory = [];
   try {
@@ -33661,37 +34011,62 @@ void main() {
     saveTripHistory();
     renderTripHistory();
   }
+  var locAddressDetail = document.querySelector("#locAddressDetail");
+  var locAddressValue = document.querySelector("#locAddressValue");
+  var lastAddressLookup;
+  function displayVehicleAddress(address) {
+    locAddressDetail.hidden = false;
+    locAddressValue.textContent = address || "\u6682\u672A\u83B7\u53D6\u5230\u8BE6\u7EC6\u5730\u5740";
+    document.querySelector("#locPinLabel").textContent = "\u8F66\u8F86\u4F4D\u7F6E";
+    document.querySelector("#homeLocationSub").textContent = address || "\u5DF2\u5B9A\u4F4D \xB7 \u67E5\u770B\u5730\u56FE";
+  }
+  function resolveVehicleAddress(loc, gcj, wgs) {
+    const address = [loc.address, loc.raw?.address, loc.raw?.formattedAddress, loc.raw?.formatted_address].find((value) => typeof value === "string" && value.trim())?.trim();
+    displayVehicleAddress(address);
+    const geocoder = window.Capacitor?.Plugins?.MapNavigation;
+    if (address || !geocoder?.reverseGeocode) return;
+    const key = [gatewayConfig.vin, gcj.lat, gcj.lon].join("/");
+    if (lastAddressLookup?.key === key && Date.now() - lastAddressLookup.time < 6e4) return;
+    const lookup = { key, time: Date.now() };
+    lastAddressLookup = lookup;
+    geocoder.reverseGeocode(wgs).then((result) => {
+      const saved = gatewayConfig.lastLocation;
+      if (lastAddressLookup !== lookup || saved?.gcj02?.lat !== gcj.lat || saved?.gcj02?.lon !== gcj.lon) return;
+      const resolved = result?.address?.trim();
+      if (!resolved || saved.address) return;
+      saved.address = resolved;
+      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+      displayVehicleAddress(resolved);
+    }).catch(() => {
+    });
+  }
   function applyVehicleLocation(loc) {
     if (!loc || typeof loc !== "object") return;
-    const gcj = loc.gcj02 || { lat: loc.lat, lon: loc.lon };
-    const wgs = loc.wgs84 || { lat: loc.lat, lon: loc.lon };
-    if (gcj.lat == null || gcj.lon == null) return;
-    gatewayConfig.lastLocation = loc;
+    const [gcj] = normalizeTrack([loc.gcj02 || loc]);
+    if (!gcj) return;
+    const [gps] = normalizeTrack([loc.wgs84]);
+    const wgs = gps || gcj02ToWgs84(gcj.lat, gcj.lon);
+    const previous = gatewayConfig.lastLocation;
+    const previousAddress = previous?.gcj02?.lat === gcj.lat && previous?.gcj02?.lon === gcj.lon ? previous.address : "";
+    gatewayConfig.lastLocation = { ...loc, gcj02: gcj, address: loc.address || previousAddress };
     localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-    mapView.carLat = Number(gcj.lat);
-    mapView.carLon = Number(gcj.lon);
-    mapView.centerLat = Number(gcj.lat);
-    mapView.centerLon = Number(gcj.lon);
-    renderAmapView();
-    const label = loc.address ? loc.address.split(",").slice(0, 2).join(" \xB7 ") : `\u5B9E\u8F66\u4F4D\u7F6E (${gcj.lat}, ${gcj.lon})`;
-    const pinEl = document.querySelector("#locPinLabel");
-    if (pinEl) pinEl.textContent = label;
-    const subEl = document.querySelector("#locStatusSub");
-    if (subEl) subEl.textContent = loc.updated ? `\u4E0A\u62A5\u4E8E ${formatIsoTime(loc.updated)}` : "\u5B9E\u65F6\u5B9A\u4F4D\u5DF2\u66F4\u65B0";
-    const homeLocSub = document.querySelector("#homeLocationSub");
-    if (homeLocSub) homeLocSub.textContent = loc.address || `${gcj.lat}, ${gcj.lon}`;
-    const detailEl = document.querySelector("#locCoordDetail");
-    if (detailEl) {
-      detailEl.style.display = "block";
-      detailEl.textContent = `\u9AD8\u5FB7\u5750\u6807(GCJ-02): ${gcj.lat}, ${gcj.lon} \uFF5C GPS(WGS-84): ${wgs.lat}, ${wgs.lon}`;
+    mapView.carLat = gcj.lat;
+    mapView.carLon = gcj.lon;
+    mapView.carGps = wgs;
+    if (!mapView.tripActive) {
+      mapView.camera = { ...displayedCar(), zoom: mapView.camera?.zoom ?? 16 };
+      mapView.locationCamera = mapView.camera;
+    } else {
+      mapView.locationCamera = { ...mapView.locationLayer === "satellite" ? wgs : gcj, zoom: mapView.locationCamera?.zoom ?? 16 };
     }
+    renderAmapView();
+    mapView.locationStatus = loc.updated ? "\u4E0A\u62A5\u4E8E " + formatIsoTime(loc.updated) : "\u5B9E\u65F6\u5B9A\u4F4D\u5DF2\u66F4\u65B0";
+    mapStatus.textContent = mapView.locationStatus;
+    resolveVehicleAddress(gatewayConfig.lastLocation, gcj, wgs);
     const linksWrap = document.querySelector("#locMapLinks");
-    const amapLink = document.querySelector("#openAmapLink");
-    const appleLink = document.querySelector("#openAppleMapLink");
-    if (linksWrap && amapLink && appleLink) {
+    if (linksWrap) {
       linksWrap.style.display = "grid";
-      amapLink.href = `https://uri.amap.com/marker?position=${gcj.lon},${gcj.lat}&name=${encodeURIComponent("\u6211\u7684\u7231\u8F66")}`;
-      appleLink.href = `https://maps.apple.com/?ll=${gcj.lat},${gcj.lon}&q=${encodeURIComponent("\u6211\u7684\u7231\u8F66")}`;
+      linksWrap.style.gridTemplateColumns = mobileRelease.appleMaps ? "repeat(2, minmax(0, 1fr))" : "1fr";
     }
   }
   function renderHeroFuelSegments(pct) {
@@ -33705,6 +34080,42 @@ void main() {
     });
   }
   function resetTelemetryDisplayToUnbound() {
+    fuelVehicleAverage = null;
+    requestAnimationFrame(renderFuelReport);
+    vehicleWidgetSnapshot = null;
+    publishWidgetSnapshot(null);
+    trackRequestId++;
+    lastAddressLookup = null;
+    locationMapPreview = null;
+    cancelAnimationFrame(playbackFrame);
+    mapPointers.clear();
+    Object.assign(mapView, {
+      carLat: null,
+      carLon: null,
+      carGps: null,
+      camera: null,
+      trackPoints: [],
+      satelliteTrack: [],
+      trip: null,
+      tripMessage: "",
+      locationStatus: "",
+      locationCamera: null
+    });
+    if (realMapTiles) {
+      tileImages.clear();
+      realMapTiles.replaceChildren();
+      mapTrackSvg.replaceChildren();
+      playbackShape = null;
+      mapCarMarker.hidden = true;
+      mapCtrlStack.hidden = true;
+      routeReplay.hidden = true;
+      mapEmptyMask.hidden = false;
+      mapAttribution.textContent = "";
+      mapTileStatus.hidden = true;
+      mapStatus.textContent = "\u672A\u83B7\u53D6\u4F4D\u7F6E";
+      document.querySelector("#locMapLinks").style.display = "none";
+      locAddressDetail.hidden = true;
+    }
     const setText = (sel, txt) => {
       const el = document.querySelector(sel);
       if (el) el.textContent = txt;
@@ -33747,6 +34158,18 @@ void main() {
   }
   function applyRemoteTelemetry(data, persist = true) {
     if (!data || typeof data !== "object") return;
+    if (isBound() && (!data.vin || !gatewayConfig.vin || String(data.vin).toUpperCase() === String(gatewayConfig.vin).toUpperCase())) {
+      const snapshot = mergeWidgetSnapshot(
+        vehicleWidgetSnapshot,
+        data,
+        data.modelName || gatewayConfig.modelName,
+        persist ? Date.now() : null
+      );
+      if (snapshot !== vehicleWidgetSnapshot) {
+        vehicleWidgetSnapshot = snapshot;
+        publishWidgetSnapshot(snapshot);
+      }
+    }
     if (persist) {
       try {
         const prev = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || "{}");
@@ -33759,9 +34182,7 @@ void main() {
         /\s+(20\d{2})$/,
         (m, yr, idx, full) => full.slice(0, idx).includes(yr) ? "" : m
       ).trim();
-      const meModelEl = document.querySelector("#meVehicleModel");
       syncHomeVehicleTitle(cleanModelName);
-      if (meModelEl) meModelEl.textContent = cleanModelName;
       if (gatewayConfig && gatewayConfig.modelName !== cleanModelName) {
         gatewayConfig.modelName = cleanModelName;
         try {
@@ -33769,6 +34190,7 @@ void main() {
         } catch {
         }
       }
+      syncBoundVehicleLabel(isBound());
       autoSelectVehicleModelByOnStar({ modelName: cleanModelName, vin: data.vin || gatewayConfig?.vin }, false);
     } else if (data.vin) {
       autoSelectVehicleModelByOnStar({ modelName: gatewayConfig?.modelName, vin: data.vin }, false);
@@ -33860,6 +34282,8 @@ void main() {
     }
     if (data.avgConsumption != null) {
       const econ = Number(data.avgConsumption);
+      fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
+      requestAnimationFrame(renderFuelReport);
       const ler = document.querySelector("#lifetimeEconRow");
       const hhs = document.querySelector("#homeHealthSub");
       if (ler) ler.textContent = `${econ} L/100km`;
@@ -34026,12 +34450,18 @@ void main() {
     if (expand) expand.setAttribute("aria-expanded", String(editing));
     if (cancel) cancel.hidden = !editing;
   }
+  function syncBoundVehicleLabel(bound) {
+    const label = document.querySelector("#meVehicleModel");
+    if (!label) return;
+    const name = String(gatewayConfig.modelName || "").trim();
+    const vinSuffix = String(gatewayConfig.vin || "").trim().slice(-6);
+    label.textContent = !bound ? "\u672A\u7ED1\u5B9A" : name || (vinSuffix ? `VIN \u5C3E\u53F7 ${vinSuffix}` : "\u5DF2\u7ED1\u5B9A");
+  }
   function syncGatewayUI() {
     const bound = isBound();
     const modeText = getOnStarConnectionLabel();
     if (connModeBadge) {
-      connModeBadge.hidden = bound;
-      connModeBadge.textContent = bound ? `\u5DF2\u8FDE\u63A5 (${modeText})` : "\u672A\u7ED1\u5B9A";
+      connModeBadge.textContent = bound ? "\u5DF2\u767B\u5F55" : "\u672A\u7ED1\u5B9A";
       connModeBadge.style.background = bound ? "" : "rgba(245,165,36,0.18)";
       connModeBadge.style.color = bound ? "" : "var(--warning)";
     }
@@ -34061,14 +34491,22 @@ void main() {
     if (unbindGatewayBtn) {
       unbindGatewayBtn.hidden = !bound;
     }
+    const account = document.querySelector("#onstarAccountCard");
+    if (account.dataset.bound !== String(bound)) {
+      account.dataset.bound = String(bound);
+      account.open = !bound;
+    }
     syncOnStarAccountCard(bound);
+    syncOnStarRecoveryUI();
+    syncBoundVehicleLabel(bound);
+    if (boundVehicleBtn) boundVehicleBtn.disabled = !bound || !useNativeChinaDirect() || vehicleSwitching || passwordLoginBusy;
     if (!bound) editingOnStarLogin = false;
     if (gwUser) gwUser.value = gatewayConfig.username || "";
     if (gwPermToken) gwPermToken.value = gatewayConfig.permToken || "";
     if (gwUrl) gwUrl.value = gatewayConfig.url || "";
     if (gwVin) gwVin.value = gatewayConfig.vin || "";
     if (gwPin) gwPin.value = gatewayConfig.pin || "";
-    if (useNativeChinaDirect() && gatewayConfig.username && gatewayConfig.permToken) {
+    if (bound && useNativeChinaDirect()) {
       nativeOnStarClient2.configure(gatewayConfig);
     }
     if (syncBanner) syncBanner.hidden = true;
@@ -34167,89 +34605,10 @@ void main() {
       showToast("\u5F53\u524D\u73AF\u5883\u4E0D\u5141\u8BB8\u8BFB\u53D6\u526A\u8D34\u677F\uFF0C\u8BF7\u624B\u52A8\u7C98\u8D34");
     }
   });
-  exportConfigBtn?.addEventListener("click", async () => {
-    const cfg = {
-      username: (gwUser?.value || gatewayConfig.username || "").trim(),
-      perm_token: (gwPermToken?.value || gatewayConfig.permToken || "").trim(),
-      vin: (gwVin?.value || gatewayConfig.vin || "").trim().toUpperCase(),
-      pin: (gwPin?.value || gatewayConfig.pin || "").trim(),
-      url: (gwUrl?.value || gatewayConfig.url || "").trim(),
-      licenseCode: (appLicense.getStoredCode() || (licenseCodeInput?.value || "")).trim(),
-      exportedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    if (!cfg.username || !cfg.perm_token) {
-      showToast("\u8BF7\u5148\u586B\u5199\u7528\u6237 ID \u548C perm_token \u518D\u5BFC\u51FA\u914D\u7F6E");
-      return;
-    }
-    const jsonStr = JSON.stringify(cfg, null, 2);
-    try {
-      const file = new File([jsonStr], "onstar-config.json", { type: "application/json" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: "\u5B89\u5409\u661F\u914D\u7F6E\u6587\u4EF6 (onstar-config.json)",
-          text: "\u4FDD\u5B58\u5230 iPhone\u300C\u6587\u4EF6\u300D\u540E\uFF0C\u4E0B\u6B21\u91CD\u88C5 App \u70B9\u300C\u5BFC\u5165\u914D\u7F6E\u300D\u5373\u53EF\u514D\u6293\u5305\u76F4\u63A5\u6062\u590D",
-          files: [file]
-        });
-        addActionLog("\u5DF2\u5BFC\u51FA\u914D\u7F6E\u6587\u4EF6 onstar-config.json", "info");
-        return;
-      }
-    } catch (e) {
-    }
-    try {
-      const blob = new Blob([jsonStr], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "onstar-config.json";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1e3);
-    } catch (e) {
-    }
-    try {
-      await navigator.clipboard.writeText(jsonStr);
-      showToast("\u5DF2\u5BFC\u51FA onstar-config.json \u5E76\u540C\u6B65\u590D\u5236\u5230\u526A\u8D34\u677F");
-    } catch (e) {
-      showToast("\u5DF2\u5BFC\u51FA\u914D\u7F6E\u6587\u4EF6 onstar-config.json");
-    }
-    addActionLog("\u5DF2\u5BFC\u51FA\u914D\u7F6E\u6587\u4EF6 onstar-config.json", "info");
-  });
-  importConfigBtn?.addEventListener("click", () => {
-    importConfigInput?.click();
-  });
-  importConfigInput?.addEventListener("change", (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const rawStr = String(reader.result || "");
-      try {
-        const parsedCfg = JSON.parse(rawStr);
-        if (parsedCfg && typeof parsedCfg.licenseCode === "string" && parsedCfg.licenseCode.trim().startsWith("B3D2.")) {
-          const importedCode = parsedCfg.licenseCode.trim();
-          if (licenseCodeInput) licenseCodeInput.value = importedCode;
-          if (!appLicense.getStoredCode()) {
-            await handleActivateSerial(importedCode, false);
-          }
-        }
-      } catch {
-      }
-      const res = applyCredentialTextToForm(rawStr);
-      if (!res.matched) {
-        showToast("\u914D\u7F6E\u6587\u4EF6\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u9009\u62E9 onstar-config.json");
-        return;
-      }
-      showToast("\u5DF2\u8BFB\u53D6\u914D\u7F6E\u6587\u4EF6\uFF0C\u6B63\u5728\u81EA\u52A8\u8FDE\u63A5\u5B89\u5409\u661F\u2026");
-      addActionLog(`\u4ECE\u914D\u7F6E\u6587\u4EF6\u5BFC\u5165\u51ED\u636E (${file.name})`, "info");
-      if ((gwUser?.value || "").trim() && (gwPermToken?.value || "").trim()) {
-        await connectOnStarDirect();
-      }
-    };
-    reader.readAsText(file, "utf-8");
-    e.target.value = "";
-  });
   unbindGatewayBtn?.addEventListener("click", () => {
+    void onStarRecovery.forget(gatewayConfig.username);
+    const consent = document.getElementById("onstarRecoveryConsent");
+    if (consent) consent.checked = false;
     gatewayConfig = {
       mode: "gateway",
       driver: "onstar_china",
@@ -34261,6 +34620,7 @@ void main() {
       pin: "",
       lastLocation: null
     };
+    nativeOnStarClient2.configure(gatewayConfig);
     localStorage.removeItem(GATEWAY_STORAGE_KEY);
     localStorage.removeItem(TELEMETRY_STORAGE_KEY);
     state.lastOdometer = null;
@@ -34294,7 +34654,7 @@ void main() {
       } catch (e) {
       }
       if (hasNativeOnStarHttp() && isBound()) {
-        refreshNativeVehicleProfile(false);
+        refreshNativeVehicleProfile(false, "\u542F\u52A8\u81EA\u52A8\u5237\u65B0\u6863\u6848");
       }
     }, 600);
   } else {
@@ -34382,7 +34742,7 @@ void main() {
     diagnostics: "\u5524\u9192\u8F66\u673A\u5237\u65B0\u8F66\u51B5"
   };
   var commandBusy = false;
-  async function dispatchGatewayCommand(action) {
+  async function dispatchGatewayCommand(action, expectedVehicle) {
     try {
       await appLicense.verify(false);
     } catch (err) {
@@ -34398,8 +34758,12 @@ void main() {
       showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5B89\u5409\u661F\u540E\u518D\u64CD\u4F5C\u5B9E\u8F66");
       return { ok: false };
     }
-    if (commandBusy) {
+    if (commandBusy || vehicleSwitching || passwordLoginBusy) {
       showToast("\u4E0A\u4E00\u6761\u5B89\u5409\u661F\u6307\u4EE4\u6B63\u5728\u6267\u884C\u4E2D\uFF0C\u8BF7\u7A0D\u5019\u2026");
+      return { ok: false };
+    }
+    if (expectedVehicle && (expectedVehicle.username !== gatewayConfig.username || expectedVehicle.vin !== gatewayConfig.vin || expectedVehicle.url !== gatewayConfig.url)) {
+      showToast("\u7ED1\u5B9A\u8F66\u8F86\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4\u64CD\u4F5C");
       return { ok: false };
     }
     const base = getEffectiveGatewayUrl();
@@ -34414,15 +34778,12 @@ void main() {
         const locStatusSub = document.querySelector("#locStatusSub");
         const data2 = await nativeOnStarClient2.sendCommand(action, (prog) => {
           const stTxt = prog.bizCode && prog.bizCode !== "E0000" ? `${prog.bizCode}${prog.bizMsg ? " " + prog.bizMsg : ""}` : prog.status || "inProgress";
-          setBanner(`\u6B63\u5728\u7B49\u5F85\u300C${label}\u300D\u5B9E\u8F66\u56DE\u6267\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})`, "busy");
+          const message = prog.elapsedSec > 0 ? `\u6B63\u5728\u7B49\u5F85\u300C${label}\u300D\u5B9E\u8F66\u56DE\u6267\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})` : `\u300C${label}\u300D\u5DF2\u4E0B\u53D1\uFF0C\u6B63\u5728\u7B49\u5F85\u5B9E\u8F66\u56DE\u6267\u2026`;
+          setBanner(message, "busy");
           if (action === "location" && locStatusSub) {
             locStatusSub.textContent = `\u8F66\u673A\u5B9A\u4F4D\u4E2D\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})`;
           }
         });
-        if (nativeOnStarClient2.permToken && nativeOnStarClient2.permToken !== gatewayConfig.permToken) {
-          gatewayConfig.permToken = nativeOnStarClient2.permToken;
-          localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-        }
         if (data2.status === "pending") {
           const msg = data2.message || `\u300C${label}\u300D\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u8F66\u51B5`;
           setBanner(msg, "busy");
@@ -34498,20 +34859,22 @@ void main() {
       commandBusy = false;
     }
   }
-  async function syncGatewayTelemetry(live = false) {
+  async function syncGatewayTelemetry(live = false, onProgress = null) {
     await appLicense.verify(false);
+    if (vehicleSwitching || passwordLoginBusy) throw new Error("\u6B63\u5728\u5207\u6362\u7ED1\u5B9A\u8F66\u8F86\uFF0C\u8BF7\u7A0D\u5019");
     if (!isBound()) {
       throw new Error("\u5C1A\u672A\u7ED1\u5B9A\u5B89\u5409\u661F\u8F66\u8F86\uFF0C\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u8FDE\u63A5");
     }
     if (useNativeChinaDirect()) {
-      nativeOnStarClient2.configure(gatewayConfig);
-      const data2 = await nativeOnStarClient2.getTelemetry(live);
-      if (nativeOnStarClient2.permToken && nativeOnStarClient2.permToken !== gatewayConfig.permToken) {
-        gatewayConfig.permToken = nativeOnStarClient2.permToken;
-        localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+      nativeTelemetryRequests++;
+      try {
+        nativeOnStarClient2.configure(gatewayConfig);
+        const data2 = await nativeOnStarClient2.getTelemetry(live, onProgress);
+        applyRemoteTelemetry(data2);
+        return data2;
+      } finally {
+        nativeTelemetryRequests--;
       }
-      applyRemoteTelemetry(data2);
-      return data2;
     }
     const base = getEffectiveGatewayUrl();
     const fetchOnce = async () => {
@@ -34550,6 +34913,8 @@ void main() {
     gatewayConfig.driver = "onstar_china";
     gatewayConfig.username = (gwUser?.value || "").trim();
     gatewayConfig.permToken = (gwPermToken?.value || "").trim();
+    gatewayConfig.refreshGrant = "";
+    gatewayConfig.accessSession = null;
     gatewayConfig.url = (gwUrl?.value || "").trim();
     gatewayConfig.vin = (gwVin?.value || "").trim().toUpperCase();
     gatewayConfig.pin = (gwPin?.value || "").trim();
@@ -34570,6 +34935,7 @@ void main() {
         await appLicense.verify(true);
         gatewayConfig.token = data.token || "native-direct";
         if (data.permToken) gatewayConfig.permToken = data.permToken;
+        gatewayConfig.accessSession = data.accessSession || null;
         if (data.modelName || data.telemetry?.modelName) {
           gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
         }
@@ -34642,6 +35008,13 @@ void main() {
   var onstarPhoneInput = document.querySelector("#onstarPhoneInput");
   var onstarPwdInput = document.querySelector("#onstarPwdInput");
   var onstarLoginPinInput = document.querySelector("#onstarLoginPinInput");
+  var onstarRecoveryConsent = document.querySelector("#onstarRecoveryConsent");
+  document.getElementById("disableOnStarRecoveryBtn")?.addEventListener("click", () => {
+    void onStarRecovery.forget(gatewayConfig.username);
+    if (onstarRecoveryConsent) onstarRecoveryConsent.checked = false;
+    syncOnStarRecoveryUI();
+    showToast("\u5DF2\u5173\u95ED\u5B89\u5409\u661F\u81EA\u52A8\u767B\u5F55");
+  });
   var pwdLoginBtn = document.querySelector("#pwdLoginBtn");
   var onstarCaptchaModal = document.querySelector("#onstarCaptchaModal");
   var captchaRefreshBtn = document.querySelector("#captchaRefreshBtn");
@@ -34672,6 +35045,7 @@ void main() {
   reloginOnStarBtn?.addEventListener("click", () => {
     if (!isBound()) return;
     editingOnStarLogin = !editingOnStarLogin;
+    if (editingOnStarLogin && onstarRecoveryConsent) onstarRecoveryConsent.checked = onStarRecovery.has(gatewayConfig.username);
     syncOnStarAccountCard(true);
     if (editingOnStarLogin) onstarPhoneInput?.focus();
   });
@@ -34736,19 +35110,136 @@ void main() {
       }
     }
   }
-  async function finishPasswordLoginSuccess(data, pin) {
+  var finishVehicleSelection = null;
+  function pickBoundVehicle(vehicles, currentVin = "") {
+    return new Promise((resolve) => {
+      const trigger = document.activeElement;
+      finishVehicleSelection = (vin) => {
+        finishVehicleSelection = null;
+        boundVehicleModal.hidden = true;
+        trigger?.focus();
+        resolve(vin);
+      };
+      boundVehicleList.replaceChildren(...vehicles.map((vehicle) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "diag-row";
+        const title = document.createElement("strong");
+        title.textContent = vehicle.modelName || "\u5B89\u5409\u661F\u8F66\u8F86";
+        const detail = document.createElement("small");
+        detail.textContent = `${vehicle.vin === currentVin ? "\u5F53\u524D \xB7 " : ""}VIN \u5C3E\u53F7 ${vehicle.vin.slice(-6)}`;
+        if (vehicle.vin === currentVin) button.setAttribute("aria-current", "true");
+        button.append(title, detail);
+        button.addEventListener("click", () => finishVehicleSelection?.(vehicle.vin));
+        return button;
+      }));
+      boundVehicleModal.hidden = false;
+      boundVehicleList.querySelector("button")?.focus();
+    });
+  }
+  document.querySelector("#cancelBoundVehicleBtn")?.addEventListener("click", () => finishVehicleSelection?.(""));
+  boundVehicleModal?.addEventListener("click", (event) => {
+    if (event.target === boundVehicleModal) finishVehicleSelection?.("");
+  });
+  boundVehicleModal?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") finishVehicleSelection?.("");
+  });
+  async function choosePasswordLoginVehicle(vehicles) {
+    if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+    const vin = vehicles.length === 1 ? vehicles[0].vin : await pickBoundVehicle(vehicles, gatewayConfig.vin);
+    if (!vin) throw Object.assign(new Error("\u5DF2\u53D6\u6D88\u9009\u62E9\u7ED1\u5B9A\u8F66\u8F86"), { code: "VEHICLE_SELECTION_CANCELLED" });
+    await appLicense.verify(true, vin);
+    return vin;
+  }
+  function resetPreviousVehicleData(previousVin, nextVin) {
+    if (!previousVin || previousVin === nextVin) return;
+    gatewayConfig.lastLocation = null;
+    trackRequestId++;
+    lastAddressLookup = null;
+    locationMapPreview = null;
+    state.lastOdometer = null;
+    state.telemetryDriving = false;
+    state.telemetryDriveUntil = 0;
+    if (state.driveMode === "telemetry") {
+      state.driveMode = "off";
+      state.targetSpeedKmh = 0;
+      state.currentSpeedKmh = 0;
+    }
+    Object.assign(mapView, { carLat: null, carLon: null, carGps: null, camera: null, locationCamera: null, trackPoints: [], satelliteTrack: [], trip: null, tripMessage: "" });
+    locAddressDetail.hidden = true;
+    document.querySelector("#locMapLinks").style.display = "none";
+    mapStatus.textContent = "\u672A\u83B7\u53D6\u4F4D\u7F6E";
+    renderAmapView();
+    localStorage.removeItem(TELEMETRY_STORAGE_KEY);
+    localStorage.removeItem(NATIVE_PROFILE_STORAGE_KEY);
+    localStorage.setItem(`${TRIP_HISTORY_STORAGE_KEY}:${previousVin}`, JSON.stringify(tripHistory));
+    try {
+      const savedTrips = JSON.parse(localStorage.getItem(`${TRIP_HISTORY_STORAGE_KEY}:${nextVin}`) || "[]");
+      tripHistory = Array.isArray(savedTrips) ? savedTrips.slice(0, 30) : [];
+    } catch {
+      tripHistory = [];
+    }
+    saveTripHistory();
+    Object.assign(cloudReportState, { loaded: false, tripsData: null, tripsError: null, cities: [], fuel: null, fuelError: null, behavior: null, behaviorError: null });
+    resetTelemetryDisplayToUnbound();
+    applyNativeVehicleProfile({}, { persist: false, autoPlate: false });
+    latestNativeProfile = null;
+  }
+  boundVehicleBtn?.addEventListener("click", async () => {
+    if (!isBound() || !useNativeChinaDirect() || vehicleSwitching || passwordLoginBusy) return;
+    if (commandBusy || nativeTelemetryRequests || cloudReportState.loading) {
+      showToast("\u8F66\u8F86\u8BF7\u6C42\u6B63\u5728\u5904\u7406\uFF0C\u8BF7\u7A0D\u540E\u518D\u5207\u6362");
+      return;
+    }
+    const binding = gatewayConfig;
+    vehicleSwitching = true;
+    boundVehicleBtn.disabled = true;
+    try {
+      nativeOnStarClient2.configure(binding);
+      const vehicles = await nativeOnStarClient2.getVehicleList();
+      if (binding !== gatewayConfig) return;
+      if (!vehicles.length) throw new Error("\u5B89\u5409\u661F\u6682\u672A\u8FD4\u56DE\u7ED1\u5B9A\u8F66\u8F86\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      const vin = await pickBoundVehicle(vehicles, binding.vin);
+      if (!vin || vin === binding.vin || binding !== gatewayConfig) return;
+      await appLicense.verify(true, vin);
+      if (binding !== gatewayConfig) return;
+      const previousVin = binding.vin;
+      const selected = vehicles.find((vehicle2) => vehicle2.vin === vin);
+      const vehicle = nativeOnStarClient.selectVehicle(vin);
+      gatewayConfig = { ...binding, vin, modelName: selected.modelName, permToken: nativeOnStarClient2.permToken || binding.permToken };
+      resetPreviousVehicleData(previousVin, vin);
+      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+      syncGatewayUI();
+      applyRemoteTelemetry({ vin, vehicle, modelName: selected.modelName || `VIN \u5C3E\u53F7 ${vin.slice(-6)}` });
+      showToast("\u5DF2\u5207\u6362\u7ED1\u5B9A\u8F66\u8F86");
+    } catch (err) {
+      showToast(err.message || "\u5207\u6362\u8F66\u8F86\u5931\u8D25");
+    } finally {
+      vehicleSwitching = false;
+      boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
+    }
+    if (gatewayConfig !== binding && isBound()) {
+      void syncGatewayTelemetry(false).catch(() => showToast("\u5DF2\u5207\u6362\u8F66\u8F86\uFF0C\u6682\u672A\u540C\u6B65\u5230\u8F66\u51B5"));
+      void refreshNativeVehicleProfile(false);
+    }
+  });
+  async function finishPasswordLoginSuccess(data, pin, { phone, password }) {
+    const previousVin = gatewayConfig.vin;
+    const previousAccount = gatewayConfig.username;
+    const wantsRecovery = Boolean(onstarRecoveryConsent?.checked && data.vin);
     gatewayConfig.mode = "gateway";
     gatewayConfig.driver = "onstar_china";
     gatewayConfig.username = data.username || "";
     gatewayConfig.permToken = data.permToken || "";
+    gatewayConfig.refreshGrant = data.refreshGrant || "";
+    gatewayConfig.accessSession = data.accessSession || null;
     gatewayConfig.pin = pin;
     gatewayConfig.url = "";
-    if (data.vin) gatewayConfig.vin = data.vin;
-    if (data.modelName || data.telemetry?.modelName) {
-      gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
-    }
-    await appLicense.verify(true);
+    gatewayConfig.vin = data.vin || "";
+    gatewayConfig.modelName = data.modelName || data.telemetry?.modelName || "";
+    if (!data.vin) await appLicense.verify(true);
     gatewayConfig.token = data.token || "native-direct";
+    resetPreviousVehicleData(previousVin, gatewayConfig.vin);
     localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
     if (onstarPwdInput) onstarPwdInput.value = "";
     editingOnStarLogin = false;
@@ -34764,6 +35255,24 @@ void main() {
     setBanner(`\u5B89\u5409\u661F\u8D26\u53F7\u767B\u5F55\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E`);
     showToast("\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u6210\u529F\uFF01\u5DF2\u81EA\u52A8\u540C\u6B65\u7231\u8F66");
     addActionLog(`\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u76F4\u767B\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
+    if (!wantsRecovery || previousAccount !== data.username) void onStarRecovery.forget(previousAccount);
+    if (wantsRecovery) {
+      const binding = gatewayConfig;
+      try {
+        await onStarRecovery.remember(
+          {
+            account: data.username,
+            vin: data.vin,
+            phone,
+            passwordProof: createOnStarPasswordProof(password)
+          },
+          () => gatewayConfig === binding && gatewayConfig.username === data.username && onstarRecoveryConsent.checked
+        );
+      } catch {
+        showToast("\u5B89\u5409\u661F\u5DF2\u767B\u5F55\uFF0C\u6682\u65F6\u65E0\u6CD5\u66F4\u65B0\u81EA\u52A8\u6062\u590D\u51ED\u636E");
+      }
+      syncOnStarRecoveryUI();
+    }
   }
   var NATIVE_PROFILE_STORAGE_KEY = "buick_native_profile_v1";
   function extractUniqueCityNames(citiesRaw) {
@@ -34886,8 +35395,10 @@ void main() {
     const emptyHint = document.querySelector("#profileEmptyHint");
     if (emptyHint) emptyHint.hidden = hasAnyRow;
   }
-  async function refreshNativeVehicleProfile(manual = false) {
-    if (!isBound() || !hasNativeOnStarHttp()) return;
+  async function refreshNativeVehicleProfile(manual = false, source = manual ? "\u6211\u7684\xB7\u624B\u52A8\u5237\u65B0\u6863\u6848" : "\u8F66\u8F86\u6863\u6848/\u670D\u52A1\u671F\u9650") {
+    if (!isBound() || !hasNativeOnStarHttp() || vehicleSwitching) return;
+    const vin = gatewayConfig.vin;
+    const username = gatewayConfig.username;
     const btn = document.querySelector("#refreshNativeProfileBtn");
     if (manual && btn) {
       btn.disabled = true;
@@ -34895,7 +35406,8 @@ void main() {
     }
     try {
       nativeOnStarClient2.configure(gatewayConfig);
-      const prof = await nativeOnStarClient2.getNativeVehicleProfile();
+      const prof = await nativeOnStarClient2.getNativeVehicleProfile(source);
+      if (gatewayConfig.vin !== vin || gatewayConfig.username !== username) return;
       if (prof) {
         applyNativeVehicleProfile(prof, { persist: true, autoPlate: true });
         if (manual) {
@@ -34930,8 +35442,13 @@ void main() {
     addActionLog(`\u624B\u52A8\u540C\u6B65\u8F66\u724C\u81F3 3D \u8F66\u6A21\uFF1A${realPlate}`, "ok");
   });
   async function submitPasswordLoginWithSlider() {
-    if (!captchaState.picId || captchaState.submitting) return;
+    if (!captchaState.picId || captchaState.submitting || passwordLoginBusy || vehicleSwitching) return;
+    if (commandBusy || nativeTelemetryRequests || cloudReportState.loading) {
+      showToast("\u8F66\u8F86\u8BF7\u6C42\u6B63\u5728\u5904\u7406\uFF0C\u8BF7\u7A0D\u540E\u518D\u767B\u5F55");
+      return;
+    }
     captchaState.submitting = true;
+    passwordLoginBusy = true;
     const stageW = captchaStage && captchaStage.clientWidth || 300;
     const blockW = captchaBlockImg && captchaBlockImg.clientWidth || stageW * (100 / captchaState.bgPicWidth);
     const maxBlockLeft = Math.max(1, stageW - blockW);
@@ -34952,11 +35469,16 @@ void main() {
         pin,
         x: xCoord,
         y: yCoord,
-        picId: captchaState.picId
+        picId: captchaState.picId,
+        chooseVehicle: choosePasswordLoginVehicle
       });
-      await finishPasswordLoginSuccess(data, pin);
+      await finishPasswordLoginSuccess(data, pin, { phone, password });
     } catch (err) {
-      captchaState.submitting = false;
+      if (err.code === "VEHICLE_SELECTION_CANCELLED" || err.code === "LICENSE_VIN_MISMATCH") {
+        syncGatewayUI();
+        if (err.code === "LICENSE_VIN_MISMATCH") showToast(err.message);
+        return;
+      }
       if (isLicenseError(err)) {
         gatewayConfig.token = "";
         if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
@@ -34973,6 +35495,10 @@ void main() {
         showToast(err.message || "\u5B89\u5409\u661F\u767B\u5F55\u5931\u8D25");
         setTimeout(() => loadFreshCaptcha(), 1100);
       }
+    } finally {
+      captchaState.submitting = false;
+      passwordLoginBusy = false;
+      if (boundVehicleBtn) boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
     }
   }
   pwdLoginBtn?.addEventListener("click", async () => {
@@ -35000,6 +35526,11 @@ void main() {
       showToast("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u767B\u5F55\u5BC6\u7801");
       return;
     }
+    if (passwordLoginBusy || vehicleSwitching || commandBusy || nativeTelemetryRequests || cloudReportState.loading) {
+      showToast("\u8F66\u8F86\u8BF7\u6C42\u6B63\u5728\u5904\u7406\uFF0C\u8BF7\u7A0D\u540E\u518D\u767B\u5F55");
+      return;
+    }
+    passwordLoginBusy = true;
     const origText = pwdLoginBtn.textContent;
     pwdLoginBtn.disabled = true;
     pwdLoginBtn.textContent = "\u6B63\u5728\u76F4\u8FDE\u5B89\u5409\u661F\u767B\u5F55\u2026";
@@ -35007,10 +35538,16 @@ void main() {
       const data = await nativeOnStarClient2.loginWithPassword({
         phone,
         password,
-        pin
+        pin,
+        chooseVehicle: choosePasswordLoginVehicle
       });
-      await finishPasswordLoginSuccess(data, pin);
+      await finishPasswordLoginSuccess(data, pin, { phone, password });
     } catch (err) {
+      if (err.code === "VEHICLE_SELECTION_CANCELLED" || err.code === "LICENSE_VIN_MISMATCH") {
+        syncGatewayUI();
+        if (err.code === "LICENSE_VIN_MISMATCH") showToast(err.message);
+        return;
+      }
       if (isLicenseError(err)) {
         gatewayConfig.token = "";
         openLicenseGateModal(err.message);
@@ -35024,6 +35561,8 @@ void main() {
       showToast(err.message || "\u5B89\u5409\u661F\u767B\u5F55\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u8D26\u53F7\u5BC6\u7801");
       addActionLog(`\u5B89\u5409\u661F\u76F4\u767B\u5931\u8D25\uFF1A${err.message || "\u672A\u77E5\u9519\u8BEF"}`, "warn");
     } finally {
+      passwordLoginBusy = false;
+      if (boundVehicleBtn) boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
       pwdLoginBtn.disabled = false;
       pwdLoginBtn.textContent = origText;
     }
@@ -35591,7 +36130,7 @@ void main() {
   var reportTripsPane = document.querySelector("#reportTripsPane");
   var reportFuelPane = document.querySelector("#reportFuelPane");
   var reportBehaviorPane = document.querySelector("#reportBehaviorPane");
-  var dailyFuelContent = document.querySelector("#dailyFuelContent");
+  var fuelOverview = document.querySelector("#openFuelReport");
   var drivingBehaviorContent = document.querySelector("#drivingBehaviorContent");
   var visitedCitiesRow = document.querySelector("#visitedCitiesRow");
   var visitedCitiesVal = document.querySelector("#visitedCitiesVal");
@@ -35607,6 +36146,7 @@ void main() {
     behavior: null,
     behaviorError: null
   };
+  var fuelReportState;
   function escHtml(s) {
     return String(s ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]);
   }
@@ -35621,6 +36161,48 @@ void main() {
     const s = String(ts || "");
     const m = s.match(/(\d{2}:\d{2})(?::\d{2})?$/);
     return m ? m[1] : s;
+  }
+  function setTripDetails(trip) {
+    const numberWithUnit = (value, digits, unit) => value != null && String(value).trim() && Number.isFinite(Number(value)) ? Number(value).toFixed(digits) + " " + unit : "\u2014";
+    const seconds = Math.floor(Number(trip?.tripTime) / 1e3);
+    const duration = seconds > 0 ? Math.floor(seconds / 60) + " \u5206 " + seconds % 60 + " \u79D2" : "\u2014";
+    const distance = numberWithUnit(trip?.tripMileage, 2, "km");
+    const fields = {
+      tripDetailTime: trip?._date || "",
+      tripDetailStart: trip?.ignitionPOIAddress || trip?.ignitionPOI || "\u2014",
+      tripDetailEnd: trip?.parkPOIAddress || trip?.parkPOI || "\u2014",
+      tripDetailDistance: distance,
+      tripDetailDuration: duration,
+      tripDetailMaxSpeed: numberWithUnit(trip?.speedMaximum, 0, "km/h"),
+      tripDetailAvgSpeed: numberWithUnit(trip?.speedAverage, 1, "km/h")
+    };
+    for (const [id, value] of Object.entries(fields)) document.getElementById(id).textContent = value;
+    mapTripSummary.textContent = [distance, duration].filter((value) => value !== "\u2014").join(" \xB7 ") || "\u884C\u7A0B\u8F68\u8FF9";
+  }
+  async function openTripDetails(trip) {
+    const requestId = ++trackRequestId;
+    cancelAnimationFrame(playbackFrame);
+    Object.assign(mapView, {
+      trip,
+      trackPoints: [],
+      satelliteTrack: [],
+      progress: 0,
+      tripMessage: trip.tripID ? "\u6B63\u5728\u52A0\u8F7D\u884C\u7A0B\u8F68\u8FF9\u2026" : "\u8BE5\u884C\u7A0B\u6682\u65E0\u8F68\u8FF9\u6570\u636E"
+    });
+    setTripDetails(trip);
+    switchTab("trip");
+    syncMapViewport();
+    if (!trip.tripID) return;
+    try {
+      nativeOnStarClient2.configure(gatewayConfig);
+      const points = await nativeOnStarClient2.getTripTrack(trip.tripID);
+      if (requestId !== trackRequestId) return;
+      if (!showTrackOnAmap(points)) mapView.tripMessage = "\u8BE5\u884C\u7A0B\u6682\u65E0\u6709\u6548\u8F68\u8FF9";
+    } catch {
+      if (requestId !== trackRequestId) return;
+      mapView.tripMessage = "\u8F68\u8FF9\u52A0\u8F7D\u5931\u8D25\uFF0C\u8BF7\u8FD4\u56DE\u540E\u91CD\u8BD5";
+    }
+    if (mapView.tripActive) renderAmapView();
   }
   function renderCloudReportTabs() {
     document.querySelectorAll("[data-report-tab]").forEach((btn) => {
@@ -35689,46 +36271,258 @@ void main() {
       const ha = Number(t.haCounter || 0);
       const hb = Number(t.hbCounter || 0);
       const timeRange = `${escHtml(t._date)} ${formatTripClock(t.firstRecordTimstm)}-${formatTripClock(t.lastRecordTimstm)}`;
-      return `<div class="cloud-trip-card"><div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)"><span>${timeRange}</span>${t.tripID ? `<button class="mini-pill-btn active" type="button" data-cloud-track-idx="${idx}" style="padding:3px 9px;font-size:10.5px">\u5730\u56FE\u8F68\u8FF9</button>` : ""}</div><div class="cloud-trip-poi"><span class="poi-dot start"></span><span>${escHtml(t.ignitionPOI || t.ignitionPOIAddress || "\u51FA\u53D1\u5730")}</span></div><div class="cloud-trip-poi"><span class="poi-dot end"></span><span>${escHtml(t.parkPOI || t.parkPOIAddress || "\u76EE\u7684\u5730")}</span></div><div style="font-size:10.5px;color:var(--text-muted)">${escHtml(t.ignitionPOIAddress || "")}${t.parkPOIAddress ? ` \u2192 ${escHtml(t.parkPOIAddress)}` : ""}</div><div class="cloud-trip-metrics"><div><strong>${km} km</strong>\u91CC\u7A0B</div><div><strong>${dur}</strong>\u8017\u65F6</div><div><strong>${avg}/${max}</strong>\u5747/\u6781\u901F</div><div><strong>${ha}/${hb}</strong>\u6025\u52A0/\u6025\u5239</div></div></div>`;
+      return `<div class="cloud-trip-card" data-cloud-track-idx="${idx}"><div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)"><span>${timeRange}</span><button class="mini-pill-btn active" type="button" style="padding:3px 9px;font-size:10.5px">\u884C\u7A0B\u8BE6\u60C5 \u203A</button></div><div class="cloud-trip-poi"><span class="poi-dot start"></span><span>${escHtml(t.ignitionPOI || t.ignitionPOIAddress || "\u51FA\u53D1\u5730")}</span></div><div class="cloud-trip-poi"><span class="poi-dot end"></span><span>${escHtml(t.parkPOI || t.parkPOIAddress || "\u76EE\u7684\u5730")}</span></div><div style="font-size:10.5px;color:var(--text-muted)">${escHtml(t.ignitionPOIAddress || "")}${t.parkPOIAddress ? ` \u2192 ${escHtml(t.parkPOIAddress)}` : ""}</div><div class="cloud-trip-metrics"><div><strong>${km} km</strong>\u91CC\u7A0B</div><div><strong>${dur}</strong>\u8017\u65F6</div><div><strong>${avg}/${max}</strong>\u5747/\u6781\u901F</div><div><strong>${ha}/${hb}</strong>\u6025\u52A0/\u6025\u5239</div></div></div>`;
     }).join("");
-    tripHistoryList.querySelectorAll("[data-cloud-track-idx]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const trip = flatTrips[Number(btn.dataset.cloudTrackIdx)];
-        if (!trip || !trip.tripID) return;
-        btn.disabled = true;
-        btn.textContent = "\u52A0\u8F7D\u4E2D\u2026";
-        try {
-          nativeOnStarClient2.configure(gatewayConfig);
-          const pts = await nativeOnStarClient2.getTripTrack(trip.tripID);
-          showTrackOnAmap(pts, `${trip.ignitionPOI || ""}\u2192${trip.parkPOI || ""}`);
-          showToast(`\u5DF2\u5728\u5730\u56FE\u7ED8\u5236\u8BE5\u8D9F\u771F\u5B9E\u8F68\u8FF9\uFF08${pts.length} \u4E2A\u5B9A\u4F4D\u70B9\uFF09`);
-        } catch (err) {
-          showToast(`\u8F68\u8FF9\u52A0\u8F7D\u5931\u8D25\uFF1A${err.message}`);
-        } finally {
-          btn.disabled = false;
-          btn.textContent = "\u5730\u56FE\u8F68\u8FF9";
-        }
-      });
+    tripHistoryList.querySelectorAll("[data-cloud-track-idx]").forEach((card) => {
+      card.addEventListener("click", () => openTripDetails(flatTrips[Number(card.dataset.cloudTrackIdx)]));
     });
   }
-  function renderDailyFuelSection() {
-    if (!dailyFuelContent) return;
-    const f = cloudReportState.fuel;
-    if (!f || !f.day && !f.avg) {
-      dailyFuelContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.fuelError ? `\u5355\u65E5\u6CB9\u8017\u62C9\u53D6\u63D0\u793A\uFF1A${escHtml(cloudReportState.fuelError)}` : "\u6682\u65E0\u5B89\u5409\u661F\u5355\u65E5\u6CB9\u8017\u6570\u636E\uFF08\u7528\u8F66\u6B21\u65E5\u66F4\u65B0\uFF09"}</div>`;
+  var fuelUnitPrice = 8.49;
+  var nextQuoteRefresh = 0;
+  try {
+    const saved = JSON.parse(localStorage.getItem("buickQuote"));
+    if (saved?.grade === "95" && saved.price > 0 && saved.price < 100 && Date.now() - Date.parse(saved.date + "T00:00:00+08:00") < 30 * 864e5) {
+      fuelUnitPrice = saved.price;
+    }
+  } catch {
+  }
+  async function refreshQuote() {
+    if (Date.now() < nextQuoteRefresh || !isBound() || !window.Capacitor?.Plugins?.CapacitorHttp) return;
+    nextQuoteRefresh = Date.now() + 36e5;
+    try {
+      const { province } = await phoneRegion();
+      const result = await window.Capacitor.Plugins.CapacitorHttp.get({
+        url: "https://www.autohome.com.cn/oil/",
+        responseType: "text",
+        connectTimeout: 6e3,
+        readTimeout: 8e3
+      });
+      const quote = readQuote(result.data, province, "95");
+      fuelUnitPrice = quote.price;
+      renderFuelReport();
+      localStorage.setItem("buickQuote", JSON.stringify({ ...quote, grade: "95" }));
+    } catch {
+    }
+  }
+  var fuelMetrics = {
+    economy: { label: "\u6CB9\u8017", unit: "L/100 km", digits: 1 },
+    cost: { label: "\u6CB9\u8D39", unit: "\u5143", digits: 2 },
+    distance: { label: "\u91CC\u7A0B", unit: "km", digits: 1 }
+  };
+  function fuelAccount() {
+    return isBound() ? [gatewayConfig.username, gatewayConfig.vin || ""].join(":") : "";
+  }
+  function fuelViewState() {
+    const owner = fuelAccount();
+    if (fuelReportState?.owner === owner) return fuelReportState;
+    const storageKey = owner && gatewayConfig.vin ? "buick_daily_fuel_v1:" + owner : "";
+    let fuelDays = [];
+    if (storageKey) {
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey) || "[]");
+        if (Array.isArray(saved)) fuelDays = saved.map((row) => dailyFuelEntry({
+          date: row?.date,
+          compFuelRatio: row?.economy,
+          dayfuelCosts: row?.cost,
+          dailyFuelRatioCompare: row?.comparison,
+          compRatioRank: row?.rank,
+          beatPercentum: row?.percentile
+        })).filter((row) => row?.date).sort((a, b) => b.date.localeCompare(a.date));
+      } catch {
+      }
+    }
+    fuelReportState = {
+      owner,
+      storageKey,
+      fuelDays,
+      trips: /* @__PURE__ */ new Map(),
+      period: "30",
+      metric: "economy",
+      selected: "",
+      page: 1,
+      complete: false,
+      loading: false,
+      error: "",
+      attempted: false
+    };
+    const view = fuelReportState;
+    if (storageKey) fuelArchive(owner).then((rows) => {
+      if (view !== fuelReportState) return;
+      const days = new Map(rows.filter((row) => !row.id).map((row) => [row.date, row]));
+      for (const row of view.fuelDays) days.set(row.date, row);
+      view.fuelDays = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
+      for (const row of rows) if (row.id && !view.trips.has(String(row.id))) view.trips.set(String(row.id), row);
+      renderFuelReport();
+    }).catch(() => {
+      view.archiveFailed = true;
+    });
+    return view;
+  }
+  function rememberDailyFuel(entry) {
+    const view = fuelViewState();
+    view.fuelDays = mergeDailyFuel(view.fuelDays, entry);
+    if (!view.storageKey || !entry?.date) return;
+    fuelArchive(view.owner, view.fuelDays.filter((row) => row.date === entry.date)).catch(() => {
+      view.archiveFailed = true;
+    });
+    try {
+      localStorage.setItem(view.storageKey, JSON.stringify(view.fuelDays));
+    } catch {
+    }
+  }
+  function addFuelTrips(view, data) {
+    const trips = fuelTripsFromPage(data);
+    const before = view.trips.size;
+    if (view.storageKey && trips.length) fuelArchive(view.owner, trips.filter((row) => row.id)).catch(() => {
+      view.archiveFailed = true;
+    });
+    for (const trip of trips) {
+      if (trip.id) view.trips.set(String(trip.id), trip);
+    }
+    return { count: trips.length, added: view.trips.size - before };
+  }
+  function fuelPeriodCutoff(period) {
+    if (period === "all") return "";
+    const date = /* @__PURE__ */ new Date();
+    date.setDate(date.getDate() - Number(period) + 1);
+    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+  }
+  function fuelValue(value, digits = 1, unit = "") {
+    return value == null ? "\u2014" : value.toFixed(digits) + (unit ? " " + unit : "");
+  }
+  function fuelMetricTiles(metrics) {
+    return metrics.map(([label, value]) => "<span><small>" + label + "</small><strong>" + value + "</strong></span>").join("");
+  }
+  function renderFuelReport() {
+    const view = fuelViewState();
+    const currentFuel = view.owner && cloudReportState.fuelOwner === view.owner ? cloudReportState.fuel : null;
+    const cloudAverage = fuelNumber(currentFuel?.avg?.avgFuelRatio ?? currentFuel?.avg?.compFuelRatio ?? currentFuel?.avg?.avgOil, Number.MIN_VALUE);
+    const vehicleAverage = view.owner ? fuelVehicleAverage : null;
+    const overall = cloudAverage ?? vehicleAverage;
+    const overallLabel = cloudAverage != null ? "\u5386\u53F2\u5E73\u5747\u6CB9\u8017" : vehicleAverage != null ? "\u5168\u751F\u547D\u5468\u671F\u6CB9\u8017" : "\u5E73\u5747\u6CB9\u8017";
+    const daily = dailyFuelEntry(currentFuel?.day);
+    const archived = view.fuelDays[0];
+    const latest = daily && (!daily.date || daily.date > (archived?.date || "")) ? daily : archived || daily;
+    const defaultNote = !view.owner ? "\u7ED1\u5B9A\u5B89\u5409\u661F\u540E\u53EF\u540C\u6B65\u6CB9\u8017" : "\u6682\u65E0\u7EFC\u5408\u5747\u503C\uFF0C\u53EF\u67E5\u770B\u5DF2\u6709\u7EDF\u8BA1\u8BB0\u5F55";
+    const dailyEconomy = fuelValue(latest?.economy, 1, "L/100 km");
+    const dailyCost = latest?.cost == null ? "\u2014" : "\xA5" + fuelValue(latest.cost, 2);
+    const reading = '<span class="fuel-reading">' + fuelValue(overall) + "</span>" + (overall == null ? "" : '<span class="fuel-unit">L/100 km</span>');
+    fuelOverview.innerHTML = '<span class="fuel-overview-top"><strong>\u6CB9\u8017\u6982\u89C8</strong><span class="fuel-open-label">\u67E5\u770B\u5168\u90E8 \u203A</span></span><span><span class="fuel-caption">' + overallLabel + "</span><br>" + reading + "</span>" + (overall == null && !latest ? '<span class="fuel-caption">' + defaultNote + "</span>" : '<span class="fuel-summary-metrics">' + fuelMetricTiles([
+      [(latest?.date?.slice(5) || "\u65E5\u62A5") + " \u6CB9\u8017", dailyEconomy],
+      [(latest?.date?.slice(5) || "\u65E5\u62A5") + " \u6CB9\u8D39", dailyCost],
+      ["\u5DF2\u540C\u6B65\u884C\u7A0B", view.trips.size ? view.trips.size + " \u6BB5" : "\u2014"]
+    ]) + "</span>");
+    if (document.documentElement.dataset.activeTab !== "fuel-report") return;
+    document.querySelector("#fuelReportHero").innerHTML = '<div class="fuel-hero"><div><div class="fuel-caption">' + overallLabel + "</div>" + reading + '</div><div class="fuel-hero-aside"><span class="fuel-caption">' + (latest?.date ? "\u5B89\u5409\u661F\u65E5\u62A5 \xB7 " + latest.date.slice(5) : "\u5B89\u5409\u661F\u65E5\u62A5") + "</span><strong>" + dailyEconomy + "</strong></div></div>";
+    const totals = summarizeFuelPeriod(view.fuelDays, view.trips.values(), fuelPeriodCutoff(view.period));
+    const fuelDayCount = totals.rows.filter((row) => row.economy != null).length;
+    estimateDays(totals.rows, overall, fuelUnitPrice);
+    const costs = totals.rows.filter((row) => row.cost != null);
+    const periodCost = costs.length ? costs.reduce((sum, row) => sum + row.cost, 0) : null;
+    const selectedDay = totals.rows.find((row) => row.date === view.selected);
+    const displayedCost = selectedDay ? selectedDay.cost : periodCost;
+    document.querySelector("#fuelPeriodMetrics").innerHTML = fuelMetricTiles([
+      ["\u884C\u7A0B\u91CC\u7A0B", fuelValue(totals.distance, 1, "km")],
+      ["\u884C\u7A0B\u6570", totals.trips ? totals.trips + " \u6BB5" : "\u2014"],
+      ["\u6CB9\u8D39", displayedCost == null ? "\u2014" : "\xA5" + fuelValue(displayedCost, 2)]
+    ]);
+    const coverage = document.querySelector("#fuelCoverage");
+    coverage.textContent = view.loading ? "\u6B63\u5728\u67E5\u8BE2\u5B89\u5409\u661F\u884C\u7A0B\u2026" : !view.owner ? "\u7ED1\u5B9A\u5B89\u5409\u661F\u540E\u53EF\u67E5\u8BE2\u7528\u8F66\u8BB0\u5F55\u3002" : view.error ? view.error : !latest && cloudReportState.fuelOwner === view.owner && cloudReportState.fuelError ? "\u6CB9\u8017\u540C\u6B65\u6682\u4E0D\u53EF\u7528\uFF0C\u53EF\u5728\u884C\u8F66\u62A5\u544A\u4E2D\u91CD\u8BD5\u3002" : "\u5B89\u5409\u661F\u65E5\u6CB9\u8017 " + fuelDayCount + " \u5929\u3002\u7F3A\u5931\u65E5\u6309\u5747\u503C\u4F30\u7B97\uFF0C\u6CB9\u8D39\u6309 95 \u53F7\u53C2\u8003\u4EF7\u4F30\u7B97\u3002" + (view.archiveFailed ? "\u672C\u673A\u884C\u7A0B\u5B58\u50A8\u4E0D\u53EF\u7528\u3002" : "");
+    renderFuelTrend(view, totals.rows);
+    renderLatestFuelDay(latest, cloudAverage != null ? vehicleAverage : null);
+    const records = document.querySelector("#fuelPeriodRecords");
+    document.querySelector("#fuelRecordsCount").textContent = totals.rows.length + " \u5929";
+    records.innerHTML = totals.rows.length ? totals.rows.map((row) => '<div class="diag-row fuel-record-row"><span>' + row.date + "</span><strong>" + [
+      row.economy == null ? "" : (row.economyEstimated ? "\u7EA6" : "") + fuelValue(row.economy, 1, "L/100 km"),
+      row.cost == null ? "" : (row.costEstimated ? "\u7EA6\xA5" : "\xA5") + fuelValue(row.cost, 2),
+      row.distance == null ? "" : fuelValue(row.distance, 1, "km")
+    ].filter(Boolean).join(" \xB7 ") + (row.economy == null && row.cost == null && row.distance == null ? row.count + " \u6BB5\u884C\u7A0B" : "") + "</strong></div>").join("") : '<p class="fuel-caption fuel-report-note">\u6B64\u65F6\u6BB5\u6682\u65E0\u7EDF\u8BA1\u8BB0\u5F55</p>';
+    document.querySelector("#fuelQueryMore").hidden = !view.owner || view.loading || view.complete || !view.attempted;
+    for (const button of document.querySelectorAll("[data-fuel-period]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.fuelPeriod === view.period));
+    }
+  }
+  function renderFuelTrend(view, rows) {
+    const { metric } = view;
+    const { label, unit, digits } = fuelMetrics[metric];
+    const recorded = rows.filter((row) => row[metric] != null).slice(0, 7).reverse();
+    const selected = recorded.find((row) => row.date === view.selected);
+    const chart = document.querySelector("#fuelTrendChart");
+    for (const button of document.querySelectorAll("[data-fuel-metric]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.fuelMetric === metric));
+    }
+    if (!recorded.length) {
+      chart.innerHTML = '<p class="fuel-caption fuel-report-note">\u6B64\u65F6\u6BB5\u6682\u65E0' + label + "\u8BB0\u5F55</p>";
       return;
     }
-    const d = f.day || {};
-    const avg = f.avg || {};
-    const ratio = d.compFuelRatio != null && Number(d.compFuelRatio) > 0 ? Number(d.compFuelRatio).toFixed(1) : "--";
-    const beat = d.beatPercentum != null ? `${d.beatPercentum}%` : "--";
-    const rank = d.compRatioRank != null && Number(d.compRatioRank) > 0 ? `\u7B2C ${d.compRatioRank} \u540D` : d.nationCompFuelRatio != null ? `${Math.abs(d.nationCompFuelRatio)}${d.isPercentum === 1 ? "%" : ""}` : "--";
-    const cost = d.dayfuelCosts != null ? `\xA5${Math.abs(Number(d.dayfuelCosts)).toFixed(1)}` : "--";
-    const cmpDay = d.dailyFuelRatioCompare != null ? `${Number(d.dailyFuelRatioCompare) > 0 ? "+" : ""}${d.dailyFuelRatioCompare} L/100km` : "--";
-    const dateFmt = d.date ? String(d.date).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3") : "\u6700\u65B0\u7EDF\u8BA1\u65E5";
-    const avgVal = avg.avgFuelRatio ?? avg.compFuelRatio ?? avg.avgOil;
-    dailyFuelContent.innerHTML = `<div class="fuel-hero-box"><div style="display:flex;align-items:baseline;justify-content:space-between"><div><div style="font-size:11.5px;color:var(--text-secondary)">\u5355\u65E5\u7EFC\u5408\u6CB9\u8017 (${escHtml(dateFmt)})</div><div style="font-size:30px;font-weight:700;color:var(--text-primary);margin-top:4px;font-variant-numeric:tabular-nums">${ratio} <small style="font-size:12px;font-weight:500;color:var(--text-secondary)">L/100km</small></div></div><div style="text-align:right"><div style="font-size:11px;color:var(--text-secondary)">\u51FB\u8D25\u5168\u56FD\u540C\u8F66\u7CFB</div><div style="font-size:18px;font-weight:700;color:var(--success);margin-top:3px">${escHtml(beat)}</div></div></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)"><div><div style="font-size:10.5px;color:var(--text-secondary)">\u5355\u65E5\u6CB9\u8D39</div><strong style="font-size:13.5px;color:var(--text-primary)">${escHtml(cost)}</strong></div><div><div style="font-size:10.5px;color:var(--text-secondary)">\u8F83\u4E0A\u65E5\u5BF9\u6BD4</div><strong style="font-size:13px;color:var(--text-primary)">${escHtml(cmpDay)}</strong></div><div><div style="font-size:10.5px;color:var(--text-secondary)">\u5168\u56FD\u6392\u540D</div><strong style="font-size:13px;color:var(--text-primary)">${escHtml(rank)}</strong></div></div>${avgVal != null ? `<div style="font-size:11px;color:var(--text-secondary)">\u5386\u53F2\u5E73\u5747\u6CB9\u8017\uFF1A${escHtml(avgVal)} L/100km</div>` : ""}</div>`;
+    const max = Math.max(...recorded.map((row) => row[metric]), 0.1);
+    chart.innerHTML = '<div class="fuel-chart" aria-label="' + label + '\u8D8B\u52BF">' + recorded.map(
+      (row) => '<button type="button" class="fuel-chart-bar" data-fuel-date="' + row.date + '" aria-pressed="' + (row === selected) + '" aria-label="' + row.date + " " + fuelValue(row[metric], digits, unit) + '" style="--bar-height:' + (row[metric] > 0 ? Math.max(8, Math.round(row[metric] / max * 90)) : 2) + '%"><span aria-hidden="true"></span><span>' + (row[metric + "Estimated"] ? "\u2248" : "") + row.date.slice(5) + "</span></button>"
+    ).join("") + '</div><p class="fuel-caption fuel-report-note">\u663E\u793A\u6700\u8FD1 ' + recorded.length + " \u4E2A\u6709\u8BB0\u5F55\u7684\u65E5\u671F</p>";
   }
+  function renderLatestFuelDay(day, vehicleAverage) {
+    const container = document.querySelector("#fuelLatestDay");
+    container.hidden = !day && vehicleAverage == null;
+    if (container.hidden) return;
+    const facts = [
+      ["\u5168\u751F\u547D\u5468\u671F\u6CB9\u8017", vehicleAverage, 1, " L/100 km"],
+      ["\u5F53\u65E5\u7EFC\u5408\u6CB9\u8017", day?.economy, 1, " L/100 km"],
+      ["\u5F53\u65E5\u6CB9\u8D39", day?.cost, 2, " \u5143"],
+      ["\u8F83\u4E0A\u4E00\u7EDF\u8BA1\u65E5", day?.comparison, 2, " L/100 km"],
+      ["\u540C\u8F66\u7CFB\u8D85\u8D8A\u6BD4\u4F8B", day?.percentile, 2, "%"],
+      ["\u5168\u56FD\u6392\u540D", day?.rank, 0, " \u540D"]
+    ];
+    container.innerHTML = '<div class="section-head"><span class="section-title">\u6700\u8FD1\u5B89\u5409\u661F\u65E5\u62A5</span><span class="section-sub">' + (day?.date || "") + '</span></div><div class="diag-list">' + facts.filter(([, value]) => value != null).map(([label, value, digits, unit]) => '<div class="diag-row"><span>' + label + "</span><strong>" + (label === "\u8F83\u4E0A\u4E00\u7EDF\u8BA1\u65E5" && value > 0 ? "+" : "") + fuelValue(value, digits) + unit + "</strong></div>").join("") + "</div>";
+  }
+  async function queryFuelTripPages() {
+    const view = fuelViewState();
+    if (!view.owner || view.loading || view.complete || !useNativeChinaDirect()) return;
+    view.loading = true;
+    view.attempted = true;
+    view.error = "";
+    renderFuelReport();
+    try {
+      nativeOnStarClient2.configure(gatewayConfig);
+      const pageSize = 10;
+      for (let query = 0; query < 12 && !view.complete; query++) {
+        const data = await nativeOnStarClient2.getCloudTrips(view.page, pageSize);
+        if (fuelViewState() !== view) return;
+        const { count } = addFuelTrips(view, data);
+        view.queried ||= /* @__PURE__ */ new Set();
+        const before = view.queried.size;
+        for (const trip of fuelTripsFromPage(data)) if (trip.id) view.queried.add(String(trip.id));
+        const added = view.queried.size - before;
+        const total = fuelNumber(data?.rowsCount);
+        view.complete = count === 0 || view.page > 1 && added === 0 || count < pageSize && (total == null || view.queried.size >= total);
+        view.page++;
+      }
+    } catch (error) {
+      if (fuelViewState() === view) view.error = "\u884C\u7A0B\u67E5\u8BE2\u5931\u8D25\uFF0C\u53EF\u7EE7\u7EED\u67E5\u8BE2\u3002" + (error?.message ? " " + error.message : "");
+    } finally {
+      view.loading = false;
+      if (fuelViewState() === view) renderFuelReport();
+    }
+  }
+  fuelOverview.addEventListener("click", () => switchTab("fuel-report"));
+  document.querySelector("#fuelQueryMore").addEventListener("click", queryFuelTripPages);
+  document.querySelector('[data-panel="fuel-report"]').addEventListener("click", (event) => {
+    const setting = event.target.closest("[data-fuel-period], [data-fuel-metric], [data-fuel-date]");
+    if (!setting) return;
+    const view = fuelViewState();
+    if (setting.dataset.fuelPeriod) {
+      view.period = setting.dataset.fuelPeriod;
+      view.selected = "";
+    }
+    if (setting.dataset.fuelMetric) view.metric = setting.dataset.fuelMetric;
+    const date = setting.dataset.fuelDate;
+    const restoreKeyboardFocus = date && event.detail === 0 && document.activeElement === setting;
+    if (date) view.selected = date;
+    renderFuelReport();
+    if (restoreKeyboardFocus) {
+      document.querySelector(`#fuelTrendChart [data-fuel-date="${date}"]`)?.focus({ preventScroll: true });
+    }
+  });
+  renderFuelReport();
   function renderDrivingBehaviorSection() {
     if (!drivingBehaviorContent) return;
     const b = cloudReportState.behavior;
@@ -35755,6 +36549,7 @@ void main() {
     drivingBehaviorContent.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px"><div class="score-hero-row"><div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">\u9A7E\u9A76\u8BC4\u5206</span></div><div style="min-width:0;flex:1"><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u4EF7</div><div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || "\u5468\u671F\u884C\u8F66\u5206\u6790\u62A5\u544A")}</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || gatewayConfig.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A")}</div></div></div>` + tipHtml + dailyGridHtml + `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ""}</div>`;
   }
   async function loadCloudDrivingReports(silent = false) {
+    if (vehicleSwitching || passwordLoginBusy) return;
     if (!isBound()) {
       if (!silent) showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u7ED1\u5B9A\u5E76\u8FDE\u63A5\u5B89\u5409\u661F");
       return;
@@ -35765,6 +36560,7 @@ void main() {
     }
     if (cloudReportState.loading) return;
     cloudReportState.loading = true;
+    const fuelOwner = fuelAccount();
     if (tripRefreshBtn) {
       tripRefreshBtn.disabled = true;
       tripRefreshBtn.textContent = "\u540C\u6B65\u4E2D\u2026";
@@ -35777,14 +36573,19 @@ void main() {
       cloudReportState.tripsError = all.tripsError;
       cloudReportState.cities = all.cities || [];
       cloudReportState.fuel = all.fuel;
+      cloudReportState.fuelOwner = fuelOwner;
       cloudReportState.fuelError = all.fuelError;
       cloudReportState.behavior = all.behavior;
       cloudReportState.behaviorError = all.behaviorError;
       renderCloudTripsSection();
-      renderDailyFuelSection();
+      if (fuelAccount() === fuelOwner) {
+        rememberDailyFuel(dailyFuelEntry(all.fuel?.day));
+        addFuelTrips(fuelViewState(), all.trips);
+      }
+      renderFuelReport();
       renderDrivingBehaviorSection();
       if (!silent) {
-        showToast("\u4E91\u7AEF\u8FD1\u671F\u884C\u7A0B\u3001\u5355\u65E5\u6CB9\u8017\u4E0E\u9A7E\u9A76\u8BC4\u4EF7\u5DF2\u540C\u6B65");
+        showToast("\u4E91\u7AEF\u8FD1\u671F\u884C\u7A0B\u3001\u6CB9\u8017\u4E0E\u9A7E\u9A76\u8BC4\u4EF7\u5DF2\u540C\u6B65");
         addActionLog("\u5DF2\u540C\u6B65\u4E91\u7AEF\u884C\u8F66\u62A5\u544A\uFF08\u884C\u7A0B/\u6CB9\u8017/\u9A7E\u9A76\u8BC4\u4EF7\uFF09", "ok");
       }
     } catch (err) {
@@ -35818,7 +36619,7 @@ void main() {
     "horn",
     "stopHorn"
   ];
-  async function dispatchRealVehicleAction(rawAct) {
+  async function dispatchRealVehicleAction(rawAct, confirm = false) {
     if (!isBound()) {
       setBanner("\u5C1A\u672A\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F \xB7 \u8BF7\u5148\u524D\u5F80\u300C\u6211\u7684\u300D\u8FDE\u63A5\u5B89\u5409\u661F", "alert");
       showToast("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u767B\u5F55\u7ED1\u5B9A\u5B89\u5409\u661F\u5B9E\u8F66");
@@ -35837,7 +36638,17 @@ void main() {
       addActionLog(`\u62E6\u622A\u4E0D\u652F\u6301\u6307\u4EE4\uFF1A${resolvedAct}`, "err");
       return false;
     }
-    const res = await dispatchGatewayCommand(resolvedAct);
+    let expectedVehicle;
+    if (confirm) {
+      const { username, vin, url } = gatewayConfig;
+      expectedVehicle = { username, vin, url };
+      const confirmed = await showConfirmCommandModal({
+        title: "\u5B9E\u8F66\u8FDC\u7A0B\u63A7\u5236\u786E\u8BA4",
+        desc: `\u662F\u5426\u786E\u5B9A\u6267\u884C\u300C${ACTION_NAME_CN[resolvedAct]}\u300D\uFF1F`
+      });
+      if (!confirmed) return false;
+    }
+    const res = await dispatchGatewayCommand(resolvedAct, expectedVehicle);
     if (!res.ok || !res.confirmed) return false;
     executeAction(resolvedAct, true);
     return true;
@@ -35881,7 +36692,7 @@ void main() {
     btn.addEventListener("click", async () => {
       const rawAct = btn.dataset.act;
       if (REMOTE_VEHICLE_ACTIONS.includes(rawAct)) {
-        await dispatchRealVehicleAction(rawAct);
+        await dispatchRealVehicleAction(rawAct, btn.classList.contains("round-ctl"));
         return;
       }
       executeAction(rawAct, false);
@@ -35896,11 +36707,11 @@ void main() {
   var PAINT_STORAGE_KEY = "buick_paint_hex_v1";
   var PLATE_STORAGE_KEY = "buick_custom_plate_v1";
   var MODEL_STORAGE_KEY = "buick_car_model_v1";
-  var BUILTIN_MODEL_ID = "buick-lacrosse-2025";
+  var DEFAULT_MODEL_ID = "buick-lacrosse-2025";
   var GARAGE_CATALOG_KEY = "buick_garage_catalog_v1";
   var GARAGE_FINISH_KEY = "buick_garage_finishes_v1";
   var CAR_MODELS = [
-    { id: BUILTIN_MODEL_ID, brand: "\u522B\u514B", series: "\u541B\u8D8A", year: 2025, trim: "\u827E\u7EF4\u4E9A", cloud: false },
+    { id: DEFAULT_MODEL_ID, brand: "\u522B\u514B", series: "\u541B\u8D8A", year: 2025, trim: "\u827E\u7EF4\u4E9A", cloud: true },
     { id: "buick-lacrosse-platinum-2025", brand: "\u522B\u514B", series: "\u541B\u8D8A", year: 2025, trim: "\u767D\u91D1\u6B3E", cloud: true },
     { id: "buick-regal-2024", brand: "\u522B\u514B", series: "\u541B\u5A01", year: 2024, trim: "GS / \u7EB5\u4EAB\u7248", cloud: true },
     { id: "buick-verano-pro-2022", brand: "\u522B\u514B", series: "\u5A01\u6717 Pro", year: 2022, trim: "533T \u4E50\u8DA3\u7248", cloud: true }
@@ -35908,12 +36719,21 @@ void main() {
   function modelName(model) {
     return `${model.year}\u6B3E ${model.brand}${model.series} ${model.trim}`.trim();
   }
+  function normalizeModelMaterialRules(rules) {
+    if (!Array.isArray(rules)) return [];
+    return rules.slice(0, 48).flatMap((rule) => {
+      if (typeof rule === "string" && rule.trim()) return [rule];
+      if (typeof rule?.name !== "string" || !Array.isArray(rule.nodes)) return [];
+      const nodes = rule.nodes.filter((name) => typeof name === "string" && name.trim()).slice(0, 128);
+      return nodes.length ? [{ name: rule.name, nodes }] : [];
+    });
+  }
   function mergeGarageCatalog(rows) {
     if (!Array.isArray(rows)) return null;
     const known = new Map(CAR_MODELS.map((model) => [model.id, model]));
-    const listed = /* @__PURE__ */ new Map([[BUILTIN_MODEL_ID, CAR_MODELS[0]]]);
+    const listed = /* @__PURE__ */ new Map();
     for (const row of rows) {
-      if (typeof row?.id !== "string" || !/^[a-z0-9-]{2,64}$/.test(row.id) || row.id === BUILTIN_MODEL_ID) continue;
+      if (typeof row?.id !== "string" || !/^[a-z0-9-]{2,64}$/.test(row.id)) continue;
       const fallback = known.get(row.id);
       const text = (key, max) => (typeof row[key] === "string" ? row[key].trim().slice(0, max) : "") || fallback?.[key] || "";
       const brand = text("brand", 25);
@@ -35921,31 +36741,35 @@ void main() {
       const trim = text("trim", 35);
       const year = Number(row.year || fallback?.year);
       if (!brand || !series || !Number.isInteger(year) || year < 1900 || year > 2100) continue;
-      const materialNames = Object.fromEntries(Object.keys(garageFinishMaterials).map((key) => [
-        key,
-        Array.isArray(row.materials?.[key]) ? row.materials[key].filter((name) => typeof name === "string").slice(0, 48) : []
-      ]));
-      if (!MODEL_RIGS[row.id] || MODEL_RIGS[row.id].assetPreview) {
-        MODEL_RIGS[row.id] = {
-          ...MODEL_RIGS["buick-lacrosse-platinum-2025"],
-          id: row.id,
-          finishMaterials: materialNames
-        };
-      }
+      const finishMaterials = Object.fromEntries(Object.keys(garageFinishMaterials).map(
+        (key) => [key, normalizeModelMaterialRules(row.materials?.[key])]
+      ));
+      MODEL_RIGS[row.id] = {
+        ...MODEL_RIGS[row.id] || MODEL_RIGS["buick-lacrosse-platinum-2025"],
+        id: row.id,
+        finishMaterials,
+        lights: {
+          front: normalizeModelMaterialRules(row.materials?.lights?.front),
+          rear: normalizeModelMaterialRules(row.materials?.lights?.rear)
+        }
+      };
       listed.set(row.id, { id: row.id, cloud: true, brand, series, year, trim });
     }
     return [...listed.values()];
   }
-  var garageCatalog = [CAR_MODELS[0]];
+  var garageCatalogRows = null;
   try {
-    garageCatalog = mergeGarageCatalog(JSON.parse(localStorage.getItem(GARAGE_CATALOG_KEY))) || garageCatalog;
+    garageCatalogRows = JSON.parse(localStorage.getItem(GARAGE_CATALOG_KEY));
   } catch {
   }
-  var currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || BUILTIN_MODEL_ID;
-  if (!MODEL_RIGS[currentModelId]) currentModelId = BUILTIN_MODEL_ID;
+  var garageCatalog = mergeGarageCatalog(garageCatalogRows) || [];
+  if (!Array.isArray(garageCatalogRows)) garageCatalogRows = null;
+  var currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || DEFAULT_MODEL_ID;
+  if (!MODEL_RIGS[currentModelId]) currentModelId = DEFAULT_MODEL_ID;
   var garageZone = "body";
   var garageEntryView = null;
   var garageCatalogRequest = null;
+  var collapsedGarageBrands = /* @__PURE__ */ new Set();
   var savedGarageFinishes = {};
   try {
     savedGarageFinishes = JSON.parse(localStorage.getItem(GARAGE_FINISH_KEY)) || {};
@@ -36001,6 +36825,7 @@ void main() {
       garageCatalogRequest = fetchCloudModelCatalog().then((rows) => {
         const models = mergeGarageCatalog(rows);
         if (!models) return;
+        garageCatalogRows = rows;
         garageCatalog = models;
         try {
           localStorage.setItem(GARAGE_CATALOG_KEY, JSON.stringify(rows));
@@ -36008,6 +36833,13 @@ void main() {
         }
         renderGarageModels();
         syncGaragePreview();
+        const revision = getCloudModelRevision(rows.find((model) => model.id === currentModelId));
+        const modelChanged = revision && revision !== activeModelRevision;
+        if (state.ready && activeRig.id === currentModelId && (modelChanged || appearanceMappingChanged(MODEL_RIGS[currentModelId]))) {
+          void loadVehicleModelById(currentModelId, false, rows).then(() => {
+            if (garageModal && !garageModal.hidden) syncGaragePreview();
+          });
+        }
       }).finally(() => {
         garageCatalogRequest = null;
       });
@@ -36028,10 +36860,16 @@ void main() {
     }
     garageModelList.replaceChildren();
     for (const [brand, series] of brands) {
-      const section = document.createElement("section");
+      const section = document.createElement("details");
       section.className = "garage-brand-group";
-      const title = document.createElement("h3");
+      section.open = terms.length > 0 || !collapsedGarageBrands.has(brand);
+      const title = document.createElement("summary");
       title.textContent = brand;
+      title.addEventListener("click", () => {
+        if (terms.length) return;
+        if (section.open) collapsedGarageBrands.add(brand);
+        else collapsedGarageBrands.delete(brand);
+      });
       section.append(title);
       const rows = document.createElement("div");
       rows.className = "garage-series-list";
@@ -36075,7 +36913,7 @@ void main() {
     if (modelLoadBusy) return;
     const status = document.querySelector("#garagePickerStatus");
     if (status) status.textContent = model.id === activeRig.id ? "" : `\u6B63\u5728\u52A0\u8F7D ${modelName(model)}\u2026`;
-    if (model.id !== activeRig.id && !await loadVehicleModelById(model.id, false)) {
+    if ((!state.ready || model.id !== activeRig.id) && !await loadVehicleModelById(model.id, false, garageCatalogRows)) {
       if (status) status.textContent = "\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u8F66\u578B\u4ECD\u53EF\u4F7F\u7528";
       syncGaragePreview();
       return;
@@ -36184,7 +37022,7 @@ void main() {
   }
   function applySavedGarageColors(modelId) {
     let legacyBody = "";
-    if (modelId === BUILTIN_MODEL_ID) {
+    if (modelId === DEFAULT_MODEL_ID) {
       try {
         legacyBody = localStorage.getItem(PAINT_STORAGE_KEY) || "";
       } catch {
@@ -36208,13 +37046,14 @@ void main() {
     savedGarageFinishes[modelId] = finishes;
     try {
       localStorage.setItem(GARAGE_FINISH_KEY, JSON.stringify(savedGarageFinishes));
-      if (zone === "body" && modelId === BUILTIN_MODEL_ID) {
+      if (zone === "body" && modelId === DEFAULT_MODEL_ID) {
         if (hex) localStorage.setItem(PAINT_STORAGE_KEY, hex.toLowerCase());
         else localStorage.removeItem(PAINT_STORAGE_KEY);
       }
     } catch {
     }
     applySavedGarageColors(modelId);
+    queueWidgetArtwork();
     renderGarageColors();
   }
   function setGarageColorEditorOpen(open) {
@@ -36429,7 +37268,7 @@ void main() {
       );
     }
     const tex = new CanvasTexture(plateImage);
-    tex.flipY = originalPlateMap?.flipY ?? activeRig.source === "builtin-obj";
+    tex.flipY = originalPlateMap?.flipY ?? false;
     tex.colorSpace = SRGBColorSpace;
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     tex.needsUpdate = true;
@@ -36495,12 +37334,49 @@ void main() {
   }
   function closeGarageModal() {
     if (!garageModal || garageModal.hidden) return;
+    resetGaragePull();
     showGaragePicker();
     garageModal.hidden = true;
     if (garageEntryView && state.activeView !== garageEntryView) flyCameraTo(garageEntryView, 360);
     garageEntryView = null;
     resize();
   }
+  var garagePull = null;
+  function resetGaragePull() {
+    garagePull = null;
+    garageModal?.style.removeProperty("--garage-pull");
+    garageModal?.classList.remove("is-pulling");
+  }
+  garageModal?.addEventListener("touchstart", (event) => {
+    resetGaragePull();
+    if (event.touches.length !== 1 || garageColorEditor && !garageColorEditor.hidden) return;
+    const target = event.target;
+    if (target.closest("input, select, textarea, #closeGarageBtn")) return;
+    const inHeader = garageDialogHeader?.contains(target);
+    if (!inHeader && (!garagePickerPage?.contains(target) || garagePickerPage.scrollTop > 0)) return;
+    const { clientX, clientY } = event.touches[0];
+    garagePull = { clientX, clientY, distance: 0 };
+  }, { passive: true });
+  garageModal?.addEventListener("touchmove", (event) => {
+    if (!garagePull) return;
+    const touch = event.touches[0];
+    const dy = touch.clientY - garagePull.clientY;
+    const dx = Math.abs(touch.clientX - garagePull.clientX);
+    if (!garagePull.distance && Math.max(Math.abs(dy), dx) < 8) return;
+    if (dy <= 0 || !garagePull.distance && dx >= dy || !event.cancelable) {
+      resetGaragePull();
+      return;
+    }
+    event.preventDefault();
+    garagePull.distance = dy;
+    garageModal.classList.add("is-pulling");
+    garageModal.style.setProperty("--garage-pull", `${dy}px`);
+  }, { passive: false });
+  garageModal?.addEventListener("touchend", () => {
+    if (garagePull?.distance >= 80) closeGarageModal();
+    else resetGaragePull();
+  }, { passive: true });
+  garageModal?.addEventListener("touchcancel", resetGaragePull, { passive: true });
   function openPlateModal() {
     closeGarageModal();
     editingPlateStyle = currentPlateCfg.style === "showroom" ? "blue" : currentPlateCfg.style;
@@ -36745,10 +37621,15 @@ void main() {
     });
   });
   gpsDemoCloseBtn?.addEventListener("click", stopGpsDemoSpeed);
-  function toggleTheme() {
-    state.theme = state.theme === "dark" ? "light" : "dark";
+  var themeToggle = document.querySelector("#themeToggle");
+  function applyShowroomTheme() {
     const isLight = state.theme === "light";
-    document.documentElement.setAttribute("data-theme", state.theme);
+    document.documentElement.dataset.theme = state.theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isLight ? "#f4f6fa" : "#090c12");
+    if (themeToggle) {
+      themeToggle.setAttribute("aria-pressed", String(isLight));
+      themeToggle.title = isLight ? "\u5207\u6362\u5230\u9ED1\u8272\u4E3B\u9898" : "\u5207\u6362\u5230\u767D\u8272\u4E3B\u9898";
+    }
     scene.environment = envTextures[state.theme];
     scene.environmentIntensity = isLight ? 1.05 : 1;
     renderer.toneMappingExposure = isLight ? 1 : 0.96;
@@ -36759,12 +37640,20 @@ void main() {
     aeroUniforms.uColorCore.value.set(isLight ? 6583435 : 16777215);
     aeroUniforms.uColorGlow.value.set(isLight ? 9741240 : 13358561);
     syncWorldEnvPalette();
-    if (mapView.carLat != null) renderAmapView();
-    showToast(isLight ? "\u5DF2\u5207\u6362\uFF1A\u7231\u522B\u514B\u6D45\u8272\u5929\u5E55\u68DA" : "\u5DF2\u5207\u6362\uFF1A\u6697\u9ED1\u5149\u5F71\u5C55\u5385");
+    if (mapView.camera) renderAmapView();
   }
-  document.querySelector("#themeToggle")?.addEventListener("click", toggleTheme);
-  document.querySelector("#themeToggle2")?.addEventListener("click", toggleTheme);
-  document.querySelector("#meHeaderThemeBtn")?.addEventListener("click", toggleTheme);
+  applyShowroomTheme();
+  themeToggle?.addEventListener("click", () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    applyShowroomTheme();
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, state.theme);
+    } catch {
+      showToast("\u4E3B\u9898\u5DF2\u5207\u6362\uFF0C\u6682\u65F6\u65E0\u6CD5\u4FDD\u5B58");
+      return;
+    }
+    showToast(state.theme === "light" ? "\u5DF2\u5207\u6362\u4E3A\u767D\u8272\u4E3B\u9898" : "\u5DF2\u5207\u6362\u4E3A\u9ED1\u8272\u4E3B\u9898");
+  });
   var soundToggle = document.querySelector("#soundToggle");
   soundToggle?.addEventListener("click", () => {
     state.soundEnabled = !state.soundEnabled;
@@ -36781,7 +37670,10 @@ void main() {
     btn?.classList.add("spinning");
     setBanner(live ? "\u6B63\u5728\u5524\u9192\u8F66\u673A\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5\u2026" : "\u6B63\u5728\u540C\u6B65\u5B89\u5409\u661F\u8F66\u51B5\u5FEB\u7167\u2026", "busy");
     try {
-      await syncGatewayTelemetry(live);
+      await syncGatewayTelemetry(live, ({ elapsedSec }) => {
+        const message = elapsedSec > 0 ? `\u6B63\u5728\u7B49\u5F85\u8F66\u673A\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5\u2026 \u5DF2\u7B49\u5F85 ${elapsedSec}s` : "\u5524\u9192\u6307\u4EE4\u5DF2\u4E0B\u53D1\uFF0C\u6B63\u5728\u7B49\u5F85\u8F66\u673A\u4E0A\u62A5\u2026";
+        setBanner(message, "busy");
+      });
       const msg = live ? "\u8F66\u673A\u5DF2\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5" : "\u5DF2\u540C\u6B65\u5B89\u5409\u661F\u6700\u65B0\u8F66\u51B5\u4E0E\u884C\u7A0B";
       setBanner(msg);
       showToast(msg);
@@ -36990,13 +37882,93 @@ void main() {
   cabinPillBtn?.addEventListener("click", toggleCabinView);
   cabinExitBtn?.addEventListener("click", toggleCabinView);
   cabinSunroofBtn?.addEventListener("click", () => executeAction("demoSunroof"));
-  function switchTab(tabName) {
-    document.documentElement.setAttribute("data-active-tab", tabName);
-    const navTab = tabName === "location" ? "home" : tabName;
-    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === navTab));
-    document.querySelectorAll("[data-panel]").forEach((p) => {
+  if (mobileRelease.androidInterconnect) mountAndroidInterconnect(showToast, () => showConfirmCommandModal({
+    title: "\u5B89\u5353\u4E92\u8054 \xB7 \u5185\u6D4B\u4E2D",
+    desc: "\u5F53\u524D\u4E0D\u5EFA\u8BAE\u65E5\u5E38\u4F7F\u7528\u3002\u53EF\u80FD\u51FA\u73B0\u5361\u987F\u3001\u95EA\u9000\u3001\u8FDE\u63A5\u4E0D\u4E0A\u6216\u8FDE\u63A5\u8FC7\u6162\u3002",
+    okText: "\u7EE7\u7EED\u4F53\u9A8C",
+    cancelText: "\u6682\u4E0D\u4F7F\u7528"
+  }));
+  var appleMapsButton = document.querySelector("#openAppleMapLink");
+  if (appleMapsButton) appleMapsButton.hidden = !mobileRelease.appleMaps;
+  function syncNativeHeaderInset() {
+    const plugin = window.Capacitor?.getPlatform?.() === "ios" && window.Capacitor?.Plugins?.MapNavigation;
+    plugin?.getSafeTop?.().then(({ top }) => {
+      if (Number.isFinite(top) && top >= 0) {
+        document.documentElement.style.setProperty("--native-safe-top", top + "px");
+      }
+    }).catch(() => {
+    });
+  }
+  syncNativeHeaderInset();
+  window.visualViewport?.addEventListener("resize", syncNativeHeaderInset);
+  window.addEventListener("pageshow", syncNativeHeaderInset);
+  var appShell = document.querySelector(".app-shell");
+  var locationBackBtn = document.querySelector("#locationBackBtn");
+  var tabNames = new Set([...document.querySelectorAll("[data-panel]")].map((panel) => panel.dataset.panel));
+  var readTabHistory = (entry) => {
+    const page = entry?.buickPage;
+    return tabNames.has(page?.tab) && Number.isInteger(page.index) && page.index >= 0 ? page : null;
+  };
+  var tabHistory = readTabHistory(history.state) || { tab: "home", index: 0 };
+  history.replaceState({ ...history.state, buickPage: tabHistory }, "");
+  var backStageFrames = /* @__PURE__ */ new Map();
+  var reduceBackMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  var backSlide = null;
+  var preparedBackPage = null;
+  function paintTab(shell, tabName, from) {
+    shell.dataset.page = tabName;
+    const locationParent = from === "health" ? "health" : "home";
+    const navTab = ["location", "trip", "fuel-report"].includes(tabName) ? locationParent : tabName;
+    if (tabName === "location") {
+      shell.querySelector("#locationBackBtn").textContent = locationParent === "health" ? "\u2039 \u8F66\u51B5" : "\u2039 \u7231\u8F66";
+    }
+    shell.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === navTab));
+    shell.querySelectorAll("[data-panel]").forEach((p) => {
       p.hidden = p.dataset.panel !== tabName;
     });
+  }
+  function saveBackStageFrame(tabName) {
+    if (reduceBackMotion.matches || !appShell.contains(stage) || !stage.clientWidth || !stage.clientHeight) return;
+    const frame = document.createElement("canvas");
+    frame.width = Math.min(renderer.domElement.width, 640);
+    frame.height = Math.max(1, Math.round(frame.width * renderer.domElement.height / renderer.domElement.width));
+    renderer.render(scene, camera);
+    frame.getContext("2d")?.drawImage(renderer.domElement, 0, 0, frame.width, frame.height);
+    backStageFrames.set(tabName, frame);
+  }
+  function switchTab(tabName, recordHistory = true) {
+    const previousTab = document.documentElement.dataset.activeTab;
+    if (previousTab !== tabName && !mapSheet.hidden) toggleMapSheet(false, true);
+    if (tabName === "trip" && !mapView.trip) {
+      setTripDetails(null);
+    }
+    if (recordHistory && previousTab !== tabName) {
+      clearBackSlide();
+      saveBackStageFrame(previousTab);
+      if (previousTab === "location" && (tabName === "trip" || tabName === "fuel-report")) {
+        tabHistory.scrollTop = appShell.querySelector(".app-page").scrollTop;
+        history.replaceState({ ...history.state, buickPage: tabHistory }, "");
+      }
+      tabHistory = { tab: tabName, index: tabHistory.index + 1, from: previousTab, fromParent: tabHistory.from };
+      history.pushState({ buickPage: tabHistory }, "");
+    }
+    document.documentElement.setAttribute("data-active-tab", tabName);
+    paintTab(appShell, tabName, tabName === "trip" || tabName === "fuel-report" ? tabHistory.fromParent : tabHistory.from);
+    setTripMapActive(tabName === "trip");
+    if (previousTab !== tabName) {
+      preparedBackPage = null;
+      const entry = tabHistory;
+      if (entry.index > 0 && !reduceBackMotion.matches) {
+        const prepare = () => {
+          if (tabHistory === entry && !backSlide && preparedBackPage == null) preparedBackPage = makeBackPreview();
+        };
+        if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 180 });
+        else setTimeout(prepare, 55);
+      }
+      const returnToReport = tabName === "location" && (previousTab === "trip" || previousTab === "fuel-report");
+      appShell.querySelector(".app-page").scrollTop = returnToReport ? tabHistory.scrollTop || 0 : 0;
+      syncNativeHeaderInset();
+    }
     if (tabName === "health") {
       state.showTpms = true;
       flyCameraTo("top", 720);
@@ -37006,22 +37978,242 @@ void main() {
       syncUIState();
     }
     requestAnimationFrame(() => {
+      if (document.documentElement.dataset.activeTab !== tabName) return;
       resize();
+      if (tabName === "trip") {
+        renderAmapView();
+        resumeMapTrack();
+      }
+      if (tabName === "fuel-report") {
+        renderFuelReport();
+        if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) loadCloudDrivingReports(true);
+        refreshQuote();
+        queryFuelTripPages();
+      }
       if (tabName === "location") {
-        if (mapView.carLat != null || mapView.trackPoints && mapView.trackPoints.length >= 2) {
-          renderAmapView();
-        }
+        renderAmapView();
         if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
           loadCloudDrivingReports(true);
         }
       }
     });
   }
+  function clearBackSlide() {
+    if (!backSlide) return;
+    const slide = backSlide;
+    backSlide = null;
+    clearTimeout(slide.historyTimer);
+    cancelAnimationFrame(slide.dragFrame);
+    slide.coverAnimation?.cancel();
+    slide.previewAnimation?.cancel();
+    slide.shadeAnimation?.cancel();
+    slide.preview.remove();
+    appShell.style.removeProperty("transform");
+    appShell.classList.remove("is-swiping-back");
+  }
+  function makeBackPreview() {
+    const previousTab = tabNames.has(tabHistory.from) ? tabHistory.from : "home";
+    const preview = appShell.cloneNode(true);
+    paintTab(preview, previousTab, tabHistory.fromParent);
+    const previewMapHost = preview.querySelector("#locationMapHost");
+    if (previousTab === "location" && !previewMapHost.firstElementChild && locationMapPreview) {
+      previewMapHost.append(locationMapPreview.cloneNode(true));
+    }
+    preview.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+    preview.querySelectorAll("[hidden], canvas").forEach((el) => el.remove());
+    const frame = backStageFrames.get(previousTab);
+    if (frame && preview.querySelector(".vehicle-stage")) {
+      const canvas = frame.cloneNode();
+      canvas.getContext("2d")?.drawImage(frame, 0, 0);
+      preview.querySelector(".vehicle-stage").append(canvas);
+    }
+    preview.classList.add("back-page-preview");
+    preview.setAttribute("aria-hidden", "true");
+    preview.inert = true;
+    const shade = document.createElement("div");
+    shade.className = "back-page-shade";
+    preview.append(shade);
+    return { preview, shade };
+  }
+  function startBackSlide(direction) {
+    const { preview, shade } = preparedBackPage || makeBackPreview();
+    appShell.after(preview);
+    appShell.classList.add("is-swiping-back");
+    backSlide = { preview, shade, direction, width: appShell.clientWidth, offset: 0, dragFrame: 0 };
+    positionBackSlide(0);
+  }
+  function backSlideTransforms(slide, offset) {
+    const reveal = Math.abs(offset) / slide.width;
+    return {
+      cover: { transform: "translate3d(" + offset + "px, 0, 0)" },
+      preview: {
+        transform: "translate3d(" + -slide.direction * 34 * (1 - reveal) + "px, 0, 0)"
+      },
+      shade: { opacity: 0.19 * (1 - reveal) }
+    };
+  }
+  function positionBackSlide(travel) {
+    const slide = backSlide;
+    slide.offset = Math.min(slide.width, Math.max(0, travel)) * slide.direction;
+    if (slide.dragFrame) return;
+    slide.dragFrame = requestAnimationFrame(() => {
+      slide.dragFrame = 0;
+      const transform = backSlideTransforms(slide, slide.offset);
+      appShell.style.transform = transform.cover.transform;
+      slide.preview.style.transform = transform.preview.transform;
+      slide.shade.style.opacity = transform.shade.opacity;
+    });
+  }
+  function settleBackSlide(complete) {
+    const slide = backSlide;
+    if (!slide || slide.coverAnimation) return;
+    cancelAnimationFrame(slide.dragFrame);
+    const from = backSlideTransforms(slide, slide.offset);
+    const to = backSlideTransforms(slide, complete ? slide.width * slide.direction : 0);
+    const timing = {
+      duration: complete ? Math.round(235 + 100 * (1 - Math.abs(slide.offset) / slide.width)) : 235,
+      easing: "cubic-bezier(0.22, 0.72, 0.25, 1)",
+      fill: "forwards"
+    };
+    slide.coverAnimation = appShell.animate([from.cover, to.cover], timing);
+    slide.previewAnimation = slide.preview.animate([from.preview, to.preview], timing);
+    slide.shadeAnimation = slide.shade.animate([from.shade, to.shade], timing);
+    slide.coverAnimation.onfinish = () => {
+      if (backSlide !== slide) return;
+      if (!complete) {
+        clearBackSlide();
+        return;
+      }
+      slide.historyTimer = setTimeout(clearBackSlide, 700);
+      history.back();
+    };
+  }
+  function returnToPreviousTab(direction = 1) {
+    if (tabHistory.index === 0) return false;
+    if (reduceBackMotion.matches || !appShell.animate || !appShell.clientWidth) {
+      clearBackSlide();
+      history.back();
+    } else {
+      if (!backSlide) startBackSlide(direction);
+      settleBackSlide(true);
+    }
+    return true;
+  }
+  window.addEventListener("popstate", (event) => {
+    clearBackSlide();
+    const page = readTabHistory(event.state);
+    if (!page) return;
+    tabHistory = page;
+    switchTab(page.tab, false);
+  });
+  if (tabHistory.tab !== document.documentElement.dataset.activeTab) switchTab(tabHistory.tab, false);
+  locationBackBtn.addEventListener("click", () => {
+    if (!returnToPreviousTab()) switchTab("home");
+  });
+  document.querySelector("#tripBackBtn").addEventListener("click", () => {
+    if (!returnToPreviousTab()) switchTab("location");
+  });
+  document.querySelector("#fuelReportBack").addEventListener("click", () => {
+    if (!returnToPreviousTab()) switchTab("location");
+  });
+  window.addEventListener("buick:android-back", (event) => {
+    if (!mapSheet.hidden) {
+      toggleMapSheet(false);
+      event.preventDefault();
+      return;
+    }
+    if (document.querySelector(".wizard-backdrop:not([hidden])") || returnToPreviousTab()) event.preventDefault();
+  });
+  var edgeSwipe = null;
+  appShell.addEventListener("touchstart", (event) => {
+    edgeSwipe = null;
+    if (backSlide) {
+      settleBackSlide(false);
+      return;
+    }
+    if (event.touches.length !== 1 || tabHistory.index === 0) return;
+    if (event.target.closest("#stage, #realMapBox, .view-pills, .demo-pill-row, input, textarea, select, [contenteditable]")) return;
+    const touch = event.touches[0];
+    const bounds = appShell.getBoundingClientRect();
+    const direction = bounds.right - touch.clientX <= 32 ? -1 : touch.clientX - bounds.left <= 32 ? 1 : 0;
+    if (direction) edgeSwipe = { x: touch.clientX, y: touch.clientY, direction };
+  }, { passive: true });
+  appShell.addEventListener("touchmove", (event) => {
+    if (!edgeSwipe) return;
+    const touch = event.touches[0];
+    const drift = Math.abs(touch.clientY - edgeSwipe.y);
+    if (event.touches.length !== 1 || drift > 45) {
+      edgeSwipe = null;
+      settleBackSlide(false);
+      return;
+    }
+    const travel = (touch.clientX - edgeSwipe.x) * edgeSwipe.direction;
+    if (!backSlide && travel >= 12 && travel >= drift * 1.8 && !reduceBackMotion.matches && appShell.animate && appShell.clientWidth) {
+      startBackSlide(edgeSwipe.direction);
+    }
+    if (backSlide) {
+      if (event.cancelable) event.preventDefault();
+      positionBackSlide(travel);
+    }
+  }, { passive: false });
+  appShell.addEventListener("touchcancel", () => {
+    edgeSwipe = null;
+    settleBackSlide(false);
+  }, { passive: true });
+  appShell.addEventListener("touchend", (event) => {
+    const start = edgeSwipe;
+    edgeSwipe = null;
+    if (!start || event.touches.length) return;
+    const touch = event.changedTouches[0];
+    const travel = (touch.clientX - start.x) * start.direction;
+    const drift = Math.abs(touch.clientY - start.y);
+    const commitDistance = Math.max(90, appShell.clientWidth * 0.27);
+    if (travel >= commitDistance && drift <= 45 && travel >= drift * 1.8 && returnToPreviousTab(start.direction)) {
+      event.preventDefault();
+    } else if (backSlide) {
+      event.preventDefault();
+      settleBackSlide(false);
+    }
+  }, { passive: false });
   document.querySelectorAll(".nav-btn").forEach((b) => {
     b.addEventListener("click", () => switchTab(b.dataset.tab));
   });
   document.querySelectorAll("[data-jump]").forEach((el) => {
-    el.addEventListener("click", () => switchTab(el.dataset.jump));
+    el.addEventListener("click", () => {
+      if (el.hasAttribute("data-open-recent-trips")) {
+        cloudReportState.tab = "trips";
+        renderCloudReportTabs();
+      }
+      switchTab(el.dataset.jump);
+      if (el.hasAttribute("data-open-recent-trips")) document.querySelector("#recentTripsCard").scrollIntoView({ block: "start" });
+    });
+  });
+  var widgetArtworkFrame = 0;
+  function queueWidgetArtwork() {
+    const plugin = iosVehicleWidget();
+    if (!plugin?.setArtwork) return;
+    cancelAnimationFrame(widgetArtworkFrame);
+    widgetArtworkFrame = requestAnimationFrame(() => {
+      try {
+        const png = renderWidgetVehicle(renderer, root, scene.environment, plateHitMeshes, plateMaterials);
+        if (png) plugin.setArtwork({ png }).catch(() => {
+        });
+      } catch {
+      }
+    });
+  }
+  var widgetPlugin = iosVehicleWidget();
+  widgetPlugin?.setAppearance?.({ theme: "navy" }).catch(() => {
+  });
+  widgetPlugin?.addListener?.("widgetAction", async ({ action }) => {
+    const vehicleAction = widgetVehicleAction(action);
+    if (!vehicleAction) return;
+    switchTab("home");
+    if (!appLicense.getStoredCode()) {
+      openLicenseGateModal("\u8BF7\u5148\u6FC0\u6D3B\u5E94\u7528\uFF0C\u518D\u4F7F\u7528\u8F66\u63A7\u3002", { mandatory: true });
+      return;
+    }
+    await dispatchRealVehicleAction(vehicleAction, true);
   });
   function resize() {
     const width = stage.clientWidth;
@@ -37050,7 +38242,6 @@ void main() {
   }
   var hotspotTmpVec = new Vector3();
   var hotspotTmpDir = new Vector3();
-  var renderedLights = false;
   var prevAnimTime = 0;
   var lastHudSpeedDisplayed = -1;
   var wasDrivingLoop = false;
@@ -37615,6 +38806,7 @@ void main() {
       renderLicenseUI(summary);
       licenseGateMandatory = false;
       closeLicenseGateModal(true);
+      void loadShowroomModelIfNeeded();
       const okTxt = `\u5E94\u7528\u6388\u6743\u6FC0\u6D3B\u6210\u529F\uFF01\u6709\u6548\u671F\u81F3 ${formatLicenseDate(summary.expiresAt)}\uFF08\u5269 ${summary.remainingDays} \u5929\uFF09`;
       showToast(okTxt);
       addActionLog(okTxt, "ok");
@@ -37673,6 +38865,7 @@ void main() {
     try {
       const snap = await appLicense.verify(true);
       renderLicenseUI(snap);
+      void loadShowroomModelIfNeeded();
     } catch (err) {
       renderLicenseUI();
       openLicenseGateModal(err?.message || "\u6388\u6743\u5DF2\u5931\u6548\u6216\u88AB\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u8F93\u5165\u6709\u6548\u5E8F\u5217\u7801", { mandatory: true });
@@ -37700,11 +38893,9 @@ void main() {
   var otaModalApplyBtn = document.querySelector("#otaModalApplyBtn");
   function renderOtaVersionUI() {
     const ver = getActiveVersion();
-    const ota = isRunningOta();
     if (otaVersionText) {
-      otaVersionText.textContent = ota ? `v${ver}\uFF08\u5728\u7EBF\u70ED\u66F4\u65B0\u7248\uFF09` : `v${ver}\uFF08\u5185\u7F6E\u57FA\u7840\u7248\uFF09`;
+      otaVersionText.textContent = "\u5E94\u7528\u7248\u672C v" + ver;
     }
-    if (otaResetBtn) otaResetBtn.hidden = !ota;
   }
   function showOtaReadyModal(version, notes) {
     if (otaApplyNowBtn) {
@@ -37715,38 +38906,36 @@ void main() {
     if (otaModalNotes) {
       otaModalNotes.textContent = notes && notes.trim() ? `${notes.trim()}
 
-\uFF08\u5DF2\u901A\u8FC7 Ed25519 \u7B7E\u540D\u4E0E SHA-256 \u6821\u9A8C\uFF0C\u65E0\u9700\u91CD\u65B0\u5B89\u88C5 IPA\uFF09` : "\u65B0\u7248\u672C\u5DF2\u901A\u8FC7 Ed25519 \u7B7E\u540D\u4E0E SHA-256 \u6821\u9A8C\u5E76\u4E0B\u8F7D\u5B8C\u6210\uFF0C\u65E0\u9700\u91CD\u65B0\u5B89\u88C5 IPA\u3002";
+\uFF08\u5DF2\u901A\u8FC7 Ed25519 \u7B7E\u540D\u4E0E SHA-256 \u6821\u9A8C\uFF09` : "\u65B0\u7248\u672C\u5DF2\u901A\u8FC7 Ed25519 \u7B7E\u540D\u4E0E SHA-256 \u6821\u9A8C\u5E76\u4E0B\u8F7D\u5B8C\u6210\u3002";
     }
     if (otaUpdateModal) otaUpdateModal.hidden = false;
   }
-  async function runOtaCheck(manual = false) {
-    if (manual && otaCheckBtn) {
+  async function runOtaCheck() {
+    if (otaCheckBtn) {
       otaCheckBtn.disabled = true;
       otaCheckBtn.textContent = "\u68C0\u67E5\u4E2D\u2026";
     }
     try {
       const res = await otaUpdater.checkAndDownload();
       if (res.status === "ready") {
-        addActionLog(`\u5DF2\u9759\u9ED8\u4E0B\u8F7D\u70ED\u66F4\u65B0 v${res.version}\uFF08\u5DF2\u9A8C\u7B7E\uFF09`, "ok");
+        addActionLog(`\u5DF2\u4E0B\u8F7D\u66F4\u65B0 v${res.version}\uFF08\u5DF2\u9A8C\u7B7E\uFF09`, "ok");
         showOtaReadyModal(res.version, res.notes);
       } else if (res.status === "rolled_back") {
-        showToast("\u7BA1\u7406\u5458\u5DF2\u64A4\u56DE\u70ED\u66F4\u65B0\uFF0C\u6B63\u5728\u6062\u590D\u5185\u7F6E\u7248\u672C\u2026");
+        showToast("\u7BA1\u7406\u5458\u5DF2\u64A4\u56DE\u66F4\u65B0\uFF0C\u6B63\u5728\u6062\u590D\u5185\u7F6E\u7248\u672C\u2026");
         setTimeout(() => location.reload(), 900);
-      } else if (manual && res.status === "up_to_date") {
+      } else if (res.status === "up_to_date") {
         showToast(`\u5F53\u524D\u5DF2\u662F\u6700\u65B0\u7248\u672C v${res.currentVersion}`);
       }
     } catch (err) {
-      if (manual) {
-        showToast(`\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF1A${err?.message || "\u7F51\u7EDC\u5F02\u5E38"}`);
-      }
+      showToast("\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF1A" + (err?.message || "\u7F51\u7EDC\u5F02\u5E38"));
     } finally {
-      if (manual && otaCheckBtn) {
+      if (otaCheckBtn) {
         otaCheckBtn.disabled = false;
         otaCheckBtn.textContent = "\u68C0\u67E5\u66F4\u65B0";
       }
     }
   }
-  otaCheckBtn?.addEventListener("click", () => runOtaCheck(true));
+  otaCheckBtn?.addEventListener("click", () => runOtaCheck());
   otaApplyNowBtn?.addEventListener("click", () => location.reload());
   otaModalApplyBtn?.addEventListener("click", () => location.reload());
   otaModalLaterBtn?.addEventListener("click", () => {
@@ -37755,15 +38944,12 @@ void main() {
   });
   otaResetBtn?.addEventListener("click", async () => {
     await otaUpdater.clearBundle();
-    showToast("\u5DF2\u6E05\u9664\u70ED\u66F4\u65B0\u7F13\u5B58\uFF0C\u6B63\u5728\u6062\u590D\u5185\u7F6E\u7248\u672C\u2026");
+    showToast("\u5DF2\u6E05\u9664\u66F4\u65B0\u7F13\u5B58\uFF0C\u6B63\u5728\u6062\u590D\u5185\u7F6E\u7248\u672C\u2026");
     setTimeout(() => location.reload(), 600);
   });
   renderOtaVersionUI();
   syncUIState();
   markOtaBootSuccess();
-  setTimeout(() => {
-    runOtaCheck(false);
-  }, 2500);
 })();
 /*! Bundled license information:
 

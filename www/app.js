@@ -8,11 +8,13 @@ import { iosVehicleWidget, mergeWidgetSnapshot, publishWidgetSnapshot, widgetVeh
 import { renderWidgetVehicle } from './vehicle-widget-art.mjs';
 import { mobileReleaseOptions } from './mobile-release.mjs';
 import { createAppLicense, gateNativeRequests, isLicenseError } from './license.js';
-import { createOtaUpdater, markOtaBootSuccess, getActiveVersion, isRunningOta } from './ota.js';
+import { createOtaUpdater, markOtaBootSuccess, getActiveVersion } from './ota.js';
 import { fetchCloudModelCatalog, fetchOrLoadCloudModelGlb, getCloudModelRevision, hasCachedModelGlb } from './modelStore.js';
 import { createVehicleFraming } from './vehicle-framing.js';
 import { mountAndroidInterconnect } from './android-interconnect.js';
-import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint } from './vehicle-map.mjs';
+import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments } from './vehicle-map.mjs';
+import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
+import { dailyFuelEntry, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
 
 let getLicenseVin = () => '';
 let latestNativeProfile = null;
@@ -1724,46 +1726,7 @@ try {
 // ---------- Global DIY Uploaded Image Background (Independent from 3D Car Scene) ----------
 const DIY_BG_STORAGE_KEY = 'buick_diy_global_bg_v1';
 
-const WIDGET_BACKGROUND_MODE = 'buick_widget_theme_v1';
-const WIDGET_BACKGROUND_IMAGE = 'buick_widget_image_v1';
-let widgetAppearanceRevision = 0;
-
-function widgetLocalValue(key) {
-  try { return localStorage.getItem(key) || ''; } catch { return ''; }
-}
-
-function sendWidgetBackground(globalImage) {
-  const plugin = iosVehicleWidget();
-  if (!plugin?.setAppearance) return;
-  const revision = ++widgetAppearanceRevision;
-  const mode = widgetLocalValue(WIDGET_BACKGROUND_MODE) || 'navy';
-  const image = mode === 'global' ? (globalImage ?? widgetLocalValue(DIY_BG_STORAGE_KEY))
-    : mode === 'custom' ? widgetLocalValue(WIDGET_BACKGROUND_IMAGE) : '';
-  if (!image) {
-    plugin.setAppearance({ theme: mode }).catch(() => {});
-    return;
-  }
-  downscaleWidgetBackground(image).then(jpeg => {
-    if (revision !== widgetAppearanceRevision) return;
-    plugin.setAppearance({ theme: mode, jpeg }).catch(() => {});
-  }).catch(() => {});
-}
-
-async function downscaleWidgetBackground(dataUrl) {
-  const image = new Image();
-  image.src = dataUrl;
-  await image.decode();
-  const scale = Math.min(1, 720 / Math.max(image.naturalWidth, image.naturalHeight));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.78).split(',')[1];
-}
-
-
 function applyDiyGlobalBg(dataUrl) {
-  if (widgetLocalValue(WIDGET_BACKGROUND_MODE) === 'global') sendWidgetBackground(dataUrl);
   if (!diyBgLayer) return;
   const hasBg = Boolean(dataUrl);
   document.documentElement.classList.toggle('has-diy-bg', hasBg);
@@ -2960,6 +2923,7 @@ let vehicleWidgetSnapshot = null;
 const mobileRelease = mobileReleaseOptions(window.Capacitor?.getPlatform?.(),
   typeof __BUICK_HIDE_ANDROID_INTERCONNECT__ !== 'undefined' && __BUICK_HIDE_ANDROID_INTERCONNECT__);
 const TRIP_HISTORY_STORAGE_KEY = 'buick_onstar_trip_history_v1';
+let fuelVehicleAverage = null;
 
 function logOnStarDiagnostic(detail, level = 'info') {
   addActionLog(`安吉星续期诊断 v${getActiveVersion()} · ${detail}`, level);
@@ -3013,34 +2977,6 @@ function formatRenewalLifetime(seconds, issue) {
   if (!Number.isFinite(seconds)) return issue ? `剩余有效期未知（${issue}）` : '剩余有效期未知';
   return seconds < 0 ? `已到期 ${Math.abs(seconds)} 秒` : `剩余 ${seconds} 秒`;
 }
-
-document.querySelector('#manualRenewalBtn')?.addEventListener('click', async (event) => {
-  if (!isBound() || !useNativeChinaDirect()) {
-    showToast('请先在 App 内直连登录安吉星');
-    return;
-  }
-  if (vehicleSwitching || passwordLoginBusy) {
-    showToast('安吉星登录或车辆切换正在进行，请稍后再试');
-    return;
-  }
-  const button = event.currentTarget;
-  button.disabled = true;
-  button.textContent = '续期中…';
-  try {
-    nativeOnStarClient.configure(gatewayConfig);
-    await nativeOnStarClient.refresh('我的·立即续期', '手动发起续期');
-    showToast('安吉星会话已更新');
-  } catch (err) {
-    if (isLicenseError(err)) {
-      openLicenseGateModal(err.message);
-    } else {
-      showToast(err.message || '安吉星续期失败');
-    }
-  } finally {
-    button.disabled = false;
-    button.textContent = '立即续期';
-  }
-});
 
 let gatewayConfig = {
   mode: 'gateway',
@@ -3188,22 +3124,35 @@ const mapCtrlStack = document.querySelector('#mapCtrlStack');
 const mapEmptyMask = document.querySelector('#mapEmptyMask');
 const mapStatus = document.querySelector('#locStatusSub');
 const mapAttribution = document.querySelector('#mapAttribution');
+const mapTileStatus = document.querySelector('#mapTileStatus');
 const routeReplay = document.querySelector('#mapReplayTrack');
 const mapExpand = document.querySelector('#mapExpand');
 const layerButtons = document.querySelectorAll('[data-map-layer]');
+const locationMapHost = document.querySelector('#locationMapHost');
+const tripMapHost = document.querySelector('#tripMapHost');
+const mapSheet = document.querySelector('#mapSheet');
+const mapSheetPanel = document.querySelector('#mapSheetPanel');
+const mapSheetHost = document.querySelector('#mapSheetHost');
+const mapTripProgress = document.querySelector('#mapTripProgress');
+const mapTripSummary = document.querySelector('#mapTripSummary');
+const mapTripPlayback = document.querySelector('#mapTripPlayback');
 const tileImages = new Map();
+let locationMapPreview;
 
 const mapView = {
   carLat: null,
   carLon: null,
   carGps: null,
   locationStatus: '',
-  trackStatus: '',
   camera: null,
   layer: 'road',
   trackPoints: [],
   satelliteTrack: [],
   progress: 1,
+  tripActive: false,
+  trip: null,
+  tripMessage: '',
+  locationCamera: null,
 };
 
 let mapRenderFrame = 0;
@@ -3211,11 +3160,27 @@ let playbackFrame = 0;
 let trackRequestId = 0;
 let playbackShape = null;
 
+function updateMapTileStatus() {
+  if (!tileImages.size) {
+    mapTileStatus.hidden = true;
+    return;
+  }
+  const tiles = [...tileImages.values()];
+  mapTileStatus.hidden = tiles.some(tile => tile.complete && tile.naturalWidth > 0);
+  if (!mapTileStatus.hidden) {
+    const layerName = mapView.layer === 'satellite' ? '卫星影像' : '高德地图';
+    mapTileStatus.textContent = tiles.every(tile => tile.complete)
+      ? layerName + '加载失败，请检查网络后重试'
+      : '正在加载' + layerName + '…';
+  }
+}
+
 function mapSize() {
   return { width: realMapBox.clientWidth || 360, height: realMapBox.clientHeight || 400 };
 }
 
 function displayedTrack() {
+  if (!mapView.tripActive) return [];
   return mapView.layer === 'satellite' ? mapView.satelliteTrack : mapView.trackPoints;
 }
 
@@ -3242,6 +3207,8 @@ function renderMapTiles(center, width, height, zoom) {
         tile.alt = '';
         tile.decoding = 'async';
         tile.draggable = false;
+        tile.addEventListener('load', updateMapTileStatus);
+        tile.addEventListener('error', updateMapTileStatus);
         if (mapView.layer === 'satellite') {
           tile.src = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' +
             [tileZoom, y, wrappedX].join('/');
@@ -3267,12 +3234,15 @@ function renderMapTiles(center, width, height, zoom) {
       tileImages.delete(key);
     }
   }
+  updateMapTileStatus();
 }
 
 function updateTrackProgress() {
+  mapTripProgress.value = mapView.progress;
   if (!playbackShape) return;
   const { line, marker, length } = playbackShape;
-  line.setAttribute('stroke-dashoffset', String(1 - mapView.progress));
+  line.setAttribute('stroke-dashoffset', String(length * (1 - mapView.progress)));
+  line.style.visibility = mapView.progress === 0 ? 'hidden' : 'visible';
   const point = line.getPointAtLength(length * mapView.progress);
   marker.setAttribute('cx', point.x);
   marker.setAttribute('cy', point.y);
@@ -3280,17 +3250,33 @@ function updateTrackProgress() {
 }
 
 function renderAmapView() {
-  if (!realMapBox || !realMapTiles || !mapView.camera || !realMapBox.clientWidth) return;
+  if (!realMapBox.clientWidth) return;
   const track = displayedTrack();
   const hasTrack = track.length >= 2;
   const car = displayedCar();
-  mapEmptyMask.hidden = true;
-  mapCtrlStack.hidden = false;
-  mapCarMarker.hidden = !car || hasTrack;
+  mapEmptyMask.hidden = !!mapView.camera;
+  document.querySelector('#mapEmptyTitle').textContent = mapView.tripActive ? '行程轨迹' : '尚未获取车辆位置';
+  document.querySelector('#mapEmptyMessage').textContent = mapView.tripActive
+    ? (mapView.tripMessage || '请从近期行程选择一条记录') : '绑定安吉星后，可获取车辆最新位置';
+  mapCtrlStack.hidden = !mapView.camera;
+  mapCarMarker.hidden = !car || mapView.tripActive;
   routeReplay.hidden = !hasTrack;
+  mapTripSummary.hidden = !mapView.tripActive || !mapView.trip;
+  mapTripPlayback.hidden = !hasTrack;
+  document.querySelector('#mapSpeedLegend').hidden = !track.some(point => point.speed != null);
+  realMapBox.querySelector('.map-layer-controls').hidden = mapView.tripActive;
+  if (!mapView.camera) {
+    playbackShape = null;
+    mapTrackSvg.replaceChildren();
+    mapAttribution.textContent = '';
+    tileImages.clear();
+    realMapTiles.replaceChildren();
+    updateMapTileStatus();
+    return;
+  }
   mapAttribution.textContent = mapView.layer === 'satellite'
     ? '影像 © Esri, Vantor, Earthstar Geographics, GIS User Community' : '地图 © 高德地图';
-  realMapTiles.classList.toggle('dark-filter', state.theme === 'dark' && mapView.layer === 'road');
+  realMapTiles.classList.toggle('dark-filter', mapView.layer === 'road');
 
   const { width, height } = mapSize();
   const { lat, lon, zoom } = mapView.camera;
@@ -3305,22 +3291,25 @@ function renderAmapView() {
   playbackShape = null;
   if (hasTrack) {
     const coordinates = track.map(viewportPoint);
-    const points = coordinates.map(point => point.map(value => value.toFixed(2)).join(',')).join(' ');
+    const points = coordinates.map(point => point.join(','));
     const [sx, sy] = coordinates[0];
     const [ex, ey] = coordinates[coordinates.length - 1];
     mapTrackSvg.innerHTML =
-      '<polyline class="map-track-base" points="' + points + '"/>' +
-      '<polyline class="map-track-progress" pathLength="1" stroke-dasharray="1 1" points="' + points + '"/>' +
-      '<circle class="map-track-start" r="6" cx="' + sx + '" cy="' + sy + '"/>' +
-      '<circle class="map-track-end" r="6" cx="' + ex + '" cy="' + ey + '"/>' +
+      '<defs><mask id="tripRouteReveal" maskUnits="userSpaceOnUse" x="0" y="0" width="' + width + '" height="' + height + '"><polyline class="map-track-reveal" stroke="white" stroke-width="14" points="' + points.join(' ') + '"/></mask></defs>' +
+      '<g mask="url(#tripRouteReveal)">' + trackColorSegments(track).map(({ color, start, end }) =>
+        '<polyline class="map-track-progress" stroke="' + color + '" points="' + points.slice(start, end + 1).join(' ') + '"/>').join('') + '</g>' +
+      '<circle class="map-track-start" r="10" cx="' + sx + '" cy="' + sy + '"/><text x="' + sx + '" y="' + sy + '">起</text>' +
+      '<circle class="map-track-end" r="10" cx="' + ex + '" cy="' + ey + '"/><text x="' + ex + '" y="' + ey + '">终</text>' +
       '<circle class="map-track-marker" r="7" cx="' + sx + '" cy="' + sy + '"/>';
-    const line = mapTrackSvg.querySelector('.map-track-progress');
-    playbackShape = { line, marker: mapTrackSvg.querySelector('.map-track-marker'), length: line.getTotalLength() };
+    const line = mapTrackSvg.querySelector('.map-track-reveal');
+    const length = line.getTotalLength();
+    line.setAttribute('stroke-dasharray', length + ' ' + length);
+    playbackShape = { line, marker: mapTrackSvg.querySelector('.map-track-marker'), length };
     updateTrackProgress();
   } else {
     mapTrackSvg.replaceChildren();
   }
-  if (car && !hasTrack) {
+  if (car && !mapView.tripActive) {
     const [x, y] = viewportPoint(car);
     mapCarMarker.style.left = x + 'px';
     mapCarMarker.style.top = y + 'px';
@@ -3337,38 +3326,71 @@ function queueMapRender() {
 
 function fitDisplayedTrack() {
   const { width, height } = mapSize();
-  mapView.camera = fitTripCamera(displayedTrack(), width, height);
+  mapView.camera = fitTripCamera(displayedTrack(), width - 28, height - 57);
 }
 
-function focusVehicleMap() {
-  realMapBox?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+function placeInlineMap() {
+  (mapView.tripActive ? tripMapHost : locationMapHost).append(realMapBox);
+}
+
+function setTripMapActive(active) {
+  if (mapView.tripActive === active) return;
+  if (active) {
+    locationMapPreview = realMapBox.cloneNode(true);
+    mapView.locationCamera = mapView.camera;
+    mapView.locationLayer = mapView.layer;
+    mapView.layer = 'road';
+  } else {
+    cancelAnimationFrame(playbackFrame);
+    mapView.layer = mapView.locationLayer || 'road';
+  }
+  mapView.tripActive = active;
+  placeInlineMap();
+  syncMapViewport(true);
+}
+
+function syncMapViewport(recenter = false) {
+  if (mapView.tripActive) {
+    if (displayedTrack().length >= 2) fitDisplayedTrack();
+    else mapView.camera = null;
+  } else if (recenter) {
+    mapView.camera = mapView.locationCamera;
+  }
+  for (const button of layerButtons) button.setAttribute('aria-pressed', String(button.dataset.mapLayer === mapView.layer));
+  renderAmapView();
 }
 
 function playMapTrack() {
   cancelAnimationFrame(playbackFrame);
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  mapView.progress = reducedMotion ? 1 : 0;
+  mapView.progress = 0;
   renderAmapView();
-  if (reducedMotion) return;
-  let started;
+  resumeMapTrack();
+}
+
+function resumeMapTrack() {
+  cancelAnimationFrame(playbackFrame);
+  if (mapView.progress >= 1 || !playbackShape || document.documentElement.dataset.activeTab !== 'trip') return;
+  let previousTime;
   const tick = now => {
-    if (started == null) started = now;
-    mapView.progress = Math.min((now - started) / 3200, 1);
+    const elapsed = previousTime == null ? 0 : Math.min(now - previousTime, 100);
+    previousTime = now;
+    mapView.progress = Math.min(mapView.progress + elapsed / 6800, 1);
     updateTrackProgress();
     if (mapView.progress < 1) playbackFrame = requestAnimationFrame(tick);
   };
   playbackFrame = requestAnimationFrame(tick);
 }
 
-function showTrackOnAmap(rawPoints, titleLabel) {
+function showTrackOnAmap(rawPoints) {
   const track = normalizeTrack(rawPoints);
   if (track.length < 2) return false;
   mapView.trackPoints = track;
-  mapView.satelliteTrack = track.map(point => gcj02ToWgs84(point.lat, point.lon));
-  fitDisplayedTrack();
-  mapView.trackStatus = '行程轨迹 · ' + titleLabel + ' · ' + track.length + ' 点';
-  mapStatus.textContent = mapView.trackStatus;
-  playMapTrack();
+  mapView.satelliteTrack = track.map(point => ({ ...point, ...gcj02ToWgs84(point.lat, point.lon) }));
+  mapView.progress = 0;
+  if (mapView.tripActive) {
+    fitDisplayedTrack();
+    playMapTrack();
+  }
   return true;
 }
 
@@ -3417,36 +3439,110 @@ for (const [selector, factor] of [['#mapZoomIn', 2], ['#mapZoomOut', 0.5]]) {
 
 for (const button of layerButtons) {
   button.addEventListener('click', () => {
-    if (mapView.layer === button.dataset.mapLayer) return;
+    if (mapView.layer === button.dataset.mapLayer) {
+      for (const [key, tile] of tileImages) {
+        if (tile.complete && !tile.naturalWidth) {
+          tile.remove();
+          tileImages.delete(key);
+        }
+      }
+      renderAmapView();
+      return;
+    }
     mapView.layer = button.dataset.mapLayer;
     for (const layerButton of layerButtons) layerButton.setAttribute('aria-pressed', String(layerButton === button));
-    if (mapView.trackPoints.length >= 2) fitDisplayedTrack();
+    if (displayedTrack().length >= 2) fitDisplayedTrack();
     else if (displayedCar()) mapView.camera = { ...displayedCar(), zoom: mapView.camera?.zoom ?? 16 };
     renderAmapView();
   });
 }
 
-mapExpand?.addEventListener('click', () => {
-  const expanded = realMapBox.classList.toggle('expanded');
-  mapExpand.setAttribute('aria-pressed', String(expanded));
-  mapExpand.textContent = expanded ? '收起' : '展开';
-  if (mapView.trackPoints.length >= 2) fitDisplayedTrack();
-  renderAmapView();
+let sheetAnimation;
+let sheetClosing = false;
+let sheetSwipe = null;
+let sheetInlinePreview;
+
+function toggleMapSheet(open, instant = false) {
+  if (open === !mapSheet.hidden && !sheetClosing) return;
+  if (sheetClosing && !instant) return;
+  sheetAnimation?.cancel();
+  mapExpand.setAttribute('aria-expanded', String(open));
+  mapExpand.hidden = open;
+  const reduceMotion = instant || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const frames = [{ transform: 'translateY(105%)' }, { transform: 'translateY(0)' }];
+  const timing = { duration: open ? 340 : 300, easing: 'cubic-bezier(.22,.72,.25,1)', fill: 'both' };
+  if (open) {
+    document.querySelector('#mapSheetTitle').textContent = mapView.tripActive ? '行程地图' : '车辆位置';
+    mapSheet.hidden = false;
+    document.querySelector('.app-shell').inert = true;
+    sheetInlinePreview = realMapBox.cloneNode(true);
+    sheetInlinePreview.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+    sheetInlinePreview.removeAttribute('id');
+    sheetInlinePreview.setAttribute('aria-hidden', 'true');
+    const inlineMask = sheetInlinePreview.querySelector('mask');
+    if (inlineMask) {
+      inlineMask.id = 'inlineTripRouteReveal';
+      sheetInlinePreview.querySelector('g[mask]').setAttribute('mask', 'url(#inlineTripRouteReveal)');
+    }
+    realMapBox.before(sheetInlinePreview);
+    mapSheetHost.append(realMapBox);
+    syncMapViewport();
+    if (!reduceMotion) sheetAnimation = mapSheetPanel.animate(frames, timing);
+    document.querySelector('#mapSheetClose').focus({ preventScroll: true });
+    return;
+  }
+  sheetClosing = true;
+  const finish = () => {
+    mapSheet.hidden = true;
+    document.querySelector('.app-shell').inert = false;
+    sheetClosing = false;
+    sheetSwipe = null;
+    sheetInlinePreview?.remove();
+    sheetInlinePreview = null;
+    placeInlineMap();
+    syncMapViewport();
+    if (!instant) mapExpand.focus({ preventScroll: true });
+  };
+  if (reduceMotion) finish();
+  else {
+    sheetAnimation = mapSheetPanel.animate(frames.reverse(), timing);
+    sheetAnimation.onfinish = finish;
+  }
+}
+
+mapExpand.addEventListener('click', () => toggleMapSheet(true));
+document.querySelector('#mapSheetClose').addEventListener('click', () => toggleMapSheet(false));
+mapSheet.querySelector('.map-sheet-dismiss').addEventListener('click', () => toggleMapSheet(false));
+mapSheet.addEventListener('keydown', event => {
+  if (event.key === 'Escape') toggleMapSheet(false);
 });
+mapSheet.addEventListener('touchstart', event => {
+  sheetSwipe = null;
+  if (event.touches.length !== 1 || event.target.closest('button:not(.map-sheet-dismiss)')) return;
+  const touch = event.touches[0];
+  if (event.target.closest('#realMapBox') && touch.clientX > 34 && touch.clientX < window.innerWidth - 34) return;
+  sheetSwipe = { x: touch.clientX, y: touch.clientY };
+}, { passive: true });
+mapSheet.addEventListener('touchmove', event => {
+  if (!sheetSwipe) return;
+  const touch = event.touches[0];
+  if (event.touches.length !== 1 || Math.abs(touch.clientY - sheetSwipe.y) > 42) sheetSwipe = null;
+}, { passive: true });
+mapSheet.addEventListener('touchcancel', () => { sheetSwipe = null; });
+mapSheet.addEventListener('touchend', event => {
+  const start = sheetSwipe;
+  sheetSwipe = null;
+  if (!start || event.touches.length) return;
+  const touch = event.changedTouches[0];
+  const distance = Math.abs(touch.clientX - start.x);
+  if (distance < 72 || distance < Math.abs(touch.clientY - start.y) * 1.8) return;
+  event.preventDefault();
+  toggleMapSheet(false);
+}, { passive: false });
 
 document.querySelector('#mapRecenter')?.addEventListener('click', () => {
-  const car = displayedCar();
-  if (!car) {
-    if (mapView.trackPoints.length >= 2) fitDisplayedTrack();
-  } else {
-    trackRequestId++;
-    cancelAnimationFrame(playbackFrame);
-    mapView.trackPoints = [];
-    mapView.satelliteTrack = [];
-    mapView.trackStatus = '';
-    mapView.camera = { ...car, zoom: 16 };
-    mapStatus.textContent = mapView.locationStatus;
-  }
+  if (displayedTrack().length >= 2) fitDisplayedTrack();
+  else if (displayedCar()) mapView.camera = { ...displayedCar(), zoom: 16 };
   renderAmapView();
 });
 
@@ -3461,15 +3557,22 @@ for (const [selector, provider] of [['#openAmapLink', 'amap'], ['#openAppleMapLi
   document.querySelector(selector)?.addEventListener('click', async () => {
     if (!mapView.carGps) return;
     const capacitor = window.Capacitor;
-    const { app, web } = mapNavigationLinks(provider, capacitor?.getPlatform?.(),
+    const platform = capacitor?.getPlatform?.();
+    const { app, web } = mapNavigationLinks(provider, platform,
       { lat: mapView.carLat, lon: mapView.carLon }, mapView.carGps);
     const launcher = capacitor?.Plugins?.MapNavigation;
-    if (capacitor?.isNativePlatform?.() && launcher?.open) {
+    if (capacitor?.isNativePlatform?.()) {
       try {
-        if (app && (await launcher.open({ url: app })).opened) return;
-        if ((await launcher.open({ url: web })).opened) return;
-      } catch {
-        // An older native build can still open the web directions.
+        if (platform === 'ios') {
+          if ((await launcher?.open({ url: app || web, fallbackUrl: web }))?.opened) return;
+        } else if (launcher) {
+          if (app && (await launcher.open({ url: app })).opened) return;
+          if ((await launcher.open({ url: web })).opened) return;
+        }
+      } catch {}
+      if (platform === 'ios') {
+        showToast('无法打开导航，请确认地图应用或系统浏览器可用');
+        return;
       }
     }
     window.open(web, '_blank', 'noopener');
@@ -3544,6 +3647,38 @@ function recordTripEntry(entry) {
   renderTripHistory();
 }
 
+const locAddressDetail = document.querySelector('#locAddressDetail');
+const locAddressValue = document.querySelector('#locAddressValue');
+let lastAddressLookup;
+
+function displayVehicleAddress(address) {
+  locAddressDetail.hidden = false;
+  locAddressValue.textContent = address || '暂未获取到详细地址';
+  document.querySelector('#locPinLabel').textContent = '车辆位置';
+  document.querySelector('#homeLocationSub').textContent = address || '已定位 · 查看地图';
+}
+
+function resolveVehicleAddress(loc, gcj, wgs) {
+  const address = [loc.address, loc.raw?.address, loc.raw?.formattedAddress, loc.raw?.formatted_address]
+    .find(value => typeof value === 'string' && value.trim())?.trim();
+  displayVehicleAddress(address);
+  const geocoder = window.Capacitor?.Plugins?.MapNavigation;
+  if (address || !geocoder?.reverseGeocode) return;
+  const key = [gatewayConfig.vin, gcj.lat, gcj.lon].join('/');
+  if (lastAddressLookup?.key === key && Date.now() - lastAddressLookup.time < 60000) return;
+  const lookup = { key, time: Date.now() };
+  lastAddressLookup = lookup;
+  geocoder.reverseGeocode(wgs).then(result => {
+    const saved = gatewayConfig.lastLocation;
+    if (lastAddressLookup !== lookup || saved?.gcj02?.lat !== gcj.lat || saved?.gcj02?.lon !== gcj.lon) return;
+    const resolved = result?.address?.trim();
+    if (!resolved || saved.address) return;
+    saved.address = resolved;
+    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    displayVehicleAddress(resolved);
+  }).catch(() => {});
+}
+
 function applyVehicleLocation(loc) {
   if (!loc || typeof loc !== 'object') return;
   const [gcj] = normalizeTrack([loc.gcj02 || loc]);
@@ -3551,37 +3686,30 @@ function applyVehicleLocation(loc) {
   const [gps] = normalizeTrack([loc.wgs84]);
   const wgs = gps || gcj02ToWgs84(gcj.lat, gcj.lon);
 
-  gatewayConfig.lastLocation = loc;
+  const previous = gatewayConfig.lastLocation;
+  const previousAddress = previous?.gcj02?.lat === gcj.lat && previous?.gcj02?.lon === gcj.lon ? previous.address : '';
+  gatewayConfig.lastLocation = { ...loc, gcj02: gcj, address: loc.address || previousAddress };
   localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
 
   mapView.carLat = gcj.lat;
   mapView.carLon = gcj.lon;
   mapView.carGps = wgs;
-  if (mapView.trackPoints.length < 2) {
+  if (!mapView.tripActive) {
     mapView.camera = { ...displayedCar(), zoom: mapView.camera?.zoom ?? 16 };
+    mapView.locationCamera = mapView.camera;
+  } else {
+    mapView.locationCamera = { ...(mapView.locationLayer === 'satellite' ? wgs : gcj), zoom: mapView.locationCamera?.zoom ?? 16 };
   }
   renderAmapView();
 
-  const label = loc.address
-    ? loc.address.split(',').slice(0, 2).join(' · ')
-    : `实车位置 (${gcj.lat}, ${gcj.lon})`;
-  const pinEl = document.querySelector('#locPinLabel');
-  if (pinEl) pinEl.textContent = label;
   mapView.locationStatus = loc.updated ? '上报于 ' + formatIsoTime(loc.updated) : '实时定位已更新';
-  if (mapView.trackPoints.length < 2) mapStatus.textContent = mapView.locationStatus;
-  const homeLocSub = document.querySelector('#homeLocationSub');
-  if (homeLocSub) homeLocSub.textContent = loc.address || `${gcj.lat}, ${gcj.lon}`;
-
-  const detailEl = document.querySelector('#locCoordDetail');
-  if (detailEl) {
-    detailEl.style.display = 'block';
-    detailEl.textContent = `高德坐标(GCJ-02): ${gcj.lat}, ${gcj.lon} ｜ GPS(WGS-84): ${wgs.lat}, ${wgs.lon}`;
-  }
+  mapStatus.textContent = mapView.locationStatus;
+  resolveVehicleAddress(gatewayConfig.lastLocation, gcj, wgs);
 
   const linksWrap = document.querySelector('#locMapLinks');
   if (linksWrap) {
     linksWrap.style.display = 'grid';
-    linksWrap.style.gridTemplateColumns = mobileRelease.appleMaps ? '' : '1fr';
+    linksWrap.style.gridTemplateColumns = mobileRelease.appleMaps ? 'repeat(2, minmax(0, 1fr))' : '1fr';
   }
 }
 
@@ -3597,14 +3725,18 @@ function renderHeroFuelSegments(pct) {
 }
 
 function resetTelemetryDisplayToUnbound() {
+  fuelVehicleAverage = null;
+  requestAnimationFrame(renderFuelReport);
   vehicleWidgetSnapshot = null;
   publishWidgetSnapshot(null);
   trackRequestId++;
+  lastAddressLookup = null;
+  locationMapPreview = null;
   cancelAnimationFrame(playbackFrame);
   mapPointers.clear();
   Object.assign(mapView, {
     carLat: null, carLon: null, carGps: null, camera: null, trackPoints: [], satelliteTrack: [],
-    trackStatus: '', locationStatus: '',
+    trip: null, tripMessage: '', locationStatus: '', locationCamera: null,
   });
   if (realMapTiles) {
     tileImages.clear();
@@ -3616,9 +3748,10 @@ function resetTelemetryDisplayToUnbound() {
     routeReplay.hidden = true;
     mapEmptyMask.hidden = false;
     mapAttribution.textContent = '';
+    mapTileStatus.hidden = true;
     mapStatus.textContent = '未获取位置';
     document.querySelector('#locMapLinks').style.display = 'none';
-    document.querySelector('#locCoordDetail').style.display = 'none';
+    locAddressDetail.hidden = true;
   }
   const setText = (sel, txt) => { const el = document.querySelector(sel); if (el) el.textContent = txt; };
   syncHomeVehicleTitle('君越艾维亚');
@@ -3792,6 +3925,8 @@ function applyRemoteTelemetry(data, persist = true) {
 
   if (data.avgConsumption != null) {
     const econ = Number(data.avgConsumption);
+    fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
+    requestAnimationFrame(renderFuelReport);
     const ler = document.querySelector('#lifetimeEconRow');
     const hhs = document.querySelector('#homeHealthSub');
     if (ler) ler.textContent = `${econ} L/100km`;
@@ -3981,8 +4116,7 @@ function syncGatewayUI() {
   const bound = isBound();
   const modeText = getOnStarConnectionLabel();
   if (connModeBadge) {
-    connModeBadge.hidden = bound;
-    connModeBadge.textContent = bound ? `已连接 (${modeText})` : '未绑定';
+    connModeBadge.textContent = bound ? '已登录' : '未绑定';
     connModeBadge.style.background = bound ? '' : 'rgba(245,165,36,0.18)';
     connModeBadge.style.color = bound ? '' : 'var(--warning)';
   }
@@ -4011,6 +4145,11 @@ function syncGatewayUI() {
   }
   if (unbindGatewayBtn) {
     unbindGatewayBtn.hidden = !bound;
+  }
+  const account = document.querySelector('#onstarAccountCard');
+  if (account.dataset.bound !== String(bound)) {
+    account.dataset.bound = String(bound);
+    account.open = !bound;
   }
   syncOnStarAccountCard(bound);
   syncOnStarRecoveryUI();
@@ -4694,6 +4833,9 @@ async function choosePasswordLoginVehicle(vehicles) {
 function resetPreviousVehicleData(previousVin, nextVin) {
   if (!previousVin || previousVin === nextVin) return;
   gatewayConfig.lastLocation = null;
+  trackRequestId++;
+  lastAddressLookup = null;
+  locationMapPreview = null;
   state.lastOdometer = null;
   state.telemetryDriving = false;
   state.telemetryDriveUntil = 0;
@@ -4702,15 +4844,11 @@ function resetPreviousVehicleData(previousVin, nextVin) {
     state.targetSpeedKmh = 0;
     state.currentSpeedKmh = 0;
   }
-  mapView.carLat = null;
-  mapView.carLon = null;
-  if (mapEmptyMask) mapEmptyMask.hidden = false;
-  if (mapCarMarker) mapCarMarker.hidden = true;
-  if (mapCtrlStack) mapCtrlStack.hidden = true;
-  for (const id of ['locCoordDetail', 'locMapLinks']) {
-    const element = document.getElementById(id);
-    if (element) element.style.display = 'none';
-  }
+  Object.assign(mapView, { carLat: null, carLon: null, carGps: null, camera: null, locationCamera: null, trackPoints: [], satelliteTrack: [], trip: null, tripMessage: '' });
+  locAddressDetail.hidden = true;
+  document.querySelector('#locMapLinks').style.display = 'none';
+  mapStatus.textContent = '未获取位置';
+  renderAmapView();
   localStorage.removeItem(TELEMETRY_STORAGE_KEY);
   localStorage.removeItem(NATIVE_PROFILE_STORAGE_KEY);
   localStorage.setItem(`${TRIP_HISTORY_STORAGE_KEY}:${previousVin}`, JSON.stringify(tripHistory));
@@ -5765,7 +5903,7 @@ fetchLocationBtn?.addEventListener('click', async () => {
 const reportTripsPane = document.querySelector('#reportTripsPane');
 const reportFuelPane = document.querySelector('#reportFuelPane');
 const reportBehaviorPane = document.querySelector('#reportBehaviorPane');
-const dailyFuelContent = document.querySelector('#dailyFuelContent');
+const fuelOverview = document.querySelector('#openFuelReport');
 const drivingBehaviorContent = document.querySelector('#drivingBehaviorContent');
 const visitedCitiesRow = document.querySelector('#visitedCitiesRow');
 const visitedCitiesVal = document.querySelector('#visitedCitiesVal');
@@ -5782,6 +5920,7 @@ const cloudReportState = {
   behavior: null,
   behaviorError: null,
 };
+let fuelReportState;
 
 function escHtml(s) {
   return String(s ?? '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
@@ -5800,6 +5939,48 @@ function formatTripClock(ts) {
   // "2026-12-09:15:06:09" -> "15:06"
   const m = s.match(/(\d{2}:\d{2})(?::\d{2})?$/);
   return m ? m[1] : s;
+}
+
+function setTripDetails(trip) {
+  const numberWithUnit = (value, digits, unit) => value != null && String(value).trim() && Number.isFinite(Number(value))
+    ? Number(value).toFixed(digits) + ' ' + unit : '—';
+  const seconds = Math.floor(Number(trip?.tripTime) / 1000);
+  const duration = seconds > 0 ? Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒' : '—';
+  const distance = numberWithUnit(trip?.tripMileage, 2, 'km');
+  const fields = {
+    tripDetailTime: trip?._date || '',
+    tripDetailStart: trip?.ignitionPOIAddress || trip?.ignitionPOI || '—',
+    tripDetailEnd: trip?.parkPOIAddress || trip?.parkPOI || '—',
+    tripDetailDistance: distance,
+    tripDetailDuration: duration,
+    tripDetailMaxSpeed: numberWithUnit(trip?.speedMaximum, 0, 'km/h'),
+    tripDetailAvgSpeed: numberWithUnit(trip?.speedAverage, 1, 'km/h'),
+  };
+  for (const [id, value] of Object.entries(fields)) document.getElementById(id).textContent = value;
+  mapTripSummary.textContent = [distance, duration].filter(value => value !== '—').join(' · ') || '行程轨迹';
+}
+
+async function openTripDetails(trip) {
+  const requestId = ++trackRequestId;
+  cancelAnimationFrame(playbackFrame);
+  Object.assign(mapView, {
+    trip, trackPoints: [], satelliteTrack: [], progress: 0,
+    tripMessage: trip.tripID ? '正在加载行程轨迹…' : '该行程暂无轨迹数据',
+  });
+  setTripDetails(trip);
+  switchTab('trip');
+  syncMapViewport();
+  if (!trip.tripID) return;
+  try {
+    nativeOnStarClient.configure(gatewayConfig);
+    const points = await nativeOnStarClient.getTripTrack(trip.tripID);
+    if (requestId !== trackRequestId) return;
+    if (!showTrackOnAmap(points)) mapView.tripMessage = '该行程暂无有效轨迹';
+  } catch {
+    if (requestId !== trackRequestId) return;
+    mapView.tripMessage = '轨迹加载失败，请返回后重试';
+  }
+  if (mapView.tripActive) renderAmapView();
 }
 
 function renderCloudReportTabs() {
@@ -5879,10 +6060,10 @@ function renderCloudTripsSection() {
       const hb = Number(t.hbCounter || 0);
       const timeRange = `${escHtml(t._date)} ${formatTripClock(t.firstRecordTimstm)}-${formatTripClock(t.lastRecordTimstm)}`;
       return (
-        `<div class="cloud-trip-card">` +
+        `<div class="cloud-trip-card" data-cloud-track-idx="${idx}">` +
         `<div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)">` +
         `<span>${timeRange}</span>` +
-        `${t.tripID ? `<button class="mini-pill-btn active" type="button" data-cloud-track-idx="${idx}" style="padding:3px 9px;font-size:10.5px">地图轨迹</button>` : ''}` +
+        `<button class="mini-pill-btn active" type="button" style="padding:3px 9px;font-size:10.5px">行程详情 ›</button>` +
         `</div>` +
         `<div class="cloud-trip-poi"><span class="poi-dot start"></span><span>${escHtml(t.ignitionPOI || t.ignitionPOIAddress || '出发地')}</span></div>` +
         `<div class="cloud-trip-poi"><span class="poi-dot end"></span><span>${escHtml(t.parkPOI || t.parkPOIAddress || '目的地')}</span></div>` +
@@ -5898,69 +6079,276 @@ function renderCloudTripsSection() {
     })
     .join('');
 
-  tripHistoryList.querySelectorAll('[data-cloud-track-idx]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const trip = flatTrips[Number(btn.dataset.cloudTrackIdx)];
-      if (!trip || !trip.tripID) return;
-      const requestId = ++trackRequestId;
-      focusVehicleMap();
-      btn.disabled = true;
-      btn.textContent = '加载中…';
-      const previousStatus = mapView.trackStatus || mapView.locationStatus || '未获取位置';
-      mapStatus.textContent = '正在加载行程轨迹…';
-      try {
-        nativeOnStarClient.configure(gatewayConfig);
-        const points = await nativeOnStarClient.getTripTrack(trip.tripID);
-        if (requestId !== trackRequestId) return;
-        if (!showTrackOnAmap(points, (trip.ignitionPOI || '出发') + ' → ' + (trip.parkPOI || '到达'))) {
-          mapStatus.textContent = previousStatus;
-          showToast('该行程暂无有效轨迹坐标点');
-        }
-      } catch (err) {
-        if (requestId === trackRequestId) {
-          mapStatus.textContent = previousStatus;
-          showToast('轨迹加载失败：' + err.message);
-        }
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '地图轨迹';
-      }
-    });
+  tripHistoryList.querySelectorAll('[data-cloud-track-idx]').forEach(card => {
+    card.addEventListener('click', () => openTripDetails(flatTrips[Number(card.dataset.cloudTrackIdx)]));
   });
 }
 
-function renderDailyFuelSection() {
-  if (!dailyFuelContent) return;
-  const f = cloudReportState.fuel;
-  if (!f || (!f.day && !f.avg)) {
-    dailyFuelContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.fuelError ? `单日油耗拉取提示：${escHtml(cloudReportState.fuelError)}` : '暂无安吉星单日油耗数据（用车次日更新）'}</div>`;
+// 2026-12-11 江苏 95 号参考价，仅在没有近期报价时用于估算。
+let fuelUnitPrice = 8.49;
+let nextQuoteRefresh = 0;
+try {
+  const saved = JSON.parse(localStorage.getItem('buickQuote'));
+  if (saved?.grade === '95' && saved.price > 0 && saved.price < 100 &&
+      Date.now() - Date.parse(saved.date + 'T00:00:00+08:00') < 30 * 86400000) {
+    fuelUnitPrice = saved.price;
+  }
+} catch {}
+
+async function refreshQuote() {
+  if (Date.now() < nextQuoteRefresh || !isBound() || !window.Capacitor?.Plugins?.CapacitorHttp) return;
+  nextQuoteRefresh = Date.now() + 3600000;
+  try {
+    const {province} = await phoneRegion();
+    const result = await window.Capacitor.Plugins.CapacitorHttp.get({
+      url:'https://www.autohome.com.cn/oil/', responseType:'text', connectTimeout:6000, readTimeout:8000
+    });
+    const quote = readQuote(result.data, province, '95');
+    fuelUnitPrice = quote.price;
+    renderFuelReport();
+    localStorage.setItem('buickQuote', JSON.stringify({...quote, grade:'95'}));
+  } catch {
+    // 定位拒绝、网络错误和缺价均保留估算参考价。
+  }
+}
+
+const fuelMetrics = {
+  economy: { label: '油耗', unit: 'L/100 km', digits: 1 },
+  cost: { label: '油费', unit: '元', digits: 2 },
+  distance: { label: '里程', unit: 'km', digits: 1 },
+};
+
+function fuelAccount() {
+  return isBound() ? [gatewayConfig.username, gatewayConfig.vin || ''].join(':') : '';
+}
+
+function fuelViewState() {
+  const owner = fuelAccount();
+  if (fuelReportState?.owner === owner) return fuelReportState;
+  const storageKey = owner && gatewayConfig.vin ? 'buick_daily_fuel_v1:' + owner : '';
+  let fuelDays = [];
+  if (storageKey) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      if (Array.isArray(saved)) fuelDays = saved.map(row => dailyFuelEntry({
+        date: row?.date, compFuelRatio: row?.economy, dayfuelCosts: row?.cost,
+        dailyFuelRatioCompare: row?.comparison, compRatioRank: row?.rank, beatPercentum: row?.percentile,
+      })).filter(row => row?.date).sort((a, b) => b.date.localeCompare(a.date));
+    } catch {}
+  }
+  fuelReportState = {
+    owner, storageKey, fuelDays, trips: new Map(), period: '30', metric: 'economy', selected: '',
+    page: 1, complete: false, loading: false, error: '', attempted: false,
+  };
+  const view = fuelReportState;
+  if (storageKey) fuelArchive(owner).then(rows => {
+    if (view !== fuelReportState) return;
+    const days = new Map(rows.filter(row => !row.id).map(row => [row.date,row]));
+    for (const row of view.fuelDays) days.set(row.date,row);
+    view.fuelDays = [...days.values()].sort((a,b) => b.date.localeCompare(a.date));
+    for (const row of rows) if (row.id && !view.trips.has(String(row.id))) view.trips.set(String(row.id),row);
+    renderFuelReport();
+  }).catch(() => {view.archiveFailed = true;});
+  return view;
+}
+
+function rememberDailyFuel(entry) {
+  const view = fuelViewState();
+  view.fuelDays = mergeDailyFuel(view.fuelDays, entry);
+  if (!view.storageKey || !entry?.date) return;
+  fuelArchive(view.owner, view.fuelDays.filter(row => row.date === entry.date)).catch(() => {view.archiveFailed = true;});
+  try { localStorage.setItem(view.storageKey, JSON.stringify(view.fuelDays)); } catch {}
+}
+
+function addFuelTrips(view, data) {
+  const trips = fuelTripsFromPage(data);
+  const before = view.trips.size;
+  if (view.storageKey && trips.length) fuelArchive(view.owner,trips.filter(row => row.id)).catch(() => {view.archiveFailed = true;});
+  for (const trip of trips) {
+    if (trip.id) view.trips.set(String(trip.id), trip);
+  }
+  return { count: trips.length, added: view.trips.size - before };
+}
+
+function fuelPeriodCutoff(period) {
+  if (period === 'all') return '';
+  const date = new Date();
+  date.setDate(date.getDate() - Number(period) + 1);
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
+
+function fuelValue(value, digits = 1, unit = '') {
+  return value == null ? '—' : value.toFixed(digits) + (unit ? ' ' + unit : '');
+}
+
+function fuelMetricTiles(metrics) {
+  return metrics.map(([label, value]) => '<span><small>' + label + '</small><strong>' + value + '</strong></span>').join('');
+}
+
+function renderFuelReport() {
+  const view = fuelViewState();
+  const currentFuel = view.owner && cloudReportState.fuelOwner === view.owner ? cloudReportState.fuel : null;
+  const cloudAverage = fuelNumber(currentFuel?.avg?.avgFuelRatio ?? currentFuel?.avg?.compFuelRatio ?? currentFuel?.avg?.avgOil, Number.MIN_VALUE);
+  const vehicleAverage = view.owner ? fuelVehicleAverage : null;
+  const overall = cloudAverage ?? vehicleAverage;
+  const overallLabel = cloudAverage != null ? '历史平均油耗' : vehicleAverage != null ? '全生命周期油耗' : '平均油耗';
+  const daily = dailyFuelEntry(currentFuel?.day);
+  const archived = view.fuelDays[0];
+  const latest = daily && (!daily.date || daily.date > (archived?.date || '')) ? daily : archived || daily;
+  const defaultNote = !view.owner ? '绑定安吉星后可同步油耗' : '暂无综合均值，可查看已有统计记录';
+  const dailyEconomy = fuelValue(latest?.economy, 1, 'L/100 km');
+  const dailyCost = latest?.cost == null ? '—' : '¥' + fuelValue(latest.cost, 2);
+  const reading = '<span class="fuel-reading">' + fuelValue(overall) + '</span>' +
+    (overall == null ? '' : '<span class="fuel-unit">L/100 km</span>');
+
+  fuelOverview.innerHTML =
+    '<span class="fuel-overview-top"><strong>油耗概览</strong><span class="fuel-open-label">查看全部 ›</span></span>' +
+    '<span><span class="fuel-caption">' + overallLabel + '</span><br>' + reading + '</span>' +
+    (overall == null && !latest ? '<span class="fuel-caption">' + defaultNote + '</span>' :
+      '<span class="fuel-summary-metrics">' + fuelMetricTiles([
+        [(latest?.date?.slice(5) || '日报') + ' 油耗', dailyEconomy], [(latest?.date?.slice(5) || '日报') + ' 油费', dailyCost],
+        ['已同步行程', view.trips.size ? view.trips.size + ' 段' : '—'],
+      ]) + '</span>');
+
+  if (document.documentElement.dataset.activeTab !== 'fuel-report') return;
+
+  document.querySelector('#fuelReportHero').innerHTML = '<div class="fuel-hero"><div>' +
+    '<div class="fuel-caption">' + overallLabel + '</div>' + reading +
+    '</div><div class="fuel-hero-aside"><span class="fuel-caption">' +
+    (latest?.date ? '安吉星日报 · ' + latest.date.slice(5) : '安吉星日报') +
+    '</span><strong>' + dailyEconomy + '</strong></div></div>';
+
+  const totals = summarizeFuelPeriod(view.fuelDays, view.trips.values(), fuelPeriodCutoff(view.period));
+  const fuelDayCount = totals.rows.filter(row => row.economy != null).length;
+  estimateDays(totals.rows, overall, fuelUnitPrice);
+  const costs = totals.rows.filter(row => row.cost != null);
+  const periodCost = costs.length ? costs.reduce((sum, row) => sum + row.cost, 0) : null;
+  const selectedDay = totals.rows.find(row => row.date === view.selected);
+  const displayedCost = selectedDay ? selectedDay.cost : periodCost;
+  document.querySelector('#fuelPeriodMetrics').innerHTML = fuelMetricTiles([
+    ['行程里程', fuelValue(totals.distance, 1, 'km')],
+    ['行程数', totals.trips ? totals.trips + ' 段' : '—'],
+    ['油费', displayedCost == null ? '—' : '¥' + fuelValue(displayedCost, 2)],
+  ]);
+  const coverage = document.querySelector('#fuelCoverage');
+
+  coverage.textContent = view.loading ? '正在查询安吉星行程…' :
+    !view.owner ? '绑定安吉星后可查询用车记录。' :
+    view.error ? view.error :
+    !latest && cloudReportState.fuelOwner === view.owner && cloudReportState.fuelError ? '油耗同步暂不可用，可在行车报告中重试。' :
+    '安吉星日油耗 ' + fuelDayCount + ' 天。缺失日按均值估算，油费按 95 号参考价估算。' +
+    (view.archiveFailed ? '本机行程存储不可用。' : '');
+  renderFuelTrend(view, totals.rows);
+  renderLatestFuelDay(latest, cloudAverage != null ? vehicleAverage : null);
+  const records = document.querySelector('#fuelPeriodRecords');
+  document.querySelector('#fuelRecordsCount').textContent = totals.rows.length + ' 天';
+  records.innerHTML = totals.rows.length ? totals.rows.map(row =>
+    '<div class="diag-row fuel-record-row"><span>' + row.date + '</span><strong>' +
+    [row.economy == null ? '' : (row.economyEstimated ? '约' : '') + fuelValue(row.economy, 1, 'L/100 km'),
+      row.cost == null ? '' : (row.costEstimated ? '约¥' : '¥') + fuelValue(row.cost, 2),
+      row.distance == null ? '' : fuelValue(row.distance, 1, 'km')].filter(Boolean).join(' · ') +
+    (row.economy == null && row.cost == null && row.distance == null ? row.count + ' 段行程' : '') +
+    '</strong></div>').join('') : '<p class="fuel-caption fuel-report-note">此时段暂无统计记录</p>';
+  document.querySelector('#fuelQueryMore').hidden = !view.owner || view.loading || view.complete || !view.attempted;
+  for (const button of document.querySelectorAll('[data-fuel-period]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.fuelPeriod === view.period));
+  }
+}
+
+function renderFuelTrend(view, rows) {
+  const { metric } = view;
+  const { label, unit, digits } = fuelMetrics[metric];
+  const recorded = rows.filter(row => row[metric] != null).slice(0, 7).reverse();
+  const selected = recorded.find(row => row.date === view.selected);
+  const chart = document.querySelector('#fuelTrendChart');
+  for (const button of document.querySelectorAll('[data-fuel-metric]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.fuelMetric === metric));
+  }
+  if (!recorded.length) {
+    chart.innerHTML = '<p class="fuel-caption fuel-report-note">此时段暂无' + label + '记录</p>';
     return;
   }
-  const d = f.day || {};
-  const avg = f.avg || {};
-  const ratio = d.compFuelRatio != null && Number(d.compFuelRatio) > 0 ? Number(d.compFuelRatio).toFixed(1) : '--';
-  const beat = d.beatPercentum != null ? `${d.beatPercentum}%` : '--';
-  const rank = d.compRatioRank != null && Number(d.compRatioRank) > 0 ? `第 ${d.compRatioRank} 名` : (d.nationCompFuelRatio != null ? `${Math.abs(d.nationCompFuelRatio)}${d.isPercentum === 1 ? '%' : ''}` : '--');
-  const cost = d.dayfuelCosts != null ? `¥${Math.abs(Number(d.dayfuelCosts)).toFixed(1)}` : '--';
-  const cmpDay = d.dailyFuelRatioCompare != null ? `${Number(d.dailyFuelRatioCompare) > 0 ? '+' : ''}${d.dailyFuelRatioCompare} L/100km` : '--';
-  const dateFmt = d.date ? String(d.date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '最新统计日';
-  const avgVal = avg.avgFuelRatio ?? avg.compFuelRatio ?? avg.avgOil;
-
-  dailyFuelContent.innerHTML =
-    `<div class="fuel-hero-box">` +
-    `<div style="display:flex;align-items:baseline;justify-content:space-between">` +
-    `<div><div style="font-size:11.5px;color:var(--text-secondary)">单日综合油耗 (${escHtml(dateFmt)})</div>` +
-    `<div style="font-size:30px;font-weight:700;color:var(--text-primary);margin-top:4px;font-variant-numeric:tabular-nums">${ratio} <small style="font-size:12px;font-weight:500;color:var(--text-secondary)">L/100km</small></div></div>` +
-    `<div style="text-align:right"><div style="font-size:11px;color:var(--text-secondary)">击败全国同车系</div><div style="font-size:18px;font-weight:700;color:var(--success);margin-top:3px">${escHtml(beat)}</div></div>` +
-    `</div>` +
-    `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)">` +
-    `<div><div style="font-size:10.5px;color:var(--text-secondary)">单日油费</div><strong style="font-size:13.5px;color:var(--text-primary)">${escHtml(cost)}</strong></div>` +
-    `<div><div style="font-size:10.5px;color:var(--text-secondary)">较上日对比</div><strong style="font-size:13px;color:var(--text-primary)">${escHtml(cmpDay)}</strong></div>` +
-    `<div><div style="font-size:10.5px;color:var(--text-secondary)">全国排名</div><strong style="font-size:13px;color:var(--text-primary)">${escHtml(rank)}</strong></div>` +
-    `</div>` +
-    `${avgVal != null ? `<div style="font-size:11px;color:var(--text-secondary)">历史平均油耗：${escHtml(avgVal)} L/100km</div>` : ''}` +
-    `</div>`;
+  const max = Math.max(...recorded.map(row => row[metric]), 0.1);
+  chart.innerHTML = '<div class="fuel-chart" aria-label="' + label + '趋势">' + recorded.map(row =>
+    '<button type="button" class="fuel-chart-bar" data-fuel-date="' + row.date +
+    '" aria-pressed="' + (row === selected) + '" aria-label="' + row.date + ' ' + fuelValue(row[metric], digits, unit) +
+    '" style="--bar-height:' + (row[metric] > 0 ? Math.max(8, Math.round(row[metric] / max * 90)) : 2) + '%">' +
+    '<span aria-hidden="true"></span><span>' + (row[metric+'Estimated'] ? '≈' : '') + row.date.slice(5) + '</span></button>'
+  ).join('') + '</div><p class="fuel-caption fuel-report-note">显示最近 ' + recorded.length + ' 个有记录的日期</p>';
 }
+
+function renderLatestFuelDay(day, vehicleAverage) {
+  const container = document.querySelector('#fuelLatestDay');
+  container.hidden = !day && vehicleAverage == null;
+  if (container.hidden) return;
+  const facts = [
+    ['全生命周期油耗', vehicleAverage, 1, ' L/100 km'],
+    ['当日综合油耗', day?.economy, 1, ' L/100 km'],
+    ['当日油费', day?.cost, 2, ' 元'],
+    ['较上一统计日', day?.comparison, 2, ' L/100 km'],
+    ['同车系超越比例', day?.percentile, 2, '%'],
+    ['全国排名', day?.rank, 0, ' 名'],
+  ];
+  container.innerHTML = '<div class="section-head"><span class="section-title">最近安吉星日报</span>' +
+    '<span class="section-sub">' + (day?.date || '') + '</span></div><div class="diag-list">' +
+    facts.filter(([, value]) => value != null).map(([label, value, digits, unit]) =>
+      '<div class="diag-row"><span>' + label + '</span><strong>' +
+      (label === '较上一统计日' && value > 0 ? '+' : '') + fuelValue(value, digits) + unit +
+      '</strong></div>').join('') + '</div>';
+}
+
+async function queryFuelTripPages() {
+  const view = fuelViewState();
+  if (!view.owner || view.loading || view.complete || !useNativeChinaDirect()) return;
+  view.loading = true;
+  view.attempted = true;
+  view.error = '';
+  renderFuelReport();
+  try {
+    nativeOnStarClient.configure(gatewayConfig);
+    const pageSize = 10;
+    for (let query = 0; query < 12 && !view.complete; query++) {
+      const data = await nativeOnStarClient.getCloudTrips(view.page, pageSize);
+      if (fuelViewState() !== view) return;
+      const { count } = addFuelTrips(view, data);
+      view.queried ||= new Set();
+      const before = view.queried.size;
+      for (const trip of fuelTripsFromPage(data)) if (trip.id) view.queried.add(String(trip.id));
+      const added = view.queried.size - before;
+      const total = fuelNumber(data?.rowsCount);
+      view.complete = count === 0 || (view.page > 1 && added === 0) ||
+        (count < pageSize && (total == null || view.queried.size >= total));
+      view.page++;
+    }
+  } catch (error) {
+    if (fuelViewState() === view) view.error = '行程查询失败，可继续查询。' + (error?.message ? ' ' + error.message : '');
+  } finally {
+    view.loading = false;
+    if (fuelViewState() === view) renderFuelReport();
+  }
+}
+
+fuelOverview.addEventListener('click', () => switchTab('fuel-report'));
+document.querySelector('#fuelQueryMore').addEventListener('click', queryFuelTripPages);
+document.querySelector('[data-panel="fuel-report"]').addEventListener('click', event => {
+  const setting = event.target.closest('[data-fuel-period], [data-fuel-metric], [data-fuel-date]');
+  if (!setting) return;
+  const view = fuelViewState();
+  if (setting.dataset.fuelPeriod) {
+    view.period = setting.dataset.fuelPeriod;
+    view.selected = '';
+  }
+  if (setting.dataset.fuelMetric) view.metric = setting.dataset.fuelMetric;
+  const date = setting.dataset.fuelDate;
+  const restoreKeyboardFocus = date && event.detail === 0 && document.activeElement === setting;
+  if (date) view.selected = date;
+  renderFuelReport();
+  if (restoreKeyboardFocus) {
+    document.querySelector(`#fuelTrendChart [data-fuel-date="${date}"]`)?.focus({ preventScroll: true });
+  }
+});
+
+renderFuelReport();
 
 function renderDrivingBehaviorSection() {
   if (!drivingBehaviorContent) return;
@@ -6042,6 +6430,7 @@ async function loadCloudDrivingReports(silent = false) {
   }
   if (cloudReportState.loading) return;
   cloudReportState.loading = true;
+  const fuelOwner = fuelAccount();
   if (tripRefreshBtn) {
     tripRefreshBtn.disabled = true;
     tripRefreshBtn.textContent = '同步中…';
@@ -6054,14 +6443,19 @@ async function loadCloudDrivingReports(silent = false) {
     cloudReportState.tripsError = all.tripsError;
     cloudReportState.cities = all.cities || [];
     cloudReportState.fuel = all.fuel;
+    cloudReportState.fuelOwner = fuelOwner;
     cloudReportState.fuelError = all.fuelError;
     cloudReportState.behavior = all.behavior;
     cloudReportState.behaviorError = all.behaviorError;
     renderCloudTripsSection();
-    renderDailyFuelSection();
+    if (fuelAccount() === fuelOwner) {
+      rememberDailyFuel(dailyFuelEntry(all.fuel?.day));
+      addFuelTrips(fuelViewState(), all.trips);
+    }
+    renderFuelReport();
     renderDrivingBehaviorSection();
     if (!silent) {
-      showToast('云端近期行程、单日油耗与驾驶评价已同步');
+      showToast('云端近期行程、油耗与驾驶评价已同步');
       addActionLog('已同步云端行车报告（行程/油耗/驾驶评价）', 'ok');
     }
   } catch (err) {
@@ -7458,7 +7852,12 @@ cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
 
 // Tab Navigation (Per-Tab Flagship Layout Matching ui_redesign_preview.md 1:1)
 // HYPERCAR_INTEGRATION
-if (mobileRelease.androidInterconnect) mountAndroidInterconnect(showToast);
+if (mobileRelease.androidInterconnect) mountAndroidInterconnect(showToast, () => showConfirmCommandModal({
+  title: '安卓互联 · 内测中',
+  desc: '当前不建议日常使用。可能出现卡顿、闪退、连接不上或连接过慢。',
+  okText: '继续体验',
+  cancelText: '暂不使用',
+}));
 const appleMapsButton = document.querySelector('#openAppleMapLink');
 if (appleMapsButton) appleMapsButton.hidden = !mobileRelease.appleMaps;
 
@@ -7473,21 +7872,77 @@ function syncNativeHeaderInset() {
 
 syncNativeHeaderInset();
 window.visualViewport?.addEventListener('resize', syncNativeHeaderInset);
+window.addEventListener('pageshow', syncNativeHeaderInset);
 
-function switchTab(tabName) {
+const appShell = document.querySelector('.app-shell');
+const locationBackBtn = document.querySelector('#locationBackBtn');
+const tabNames = new Set([...document.querySelectorAll('[data-panel]')].map(panel => panel.dataset.panel));
+const readTabHistory = entry => {
+  const page = entry?.buickPage;
+  return tabNames.has(page?.tab) && Number.isInteger(page.index) && page.index >= 0 ? page : null;
+};
+let tabHistory = readTabHistory(history.state) || { tab: 'home', index: 0 };
+history.replaceState({ ...history.state, buickPage: tabHistory }, '');
+const backStageFrames = new Map();
+const reduceBackMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let backSlide = null;
+let preparedBackPage = null;
+
+function paintTab(shell, tabName, from) {
+  shell.dataset.page = tabName;
+  const locationParent = from === 'health' ? 'health' : 'home';
+  const navTab = ['location', 'trip', 'fuel-report'].includes(tabName) ? locationParent : tabName;
+  if (tabName === 'location') {
+    shell.querySelector('#locationBackBtn').textContent = locationParent === 'health' ? '‹ 车况' : '‹ 爱车';
+  }
+  shell.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === navTab));
+  shell.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tabName; });
+}
+
+function saveBackStageFrame(tabName) {
+  if (reduceBackMotion.matches || !appShell.contains(stage) || !stage.clientWidth || !stage.clientHeight) return;
+  const frame = document.createElement('canvas');
+  frame.width = Math.min(renderer.domElement.width, 640);
+  frame.height = Math.max(1, Math.round(frame.width * renderer.domElement.height / renderer.domElement.width));
+  // Read the frame before the WebGL drawing buffer is cleared.
+  renderer.render(scene, camera);
+  frame.getContext('2d')?.drawImage(renderer.domElement, 0, 0, frame.width, frame.height);
+  backStageFrames.set(tabName, frame);
+}
+
+function switchTab(tabName, recordHistory = true) {
   const previousTab = document.documentElement.dataset.activeTab;
-  if (previousTab !== tabName) {
-    const scrollContainer = document.querySelector('.app-shell');
-    if (scrollContainer) scrollContainer.scrollTop = 0;
-    window.scrollTo(0, 0);
-    syncNativeHeaderInset();
+  if (previousTab !== tabName && !mapSheet.hidden) toggleMapSheet(false, true);
+  if (tabName === 'trip' && !mapView.trip) {
+    setTripDetails(null);
+  }
+  if (recordHistory && previousTab !== tabName) {
+    clearBackSlide();
+    saveBackStageFrame(previousTab);
+    if (previousTab === 'location' && (tabName === 'trip' || tabName === 'fuel-report')) {
+      tabHistory.scrollTop = appShell.querySelector('.app-page').scrollTop;
+      history.replaceState({ ...history.state, buickPage: tabHistory }, '');
+    }
+    tabHistory = { tab: tabName, index: tabHistory.index + 1, from: previousTab, fromParent: tabHistory.from };
+    history.pushState({ buickPage: tabHistory }, '');
   }
   document.documentElement.setAttribute('data-active-tab', tabName);
-  const navTab = tabName === 'location' ? 'home' : tabName;
-  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === navTab));
-  document.querySelectorAll('[data-panel]').forEach(p => {
-    p.hidden = p.dataset.panel !== tabName;
-  });
+  paintTab(appShell, tabName, tabName === 'trip' || tabName === 'fuel-report' ? tabHistory.fromParent : tabHistory.from);
+  setTripMapActive(tabName === 'trip');
+  if (previousTab !== tabName) {
+    preparedBackPage = null;
+    const entry = tabHistory;
+    if (entry.index > 0 && !reduceBackMotion.matches) {
+      const prepare = () => {
+        if (tabHistory === entry && !backSlide && preparedBackPage == null) preparedBackPage = makeBackPreview();
+      };
+      if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 180 });
+      else setTimeout(prepare, 55);
+    }
+    const returnToReport = tabName === 'location' && (previousTab === 'trip' || previousTab === 'fuel-report');
+    appShell.querySelector('.app-page').scrollTop = returnToReport ? (tabHistory.scrollTop || 0) : 0;
+    syncNativeHeaderInset();
+  }
   if (tabName === 'health') {
     state.showTpms = true;
     flyCameraTo('top', 720);
@@ -7497,22 +7952,231 @@ function switchTab(tabName) {
     syncUIState();
   }
   requestAnimationFrame(() => {
+    if (document.documentElement.dataset.activeTab !== tabName) return;
     resize();
+    if (tabName === 'trip') {
+      renderAmapView();
+      resumeMapTrack();
+    }
+    if (tabName === 'fuel-report') {
+      renderFuelReport();
+      if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) loadCloudDrivingReports(true);
+      refreshQuote();
+      queryFuelTripPages();
+    }
     if (tabName === 'location') {
-      if (mapView.carLat != null || (mapView.trackPoints && mapView.trackPoints.length >= 2)) {
-        renderAmapView();
-      }
+      renderAmapView();
       if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
         loadCloudDrivingReports(true);
       }
     }
   });
 }
+
+function clearBackSlide() {
+  if (!backSlide) return;
+  const slide = backSlide;
+  backSlide = null;
+  clearTimeout(slide.historyTimer);
+  cancelAnimationFrame(slide.dragFrame);
+  slide.coverAnimation?.cancel();
+  slide.previewAnimation?.cancel();
+  slide.shadeAnimation?.cancel();
+  slide.preview.remove();
+  appShell.style.removeProperty('transform');
+  appShell.classList.remove('is-swiping-back');
+}
+
+function makeBackPreview() {
+  const previousTab = tabNames.has(tabHistory.from) ? tabHistory.from : 'home';
+  const preview = appShell.cloneNode(true);
+  paintTab(preview, previousTab, tabHistory.fromParent);
+  const previewMapHost = preview.querySelector('#locationMapHost');
+  if (previousTab === 'location' && !previewMapHost.firstElementChild && locationMapPreview) {
+    previewMapHost.append(locationMapPreview.cloneNode(true));
+  }
+  preview.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+  preview.querySelectorAll('[hidden], canvas').forEach(el => el.remove());
+  const frame = backStageFrames.get(previousTab);
+  if (frame && preview.querySelector('.vehicle-stage')) {
+    const canvas = frame.cloneNode();
+    canvas.getContext('2d')?.drawImage(frame, 0, 0);
+    preview.querySelector('.vehicle-stage').append(canvas);
+  }
+  preview.classList.add('back-page-preview');
+  preview.setAttribute('aria-hidden', 'true');
+  preview.inert = true;
+  const shade = document.createElement('div');
+  shade.className = 'back-page-shade';
+  preview.append(shade);
+  return { preview, shade };
+}
+
+function startBackSlide(direction) {
+  const { preview, shade } = preparedBackPage || makeBackPreview();
+  appShell.after(preview);
+  appShell.classList.add('is-swiping-back');
+  backSlide = { preview, shade, direction, width: appShell.clientWidth, offset: 0, dragFrame: 0 };
+  positionBackSlide(0);
+}
+
+function backSlideTransforms(slide, offset) {
+  const reveal = Math.abs(offset) / slide.width;
+  return {
+    cover: { transform: 'translate3d(' + offset + 'px, 0, 0)' },
+    preview: {
+      transform: 'translate3d(' + (-slide.direction * 34 * (1 - reveal)) + 'px, 0, 0)',
+    },
+    shade: { opacity: 0.19 * (1 - reveal) },
+  };
+}
+
+function positionBackSlide(travel) {
+  const slide = backSlide;
+  slide.offset = Math.min(slide.width, Math.max(0, travel)) * slide.direction;
+  if (slide.dragFrame) return;
+  slide.dragFrame = requestAnimationFrame(() => {
+    slide.dragFrame = 0;
+    const transform = backSlideTransforms(slide, slide.offset);
+    appShell.style.transform = transform.cover.transform;
+    slide.preview.style.transform = transform.preview.transform;
+    slide.shade.style.opacity = transform.shade.opacity;
+  });
+}
+
+function settleBackSlide(complete) {
+  const slide = backSlide;
+  if (!slide || slide.coverAnimation) return;
+  cancelAnimationFrame(slide.dragFrame);
+  const from = backSlideTransforms(slide, slide.offset);
+  const to = backSlideTransforms(slide, complete ? slide.width * slide.direction : 0);
+  const timing = {
+    duration: complete ? Math.round(235 + 100 * (1 - Math.abs(slide.offset) / slide.width)) : 235,
+    easing: 'cubic-bezier(0.22, 0.72, 0.25, 1)',
+    fill: 'forwards',
+  };
+  slide.coverAnimation = appShell.animate([from.cover, to.cover], timing);
+  slide.previewAnimation = slide.preview.animate([from.preview, to.preview], timing);
+  slide.shadeAnimation = slide.shade.animate([from.shade, to.shade], timing);
+  slide.coverAnimation.onfinish = () => {
+    if (backSlide !== slide) return;
+    if (!complete) {
+      clearBackSlide();
+      return;
+    }
+    slide.historyTimer = setTimeout(clearBackSlide, 700);
+    history.back();
+  };
+}
+
+function returnToPreviousTab(direction = 1) {
+  if (tabHistory.index === 0) return false;
+  if (reduceBackMotion.matches || !appShell.animate || !appShell.clientWidth) {
+    clearBackSlide();
+    history.back();
+  } else {
+    if (!backSlide) startBackSlide(direction);
+    settleBackSlide(true);
+  }
+  return true;
+}
+
+window.addEventListener('popstate', event => {
+  clearBackSlide();
+  const page = readTabHistory(event.state);
+  if (!page) return;
+  tabHistory = page;
+  switchTab(page.tab, false);
+});
+if (tabHistory.tab !== document.documentElement.dataset.activeTab) switchTab(tabHistory.tab, false);
+
+locationBackBtn.addEventListener('click', () => {
+  if (!returnToPreviousTab()) switchTab('home');
+});
+document.querySelector('#tripBackBtn').addEventListener('click', () => {
+  if (!returnToPreviousTab()) switchTab('location');
+});
+document.querySelector('#fuelReportBack').addEventListener('click', () => {
+  if (!returnToPreviousTab()) switchTab('location');
+});
+
+// Android's system gesture can be reserved by the OS before the WebView receives touches.
+window.addEventListener('buick:android-back', event => {
+  if (!mapSheet.hidden) {
+    toggleMapSheet(false);
+    event.preventDefault();
+    return;
+  }
+  if (document.querySelector('.wizard-backdrop:not([hidden])') || returnToPreviousTab()) event.preventDefault();
+});
+
+let edgeSwipe = null;
+appShell.addEventListener('touchstart', event => {
+  edgeSwipe = null;
+  if (backSlide) {
+    settleBackSlide(false);
+    return;
+  }
+  if (event.touches.length !== 1 || tabHistory.index === 0) return;
+  if (event.target.closest('#stage, #realMapBox, .view-pills, .demo-pill-row, input, textarea, select, [contenteditable]')) return;
+  const touch = event.touches[0];
+  const bounds = appShell.getBoundingClientRect();
+  const direction = bounds.right - touch.clientX <= 32 ? -1 : touch.clientX - bounds.left <= 32 ? 1 : 0;
+  if (direction) edgeSwipe = { x: touch.clientX, y: touch.clientY, direction };
+}, { passive: true });
+
+appShell.addEventListener('touchmove', event => {
+  if (!edgeSwipe) return;
+  const touch = event.touches[0];
+  const drift = Math.abs(touch.clientY - edgeSwipe.y);
+  if (event.touches.length !== 1 || drift > 45) {
+    edgeSwipe = null;
+    settleBackSlide(false);
+    return;
+  }
+  const travel = (touch.clientX - edgeSwipe.x) * edgeSwipe.direction;
+  if (!backSlide && travel >= 12 && travel >= drift * 1.8 &&
+      !reduceBackMotion.matches && appShell.animate && appShell.clientWidth) {
+    startBackSlide(edgeSwipe.direction);
+  }
+  if (backSlide) {
+    if (event.cancelable) event.preventDefault();
+    positionBackSlide(travel);
+  }
+}, { passive: false });
+
+appShell.addEventListener('touchcancel', () => {
+  edgeSwipe = null;
+  settleBackSlide(false);
+}, { passive: true });
+appShell.addEventListener('touchend', event => {
+  const start = edgeSwipe;
+  edgeSwipe = null;
+  if (!start || event.touches.length) return;
+  const touch = event.changedTouches[0];
+  const travel = (touch.clientX - start.x) * start.direction;
+  const drift = Math.abs(touch.clientY - start.y);
+  const commitDistance = Math.max(90, appShell.clientWidth * 0.27);
+  if (travel >= commitDistance && drift <= 45 && travel >= drift * 1.8 && returnToPreviousTab(start.direction)) {
+    event.preventDefault();
+  } else if (backSlide) {
+    event.preventDefault();
+    settleBackSlide(false);
+  }
+}, { passive: false });
+
 document.querySelectorAll('.nav-btn').forEach(b => {
   b.addEventListener('click', () => switchTab(b.dataset.tab));
 });
 document.querySelectorAll('[data-jump]').forEach(el => {
-  el.addEventListener('click', () => switchTab(el.dataset.jump));
+  el.addEventListener('click', () => {
+    if (el.hasAttribute('data-open-recent-trips')) {
+      cloudReportState.tab = 'trips';
+      renderCloudReportTabs();
+    }
+    switchTab(el.dataset.jump);
+    if (el.hasAttribute('data-open-recent-trips')) document.querySelector('#recentTripsCard').scrollIntoView({ block: 'start' });
+  });
 });
 
 
@@ -7531,36 +8195,8 @@ function queueWidgetArtwork() {
   });
 }
 
-const widgetThemeSelect = document.querySelector('#widgetThemeSelect');
-const widgetBackdropInput = document.querySelector('#widgetBackdropInput');
 const widgetPlugin = iosVehicleWidget();
-if (widgetThemeSelect && widgetPlugin) {
-  document.querySelector('#widgetThemeSettings').hidden = false;
-  widgetThemeSelect.value = widgetLocalValue(WIDGET_BACKGROUND_MODE) || 'navy';
-  if (!widgetThemeSelect.value) widgetThemeSelect.value = 'navy';
-  widgetThemeSelect.addEventListener('change', () => {
-    try { localStorage.setItem(WIDGET_BACKGROUND_MODE, widgetThemeSelect.value); } catch {}
-    sendWidgetBackground();
-  });
-  document.querySelector('#widgetBackdropUpload').addEventListener('click', () => widgetBackdropInput.click());
-  widgetBackdropInput.addEventListener('change', async () => {
-    const file = widgetBackdropInput.files?.[0];
-    if (!file) return;
-    try {
-      const url = URL.createObjectURL(file);
-      let jpeg;
-      try { jpeg = await downscaleWidgetBackground(url); }
-      finally { URL.revokeObjectURL(url); }
-      localStorage.setItem(WIDGET_BACKGROUND_IMAGE, 'data:image/jpeg;base64,' + jpeg);
-      localStorage.setItem(WIDGET_BACKGROUND_MODE, 'custom');
-      widgetThemeSelect.value = 'custom';
-      widgetAppearanceRevision += 1;
-      await widgetPlugin.setAppearance({ theme: 'custom', jpeg });
-    } catch { showToast('背景图片无法使用，请换一张试试'); }
-    finally { widgetBackdropInput.value = ''; }
-  });
-  sendWidgetBackground();
-}
+widgetPlugin?.setAppearance?.({ theme: 'navy' }).catch(() => {});
 widgetPlugin?.addListener?.('widgetAction', async ({ action }) => {
   const vehicleAction = widgetVehicleAction(action);
   if (!vehicleAction) return;
@@ -8363,11 +8999,9 @@ const otaModalApplyBtn = document.querySelector('#otaModalApplyBtn');
 
 function renderOtaVersionUI() {
   const ver = getActiveVersion();
-  const ota = isRunningOta();
   if (otaVersionText) {
-    otaVersionText.textContent = ota ? `v${ver}（在线热更新版）` : `v${ver}（内置基础版）`;
+    otaVersionText.textContent = '应用版本 v' + ver;
   }
-  if (otaResetBtn) otaResetBtn.hidden = !ota;
 }
 
 function showOtaReadyModal(version, notes) {
@@ -8378,41 +9012,39 @@ function showOtaReadyModal(version, notes) {
   if (otaModalVerBadge) otaModalVerBadge.textContent = `v${version}`;
   if (otaModalNotes) {
     otaModalNotes.textContent = (notes && notes.trim())
-      ? `${notes.trim()}\n\n（已通过 Ed25519 签名与 SHA-256 校验，无需重新安装 IPA）`
-      : '新版本已通过 Ed25519 签名与 SHA-256 校验并下载完成，无需重新安装 IPA。';
+      ? `${notes.trim()}\n\n（已通过 Ed25519 签名与 SHA-256 校验）`
+      : '新版本已通过 Ed25519 签名与 SHA-256 校验并下载完成。';
   }
   if (otaUpdateModal) otaUpdateModal.hidden = false;
 }
 
-async function runOtaCheck(manual = false) {
-  if (manual && otaCheckBtn) {
+async function runOtaCheck() {
+  if (otaCheckBtn) {
     otaCheckBtn.disabled = true;
     otaCheckBtn.textContent = '检查中…';
   }
   try {
     const res = await otaUpdater.checkAndDownload();
     if (res.status === 'ready') {
-      addActionLog(`已静默下载热更新 v${res.version}（已验签）`, 'ok');
+      addActionLog(`已下载更新 v${res.version}（已验签）`, 'ok');
       showOtaReadyModal(res.version, res.notes);
     } else if (res.status === 'rolled_back') {
-      showToast('管理员已撤回热更新，正在恢复内置版本…');
+      showToast('管理员已撤回更新，正在恢复内置版本…');
       setTimeout(() => location.reload(), 900);
-    } else if (manual && res.status === 'up_to_date') {
+    } else if (res.status === 'up_to_date') {
       showToast(`当前已是最新版本 v${res.currentVersion}`);
     }
   } catch (err) {
-    if (manual) {
-      showToast(`检查更新失败：${err?.message || '网络异常'}`);
-    }
+    showToast('检查更新失败：' + (err?.message || '网络异常'));
   } finally {
-    if (manual && otaCheckBtn) {
+    if (otaCheckBtn) {
       otaCheckBtn.disabled = false;
       otaCheckBtn.textContent = '检查更新';
     }
   }
 }
 
-otaCheckBtn?.addEventListener('click', () => runOtaCheck(true));
+otaCheckBtn?.addEventListener('click', () => runOtaCheck());
 otaApplyNowBtn?.addEventListener('click', () => location.reload());
 otaModalApplyBtn?.addEventListener('click', () => location.reload());
 otaModalLaterBtn?.addEventListener('click', () => {
@@ -8421,15 +9053,10 @@ otaModalLaterBtn?.addEventListener('click', () => {
 });
 otaResetBtn?.addEventListener('click', async () => {
   await otaUpdater.clearBundle();
-  showToast('已清除热更新缓存，正在恢复内置版本…');
+  showToast('已清除更新缓存，正在恢复内置版本…');
   setTimeout(() => location.reload(), 600);
 });
 
 renderOtaVersionUI();
 syncUIState();
 markOtaBootSuccess();
-
-// 启动 2.5 秒后静默检查一次服务器热更新（不阻塞 3D 迎宾动画）
-setTimeout(() => {
-  runOtaCheck(false);
-}, 2500);

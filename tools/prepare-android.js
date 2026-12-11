@@ -9,6 +9,11 @@ const resources = path.join(app, 'src', 'main', 'res');
 const { appId, appName } = require('../capacitor.config.json');
 const cap = require.resolve('@capacitor/cli/bin/capacitor');
 const shellOptions = { cwd: root, stdio: 'inherit' };
+const nativeBuild = process.env.BUICK_NATIVE_BUILD || '11';
+const nativeVersion = process.env.BUICK_NATIVE_VERSION || '1.6.1';
+if (!/^[1-9]\d*$/.test(nativeBuild) || Number(nativeBuild) > 2100000000 || !/^\d+\.\d+\.\d+$/.test(nativeVersion)) {
+  throw new Error('Invalid Android package build or version');
+}
 
 if (!fs.existsSync(android)) execFileSync(process.execPath, [cap, 'add', 'android'], shellOptions);
 execFileSync(process.execPath, [cap, 'sync', 'android'], shellOptions);
@@ -20,13 +25,19 @@ function update(file, transform) {
 }
 
 update('build.gradle', source => source
-  .replace(/versionCode \d+/, 'versionCode 4')
-  .replace(/versionName "[^"]+"/, 'versionName "1.2.3"')
+  .replace(/versionCode \d+/, `versionCode ${nativeBuild}`)
+  .replace(/versionName "[^"]+"/, `versionName "${nativeVersion}"`)
+  .replace(/(        versionName "[^"]+"\r?\n)(?:        manifestPlaceholders\.buickLaunchMode[^\r\n]*\r?\n)?/,
+    '$1        manifestPlaceholders.buickLaunchMode = project.hasProperty(\'buickHyperCar\') ? \'singleTop\' : \'singleTask\'\n')
   .replace(/minifyEnabled (true|false)/, 'minifyEnabled true')
   .replace("getDefaultProguardFile('proguard-android.txt')", "getDefaultProguardFile('proguard-android-optimize.txt')"));
 
 update('src/main/AndroidManifest.xml', source => {
-  let manifest = source.replace(/android:(icon|roundIcon)="[^"]+"/g, 'android:$1="@drawable/buick_control"');
+  let manifest = source
+    .replace(/android:(icon|roundIcon)="[^"]+"/g, 'android:$1="@drawable/buick_control"')
+    // The bundled projection Activity shares this task. Reopening the launcher must keep it on top.
+    .replace(/(android:name="\.MainActivity"[^>]*?android:launchMode=)"singleTask"/,
+      '$1"${buickLaunchMode}"');
   if (!manifest.includes('android.permission.ACCESS_FINE_LOCATION')) {
     manifest = manifest.replace('</manifest>', '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n</manifest>');
   }
@@ -41,3 +52,30 @@ fs.mkdirSync(iconDir, { recursive: true });
 fs.copyFileSync(path.join(root, 'www', 'icon.png'), path.join(iconDir, 'buick_control.png'));
 fs.copyFileSync(path.join(__dirname, 'android', 'MainActivity.java'),
   path.join(app, 'src', 'main', 'java', ...appId.split('.'), 'MainActivity.java'));
+fs.copyFileSync(path.join(__dirname, 'android', 'MapNavigationPlugin.java'),
+  path.join(app, 'src', 'main', 'java', ...appId.split('.'), 'MapNavigationPlugin.java'));
+
+// HYPERCAR_INTEGRATION
+fs.copyFileSync(path.join(__dirname, 'android', 'AndroidInterconnectPlugin.java'),
+  path.join(app, 'src', 'main', 'java', ...appId.split('.'), 'AndroidInterconnectPlugin.java'));
+const rootBuild = path.join(android, 'build.gradle');
+const rootSource = fs.readFileSync(rootBuild, 'utf8');
+if (!rootSource.includes("classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21'")) {
+  fs.writeFileSync(rootBuild, rootSource.replace("classpath 'com.android.tools.build:gradle:8.2.1'", `if (gradle.startParameter.projectProperties.containsKey('buickHyperCar')) {
+            classpath 'com.android.tools.build:gradle:8.5.2'
+            classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21'
+            classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.0.21'
+        } else {
+            classpath 'com.android.tools.build:gradle:8.2.1'
+        }`));
+}
+for (const [file, hook] of [
+  [path.join(android, 'settings.gradle'), "if (startParameter.projectProperties.containsKey('buickHyperCar')) {\n    include ':hypercar'\n    project(':hypercar').projectDir = file('hypercar/app')\n}"],
+  [path.join(android, 'build.gradle'), "if (findProperty('buickHyperCar') != null) apply from: '../tools/android/hypercar/root.gradle'"],
+  [path.join(app, 'build.gradle'), "if (findProperty('buickHyperCar') != null) apply from: '../../tools/android/hypercar/host.gradle'"],
+]) {
+  const source = fs.readFileSync(file, 'utf8');
+  if (!source.includes('// HYPERCAR_INTEGRATION')) {
+    fs.appendFileSync(file, `\n// HYPERCAR_INTEGRATION\n${hook}\n`);
+  }
+}

@@ -4,12 +4,16 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Window;
 import android.view.WindowManager;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // HYPERCAR_INTEGRATION
+        registerPlugin(AndroidInterconnectPlugin.class);
+        registerPlugin(MapNavigationPlugin.class);
         super.onCreate(savedInstanceState);
         Window window = getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, true);
@@ -17,5 +21,30 @@ public class MainActivity extends BridgeActivity {
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         window.setStatusBarColor(Color.rgb(11, 13, 18));
         WindowCompat.getInsetsController(window, window.getDecorView()).setAppearanceLightStatusBars(false);
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() == null || getBridge().getWebView() == null) {
+                    delegateSystemBack();
+                    return;
+                }
+                getBridge().getWebView().evaluateJavascript(
+                    "!window.dispatchEvent(new Event('buick:android-back', {cancelable: true}))",
+                    handled -> {
+                        if (!"true".equals(handled) && !isFinishing() && !isDestroyed()) delegateSystemBack();
+                    }
+                );
+            }
+
+            private void delegateSystemBack() {
+                setEnabled(false);
+                try {
+                    getOnBackPressedDispatcher().onBackPressed();
+                } finally {
+                    setEnabled(true);
+                }
+            }
+        });
     }
 }

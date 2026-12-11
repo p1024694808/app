@@ -43,9 +43,30 @@ export function normalizeTrack(rawPoints) {
     const lon = Number(rawLon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
     const last = points[points.length - 1];
-    if (last?.lat !== lat || last?.lon !== lon) points.push({ lat, lon });
+    if (last?.lat !== lat || last?.lon !== lon) {
+      const point = { lat, lon };
+      const rawSpeed = row.SPEED ?? row.speed ?? row.speedKmh;
+      const speed = Number(rawSpeed);
+      if (rawSpeed != null && String(rawSpeed).trim() && Number.isFinite(speed) && speed >= 0) point.speed = speed;
+      points.push(point);
+    }
   }
   return points;
+}
+
+export function trackColorSegments(points) {
+  const segments = [];
+  for (let i = 1; i < points.length; i++) {
+    const speed = points[i].speed ?? points[i - 1].speed;
+    let color = '#69c9ff';
+    if (speed != null && speed < 40) color = '#46e0b3';
+    else if (speed >= 110) color = '#ff8294';
+    else if (speed >= 80) color = '#ffc46d';
+    const last = segments[segments.length - 1];
+    if (last?.color === color) last.end = i;
+    else segments.push({ color, start: i - 1, end: i });
+  }
+  return segments;
 }
 
 export function fitTripCamera(points, width, height) {

@@ -1,5 +1,5 @@
 // HYPERCAR_INTEGRATION
-export function mountAndroidInterconnect(showError = message => window.alert(message)) {
+export function mountAndroidInterconnect(showError, confirmOpen) {
   const plugin = window.Capacitor?.Plugins?.AndroidInterconnect;
   const card = document.getElementById('androidInterconnectCard');
   const button = document.getElementById('androidInterconnectBtn');
@@ -9,7 +9,7 @@ export function mountAndroidInterconnect(showError = message => window.alert(mes
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
-      await plugin.open();
+      if (await confirmOpen()) await plugin.open();
     } catch {
       showError('未能打开安卓互联，请重试');
     } finally {

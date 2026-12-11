@@ -51,3 +51,19 @@ test('map navigation uses platform-specific Amap links and a web fallback', asyn
   }
   assert.equal(new URL(mapNavigationLinks('apple', 'ios', gcj, gps).app).protocol, 'maps:');
 });
+
+test('route speed bands share endpoints and leave missing speed in the default blue', async () => {
+  const { normalizeTrack, trackColorSegments } = await import('../www/vehicle-map.mjs');
+  const points = normalizeTrack([
+    { lat: 30, lon: 120 },
+    { lat: 31, lon: 121, SPEED: '' },
+    { lat: 32, lon: 122, SPEED: '35' },
+    { lat: 33, lon: 123, speedKmh: 37 },
+    { lat: 34, lon: 124, speed: 90 },
+  ]);
+  assert.deepEqual(trackColorSegments(points), [
+    { color: '#69c9ff', start: 0, end: 1 },
+    { color: '#46e0b3', start: 1, end: 3 },
+    { color: '#ffc46d', start: 3, end: 4 },
+  ]);
+});
