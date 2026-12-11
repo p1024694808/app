@@ -9,6 +9,7 @@ import { LICENSE_SERVER_URL } from './license.js';
 
 const MODEL_DB_NAME = 'buick_models_db_v1';
 const MODEL_STORE_NAME = 'glb_files';
+const revisionKey = modelId => `revision:${modelId}`;
 
 function openModelDb() {
   return new Promise((resolve, reject) => {
@@ -27,20 +28,21 @@ function openModelDb() {
   });
 }
 
-export async function getCachedModelGlb(modelId) {
+async function getCachedModel(modelId) {
   try {
     const db = await openModelDb();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(MODEL_STORE_NAME, 'readonly');
-      const req = tx.objectStore(MODEL_STORE_NAME).get(modelId);
-      req.onsuccess = () => {
+      const store = tx.objectStore(MODEL_STORE_NAME);
+      const model = store.get(modelId);
+      const revision = store.get(revisionKey(modelId));
+      tx.oncomplete = () => {
         db.close();
-        const val = req.result;
-        resolve(val && val.byteLength > 1024 ? val : null);
+        resolve(isValidGlbBuffer(model.result) ? { buffer: model.result, revision: revision.result ?? null } : null);
       };
-      req.onerror = () => {
+      tx.onabort = () => {
         db.close();
-        reject(req.error);
+        reject(tx.error);
       };
     });
   } catch {
@@ -48,17 +50,23 @@ export async function getCachedModelGlb(modelId) {
   }
 }
 
-export async function saveCachedModelGlb(modelId, arrayBuffer) {
+export async function getCachedModelGlb(modelId) {
+  return (await getCachedModel(modelId))?.buffer || null;
+}
+
+export async function saveCachedModelGlb(modelId, arrayBuffer, revision = null) {
   try {
     const db = await openModelDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(MODEL_STORE_NAME, 'readwrite');
-      tx.objectStore(MODEL_STORE_NAME).put(arrayBuffer, modelId);
+      const store = tx.objectStore(MODEL_STORE_NAME);
+      store.put(arrayBuffer, modelId);
+      store.put(revision, revisionKey(modelId));
       tx.oncomplete = () => {
         db.close();
         resolve();
       };
-      tx.onerror = () => {
+      tx.onabort = () => {
         db.close();
         reject(tx.error);
       };
@@ -74,18 +82,27 @@ export async function hasCachedModelGlb(modelId) {
 }
 
 export async function fetchCloudModelCatalog() {
+  const abort = new AbortController();
+  const timeout = setTimeout(() => abort.abort(), 4000);
   try {
-    const response = await fetch(`${LICENSE_SERVER_URL}/api/models/catalog`, { cache: 'no-store' });
+    const response = await fetch(`${LICENSE_SERVER_URL}/api/models/catalog`, { cache: 'no-store', signal: abort.signal });
     if (!response.ok) return null;
     const catalog = await response.json();
     return catalog.ok && Array.isArray(catalog.models) ? catalog.models : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
+export function getCloudModelRevision(model) {
+  if (!Number.isFinite(model?.updatedAt) || !Number.isSafeInteger(model?.size) || model.size <= 0) return null;
+  return `${model.updatedAt}:${model.size}`;
+}
+
 function isValidGlbBuffer(buf) {
-  if (!buf || buf.byteLength < 1024) return false;
+  if (!(buf instanceof ArrayBuffer) || buf.byteLength < 1024) return false;
   const view = new DataView(buf);
   return view.getUint32(0, true) === 0x46546c67; // 'glTF'
 }
@@ -98,13 +115,33 @@ function base64ToArrayBuffer(b64) {
   return bytes.buffer;
 }
 
-export async function fetchOrLoadCloudModelGlb(modelId, requestModelTicket, onProgress = null) {
-  const cached = await getCachedModelGlb(modelId);
-  if (cached && isValidGlbBuffer(cached)) {
-    if (onProgress) onProgress(100, true);
-    return cached;
-  }
+export async function fetchOrLoadCloudModelGlb(modelId, requestModelTicket, onProgress = null, options = {}) {
+  const cached = await getCachedModel(modelId);
+  const catalog = options.catalog === undefined ? await fetchCloudModelCatalog() : options.catalog;
+  const entry = catalog?.find(model => model.id === modelId);
+  const revision = getCloudModelRevision(entry);
+  const useCached = () => {
+    onProgress?.(100, true);
+    options.onRevision?.(cached.revision);
+    return cached.buffer;
+  };
+  if (cached && (!revision || revision === cached.revision)) return useCached();
 
+  try {
+    const buffer = await downloadCloudModelGlb(modelId, requestModelTicket, onProgress);
+    if (revision && buffer.byteLength !== entry.size) throw new Error('车模文件刚更新，请重试');
+    if (options.validateDownload) await options.validateDownload(buffer);
+    await saveCachedModelGlb(modelId, buffer, revision);
+    onProgress?.(100, false);
+    options.onRevision?.(revision);
+    return buffer;
+  } catch (err) {
+    if (cached) return useCached();
+    throw err;
+  }
+}
+
+async function downloadCloudModelGlb(modelId, requestModelTicket, onProgress) {
   const url = `${LICENSE_SERVER_URL}/api/models/${encodeURIComponent(modelId)}.glb`;
   const ticket = await requestModelTicket(modelId);
   let buf = null;
@@ -173,7 +210,5 @@ export async function fetchOrLoadCloudModelGlb(modelId, requestModelTicket, onPr
   if (!isValidGlbBuffer(buf)) {
     throw new Error('下载的 3D 模型文件校验失败，请重试');
   }
-  await saveCachedModelGlb(modelId, buf);
-  if (onProgress) onProgress(100, false);
   return buf;
 }

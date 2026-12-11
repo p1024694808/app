@@ -7,6 +7,14 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="别克control">
   <meta name="theme-color" content="#090c12">
+  <script>
+    try {
+      if (localStorage.getItem('buick_showroom_theme_v1') === 'light') {
+        document.documentElement.dataset.theme = 'light';
+        document.querySelector('meta[name="theme-color"]').content = '#f4f6fa';
+      }
+    } catch (_) {}
+  </script>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon.png">
   <title>别克control</title>
@@ -14,6 +22,7 @@
     :root {
       --bg-page: radial-gradient(120% 78% at 50% 0%, #141925 0%, #0b0e15 46%, #07090e 100%);
       --bg-solid: #080a0f;
+      --header-surface: #141925;
       --stage-glow: radial-gradient(68% 48% at 50% 60%, rgba(140, 166, 212, 0.20) 0%, rgba(36, 48, 74, 0.08) 54%, transparent 78%);
       --surface: rgba(20, 24, 34, 0.78);
       --surface-solid: #121620;
@@ -42,6 +51,7 @@
     html[data-theme="light"] {
       --bg-page: linear-gradient(180deg, #d3e2f8 0%, #e7f0fc 24%, #eff4fb 52%, #f5f7fb 100%);
       --bg-solid: #f4f6fa;
+      --header-surface: #d3e2f8;
       --stage-glow: radial-gradient(66% 52% at 50% 60%, rgba(255, 255, 255, 0.90) 0%, rgba(220, 233, 252, 0.35) 56%, transparent 78%);
       --surface: rgba(255, 255, 255, 0.84);
       --surface-solid: #ffffff;
@@ -179,7 +189,8 @@
     html, body {
       margin: 0;
       padding: 0;
-      min-height: 100%;
+      height: 100%;
+      overflow: hidden;
       background: var(--bg-solid);
       color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -191,7 +202,9 @@
       position: relative;
       z-index: 1;
       max-width: 480px;
-      min-height: 100vh;
+      height: 100vh;
+      height: 100dvh;
+      overflow-y: auto;
       margin: 0 auto;
       background: var(--bg-page);
       padding-bottom: calc(86px + env(safe-area-inset-bottom));
@@ -226,9 +239,11 @@
 
     /* Top Header */
     .topbar {
-      position: relative;
-      z-index: 4;
-      padding: calc(16px + env(safe-area-inset-top)) 18px 6px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--header-surface);
+      padding: calc(16px + max(env(safe-area-inset-top, 0px), var(--native-safe-top, 0px))) 18px 6px;
       padding-left: max(18px, env(safe-area-inset-left));
       padding-right: max(18px, env(safe-area-inset-right));
     }
@@ -944,6 +959,22 @@
       transition: opacity 0.4s ease;
     }
     #loadingOverlay.done { opacity: 0; }
+    #modelLoadPlaceholder {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 10px;
+      padding: 16px;
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: 13px;
+      pointer-events: none;
+    }
+    #retryModelLoadBtn { pointer-events: auto; }
+    #retryModelLoadBtn:disabled { visibility: hidden; }
     .loader-ring {
       width: 34px;
       height: 34px;
@@ -1305,6 +1336,13 @@
       border: 1px solid var(--border);
       font-size: 12.5px;
     }
+    .bound-vehicle-button { width: 100%; gap: 10px; color: var(--text-primary); text-align: left; }
+    .bound-vehicle-button strong { margin-left: auto; text-align: right; overflow-wrap: anywhere; }
+    .bound-vehicle-button:not(:disabled) { cursor: pointer; }
+    .bound-vehicle-button:not(:disabled)::after { content: '›'; color: var(--text-secondary); }
+    .bound-vehicle-list { display: grid; gap: 8px; max-height: 55vh; overflow: auto; }
+    .bound-vehicle-list button { gap: 12px; color: var(--text-primary); text-align: left; }
+    .bound-vehicle-list small { color: var(--text-secondary); white-space: nowrap; }
     .badge-ok {
       padding: 2px 8px;
       border-radius: 999px;
@@ -1317,7 +1355,8 @@
     /* Real Interactive Amap GCJ-02 Tile Map */
     .real-map-box {
       position: relative;
-      height: 260px;
+      height: clamp(340px, 56vh, 540px);
+      scroll-margin-top: calc(72px + max(env(safe-area-inset-top, 0px), var(--native-safe-top, 0px)));
       border-radius: 16px;
       overflow: hidden;
       background: var(--surface-elevated);
@@ -1327,7 +1366,33 @@
       user-select: none;
       -webkit-user-select: none;
     }
-    .real-map-tiles { position: absolute; inset: 0; overflow: hidden; cursor: grab; }
+    .real-map-box.expanded { height: min(76vh, 690px); }
+    .real-map-tiles { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; }
+    .map-layer-controls {
+      position: absolute; z-index: 5; top: 10px; left: 10px;
+      display: flex; flex-wrap: wrap; gap: 4px;
+      max-width: calc(100% - 20px);
+    }
+    .map-layer-controls button {
+      min-height: 38px; padding: 0 12px; border: 1px solid #ffffff40;
+      border-radius: 9px; background: #101827e6; color: #fff;
+      font: inherit; font-size: 12px; font-weight: 650; cursor: pointer;
+    }
+    .map-layer-controls button[aria-pressed="true"] { background: #1d58d4; }
+    .map-attribution {
+      position: absolute; z-index: 4; left: 6px; bottom: 6px; max-width: calc(100% - 62px);
+      border-radius: 4px; padding: 2px 5px; color: #fff; background: #101827cf;
+      font-size: 9px; line-height: 1.25; pointer-events: none;
+    }
+    .map-attribution:empty { display: none; }
+    .map-track-svg polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .map-track-base { stroke: #0f203b; stroke-width: 7; opacity: .48; }
+    .map-track-progress { stroke: #39c8ff; stroke-width: 5; }
+    .map-track-svg circle { stroke: #fff; stroke-width: 2; }
+    .map-track-start { fill: #159854; }
+    .map-track-end { fill: #db4950; }
+    .map-track-marker { fill: #1f61ee; }
+    .map-track-marker.is-finished { visibility: hidden; }
     .real-map-tiles:active { cursor: grabbing; }
     .real-map-tiles.dark-filter img { filter: invert(90%) hue-rotate(180deg) brightness(92%) contrast(92%); }
     .real-map-tiles img { position: absolute; width: 256px; height: 256px; pointer-events: none; user-select: none; -webkit-user-drag: none; }
@@ -1364,8 +1429,8 @@
     }
     .map-ctrl-stack { position: absolute; right: 10px; bottom: 10px; z-index: 5; display: flex; flex-direction: column; gap: 6px; }
     .map-ctrl-btn {
-      width: 32px;
-      height: 32px;
+      width: 42px;
+      height: 42px;
       border-radius: 10px;
       border: 1px solid var(--border-strong);
       background: rgba(15, 20, 30, 0.82);
@@ -1418,6 +1483,7 @@
       gap: 6px 10px;
       border-top: 1px solid var(--border);
     }
+    .log-renewal-btn { margin-bottom: 8px; min-height: 34px; }
     .log-list { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
     .log-item {
       display: flex;
@@ -1506,6 +1572,58 @@
       flex-wrap: wrap;
       gap: 6px;
     }
+    .onstar-recovery-option {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 56px;
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-elevated);
+      cursor: pointer;
+    }
+    .onstar-recovery-option strong {
+      color: var(--text-primary);
+      font-size: 14px;
+    }
+    .onstar-recovery-option .section-sub {
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .onstar-recovery-option input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      opacity: 0;
+    }
+    .onstar-recovery-switch {
+      display: flex;
+      align-items: center;
+      flex: 0 0 46px;
+      height: 28px;
+      padding: 3px;
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      background: var(--surface-solid);
+    }
+    .onstar-recovery-switch::before {
+      content: '';
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--text-secondary);
+    }
+    .onstar-recovery-option input:checked + .onstar-recovery-switch {
+      justify-content: flex-end;
+      border-color: var(--accent);
+      background: var(--accent);
+    }
+    .onstar-recovery-option input:checked + .onstar-recovery-switch::before { background: #fff; }
+    .onstar-recovery-option input:focus-visible + .onstar-recovery-switch { outline: 2px solid var(--accent); outline-offset: 3px; }
     #licenseGateModal .wizard-sheet {
       max-height: 100%;
       min-height: 0;
@@ -1547,6 +1665,12 @@
       gap: 0;
       padding: 0;
       overflow: hidden;
+      transform: translateY(var(--garage-pull, 0px));
+      transition: transform .16s ease-out;
+    }
+    #garageModal.is-pulling .garage-dialog { transition: none; }
+    @media (prefers-reduced-motion: reduce) {
+      #garageModal .garage-dialog { transition: none; }
     }
     #garageModal[data-page="picker"] .garage-dialog {
       height: min(740px, 78vh);
@@ -1558,7 +1682,7 @@
       justify-content: space-between;
       gap: 10px;
     }
-    .garage-dialog-header { padding: 16px 16px 12px; border-bottom: 1px solid var(--border); }
+    .garage-dialog-header { padding: 16px 16px 12px; border-bottom: 1px solid var(--border); touch-action: none; }
     .garage-dialog-header h2 { margin: 0; font-size: 19px; line-height: 1.2; }
     .garage-page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 18px; }
     .garage-search {
@@ -1577,7 +1701,29 @@
     .garage-search input { flex: 1; min-width: 0; height: 42px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 16px; }
     .garage-status { margin: 0; padding: 9px 16px 0; color: var(--text-secondary); font-size: 12px; }
     .garage-status:empty { display: none; }
-    .garage-brand-group h3 { margin: 18px 0 8px; color: var(--text-primary); font-size: 19px; font-weight: 700; }
+    .garage-brand-group summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 44px;
+      margin: 8px 0 4px;
+      color: var(--text-primary);
+      font-size: 19px;
+      font-weight: 700;
+      cursor: pointer;
+      list-style: none;
+    }
+    .garage-brand-group summary::-webkit-details-marker { display: none; }
+    .garage-brand-group summary::after {
+      content: '';
+      width: 7px;
+      height: 7px;
+      margin-inline: 6px;
+      border: solid var(--text-secondary);
+      border-width: 0 2px 2px 0;
+      transform: rotate(-45deg);
+    }
+    .garage-brand-group[open] summary::after { transform: translateY(-2px) rotate(45deg); }
     .garage-series-list { border: 1px solid var(--border); border-radius: 14px; background: var(--surface-elevated); overflow: hidden; }
     .garage-series-row {
       display: flex;
@@ -2033,7 +2179,7 @@
               <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3v6.8M5.8 15.8l4.2-2.4M18.2 15.8l-4.2-2.4"/>
             </svg>
           </button>
-          <button class="icon-btn" id="themeToggle" title="切换暗黑 / 浅色天幕">
+          <button class="icon-btn" id="themeToggle" type="button" title="切换到白色主题" aria-label="白色主题" aria-pressed="false">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
               <circle cx="12" cy="12" r="4.2"/>
               <path d="M12 7.8a4.2 4.2 0 0 0 0 8.4z" fill="currentColor" stroke="none"/>
@@ -2080,7 +2226,6 @@
       <!-- Header 5: 我的 (Profile) -->
       <div class="hdr-mode hdr-me">
         <span class="page-title-lg">我的车辆</span>
-        <button class="mini-pill-btn" id="meHeaderThemeBtn" type="button">切换主题</button>
       </div>
     </header>
 
@@ -2122,7 +2267,12 @@
         <div class="speed-hud-num"><span id="speedHudVal">0</span><small>km/h</small></div>
         <div class="speed-hud-meta" id="speedHudMeta">GPS 实速</div>
       </div>
-      <div id="stage"></div>
+      <div id="stage">
+        <div id="modelLoadPlaceholder" hidden>
+          <span id="modelLoadStatus" role="status">授权后可下载云端 3D 车模</span>
+          <button class="mini-pill-btn" id="retryModelLoadBtn" type="button">加载车模</button>
+        </div>
+      </div>
       <svg class="tpms-leaders-svg" id="tpmsLeadersSvg" style="display:none"></svg>
       <div class="hotspot-layer" id="hotspotLayer"></div>
       <div class="cabin-float-bar" id="cabinFloatBar" hidden>
@@ -2313,7 +2463,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.7-1.4"/><circle cx="12" cy="15.2" r="1" fill="currentColor"/></svg>
             <span>车门解锁</span>
           </button>
-          <button class="onstar-tile active" data-act="lock">
+          <button class="onstar-tile" data-act="lock">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/><circle cx="12" cy="15.2" r="1" fill="currentColor"/></svg>
             <span>车门上锁</span>
           </button>
@@ -2460,7 +2610,14 @@
           </div>
           <div class="real-map-box" id="realMapBox">
             <div class="real-map-tiles dark-filter" id="realMapTiles"></div>
-            <svg class="map-track-svg" id="mapTrackSvg" viewBox="0 0 360 228" preserveAspectRatio="none"></svg>
+            <svg class="map-track-svg" id="mapTrackSvg" aria-hidden="true"></svg>
+            <div class="map-layer-controls" role="group" aria-label="地图显示">
+              <button type="button" data-map-layer="road" aria-pressed="true">高德</button>
+              <button type="button" data-map-layer="satellite" aria-pressed="false">卫星</button>
+              <button type="button" id="mapExpand" aria-pressed="false">展开</button>
+              <button type="button" id="mapReplayTrack" hidden>重播轨迹</button>
+            </div>
+            <span class="map-attribution" id="mapAttribution"></span>
             <div class="map-car-marker" id="mapCarMarker" hidden>
               <div class="map-pin-label" id="locPinLabel">我的爱车</div>
               <div class="map-pin-dot"></div>
@@ -2481,8 +2638,8 @@
             <button class="chip-btn" data-act="horn">闪灯鸣笛寻车</button>
           </div>
           <div id="locMapLinks" style="display:none;grid-template-columns:1fr 1fr;gap:8px">
-            <a class="chip-btn" id="openAmapLink" href="#" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">高德地图导航</a>
-            <a class="chip-btn" id="openAppleMapLink" href="#" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">Apple 地图导航</a>
+            <button class="chip-btn" id="openAmapLink" type="button">高德地图导航</button>
+            <button class="chip-btn" id="openAppleMapLink" type="button">Apple 地图导航</button>
           </div>
         </div>
         <div class="section-card">
@@ -2522,6 +2679,25 @@
 
       <!-- TAB 4: 我的 -->
       <section data-panel="me" hidden>
+        <div class="section-card" id="widgetThemeSettings" hidden>
+          <div class="section-head"><span class="section-title">小组件背景</span></div>
+          <label class="diag-row" for="widgetThemeSelect">
+            <span>底层背景</span>
+            <select id="widgetThemeSelect" class="chip-btn">
+              <option value="navy">深蓝</option><option value="light">浅色</option>
+              <option value="graphite">石墨</option><option value="night">黑绿夜间</option><option value="global">App 全局背景</option>
+              <option value="custom">小组件专用图片</option>
+            </select>
+          </label>
+          <button id="widgetBackdropUpload" class="chip-btn" type="button">上传小组件图片</button>
+          <input id="widgetBackdropInput" type="file" accept="image/*" hidden>
+        </div>
+        <!-- HYPERCAR_INTEGRATION: 安卓互联单 APK 接入位置。后续相关改动沿用此标记，方便整体撤回。 -->
+        <div class="section-card" id="androidInterconnectCard" hidden>
+          <button class="chip-btn diag-row" id="androidInterconnectBtn" type="button" style="width:100%;font-size:14px;padding:10px 12px">
+            <span>安卓互联</span><span aria-hidden="true">›</span>
+          </button>
+        </div>
         <div class="section-card" id="licenseSectionCard">
           <div class="section-head">
             <span class="section-title">应用授权与版本</span>
@@ -2564,6 +2740,7 @@
               </div>
               <div class="onstar-account-actions">
                 <button class="mini-pill-btn" id="reloginOnStarBtn" type="button" aria-controls="onstarLoginForm" aria-expanded="false">重新登录</button>
+                <button class="mini-pill-btn" id="disableOnStarRecoveryBtn" type="button" hidden>关闭自动登录</button>
                 <button class="mini-pill-btn" id="unbindGatewayBtn" type="button">退出登录</button>
               </div>
             </div>
@@ -2571,17 +2748,20 @@
               <input id="onstarPhoneInput" type="tel" autocomplete="username" placeholder="安吉星注册手机号 / 账号" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
               <input id="onstarPwdInput" type="password" autocomplete="current-password" placeholder="安吉星登录密码" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
               <input id="onstarLoginPinInput" type="password" maxlength="12" placeholder="6位安吉星服务密码 PIN（控车/定位用）" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
+              <label class="onstar-recovery-option" id="onstarRecoveryConsentRow" hidden>
+                <span class="onstar-account-copy">
+                  <strong id="onstarRecoveryConsentTitle">允许自动登录</strong>
+                  <span class="section-sub" id="onstarRecoveryConsentDetail">登录凭据由服务器加密保存</span>
+                </span>
+                <input id="onstarRecoveryConsent" type="checkbox" role="switch" aria-labelledby="onstarRecoveryConsentTitle" aria-describedby="onstarRecoveryConsentDetail">
+                <span class="onstar-recovery-switch" aria-hidden="true"></span>
+              </label>
               <div style="display:flex;gap:8px">
                 <button class="chip-btn active" id="pwdLoginBtn" type="button" style="flex:1;padding:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent;font-weight:600">
                   账号密码登录安吉星
                 </button>
                 <button class="chip-btn" id="cancelOnStarReloginBtn" type="button" hidden>取消</button>
               </div>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-              <button class="mini-pill-btn" id="importConfigBtn" type="button">导入备份配置</button>
-              <button class="mini-pill-btn" id="exportConfigBtn" type="button">导出备份配置</button>
-              <input id="importConfigInput" type="file" accept=".json,application/json,text/plain" hidden>
             </div>
           </div>
         </div>
@@ -2670,11 +2850,7 @@
               <span>鸣笛模拟音效</span>
               <button class="mini-pill-btn active" id="soundToggle">已开启</button>
             </div>
-            <div class="diag-row">
-              <span>展厅主题风格</span>
-              <button class="mini-pill-btn" id="themeToggle2">切换 暗黑 / 浅色天幕</button>
-            </div>
-            <div class="diag-row"><span>绑定车型</span><strong id="meVehicleModel">未绑定</strong></div>
+            <button type="button" class="diag-row bound-vehicle-button" id="boundVehicleBtn" aria-haspopup="dialog" disabled><span>绑定车型</span><strong id="meVehicleModel">未绑定</strong></button>
           </div>
         </div>
         <div class="section-card">
@@ -2682,6 +2858,7 @@
             <span class="section-title">车控联动指令记录 <span id="actionLogCount" class="section-sub">(0)</span></span>
             <button class="mini-pill-btn" id="clearLogBtn" type="button">清空记录</button>
           </div>
+          <button class="mini-pill-btn active log-renewal-btn" id="manualRenewalBtn" type="button">立即续期</button>
           <div class="log-list" id="actionLog">
             <div class="log-item"><div class="log-main"><span class="log-tag info">系统</span><span>3D 智能展厅初始化完成</span></div><span class="log-time">刚刚</span></div>
           </div>
@@ -2751,6 +2928,15 @@
     </form>
   </div>
 
+  <div class="wizard-backdrop" id="boundVehicleModal" hidden>
+    <div class="wizard-sheet" role="dialog" aria-modal="true" aria-labelledby="boundVehicleTitle">
+      <header class="garage-preview-toolbar">
+        <h3 id="boundVehicleTitle">选择绑定车辆</h3>
+        <button class="mini-pill-btn" id="cancelBoundVehicleBtn" type="button">取消</button>
+      </header>
+      <div class="bound-vehicle-list" id="boundVehicleList"></div>
+    </div>
+  </div>
   <div class="wizard-backdrop" id="garageModal" hidden>
     <div class="wizard-sheet garage-dialog" role="dialog" aria-modal="true" aria-labelledby="garageTitle">
       <header class="garage-dialog-header">

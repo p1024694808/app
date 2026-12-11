@@ -28,6 +28,7 @@ jobs:
         run: |
           npx cap add ios
           npx cap sync ios
+          node tools/prepare-ios-map.js
           if [ -f ios/App/Podfile ] && [ ! -d ios/App/App.xcworkspace ]; then
             cd ios/App && pod install
           fi
@@ -47,6 +48,11 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:0 string weixin" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:1 string wechat" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:2 string iosamap" "$PLIST" || true
+
+      - name: Add WidgetKit extension and shared App Group
+        env:
+          BUICK_WIDGET_APP_GROUP: ${{ vars.BUICK_WIDGET_APP_GROUP }}
+        run: node tools/prepare-ios-widget.js
 
       - name: Install the 1024x1024 iOS app icon
         run: |
@@ -92,8 +98,13 @@ jobs:
             echo "ERROR: Release .app bundle not found!"
             exit 1
           fi
+          if [ ! -d "$APP_PATH/PlugIns/VehicleWidget.appex" ]; then
+            echo "ERROR: WidgetKit extension was not embedded"
+            exit 1
+          fi
           mkdir -p dist/Payload
           cp -R "$APP_PATH" dist/Payload/
+          cp ios/App/App/BuickWidget.entitlements ios/App/VehicleWidget/VehicleWidget.entitlements dist/
           cd dist
           zip -qry BuickControl-1.2.3-unsigned.ipa Payload
           ls -lh BuickControl-1.2.3-unsigned.ipa
@@ -102,5 +113,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BuickControl-1.2.3-unsigned-ipa
-          path: dist/BuickControl-1.2.3-unsigned.ipa
+          path: |
+            dist/BuickControl-1.2.3-unsigned.ipa
+            dist/BuickWidget.entitlements
+            dist/VehicleWidget.entitlements
           retention-days: 30

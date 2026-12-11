@@ -1,0 +1,334 @@
+import SwiftUI
+import UIKit
+import WidgetKit
+
+private struct VehicleEntry: TimelineEntry {
+    let date: Date
+    let snapshot: VehicleWidgetSnapshot?
+    let artwork: UIImage?
+    let appearance: VehicleWidgetAppearance
+    let backdrop: UIImage?
+
+    init(date: Date, snapshot: VehicleWidgetSnapshot?) {
+        self.date = date
+        self.snapshot = snapshot
+        artwork = VehicleWidgetStorage.artworkURL.flatMap { UIImage(contentsOfFile: $0.path) }
+        let settings = VehicleWidgetStorage.loadAppearance()
+        appearance = settings
+        backdrop = settings.jpeg.flatMap { UIImage(data: $0) }
+    }
+
+    private init(date: Date, previous: Self) {
+        self.date = date
+        snapshot = previous.snapshot
+        artwork = previous.artwork
+        appearance = previous.appearance
+        backdrop = previous.backdrop
+    }
+
+    func dated(_ date: Date) -> Self { Self(date: date, previous: self) }
+
+    static var sample: Self {
+        let now = Date()
+        return Self(date: now, snapshot: VehicleWidgetSnapshot(
+            name: "别克君越", rangeKm: 288, fuelPercent: 62, odometerKm: 18342,
+            locked: true, updatedAt: now.timeIntervalSince1970 * 1000
+        ))
+    }
+}
+
+private struct VehicleProvider: TimelineProvider {
+    func placeholder(in context: Context) -> VehicleEntry { .sample }
+
+    func getSnapshot(in context: Context, completion: @escaping (VehicleEntry) -> Void) {
+        completion(context.isPreview ? .sample : VehicleEntry(date: Date(), snapshot: VehicleWidgetStorage.load()))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<VehicleEntry>) -> Void) {
+        let now = Date()
+        let snapshot = VehicleWidgetStorage.load()
+        let entry = VehicleEntry(date: now, snapshot: snapshot)
+        var entries = [entry]
+        if let snapshot, snapshot.staleDate > now {
+            entries.append(entry.dated(snapshot.staleDate))
+        }
+        completion(Timeline(entries: entries, policy: .never))
+    }
+}
+
+private struct VehicleWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: VehicleEntry
+
+    private var medium: Bool { family == .systemMedium }
+    private var light: Bool { entry.appearance.theme == "light" }
+    private var night: Bool { entry.appearance.theme == "night" }
+    private var ink: Color { light ? Color(red: 0.06, green: 0.12, blue: 0.22) : .white }
+    private var muted: Color { ink.opacity(light ? 0.76 : 0.82) }
+    private var accent: Color {
+        if night { return Color(red: 0.52, green: 0.91, blue: 0.76) }
+        return light ? Color(red: 0.06, green: 0.31, blue: 0.70) : Color(red: 0.53, green: 0.78, blue: 1)
+    }
+
+    var body: some View {
+        let content = Group {
+            if night { nightContent } else { standardContent }
+        }
+        .padding(legacyPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .widgetURL(URL(string: "buickcontrol://widget"))
+        .privacySensitive()
+
+        if #available(iOSApplicationExtension 17.0, *) {
+            content.containerBackground(for: .widget) { background }
+        } else {
+            content.background(background)
+        }
+    }
+
+    private var standardContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Spacer(minLength: 4)
+            if let snapshot = entry.snapshot {
+                VStack(alignment: .leading, spacing: 2) {
+                    range(snapshot)
+                    fuel(snapshot.fuelPercent)
+                }
+                Spacer(minLength: 4)
+                if !medium { lockStatus(snapshot.locked) }
+            } else {
+                Text("等待车辆同步").font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
+                Text("打开 App 更新车况")
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(muted).padding(.top, 4)
+                Spacer(minLength: 4)
+            }
+            if medium {
+                Rectangle().fill(ink.opacity(0.12)).frame(height: 0.5)
+                controls.padding(.top, 5)
+            }
+        }
+    }
+
+    private var nightContent: some View {
+        VStack(spacing: 4) {
+            nightSilhouette
+                .frame(maxHeight: .infinity)
+                .layoutPriority(-1)
+            if medium { controls }
+            VStack(alignment: .leading, spacing: 3) {
+                header
+                if let snapshot = entry.snapshot {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(snapshot.rangeKm.map { $0.formatted() } ?? "—")
+                            .font(.system(size: 23, weight: .semibold)).monospacedDigit()
+                            .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.6)
+                        Text("km").font(.system(size: 10)).foregroundStyle(muted)
+                        Spacer(minLength: 1)
+                        if medium { fuel(snapshot.fuelPercent) }
+                    }
+                    if !medium { fuel(snapshot.fuelPercent) }
+                } else {
+                    Text("打开 App 同步车况").font(.system(size: 10)).foregroundStyle(muted)
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 11)
+                    .fill(LinearGradient(colors: [accent.opacity(0.06), accent.opacity(0.12)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(accent.opacity(0.20), lineWidth: 0.5))
+        }
+    }
+
+    private var nightSilhouette: some View {
+        Canvas { context, size in
+            let width = min(size.width * 0.87, size.height * 8)
+            let height = width / 8
+            let left = (size.width - width) / 2
+            let top = (size.height - height) / 2
+            let point: (CGFloat, CGFloat) -> CGPoint = { x, y in
+                CGPoint(x: left + x * width, y: top + y * height)
+            }
+            var roof = Path()
+            roof.move(to: point(0, 0.90))
+            roof.addQuadCurve(to: point(0.27, 0.57), control: point(0.12, 0.59))
+            roof.addCurve(to: point(0.76, 0.34), control1: point(0.40, -0.13), control2: point(0.61, 0.06))
+            roof.addQuadCurve(to: point(1, 0.52), control: point(0.94, 0.70))
+            var belt = Path()
+            belt.move(to: point(0.05, 0.84))
+            belt.addCurve(to: point(0.69, 0.68), control1: point(0.22, 0.48), control2: point(0.52, 0.78))
+            belt.addQuadCurve(to: point(0.95, 0.61), control: point(0.84, 0.49))
+            var glow = context
+            glow.addFilter(.shadow(color: accent.opacity(0.85), radius: 4, x: 0, y: 0))
+            glow.stroke(roof, with: .linearGradient(
+                Gradient(colors: [accent.opacity(0.32), Color.white, accent.opacity(0.55)]),
+                startPoint: point(0, 0), endPoint: point(1, 0)
+            ), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+            context.stroke(belt, with: .color(accent.opacity(0.50)), style: StrokeStyle(lineWidth: 0.65, lineCap: .round))
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var legacyPadding: CGFloat {
+        if #available(iOSApplicationExtension 17.0, *) { return 0 }
+        return 14
+    }
+
+    private var baseColors: [Color] {
+        if night { return [Color(red: 0.03, green: 0.16, blue: 0.15), Color(red: 0.008, green: 0.025, blue: 0.027)] }
+        if light { return [Color(red: 0.94, green: 0.97, blue: 0.99), Color(red: 0.83, green: 0.90, blue: 0.97)] }
+        if entry.appearance.theme == "graphite" {
+            return [Color(red: 0.21, green: 0.23, blue: 0.26), Color(red: 0.07, green: 0.08, blue: 0.10)]
+        }
+        return [Color(red: 0.14, green: 0.28, blue: 0.51), Color(red: 0.035, green: 0.07, blue: 0.14)]
+    }
+
+    private var background: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            let shade = night ? Color(red: 0.008, green: 0.025, blue: 0.027)
+                : (light ? Color(red: 0.91, green: 0.95, blue: 1) : Color(red: 0.02, green: 0.05, blue: 0.11))
+            ZStack {
+                LinearGradient(colors: baseColors, startPoint: .topTrailing, endPoint: .bottomLeading)
+                if night {
+                    RadialGradient(colors: [accent.opacity(0.17), .clear], center: .topTrailing,
+                                   startRadius: 0, endRadius: width * 0.70)
+                }
+                if let photo = entry.backdrop {
+                    Image(uiImage: photo)
+                        .resizable().scaledToFill().frame(width: width, height: height).clipped()
+                }
+                if !night, let car = entry.artwork {
+                    Image(uiImage: car)
+                        .resizable().scaledToFit()
+                        .frame(width: width * (medium ? 0.49 : 0.86))
+                        .shadow(color: .black.opacity(0.22), radius: 5, x: 0, y: 4)
+                        .position(x: width * (medium ? 0.74 : 0.59), y: height * (medium ? 0.45 : 0.62))
+                }
+                LinearGradient(stops: [
+                    .init(color: shade.opacity(light ? 0.72 : 0.84), location: 0),
+                    .init(color: shade.opacity(light ? 0.40 : 0.50), location: medium ? 0.29 : 0.42),
+                    .init(color: .clear, location: medium ? 0.61 : 0.90),
+                ], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(stops: [
+                    .init(color: shade.opacity(0.72), location: 0),
+                    .init(color: .clear, location: 0.34),
+                    .init(color: .clear, location: 0.64),
+                    .init(color: shade.opacity(light ? 0.74 : 0.92), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+            .frame(width: width, height: height)
+            .clipped()
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var header: some View {
+        HStack(spacing: 5) {
+            Text(entry.snapshot?.name ?? "别克 Control")
+                .font(.system(size: medium ? 14 : 13, weight: .medium))
+                .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            if let snapshot = entry.snapshot {
+                if entry.date >= snapshot.staleDate {
+                    Text("数据较旧").font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
+                } else if medium {
+                    (Text("更新于 ") + Text(snapshot.syncDate, style: .time))
+                        .font(.system(size: 9)).foregroundStyle(muted).monospacedDigit()
+                }
+            }
+        }
+    }
+
+    private func range(_ snapshot: VehicleWidgetSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("预计续航").font(.system(size: 10)).foregroundStyle(muted)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(snapshot.rangeKm.map { $0.formatted() } ?? "—")
+                    .font(.system(size: medium ? 30 : 29, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(ink).minimumScaleFactor(0.55).lineLimit(1)
+                Text("km").font(.system(size: 11, weight: .medium)).foregroundStyle(muted)
+            }
+        }
+    }
+
+    private func fuel(_ percent: Int?) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "fuelpump.fill").foregroundStyle(accent)
+            Text("油量").foregroundStyle(muted)
+            Text(percent.map { "\($0)%" } ?? "—").foregroundStyle(ink)
+            if medium, let snapshot = entry.snapshot {
+                Circle().fill(muted.opacity(0.5)).frame(width: 2, height: 2)
+                lockStatus(snapshot.locked)
+            }
+        }
+        .font(.system(size: 10, weight: .medium)).monospacedDigit()
+    }
+
+    private func lockStatus(_ locked: Bool?) -> some View {
+        let label = locked == nil ? "车锁未知" : (locked == true ? "已锁车" : "未锁车")
+        let symbol = locked == true ? "lock.fill" : (locked == false ? "lock.open.fill" : "lock")
+        return Label(label, systemImage: symbol)
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(locked == false ? Color.orange : accent).lineLimit(1)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 3) {
+            control("lock", "锁车")
+            control("windows", "车窗")
+            control("trunk", "后备箱")
+            control("start", "远程启动")
+            control("find", "寻车")
+        }
+    }
+
+    private func control(_ path: String, _ title: String) -> some View {
+        Link(destination: URL(string: "buickcontrol://widget/" + path)!) {
+            Group {
+                if night {
+                    HStack(spacing: 2) {
+                        controlIcon(path)
+                        controlLabel(title)
+                    }
+                } else {
+                    VStack(spacing: 2) {
+                        controlIcon(path)
+                        controlLabel(title)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .background(accent.opacity(night ? 0.08 : 0), in: Capsule())
+            .overlay(Capsule().strokeBorder(accent.opacity(night ? 0.20 : 0), lineWidth: 0.5))
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+    }
+
+    private func controlIcon(_ path: String) -> some View {
+        Image("control-" + path + (night ? "-night" : (light ? "-light" : "-dark")))
+            .renderingMode(.original).resizable().scaledToFit()
+            .frame(width: night ? 13 : 19, height: night ? 13 : 19)
+    }
+
+    private func controlLabel(_ title: String) -> some View {
+        Text(title).font(.system(size: night ? 8 : 9, weight: .medium))
+            .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.80)
+    }
+}
+
+@main
+struct BuickVehicleWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: VehicleWidgetStorage.kind, provider: VehicleProvider()) { entry in
+            VehicleWidgetView(entry: entry)
+        }
+        .configurationDisplayName("别克车况")
+        .description("查看车辆续航、油量和车锁。中号小组件提供五个车控入口。")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}

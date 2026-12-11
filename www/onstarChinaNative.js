@@ -29,6 +29,31 @@ const CMD_CANCEL_FLASH = 'cancelAlert';
 const CMD_LOCATION = 'location';
 const CMD_DIAGNOSTICS = 'diagnostics';
 
+function renewalSource(apiPath, body) {
+  if (apiPath.includes('/lastDiagnostics')) return '车况快照';
+  if (apiPath.startsWith('/sos/package/') || apiPath.startsWith('/sos/vehInfo/')) return '车辆档案/服务期限';
+  if (apiPath.endsWith('/suite')) return '获取车辆列表';
+  if (apiPath.endsWith('/verifyPin')) return '校验服务密码';
+  if (apiPath.endsWith('/remote/control')) return body?.type === CMD_LOCK ? '上锁·提交指令' : '车控·提交指令';
+  if (apiPath.endsWith('/remote/result')) return '车控·查询回执';
+  return '安吉星业务请求';
+}
+
+function summarizeRenewalError(outer) {
+  const rawCode = outer?.error || outer?.bizCode || outer?.code || '';
+  const code = String(rawCode).trim().toLowerCase();
+  const knownCode = /^(server_error|temporarily_unavailable|invalid_grant|invalid_token|invalid_user_credentials|invalid_request|invalid_client|unauthorized_client|unsupported_grant_type|invalid_scope|access_denied|interaction_required|login_required|user_locked|rate_limit_exceeded|[ec]\d{4,6}(_\d{1,3})?)$/i.test(code);
+  const description = String(outer?.error_description || outer?.bizMsg || outer?.message || '').slice(0, 500);
+  let category = '';
+  if (/expired|expiration|过期/i.test(description)) category = '凭据已过期';
+  else if (/audience|\baud\b/i.test(description)) category = '令牌受众校验';
+  else if (/signature|签名/i.test(description)) category = '签名校验';
+  else if (/device|设备/i.test(description)) category = '设备校验';
+  else if (/scope|权限范围/i.test(description)) category = '授权范围校验';
+  else if (description) category = '其他错误说明';
+  return { code: knownCode ? code : (code ? '其他错误码' : ''), description: category };
+}
+
 const CMD_REQUEST_CHANNELS = {
   [CMD_CANCEL_FLASH]: 'microService',
   [CMD_LOCATION]: 'microService',
@@ -254,6 +279,12 @@ function sha256HexUpper(str) {
   return hex.toUpperCase();
 }
 
+export const createOnStarPasswordProof = sha256HexUpper;
+
+function renewalFingerprint(token) {
+  return token ? sha256HexUpper(token).slice(0, 12).toLowerCase() : null;
+}
+
 function hmacSha256Bytes(keyBytes, msgBytes) {
   const k = keyBytes.length > 64 ? sha256Bytes(keyBytes) : keyBytes;
   const ipad = new Uint8Array(64 + msgBytes.length);
@@ -305,6 +336,18 @@ function decodeJwtPayload(raw) {
   }
 }
 
+function describeJwtExpiry(token, nowMs) {
+  const payload = decodeJwtPayload(token);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { seconds: null, issue: 'JWT 负载无法解析' };
+  }
+  if (!Object.prototype.hasOwnProperty.call(payload, 'exp')) {
+    return { seconds: null, issue: 'JWT 缺少 exp' };
+  }
+  if (!Number.isFinite(payload.exp)) return { seconds: null, issue: 'JWT 的 exp 格式无效' };
+  return { seconds: Math.floor(payload.exp - nowMs / 1000), issue: null };
+}
+
 function getPersistentOnStarDeviceId() {
   const KEY = 'buick_onstar_native_device_id_v1';
   try {
@@ -319,27 +362,10 @@ function getPersistentOnStarDeviceId() {
   }
 }
 
-function findFieldDeep(obj, keyRegex, depth = 0) {
-  if (!obj || typeof obj !== 'object' || depth > 5) return '';
-  if (Array.isArray(obj)) {
-    for (const item of obj) {
-      const hit = findFieldDeep(item, keyRegex, depth + 1);
-      if (hit) return hit;
-    }
-    return '';
-  }
-  for (const [k, v] of Object.entries(obj)) {
-    if (keyRegex.test(k) && v != null && String(v).trim()) {
-      return String(v).trim();
-    }
-  }
-  for (const v of Object.values(obj)) {
-    if (v && typeof v === 'object') {
-      const hit = findFieldDeep(v, keyRegex, depth + 1);
-      if (hit) return hit;
-    }
-  }
-  return '';
+function accessTokenLifetime(expiresIn) {
+  const value = Number(expiresIn);
+  if (!Number.isFinite(value) || value <= 0) return 1800;
+  return value > 86400 ? value / 1000 : value;
 }
 
 // GCJ-02 -> WGS-84 (ha-onstar-china/geo.py)
@@ -453,37 +479,58 @@ export class NativeOnStarChinaClient {
   constructor() {
     this.username = '';
     this.permToken = '';
+    this.refreshGrant = '';
     this.vin = '';
     this.pin = null;
     this.accessToken = null;
     this.expiresAt = 0;
     this.expiresIn = 0;
+    this.refreshRequest = null;
+    this.accessSessionRejected = false;
     this.pinVerifiedAt = 0;
     this.cookies = new Map();
     this.vehicle = null;
+    this.vehicleSuites = new Map();
     this.subscriberId = '';
     this.accountId = '';
     this.lastResult = null;
     this.lastLocation = null;
   }
 
-  configure({ username, permToken, vin, pin }) {
+  configure({ username, permToken, refreshGrant, accessSession, vin, pin }) {
     const nextUser = String(username || '').trim();
     const nextPerm = String(permToken || '').trim();
+    const nextGrant = refreshGrant === 'miniapp' ? 'none' : refreshGrant || '';
     const nextVin = String(vin || '').trim().toUpperCase();
     const nextPin = String(pin || '').trim() || null;
 
-    if (nextUser !== this.username || nextPerm !== this.permToken) {
+    if (nextUser !== this.username || nextPerm !== this.permToken || nextGrant !== this.refreshGrant) {
+      this.refreshRequest = null;
+      this.accessSessionRejected = false;
       this.accessToken = null;
       this.expiresAt = 0;
+      if (nextUser && typeof accessSession?.accessToken === 'string' && accessSession.accessToken.trim()
+          && Number.isFinite(accessSession.expiresAt) && accessSession.expiresAt > Date.now() / 1000) {
+        this.accessToken = accessSession.accessToken;
+        this.expiresAt = accessSession.expiresAt;
+      }
       this.cookies.clear();
       this.pinVerifiedAt = 0;
+    }
+    if (nextUser !== this.username) this.vehicleSuites.clear();
+    if (nextUser !== this.username || nextVin !== this.vin) {
+      this.vehicle = null;
+      this.accountId = '';
+      this.subscriberId = '';
+      this.lastResult = null;
+      this.lastLocation = null;
     }
     if (nextPin !== this.pin || nextVin !== this.vin) {
       this.pinVerifiedAt = 0;
     }
     this.username = nextUser;
     this.permToken = nextPerm;
+    this.refreshGrant = nextGrant;
     this.vin = nextVin;
     this.pin = nextPin;
   }
@@ -506,6 +553,24 @@ export class NativeOnStarChinaClient {
       .join('; ');
   }
 
+  _accessSession() {
+    return this.accessToken ? { accessToken: this.accessToken, expiresAt: this.expiresAt } : null;
+  }
+
+  _invalidateAccessSession(accessToken) {
+    if (!accessToken || accessToken !== this.accessToken) return;
+    this.accessSessionRejected = true;
+    this.accessToken = null;
+    this.expiresAt = 0;
+    this.pinVerifiedAt = 0;
+    this.onSessionChanged?.({
+      username: this.username,
+      previousToken: this.permToken,
+      permToken: this.permToken,
+      accessSession: null,
+    });
+  }
+
   async _request(method, apiPath, body = null, extra = {}, auth = true) {
     const httpPlugin = getNativeHttpPlugin();
     if (!httpPlugin) {
@@ -523,8 +588,9 @@ export class NativeOnStarChinaClient {
     if (method === 'POST' || method === 'PUT') {
       headers['Content-Type'] = 'application/json';
     }
-    if (auth && this.accessToken) {
-      headers.Authorization = `Bearer ${this.accessToken}`;
+    const accessToken = auth ? this.accessToken : null;
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
     }
     const cookieStr = this._cookieHeader();
     if (cookieStr) {
@@ -553,6 +619,12 @@ export class NativeOnStarChinaClient {
 
     this._storeCookiesFromHeaders(res.headers);
 
+    if (res.status === 401 && auth) {
+      this._invalidateAccessSession(accessToken);
+      const err = new Error('登录会话已失效 (HTTP 401)');
+      err.isAuthExpired = true;
+      throw err;
+    }
     let data = res.data;
     if (typeof data === 'string') {
       try {
@@ -563,13 +635,6 @@ export class NativeOnStarChinaClient {
     }
     if (!data || typeof data !== 'object') {
       throw new Error(`安吉星响应为空 (HTTP ${res.status})`);
-    }
-    if (res.status === 401 && auth) {
-      this.accessToken = null;
-      this.expiresAt = 0;
-      const err = new Error(`登录会话已失效 (HTTP 401)`);
-      err.isAuthExpired = true;
-      throw err;
     }
     return data;
   }
@@ -582,23 +647,20 @@ export class NativeOnStarChinaClient {
     return /^(401|E401|E1001|E1002|E1003|40101)$/i.test(code) || /(token|unauth|登录过期|会话失效|未授权|失效)/i.test(msg);
   }
 
-  async _requestWithAuthRetry(method, apiPath, body = null, extra = {}) {
+  async _requestWithAuthRetry(method, apiPath, body = null, extra = {}, source = renewalSource(apiPath, body)) {
     for (const attempt of [1, 2]) {
-      await this.ensureToken();
+      await this.ensureToken(source);
+      const { accessToken } = this;
       try {
         const d = await this._request(method, apiPath, body, extra, true);
-        if (attempt === 1 && this._isAuthErrorPayload(d)) {
-          this.accessToken = null;
-          this.expiresAt = 0;
-          this.pinVerifiedAt = 0;
-          continue;
+        if (this._isAuthErrorPayload(d)) {
+          this._invalidateAccessSession(accessToken);
+          if (attempt === 1) continue;
         }
         return d;
       } catch (err) {
         if (attempt === 1 && err && err.isAuthExpired) {
-          this.accessToken = null;
-          this.expiresAt = 0;
-          this.pinVerifiedAt = 0;
+          this._invalidateAccessSession(accessToken);
           continue;
         }
         throw err;
@@ -607,8 +669,8 @@ export class NativeOnStarChinaClient {
     return {};
   }
 
-  _postWithAuthRetry(apiPath, body, extra = {}) {
-    return this._requestWithAuthRetry('POST', apiPath, body, extra);
+  _postWithAuthRetry(apiPath, body, extra = {}, source) {
+    return this._requestWithAuthRetry('POST', apiPath, body, extra, source);
   }
 
   _putWithAuthRetry(apiPath, body, extra = {}) {
@@ -623,7 +685,7 @@ export class NativeOnStarChinaClient {
     return this._request('GET', apiPath, null, extra, auth);
   }
 
-  async _postNativeOAuthJwt(payloadObj, qs = '') {
+  async _postNativeOAuthJwt(payloadObj, qs = '', checkSession) {
     const httpPlugin = getNativeHttpPlugin();
     if (!httpPlugin) {
       throw new Error('当前环境未检测到 CapacitorHttp 原生网络插件，请在 iPhone App 内登录');
@@ -658,6 +720,7 @@ export class NativeOnStarChinaClient {
       throw new Error(`本机直连安吉星失败：${msg}`);
     }
 
+    checkSession?.();
     this._storeCookiesFromHeaders(res.headers);
 
     let outer = null;
@@ -692,96 +755,307 @@ export class NativeOnStarChinaClient {
     return { res, outer };
   }
 
-  async refresh() {
-    // 1. 原生安吉星 id_token (3段JWT)：直接走原生 POST /api/v1/oauth/token (jwt-bearer) 永久无感续期！
-    if (typeof this.permToken === 'string' && this.permToken.split('.').length === 3) {
-      const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0')}`;
-      const { res, outer } = await this._postNativeOAuthJwt({
-        username: this.username,
+  refresh(source = '安吉星直连', reason = '主动发起续期', { keepAssertion = false } = {}) {
+    if (this.refreshRequest) {
+      if (keepAssertion) return Promise.reject(new Error('已有续期请求正在进行，请稍后再试'));
+      return this.refreshRequest;
+    }
+    const { username, permToken: previousToken, refreshGrant } = this;
+    let method = '无可用续期凭据';
+    if (refreshGrant === 'refresh_token') method = 'refresh_token';
+    else if (!refreshGrant && previousToken.split('.').length === 3) method = 'jwt-bearer';
+    const assertionRetainedForTest = keepAssertion && method === 'jwt-bearer';
+    const started = Date.now();
+    const { accessToken } = this;
+    const credentialFingerprint = method === '无可用续期凭据' ? null : renewalFingerprint(previousToken);
+    const accessFingerprint = renewalFingerprint(accessToken);
+    const assertionExpiry = method === 'jwt-bearer' ? describeJwtExpiry(previousToken, started) : null;
+    const secondsLeft = expires => Math.floor(expires - started / 1000);
+    const accessSeconds = accessToken && Number.isFinite(this.expiresAt) ? secondsLeft(this.expiresAt) : null;
+    const accessTokenState = accessToken
+      ? (this.expiresAt > started / 1000 ? '仍有效' : '已到期')
+      : (this.accessSessionRejected ? '已被接口拒绝' : '本地无访问令牌');
+    const attempts = [];
+    const report = (result, status, outcome = {}) => {
+      const diagnostic = {
+        source, reason, method, result,
+        details: {
+          startedAt: new Date(started).toISOString(),
+          elapsedMs: Date.now() - started,
+          accessTokenState,
+          accessSeconds,
+          accessFingerprint,
+          credentialFingerprint,
+          assertionSeconds: assertionExpiry?.seconds ?? null,
+          assertionExpiryIssue: assertionExpiry?.issue ?? null,
+          attempts: attempts.slice(),
+          ...outcome,
+        },
+      };
+      if (Number.isInteger(status) && status >= 100 && status <= 599) diagnostic.status = status;
+      try { this.onRenewalDiagnostic?.(diagnostic); } catch {}
+    };
+    const checkSession = () => {
+      if (this.refreshRequest !== request) {
+        throw new Error('安吉星登录状态已变更，请重新操作');
+      }
+    };
+    const canRecoverFromTemporaryFailure = () => !keepAssertion && Boolean(this.getRecoveryCredential) &&
+      !(this.accessToken && this.expiresAt > Date.now() / 1000);
+    const request = Promise.resolve().then(async () => {
+      checkSession();
+      report('开始');
+      let session;
+      let recovered = false;
+      try {
+        session = await this._refreshSession(username, previousToken, refreshGrant, checkSession, attempts, canRecoverFromTemporaryFailure);
+      } catch (error) {
+        const canRecover = error.canRecoverWithPassword ||
+          (error.isTemporaryRenewalFailure && canRecoverFromTemporaryFailure());
+        if (keepAssertion || !canRecover || !this.getRecoveryCredential) throw error;
+        checkSession();
+        const recoveryVin = this.vin;
+        const credential = await this.getRecoveryCredential(username, recoveryVin, () => this.onRecoveryState?.('recovering'));
+        checkSession();
+        if (!credential) throw error;
+        const checkRecoverySession = () => {
+          checkSession();
+          if (this.vin !== recoveryVin) throw new Error('绑定车辆已变更，请重新操作');
+        };
+        checkRecoverySession();
+        const recoveryCookies = new Map(this.cookies);
+        try {
+          session = await this._exchangePasswordSession(credential, checkRecoverySession);
+          checkRecoverySession();
+          if (session.username !== username) throw Object.assign(new Error('恢复的安吉星账号不一致'), { code: 'RECOVERY_ACCOUNT_MISMATCH' });
+          recovered = true;
+        } catch (cause) {
+          checkRecoverySession();
+          this.cookies = recoveryCookies;
+          if (cause.needCaptcha) {
+            this.onRecoveryState?.('rejected');
+            throw Object.assign(new Error('安吉星需要安全验证，请在「我的」重新登录'), { code: 'RECOVERY_VERIFICATION_REQUIRED' });
+          }
+          if (/^(invalid_user_credentials|invalid_grant|bad_credentials|user_locked|RECOVERY_ACCOUNT_MISMATCH)$/i.test(cause.code || '')) {
+            this.onRecoveryState?.('rejected');
+            throw Object.assign(new Error('已保存的安吉星登录凭据不可用，请在「我的」重新登录'), { code: 'RECOVERY_CREDENTIAL_REJECTED' });
+          }
+          throw new Error('暂时无法恢复安吉星连接，请稍后重试');
+        }
+      }
+      checkSession();
+      const nextCredential = assertionRetainedForTest ? previousToken : session.permToken;
+      if (recovered) {
+        this.refreshGrant = session.refreshGrant;
+        this.pinVerifiedAt = 0;
+      }
+      this.accessToken = session.accessToken;
+      this.accessSessionRejected = false;
+      this.permToken = nextCredential;
+      this.expiresIn = session.expiresIn;
+      this.expiresAt = Date.now() / 1000 + session.expiresIn;
+      this.onSessionChanged?.({
+        username, previousToken, permToken: nextCredential,
+        ...(recovered ? { refreshGrant: this.refreshGrant } : {}), accessSession: this._accessSession(),
+      });
+      if (recovered) this.onRecoveryState?.('recovered');
+      const lastAttempt = attempts[attempts.length - 1];
+      report('成功', undefined, {
+        ...(recovered ? { recoveryUsed: true } : {}),
+        newAccessSeconds: session.expiresIn,
+        newAccessFingerprint: renewalFingerprint(session.accessToken),
+        nextCredentialFingerprint: renewalFingerprint(nextCredential),
+        renewalCredentialResponse: lastAttempt?.renewalCredentialResponse,
+        returnedRefreshToken: lastAttempt?.returnedRefreshToken,
+        returnedIdTokenExpiry: lastAttempt?.returnedIdTokenExpiry,
+        returnedIdTokenFingerprint: lastAttempt?.returnedIdTokenFingerprint,
+        assertionRetainedForTest,
+        renewalCredentialChanged: previousToken !== nextCredential,
+      });
+      return { ...session, permToken: nextCredential };
+    }).catch(error => {
+      if (this.refreshRequest === request) this.onRecoveryState?.('finished');
+      report('失败', error?.renewalHttpStatus, {
+        oldAccessUsable: Boolean(error?.isTemporaryRenewalFailure && accessToken &&
+          accessToken === this.accessToken && this.expiresAt > Date.now() / 1000),
+      });
+      throw error;
+    }).finally(() => {
+      if (this.refreshRequest === request) this.refreshRequest = null;
+    });
+    this.refreshRequest = request;
+    return request;
+  }
+
+  async _refreshSession(username, permToken, refreshGrant, checkSession, attempts, canRecoverFromTemporaryFailure) {
+    const useRefreshToken = refreshGrant === 'refresh_token';
+    const useAssertion = !refreshGrant && typeof permToken === 'string' && permToken.split('.').length === 3;
+    if (useRefreshToken || useAssertion) {
+      const grant = useRefreshToken
+        ? { grant_type: 'refresh_token', refresh_token: permToken }
+        : {
+            grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+            scope: 'msso onstar mag_subscriber mag_visitor',
+            assertion: permToken,
+          };
+      const renew = () => this._postNativeOAuthJwt({
+        username,
         device_id: getPersistentOnStarDeviceId(),
-        scope: 'msso onstar mag_subscriber mag_visitor',
-        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
         timestamp: String(Date.now()),
         client_id: 'ONSTAR_CHINA_MOBILE_AND_80',
-        nonce,
-        assertion: this.permToken,
-      });
-      if (res.status < 200 || res.status >= 300 || !outer || !outer.access_token) {
-        const msg = (outer && (outer.error_description || outer.error || outer.message)) || `HTTP ${res.status}`;
-        throw new Error(`安吉星原生会话续期失败 (${msg})，请在「我的」重新输入账号密码登录`);
+        nonce: `${Date.now().toString(16)}${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0')}`,
+        ...grant,
+      }, '', checkSession);
+      let outer;
+      for (const attempt of [1, 2]) {
+        checkSession();
+        const attemptStarted = Date.now();
+        let response;
+        try {
+          response = await renew();
+        } catch (error) {
+          attempts.push({ elapsedMs: Date.now() - attemptStarted, noResponse: true });
+          throw error;
+        }
+        checkSession();
+        const status = response.res.status;
+        outer = response.outer;
+        const requestId = Object.entries(response.res.headers || {}).find(([name, value]) =>
+          /^(x-request-id|x-correlation-id)$/i.test(name) && typeof value === 'string' &&
+          /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(value.trim())
+        )?.[1].trim();
+        attempts.push({
+          elapsedMs: Date.now() - attemptStarted,
+          status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
+          ...(requestId ? { requestId } : {}),
+          ...summarizeRenewalError(outer),
+        });
+        if (status >= 200 && status < 300 && String(outer?.access_token || outer?.accessToken || '').trim()) break;
+        const code = String(outer?.error || '').trim().toLowerCase();
+        const errorCode = /^[a-z0-9_]{1,40}$/.test(code) ? `${code}, ` : '';
+        let method = 'refresh_token';
+        let assertionExpired = false;
+        if (useAssertion) {
+          const exp = decodeJwtPayload(permToken)?.exp;
+          assertionExpired = typeof exp === 'number' && exp <= Date.now() / 1000;
+          method = assertionExpired ? 'jwt-bearer, ID 令牌已过期' : 'jwt-bearer';
+        }
+        const reason = `${errorCode}HTTP ${status}, ${method}`;
+        if (/^(invalid_grant|invalid_token|invalid_user_credentials|login_required)$/.test(code)
+            || (status === 401 && !code) || (status === 400 && assertionExpired && code === 'invalid_request')) {
+          const error = new Error(`安吉星登录凭证已失效 (${reason})，请在「我的」重新登录`);
+          error.renewalHttpStatus = status;
+          error.canRecoverWithPassword = true;
+          throw error;
+        }
+        const transient = status >= 500 || /^(server_error|temporarily_unavailable)$/.test(code);
+        if (transient && attempt === 1 && !canRecoverFromTemporaryFailure()) {
+          await sleep(750);
+          continue;
+        }
+        const error = new Error(`安吉星会话续期暂时失败 (${reason})，请稍后重试，若持续失败请在「我的」重新登录`);
+        error.isTemporaryRenewalFailure = transient;
+        error.renewalHttpStatus = status;
+        throw error;
       }
-      this.accessToken = String(outer.access_token).trim();
-      if (typeof outer.id_token === 'string' && outer.id_token.split('.').length === 3) {
-        this.permToken = outer.id_token.trim();
-      }
-      const rawExp = Number(outer.expires_in || 1800000);
-      this.expiresIn = Math.max(60, rawExp > 86400 ? Math.floor(rawExp / 1000) : Math.floor(rawExp));
-      this.expiresAt = Date.now() / 1000 + this.expiresIn;
+      const nextToken = useRefreshToken
+        ? String(outer.refresh_token || outer.refreshToken || '').trim()
+        : String(outer.id_token || '').trim();
+      const usableNextToken = nextToken && (useRefreshToken || nextToken.split('.').length === 3);
+      const lastAttempt = attempts[attempts.length - 1];
+      lastAttempt.renewalCredentialResponse = !nextToken ? '未返回' : !usableNextToken ? '格式无效'
+        : nextToken === permToken ? '返回原值' : '已更换';
+      lastAttempt.returnedRefreshToken = [outer.refresh_token, outer.refreshToken].some(token =>
+        typeof token === 'string' && token.trim() !== '');
+      const returnedIdToken = typeof outer.id_token === 'string' ? outer.id_token.trim() : '';
+      lastAttempt.returnedIdTokenExpiry = returnedIdToken ? describeJwtExpiry(returnedIdToken, Date.now()) : null;
+      lastAttempt.returnedIdTokenFingerprint = renewalFingerprint(returnedIdToken);
       return {
-        accessToken: this.accessToken,
-        permToken: this.permToken,
-        expiresIn: this.expiresIn,
+        accessToken: String(outer.access_token || outer.accessToken).trim(),
+        permToken: usableNextToken ? nextToken : permToken,
+        expiresIn: accessTokenLifetime(outer.expires_in),
       };
     }
 
-    // 2. 兼容旧版导入的 perm_token 续期
-    const d = await this._post(
-      '/sos/miniapp/v1/oauth/refresh',
-      { permToken: this.permToken, username: this.username },
-      {},
-      false
-    );
-    if (d.bizCode !== 'E0000') {
-      throw new Error(`token 刷新失败: ${d.bizCode || 'UNKNOWN'} ${d.bizMsg || '请在「我的」重新使用账号密码登录'}`);
-    }
-    const biz = d.bizData || {};
-    if (biz.statusCode != null && String(biz.statusCode) !== '200' && biz.message) {
-      if (String(biz.subStatusCode || '') === 'C401_1') {
-        throw new Error('当前凭据为旧版登录格式，请在「我的」重新点一次账号密码登录即可永久无感续期');
-      }
-      throw new Error(`token 刷新失败: ${biz.subStatusCode || biz.statusCode} ${biz.message}`);
-    }
-    const inner = biz.data;
-    if (!inner || typeof inner !== 'object' || !inner.access_token) {
-      throw new Error('token 刷新响应缺少 access_token，请重试');
-    }
-    this.accessToken = inner.access_token;
-    if (inner.perm_token) {
-      this.permToken = inner.perm_token;
-    }
-    this.expiresIn = Math.floor(Number(inner.expires_in || 1800000) / 1000);
-    this.expiresAt = Date.now() / 1000 + this.expiresIn;
-    return {
-      accessToken: this.accessToken,
-      permToken: this.permToken,
-      expiresIn: this.expiresIn,
-    };
+    throw Object.assign(new Error('当前登录未提供原生续期凭据，请在「我的」重新登录安吉星'), { canRecoverWithPassword: true });
   }
 
-  async ensureToken() {
-    if (!this.accessToken || Date.now() / 1000 > this.expiresAt - TOKEN_MARGIN_SEC) {
-      await this.refresh();
+  async ensureToken(source = '安吉星业务请求') {
+    const { accessToken } = this;
+    const canRenew = this.refreshGrant === 'refresh_token' || (!this.refreshGrant && this.permToken.split('.').length === 3);
+    const refreshAt = this.expiresAt - (canRenew ? TOKEN_MARGIN_SEC : 0);
+    const now = Date.now() / 1000;
+    if (accessToken && now < refreshAt) return;
+    let reason = '无可用的本地访问令牌';
+    if (accessToken) reason = now >= this.expiresAt ? '访问令牌已到期' : '进入提前续期窗口';
+    else if (this.accessSessionRejected) reason = '访问令牌被接口拒绝';
+    try {
+      await this.refresh(source, reason);
+    } catch (error) {
+      if (error.isTemporaryRenewalFailure && accessToken && accessToken === this.accessToken && Date.now() / 1000 < this.expiresAt) {
+        return;
+      }
+      throw error;
     }
+  }
+
+  async getVehicleList() {
+    const username = this.username;
+    const d = await this._requestWithAuthRetry('GET', `/sos/mobileaggr/v1/user/${encodeURIComponent(this.username)}/suite`);
+    if (username !== this.username) throw new Error('安吉星账号已变更，请重新获取车辆列表');
+    const suites = new Map();
+    const add = (vehicle, suite) => {
+      const vin = String(vehicle?.vin || '').trim().toUpperCase();
+      if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return;
+      const previous = suites.get(vin);
+      suites.set(vin, {
+        vehicle: previous?.vehicle || vehicle,
+        subscriberId: previous?.subscriberId || suite.subscriber?.subscriberId || suite.subscriberId || d?.subscriber?.subscriberId || '',
+        accountId: previous?.accountId || suite.account?.accountId || suite.accountId || vehicle.accountId || '',
+      });
+    };
+    // Suite responses can contain the primary suite and nested additional suites.
+    if (d?.currentSuite?.vehicle) add(d.currentSuite.vehicle, d.currentSuite);
+    const pending = [d];
+    while (pending.length) {
+      const node = pending.pop();
+      if (!node || typeof node !== 'object') continue;
+      if (node.vehicle) add(node.vehicle, node);
+      for (const key of ['vehicles', 'vehicleList']) {
+        if (Array.isArray(node[key])) node[key].forEach(vehicle => add(vehicle, node));
+      }
+      for (const value of Object.values(node).reverse()) {
+        if (value && typeof value === 'object') pending.push(value);
+      }
+    }
+    this.vehicleSuites = suites;
+    return Array.from(suites, ([vin, suite]) => ({ vin, modelName: formatVehicleModel(suite.vehicle) }));
+  }
+
+  selectVehicle(vin) {
+    const suite = this.vehicleSuites.get(vin);
+    if (!suite) throw new Error('该车辆不在当前安吉星账号返回的车辆列表中');
+    this.configure({ username: this.username, permToken: this.permToken, refreshGrant: this.refreshGrant, pin: this.pin, vin });
+    this.vehicle = suite.vehicle;
+    this.subscriberId = suite.subscriberId;
+    this.accountId = suite.accountId;
+    return this.vehicle;
   }
 
   async getVehicleInfo() {
-    const d = await this._requestWithAuthRetry('GET', `/sos/mobileaggr/v1/user/${encodeURIComponent(this.username)}/suite`);
-    const suite = (d && d.currentSuite) || {};
-    const vehicle = suite.vehicle || {};
-    this.vehicle = vehicle;
-    const subId = (d && d.subscriber && d.subscriber.subscriberId) || findFieldDeep(suite, /^subscriberId$/i) || findFieldDeep(d, /^subscriberId$/i);
-    const accId = (suite && suite.account && suite.account.accountId) || findFieldDeep(suite, /^accountId$/i) || findFieldDeep(d, /^accountId$/i);
-    if (subId) this.subscriberId = subId;
-    if (accId) this.accountId = accId;
-    return vehicle;
+    const available = await this.getVehicleList();
+    const vin = this.vin || available[0]?.vin;
+    if (!vin || !this.vehicleSuites.has(vin)) return {};
+    return this.selectVehicle(vin);
   }
 
   // ---------- 安吉星原生 iOS 车辆扩展档案 / 服务套餐剩余天数 / 足迹汇总 ----------
-  async getExtraVehicleInfo() {
+  async getExtraVehicleInfo(source) {
     if (!this.vin) return null;
     const d = await this._requestWithAuthRetry(
       'GET',
-      `/sos/vehInfo/v1/user/vehicles/${encodeURIComponent(this.vin)}/extravehinfo`
+      `/sos/vehInfo/v1/user/vehicles/${encodeURIComponent(this.vin)}/extravehinfo`,
+      null, {}, source
     );
     const src = (d && d.data && typeof d.data === 'object') ? d.data : d;
     if (!src || typeof src !== 'object') return null;
@@ -863,10 +1137,10 @@ export class NativeOnStarChinaClient {
     };
   }
 
-  async getNativeVehicleProfile() {
+  async getNativeVehicleProfile(source) {
     if (!this.vin) return null;
     const [extraR, pkgR, citiesR] = await Promise.allSettled([
-      this.getExtraVehicleInfo(),
+      this.getExtraVehicleInfo(source),
       this.getServicePackageInfo(),
       this.getVisitedCities(),
     ]);
@@ -999,6 +1273,7 @@ export class NativeOnStarChinaClient {
     if ((method === 'POST' || method === 'PUT') && body !== null) {
       opts.data = body;
     }
+    const accessToken = auth ? this.accessToken : null;
     let res;
     try {
       res = await httpPlugin.request(opts);
@@ -1016,8 +1291,7 @@ export class NativeOnStarChinaClient {
       }
     }
     if (res.status === 401 && auth) {
-      this.accessToken = null;
-      this.expiresAt = 0;
+      this._invalidateAccessSession(accessToken);
       const err = new Error('登录会话已失效 (HTTP 401)');
       err.isAuthExpired = true;
       throw err;
@@ -1029,7 +1303,8 @@ export class NativeOnStarChinaClient {
   async _trailRequest(method, apiPath, body = null, referer = 'https://www.onstar.com.cn/mweb/ma80/recenttravel/') {
     let lastErr = null;
     for (const attempt of [1, 2]) {
-      await this.ensureToken();
+      await this.ensureToken('近期行程/云端报告');
+      const { accessToken } = this;
       const cookieStr = this._cookieHeader();
       const variants = [
         {
@@ -1081,10 +1356,9 @@ export class NativeOnStarChinaClient {
           lastErr = err;
         }
       }
-      if (attempt === 1 && authFailed) {
-        this.accessToken = null;
-        this.expiresAt = 0;
-        continue;
+      if (authFailed) {
+        this._invalidateAccessSession(accessToken);
+        if (attempt === 1) continue;
       }
       break;
     }
@@ -1227,14 +1501,15 @@ export class NativeOnStarChinaClient {
     return this.pinVerifiedAt > 0 && (Date.now() / 1000 - this.pinVerifiedAt) < PIN_TTL_SEC;
   }
 
-  async verifyPin() {
+  async verifyPin(source) {
     if (!this.pin) {
       throw new Error('未配置服务密码（PIN）。锁车/解锁/远程启动/鸣笛/定位等写操作必须填写安吉星服务密码。');
     }
     const d = await this._postWithAuthRetry(
       '/sos/personoa/v1/pin/verifyPin',
       { pin: this.pin, vin: this.vin },
-      { 'client-user-id': this.username, channel: 'SOSWMP' }
+      { 'client-user-id': this.username, channel: 'SOSWMP' },
+      source
     );
     if (d.bizCode !== 'E0000') {
       throw new Error(`服务密码校验失败：${d.bizMsg || d.bizCode}（请确认 6 位服务密码是否正确）`);
@@ -1249,7 +1524,7 @@ export class NativeOnStarChinaClient {
     let reqChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
     for (const attempt of [1, 2, 3]) {
       if (needPin && (attempt > 1 || !this._pinFresh())) {
-        await this.verifyPin();
+        await this.verifyPin(cmd === CMD_LOCK ? '上锁·校验服务密码' : '车控·校验服务密码');
       }
       const d = await this._postWithAuthRetry(
         '/sos/vehoa/v2/remote/control',
@@ -1284,7 +1559,8 @@ export class NativeOnStarChinaClient {
     const d = await this._postWithAuthRetry(
       '/sos/vehoa/v2/remote/result',
       { requestChannel: reqChannel, vin: this.vin, requestId },
-      { 'client-user-id': this.username, channel: 'SOSWMP' }
+      { 'client-user-id': this.username, channel: 'SOSWMP' },
+      cmd === CMD_LOCK ? '上锁·查询回执' : undefined
     );
     return {
       bizCode: d.bizCode || '',
@@ -1315,6 +1591,7 @@ export class NativeOnStarChinaClient {
 
     const startedAt = Date.now();
     const deadline = startedAt + timeoutSec * 1000;
+    if (typeof onProgress === 'function') onProgress({ elapsedSec: 0, status: 'waiting' });
     let last = {};
     let lastBizCode = '';
     let lastBizMsg = '';
@@ -1649,21 +1926,15 @@ export class NativeOnStarChinaClient {
     };
   }
 
-  async loginWithPassword({ phone, password, pin = '', x = null, y = null, picId = '' }) {
-    const cleanPhone = String(phone || '').trim();
-    const cleanPwd = String(password || '');
-    const cleanPin = String(pin || '').trim();
-    if (!cleanPhone) throw new Error('请输入安吉星登录手机号或账号');
-    if (!cleanPwd) throw new Error('请输入安吉星登录密码');
-
+  async _exchangePasswordSession({ phone, passwordProof, x = null, y = null, picId = '' }, checkSession) {
     const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0')}`;
     const qs = picId
       ? `?x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}`
       : '';
     const { res, outer } = await this._postNativeOAuthJwt(
       {
-        username: cleanPhone,
-        password: sha256HexUpper(cleanPwd),
+        username: phone,
+        password: passwordProof,
         device_id: getPersistentOnStarDeviceId(),
         scope: 'msso onstar mag_subscriber mag_visitor',
         grant_type: 'password',
@@ -1672,7 +1943,7 @@ export class NativeOnStarChinaClient {
         nonce,
         assertion: null,
       },
-      qs
+      qs, checkSession,
     );
 
     if (res.status < 200 || res.status >= 300 || (outer && outer.error && !outer.access_token)) {
@@ -1711,46 +1982,40 @@ export class NativeOnStarChinaClient {
       (idTokenPayload && (idTokenPayload.idpUserId || idTokenPayload.idp_user_id || idTokenPayload.sub || idTokenPayload.username)) ||
       outer.username ||
       outer.sub ||
-      `N${cleanPhone}`
+      `N${phone}`
     ).trim();
 
-    // 优先保存完整原生 id_token (3段JWT)，用于 POST /api/v1/oauth/token (jwt-bearer) 永久无感续期！
-    const permToken = String(
-      (typeof outer.id_token === 'string' && outer.id_token.split('.').length === 3 ? outer.id_token : '') ||
-      outer.perm_token ||
-      outer.permToken ||
-      (idTokenPayload && (
-        idTokenPayload.perm_token ||
-        idTokenPayload.permToken ||
-        idTokenPayload.permtoken ||
-        findFieldDeep(idTokenPayload, /^perm[_]?token$/i) ||
-        idTokenPayload.refresh_token ||
-        idTokenPayload.refreshToken
-      )) ||
-      outer.refresh_token ||
-      outer.refreshToken ||
-      ''
-    ).trim();
+    const nativeRefreshToken = String(outer.refresh_token || outer.refreshToken || '').trim();
+    const idToken = typeof outer.id_token === 'string' ? outer.id_token.trim() : '';
+    const permToken = nativeRefreshToken || (idToken.split('.').length === 3 ? idToken : '');
+    const refreshGrant = nativeRefreshToken ? 'refresh_token' : '';
+    return { username: idpUserId, accessToken, permToken, refreshGrant, expiresIn: accessTokenLifetime(outer.expires_in) };
+  }
 
-    const rawExp = Number(outer.expires_in || 1800);
-    const expiresInSec = Number.isFinite(rawExp) && rawExp > 0
-      ? (rawExp > 86400 ? Math.floor(rawExp / 1000) : Math.floor(rawExp))
-      : 1800;
+  async loginWithPassword({ phone, password, pin = '', x = null, y = null, picId = '', chooseVehicle }) {
+    const cleanPhone = String(phone || '').trim();
+    const cleanPwd = String(password || '');
+    if (!cleanPhone) throw new Error('请输入安吉星登录手机号或账号');
+    if (!cleanPwd) throw new Error('请输入安吉星登录密码');
+    const { username, accessToken, permToken, refreshGrant, expiresIn } = await this._exchangePasswordSession({
+      phone: cleanPhone, passwordProof: createOnStarPasswordProof(cleanPwd), x, y, picId,
+    });
 
-    this.configure({ username: idpUserId, permToken, vin: '', pin: cleanPin });
+    this.configure({ username, permToken, refreshGrant, vin: '', pin });
     this.accessToken = accessToken;
-    this.expiresIn = Math.max(60, expiresInSec);
+    this.accessSessionRejected = false;
+    this.expiresIn = expiresIn;
     this.expiresAt = Date.now() / 1000 + this.expiresIn;
 
-    let vehicle = {};
+    let vehicles = [];
     try {
-      vehicle = await this.getVehicleInfo();
-      if (vehicle && vehicle.vin) {
-        this.vin = String(vehicle.vin).trim().toUpperCase();
-      }
+      vehicles = await this.getVehicleList();
     } catch (e) {
-      // ignore non-critical
+      if (chooseVehicle) throw e;
     }
+    if (chooseVehicle && !vehicles.length) throw new Error('安吉星暂未返回绑定车辆，请稍后重试');
+    const vin = vehicles.length && chooseVehicle ? await chooseVehicle(vehicles) : vehicles[0]?.vin;
+    const vehicle = vin ? this.selectVehicle(vin) : {};
 
     if (this.pin && this.vin) {
       try {
@@ -1789,6 +2054,8 @@ export class NativeOnStarChinaClient {
       token: 'native-direct',
       username: this.username,
       permToken: this.permToken,
+      refreshGrant: this.refreshGrant,
+      accessSession: this._accessSession(),
       vin: this.vin,
       modelName,
       vehicle,
@@ -1841,14 +2108,15 @@ export class NativeOnStarChinaClient {
       token: 'native-direct',
       vin: this.vin,
       permToken: this.permToken,
+      accessSession: this._accessSession(),
       vehicle,
       telemetry,
     };
   }
 
-  async getTelemetry(live = false) {
+  async getTelemetry(live = false, onProgress = null) {
     if (live) {
-      const outcome = await this.runCommand(CMD_DIAGNOSTICS, 90, 2500);
+      const outcome = await this.runCommand(CMD_DIAGNOSTICS, 90, 2500, onProgress);
       if (outcome.completed) {
         const parsed = this.parseDiagnostics(outcome.commandResponse);
         if (Object.keys(parsed).some(k => k !== '_meta')) {

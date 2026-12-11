@@ -1,0 +1,135 @@
+import Capacitor
+import WidgetKit
+
+@objc(VehicleWidgetPlugin)
+public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "VehicleWidgetPlugin"
+    public let jsName = "VehicleWidget"
+    public let pluginMethods = [
+        CAPPluginMethod(name: "setSnapshot", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearSnapshot", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setArtwork", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setAppearance", returnType: CAPPluginReturnPromise),
+    ]
+
+    @objc public func setSnapshot(_ call: CAPPluginCall) {
+        guard let name = call.getString("name"), let updatedAt = call.getDouble("updatedAt"),
+              updatedAt.isFinite, updatedAt > 0 else {
+            call.reject("Invalid vehicle widget snapshot")
+            return
+        }
+        let snapshot = VehicleWidgetSnapshot(
+            name: String(name.prefix(28)), rangeKm: call.getInt("rangeKm"), fuelPercent: call.getInt("fuelPercent"),
+            odometerKm: call.getInt("odometerKm"), locked: call.getBool("locked"), updatedAt: updatedAt
+        )
+        DispatchQueue.main.async {
+            guard let file = VehicleWidgetStorage.fileURL else {
+                call.resolve(["available": false])
+                return
+            }
+            do {
+                let previous = VehicleWidgetStorage.load()
+                if previous != snapshot && (previous?.updatedAt ?? 0) <= snapshot.updatedAt {
+                    try JSONEncoder().encode(snapshot).write(to: file, options: .atomic)
+                    self.reloadWidget()
+                }
+                call.resolve(["available": true])
+            } catch {
+                call.reject("Could not save vehicle widget snapshot")
+            }
+        }
+    }
+
+    @objc public func clearSnapshot(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let file = VehicleWidgetStorage.fileURL else {
+                call.resolve(["available": false])
+                return
+            }
+            do {
+                if FileManager.default.fileExists(atPath: file.path) {
+                    try FileManager.default.removeItem(at: file)
+                    self.reloadWidget()
+                }
+                call.resolve(["available": true])
+            } catch {
+                call.reject("Could not clear vehicle widget snapshot")
+            }
+        }
+    }
+
+    private static var pendingAction: String?
+    private static weak var activePlugin: VehicleWidgetPlugin?
+
+    public override func load() {
+        DispatchQueue.main.async {
+            Self.activePlugin = self
+            if let pending = Self.pendingAction {
+                Self.pendingAction = nil
+                self.notifyListeners("widgetAction", data: ["action": pending], retainUntilConsumed: true)
+            }
+        }
+    }
+
+    static func receive(_ url: URL) -> Bool {
+        guard url.scheme == "buickcontrol", url.host == "widget" else { return false }
+        let action = String(url.path.dropFirst())
+        if ["lock", "windows", "trunk", "start", "find"].contains(action) {
+            if let plugin = activePlugin {
+                plugin.notifyListeners("widgetAction", data: ["action": action], retainUntilConsumed: true)
+            } else {
+                pendingAction = action
+            }
+        }
+        return true
+    }
+
+    @objc public func setArtwork(_ call: CAPPluginCall) {
+        guard let encoded = call.getString("png"), encoded.count < 850_000,
+              let data = Data(base64Encoded: encoded),
+              data.starts(with: [UInt8(137), 80, 78, 71, 13, 10, 26, 10]) else {
+            call.reject("Invalid widget artwork")
+            return
+        }
+        savePreference(data, to: VehicleWidgetStorage.artworkURL, call: call)
+    }
+
+    @objc public func setAppearance(_ call: CAPPluginCall) {
+        guard let theme = call.getString("theme"),
+              ["navy", "light", "graphite", "night", "global", "custom"].contains(theme) else {
+            call.reject("Invalid widget appearance")
+            return
+        }
+        let jpeg = call.getString("jpeg").flatMap { value -> Data? in
+            guard value.count < 600_000, let bytes = Data(base64Encoded: value),
+                  bytes.starts(with: [UInt8(255), 216, 255]) else { return nil }
+            return bytes
+        }
+        guard let data = try? JSONEncoder().encode(VehicleWidgetAppearance(theme: theme, jpeg: jpeg)) else {
+            call.reject("Could not encode widget appearance")
+            return
+        }
+        savePreference(data, to: VehicleWidgetStorage.appearanceURL, call: call)
+    }
+
+    private func savePreference(_ data: Data, to file: URL?, call: CAPPluginCall) {
+        guard let file else { call.resolve(["available": false]); return }
+        DispatchQueue.main.async {
+            do {
+                if (try? Data(contentsOf: file)) != data {
+                    try data.write(to: file, options: .atomic)
+                    self.reloadWidget()
+                }
+                call.resolve(["available": true])
+            } catch {
+                call.reject("Could not save widget preference")
+            }
+        }
+    }
+
+    private func reloadWidget() {
+        if #available(iOS 14.0, *) {
+            WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
+        }
+    }
+}
