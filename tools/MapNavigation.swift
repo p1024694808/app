@@ -5,9 +5,9 @@ import UIKit
 public final class MapNavigationPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "MapNavigationPlugin"
     public let jsName = "MapNavigation"
-    public let pluginMethods = [
-        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "getSafeTop", returnType: CAPPluginReturnPromise),
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise)!,
+        CAPPluginMethod(name: "getSafeTop", returnType: CAPPluginReturnPromise)!,
     ]
 
     @objc public func getSafeTop(_ call: CAPPluginCall) {

@@ -5,11 +5,11 @@ import WidgetKit
 public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "VehicleWidgetPlugin"
     public let jsName = "VehicleWidget"
-    public let pluginMethods = [
-        CAPPluginMethod(name: "setSnapshot", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearSnapshot", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "setArtwork", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "setAppearance", returnType: CAPPluginReturnPromise),
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "setSnapshot", returnType: CAPPluginReturnPromise)!,
+        CAPPluginMethod(name: "clearSnapshot", returnType: CAPPluginReturnPromise)!,
+        CAPPluginMethod(name: "setArtwork", returnType: CAPPluginReturnPromise)!,
+        CAPPluginMethod(name: "setAppearance", returnType: CAPPluginReturnPromise)!,
     ]
 
     @objc public func setSnapshot(_ call: CAPPluginCall) {
