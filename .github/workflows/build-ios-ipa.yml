@@ -2,7 +2,7 @@ name: Build Unsigned iOS IPA (For WanNengQian / Sideload)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, 'codex/buick-widget-release' ]
   workflow_dispatch:
 
 jobs:
@@ -39,8 +39,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 别克control" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 别克control" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.2.3" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 4" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.2.7" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 8" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool false" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :UIViewControllerBasedStatusBarAppearance false" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 用于读取手机实时GPS车速以驱动3D车模滚动与风阻流线动效" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSLocationWhenInUseUsageDescription 用于读取手机实时GPS车速以驱动3D车模滚动与风阻流线动效" "$PLIST"
@@ -106,15 +106,15 @@ jobs:
           cp -R "$APP_PATH" dist/Payload/
           cp ios/App/App/BuickWidget.entitlements ios/App/VehicleWidget/VehicleWidget.entitlements dist/
           cd dist
-          zip -qry BuickControl-1.2.3-unsigned.ipa Payload
-          ls -lh BuickControl-1.2.3-unsigned.ipa
+          zip -qry BuickControl-1.2.7-unsigned.ipa Payload
+          ls -lh BuickControl-1.2.7-unsigned.ipa
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BuickControl-1.2.3-unsigned-ipa
+          name: BuickControl-1.2.7-unsigned-ipa
           path: |
-            dist/BuickControl-1.2.3-unsigned.ipa
+            dist/BuickControl-1.2.7-unsigned.ipa
             dist/BuickWidget.entitlements
             dist/VehicleWidget.entitlements
           retention-days: 30
