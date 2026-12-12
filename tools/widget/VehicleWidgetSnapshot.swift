@@ -33,7 +33,7 @@ enum VehicleWidgetStorage {
         }.prefix(32).compactMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
     }()
     static var supportsPairing: Bool { !alternatives.isEmpty }
-    static var needsPairing: Bool { supportsPairing && key == nil }
+    static var needsPairing: Bool { supportsPairing && !paired }
     private static let selected = "buick.widget.selectedContainer.v1"
     private static func identifier(_ folder: URL) -> String {
         SHA256.hash(data: Data(folder.lastPathComponent.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -45,7 +45,7 @@ enum VehicleWidgetStorage {
         return alternatives.first
     }
     private static func location(_ name: String, _ shared: String) -> URL? {
-        guard let secret = key, let folder = container else { return nil }
+        guard paired, let secret = key, let folder = container else { return nil }
         let tag = HMAC<SHA256>.authenticationCode(for: Data("buick-file".utf8), using: secret)
             .prefix(12).map { String(format: "%02x", $0) }.joined()
         return folder.appendingPathComponent("buick-" + tag + "-" + shared + ".bin")
@@ -67,11 +67,18 @@ enum VehicleWidgetStorage {
 
     static var paired: Bool {
         guard let secret = key, let proof = proofURL else { return false }
-        if !FileManager.default.fileExists(atPath: proof.path) {
-            // Earlier public-key builds stored a key without a pairing proof.
-            return fileURL.flatMap { open($0, using: secret) } != nil
-        }
         return open(proof, using: secret) == Data("paired".utf8)
+    }
+
+    // If only one sandbox survived reinstall, invalidate the old acknowledgement.
+    // A pending request is a sealed date, not the six-byte acknowledgement.
+    static func reconcileMissingKey(widget: Bool) {
+        guard let localKey = keyURL, !FileManager.default.fileExists(atPath: localKey.path),
+              let proof = proofURL,
+              let info = try? proof.resourceValues(forKeys: [.fileResourceTypeKey, .fileSizeKey]),
+              info.fileResourceType == .regular, info.fileSize == 12 + 6 + 16 else { return }
+        if widget, let pending = pendingURL, FileManager.default.fileExists(atPath: pending.path) { return }
+        try? FileManager.default.removeItem(at: proof)
     }
 
     private struct Pending: Codable {

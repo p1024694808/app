@@ -8266,20 +8266,23 @@ function queueWidgetArtwork() {
 }
 
 const widgetPlugin = iosVehicleWidget();
+let widgetStatusRequest = 0;
 async function refreshWidgetStatus() {
   const card = document.querySelector('#widgetPairCard');
-  if (!card || !widgetPlugin?.widgetMode) return;
+  if (!card || !widgetPlugin?.widgetMode) return false;
+  const request = ++widgetStatusRequest;
   try {
-    const { pairing, paired, installed, ready } = await widgetPlugin.widgetMode();
+    const { pairing, paired, installed } = await widgetPlugin.widgetMode();
+    if (request !== widgetStatusRequest) return false;
     const android = typeof installed === 'boolean';
-    const button = document.querySelector('#widgetPairBtn');
-    const status = document.querySelector('#widgetPairStatus');
-    button.disabled = android || paired || !pairing;
+    const button = card.querySelector('#widgetPairBtn');
+    const status = card.querySelector('#widgetPairStatus');
+    button.disabled = android || !!paired || !pairing;
     status.classList.toggle('badge-ok', android ? installed : !!paired);
-    status.textContent = android ? (installed ? '已添加' : '未添加') :
-      paired ? '配对成功' : pairing ? (ready ? '核对配对码' : '输入配对码') : '共享组不可用';
+    status.textContent = android ? (installed ? '已添加' : '未添加') : paired ? '已配对' : '未配对';
     card.hidden = false;
-  } catch { card.hidden = true; }
+    return !button.disabled;
+  } catch { return false; }
 }
 if (widgetPlugin?.widgetMode) {
   refreshWidgetStatus();
@@ -8290,11 +8293,13 @@ if (widgetPlugin?.widgetMode) {
   document.querySelector('[data-tab="me"]')?.addEventListener('click', refreshWidgetStatus);
   document.querySelector('#widgetPairBtn').addEventListener('click', async () => {
     try {
+      if (!await refreshWidgetStatus()) return;
       const { status } = await widgetPlugin.pairWidget();
       if (status === 'cancel') return;
       if (status === 'copied') return showToast('配对码已复制，60 秒后清除');
       if (status !== 'paired') {
-        showToast(status === 'unavailable' ? '共享组不可用，请检查重签权限' : '配对码不匹配或已过期，请重新生成');
+        await refreshWidgetStatus();
+        if (status === 'invalid') showToast('配对码不匹配或已过期，请重新生成');
         return;
       }
       if (vehicleWidgetSnapshot && isBound()) publishWidgetSnapshot(vehicleWidgetSnapshot);

@@ -29988,7 +29988,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "1.6.13";
+  var APP_BASE_VERSION = "1.6.14";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -38291,20 +38291,24 @@ void main() {
     });
   }
   var widgetPlugin = iosVehicleWidget();
+  var widgetStatusRequest = 0;
   async function refreshWidgetStatus() {
     const card = document.querySelector("#widgetPairCard");
-    if (!card || !widgetPlugin?.widgetMode) return;
+    if (!card || !widgetPlugin?.widgetMode) return false;
+    const request = ++widgetStatusRequest;
     try {
-      const { pairing, paired, installed, ready } = await widgetPlugin.widgetMode();
+      const { pairing, paired, installed } = await widgetPlugin.widgetMode();
+      if (request !== widgetStatusRequest) return false;
       const android = typeof installed === "boolean";
-      const button = document.querySelector("#widgetPairBtn");
-      const status = document.querySelector("#widgetPairStatus");
-      button.disabled = android || paired || !pairing;
+      const button = card.querySelector("#widgetPairBtn");
+      const status = card.querySelector("#widgetPairStatus");
+      button.disabled = android || !!paired || !pairing;
       status.classList.toggle("badge-ok", android ? installed : !!paired);
-      status.textContent = android ? installed ? "\u5DF2\u6DFB\u52A0" : "\u672A\u6DFB\u52A0" : paired ? "\u914D\u5BF9\u6210\u529F" : pairing ? ready ? "\u6838\u5BF9\u914D\u5BF9\u7801" : "\u8F93\u5165\u914D\u5BF9\u7801" : "\u5171\u4EAB\u7EC4\u4E0D\u53EF\u7528";
+      status.textContent = android ? installed ? "\u5DF2\u6DFB\u52A0" : "\u672A\u6DFB\u52A0" : paired ? "\u5DF2\u914D\u5BF9" : "\u672A\u914D\u5BF9";
       card.hidden = false;
+      return !button.disabled;
     } catch {
-      card.hidden = true;
+      return false;
     }
   }
   if (widgetPlugin?.widgetMode) {
@@ -38316,11 +38320,13 @@ void main() {
     document.querySelector('[data-tab="me"]')?.addEventListener("click", refreshWidgetStatus);
     document.querySelector("#widgetPairBtn").addEventListener("click", async () => {
       try {
+        if (!await refreshWidgetStatus()) return;
         const { status } = await widgetPlugin.pairWidget();
         if (status === "cancel") return;
         if (status === "copied") return showToast("\u914D\u5BF9\u7801\u5DF2\u590D\u5236\uFF0C60 \u79D2\u540E\u6E05\u9664");
         if (status !== "paired") {
-          showToast(status === "unavailable" ? "\u5171\u4EAB\u7EC4\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u91CD\u7B7E\u6743\u9650" : "\u914D\u5BF9\u7801\u4E0D\u5339\u914D\u6216\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210");
+          await refreshWidgetStatus();
+          if (status === "invalid") showToast("\u914D\u5BF9\u7801\u4E0D\u5339\u914D\u6216\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210");
           return;
         }
         if (vehicleWidgetSnapshot && isBound()) publishWidgetSnapshot(vehicleWidgetSnapshot);

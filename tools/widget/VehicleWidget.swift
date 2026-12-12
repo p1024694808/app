@@ -44,6 +44,7 @@ private struct VehicleEntry: TimelineEntry {
 
     init(date: Date, snapshot: VehicleWidgetSnapshot?) {
         self.date = date
+        if snapshot == nil { VehicleWidgetStorage.reconcileMissingKey(widget: true) }
         pairing = VehicleWidgetStorage.pairingDisplay()
         mileage = VehicleWidgetStorage.metricURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
         receipt = VehicleReceipt.load()
@@ -85,8 +86,7 @@ private struct VehicleProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<VehicleEntry>) -> Void) {
         let now = Date()
-        let snapshot = VehicleWidgetStorage.load()
-        let entry = VehicleEntry(date: now, snapshot: snapshot)
+        let entry = VehicleEntry(date: now, snapshot: nil)
         var entries = [entry]
         if let expiry = entry.pairing?.1, expiry > now { entries.append(entry.dated(expiry)) }
         if let snapshot = entry.snapshot, snapshot.staleDate > now {

@@ -23,8 +23,14 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc public func pairWidget(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard VehicleWidgetStorage.supportsPairing, !VehicleWidgetStorage.paired, let presenter = self.bridge?.viewController else {
+            if VehicleWidgetStorage.paired {
+                call.resolve(["status": "paired"]); return
+            }
+            guard VehicleWidgetStorage.supportsPairing else {
                 call.resolve(["status": "unavailable"]); return
+            }
+            guard let presenter = self.bridge?.viewController, presenter.presentedViewController == nil else {
+                call.resolve(["status": "busy"]); return
             }
             VehicleWidgetStorage.preparePairing()
             let suggestion = VehicleWidgetStorage.suggestedCode()
@@ -123,7 +129,9 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     public override func load() {
         DispatchQueue.main.async {
             if #available(iOS 14.0, *) { VehicleWidgetStorage.clearLegacyDisplay() }
+            VehicleWidgetStorage.reconcileMissingKey(widget: false)
             VehicleWidgetStorage.preparePairing()
+            if VehicleWidgetStorage.needsPairing { self.reloadWidget() }
             Self.activePlugin = self
             if let pending = Self.pendingAction {
                 Self.pendingAction = nil
