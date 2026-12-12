@@ -292,7 +292,7 @@ private struct VehicleWidgetView: View {
                         .resizable().scaledToFit()
                         .frame(width: width * (medium ? (entry.snapshot == nil && !VehicleWidgetStorage.needsPairing ? 0.62 : 0.52) : 0.86))
                         .shadow(color: .black.opacity(0.22), radius: 5, x: 0, y: 4)
-                        .position(x: width * (medium ? (entry.snapshot == nil && !VehicleWidgetStorage.needsPairing ? 0.50 : 0.74) : 0.50), y: height * (medium ? 0.415 : 0.62))
+                        .position(x: width * (medium ? (entry.snapshot == nil && !VehicleWidgetStorage.needsPairing ? 0.50 : 0.73) : 0.50), y: height * (medium ? 0.405 : 0.62))
                 }
                 LinearGradient(stops: [
                     .init(color: shade.opacity(light ? 0.72 : 0.84), location: 0),

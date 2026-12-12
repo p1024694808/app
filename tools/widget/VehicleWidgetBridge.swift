@@ -244,15 +244,17 @@ private final class BuickNoRedirect: NSObject, URLSessionTaskDelegate {
     static var current: BuickDesktopSession?
     static var busy = false
     static let labels = ["lockDoor":"锁车", "openWindows":"打开车窗", "closeWindows":"关闭车窗", "unlockTrunk":"解锁后备箱", "lockTrunk":"锁定后备箱", "start":"远程启动", "alert":"闪灯鸣笛"]
+    let wallEnd: Date
     let vin: String, pin: String, headers: [String:String], commands: [String:String], end: TimeInterval
     init?(_ obj: Any?) {
         guard let o = obj as? [String:Any], let v = o["vin"] as? String, let p = o["pin"] as? String,
               let h = o["headers"] as? [String:String], let c = o["commands"] as? [String:String],
               let ttl = o["ttl"] as? Double, ttl > 0 else { return nil }
         vin = v; pin = p; headers = h; commands = c
+        wallEnd = Date().addingTimeInterval(min(ttl / 1000, 300))
         end = ProcessInfo.processInfo.systemUptime + min(ttl / 1000, 300)
     }
-    var valid: Bool { Self.current === self && ProcessInfo.processInfo.systemUptime < end && VehicleWidgetStorage.paired }
+    var valid: Bool { Self.current === self && Date() < wallEnd && ProcessInfo.processInfo.systemUptime < end && VehicleWidgetStorage.paired }
     func run(_ cmd: String) async -> String {
         let session = URLSession(configuration: .ephemeral, delegate: BuickNoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }

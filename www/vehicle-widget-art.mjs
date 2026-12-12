@@ -80,5 +80,27 @@ export function renderWidgetVehicle(renderer, source, environment, privateMeshes
     bitmap.data.set(pixels.subarray(sourceRow, sourceRow + stride), y * stride);
   }
   context.putImageData(bitmap, 0, 0);
-  return canvas.toDataURL('image/png').split(',')[1];
+  // Fit the visible silhouette, keeping the native widget's 720 x 390 image contract.
+  let left = width, right = -1, top = height, bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (bitmap.data[(y * width + x) * 4 + 3] < 10) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (right < left || bottom < top) return null;
+  const visibleWidth = right - left + 1;
+  const visibleHeight = bottom - top + 1;
+  const zoom = Math.min(1.65, width * 0.86 / visibleWidth, height * 0.72 / visibleHeight);
+  const fitted = document.createElement('canvas');
+  fitted.width = width;
+  fitted.height = height;
+  const output = fitted.getContext('2d');
+  output.imageSmoothingQuality = 'high';
+  output.drawImage(canvas, (width - (left + right + 1) * zoom) / 2,
+    (height - (top + bottom + 1) * zoom) / 2, width * zoom, height * zoom);
+  return fitted.toDataURL('image/png').split(',')[1];
 }

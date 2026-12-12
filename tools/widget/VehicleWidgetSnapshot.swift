@@ -282,11 +282,11 @@ struct BuickDesktopCommand: AppIntent {
               !BuickDesktopSession.busy else {
             return .result(dialog: "请先打开别克刷新车况，再回桌面操作")
         }
-        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        let deadline = Date().addingTimeInterval(20)
         let warning = cmd == "start" ? "仅限室外通风、车辆停稳且周围安全时启动。" : "请确认车辆及周围安全。"
         try await requestConfirmation(result: .result(dialog: "车辆尾号 \(String(s.vin.suffix(4)))，确认\(label)？\(warning)"))
         try Task.checkCancellation()
-        guard s.valid, ProcessInfo.processInfo.systemUptime < deadline, !BuickDesktopSession.busy else {
+        guard s.valid, Date() < deadline, !BuickDesktopSession.busy else {
             return .result(dialog: "确认过期，请重新操作")
         }
         BuickDesktopSession.busy = true
