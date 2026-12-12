@@ -16,7 +16,9 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     @objc public func widgetMode(_ call: CAPPluginCall) {
-        call.resolve(["pairing": VehicleWidgetStorage.supportsPairing, "paired": VehicleWidgetStorage.paired])
+        VehicleWidgetStorage.preparePairing()
+        call.resolve(["pairing": VehicleWidgetStorage.supportsPairing, "paired": VehicleWidgetStorage.paired,
+                      "ready": VehicleWidgetStorage.suggestedCode() != nil])
     }
 
     @objc public func pairWidget(_ call: CAPPluginCall) {
@@ -24,12 +26,33 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             guard VehicleWidgetStorage.supportsPairing, !VehicleWidgetStorage.paired, let presenter = self.bridge?.viewController else {
                 call.resolve(["status": "unavailable"]); return
             }
-            let alert = UIAlertController(title: "配对桌面小组件", message: "在桌面小组件点「生成并复制」，回到这里长按输入框粘贴。配对码 10 分钟有效，请勿分享。", preferredStyle: .alert)
+            VehicleWidgetStorage.preparePairing()
+            let suggestion = VehicleWidgetStorage.suggestedCode()
+            let message = suggestion == nil
+                ? "请在桌面小组件点「生成配对码」后重新打开这里，或手动粘贴配对码。"
+                : "已自动填入。请逐组核对桌面小组件上的配对码，完全一致再确认。请勿分享。"
+            let alert = UIAlertController(title: "配对桌面小组件", message: message, preferredStyle: .alert)
             alert.addTextField { field in
-                field.isSecureTextEntry = true
                 field.keyboardType = .asciiCapable
                 field.autocorrectionType = .no
-                field.placeholder = "长按粘贴配对码"
+                field.placeholder = "输入或粘贴配对码"
+                field.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+                field.adjustsFontSizeToFitWidth = true
+                field.minimumFontSize = 10
+                if let code = suggestion {
+                    let chars = Array(code)
+                    field.text = stride(from: 0, to: 24, by: 4).map { String(chars[$0..<($0+4)]) }.joined(separator: " ")
+                }
+            }
+            if let code = suggestion, #available(iOS 14.0, *) {
+                alert.addAction(UIAlertAction(title: "复制配对码", style: .default) { _ in
+                    guard VehicleWidgetStorage.suggestedCode() == code else {
+                        call.resolve(["status": "invalid"]); return
+                    }
+                    UIPasteboard.general.setItems([["public.utf8-plain-text": code]],
+                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)])
+                    call.resolve(["status": "copied"])
+                })
             }
             alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in call.resolve(["status":"cancel"]) })
             alert.addAction(UIAlertAction(title: "配对", style: .default) { [weak alert] _ in
@@ -100,6 +123,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     public override func load() {
         DispatchQueue.main.async {
             if #available(iOS 14.0, *) { VehicleWidgetStorage.clearLegacyDisplay() }
+            VehicleWidgetStorage.preparePairing()
             Self.activePlugin = self
             if let pending = Self.pendingAction {
                 Self.pendingAction = nil

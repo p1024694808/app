@@ -125,17 +125,66 @@ enum VehicleWidgetStorage {
             }
         }
     }
-    @available(iOS 14.0, *)
-    static func startPairing() throws -> (String, Date) {
-        guard needsPairing, var pending = pendingURL, let proof = proofURL else { throw Failure.unavailable }
-        if let bytes = try? Data(contentsOf: pending),
-           let current = try? JSONDecoder().decode(Pending.self, from: bytes),
-           current.expiry > Date(), let data = open(proof, using: derive(current.code)),
-           (try? JSONDecoder().decode(Date.self, from: data)) == current.expiry {
-            return (current.code, current.expiry)
+    // Exchange public keys only. The app and extension each derive the same
+    // time-limited code. The user must compare both displays before accepting.
+    private typealias AgreementKey = Curve25519.KeyAgreement.PrivateKey
+    private static func appKey() throws -> AgreementKey {
+        guard var url = local?.appendingPathComponent("widget-app-kex-v1") else { throw Failure.unavailable }
+        if FileManager.default.fileExists(atPath: url.path) {
+            return try AgreementKey(rawRepresentation: Data(contentsOf: url))
         }
-        let code = SymmetricKey(size: .bits128).withUnsafeBytes { bytes in
-            bytes.prefix(12).map { String(format: "%02X", $0) }.joined()
+        let own = AgreementKey()
+        try own.rawRepresentation.write(to: url, options: [.atomic, .completeFileProtection])
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try url.setResourceValues(flags)
+        return own
+    }
+    private static func peerBytes(_ url: URL) -> Data? {
+        guard let info = try? url.resourceValues(forKeys: [.fileResourceTypeKey, .fileSizeKey]),
+              info.fileResourceType == .regular, info.fileSize == 32,
+              let bytes = try? Data(contentsOf: url), bytes.count == 32 else { return nil }
+        return bytes
+    }
+    static func preparePairing() {
+        guard let folder = container, !paired, let own = try? appKey() else { return }
+        let url = folder.appendingPathComponent("buick-pair-app.pub")
+        if peerBytes(url) != own.publicKey.rawRepresentation {
+            try? own.publicKey.rawRepresentation.write(to: url, options: .atomic)
+        }
+    }
+    @available(iOS 14.0, *)
+    private static func sharedCode(_ own: AgreementKey, _ peer: Data) throws -> String {
+        let other = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: peer)
+        let shared = try own.sharedSecretFromKeyAgreement(with: other)
+        let material = shared.hkdfDerivedSymmetricKey(using: SHA256.self,
+            salt: Data("buick-widget-kex-v1".utf8), sharedInfo: Data("pair".utf8), outputByteCount: 12)
+        return material.withUnsafeBytes { $0.map { String(format: "%02X", $0) }.joined() }
+    }
+    static func suggestedCode() -> String? {
+        guard #available(iOS 14.0, *), let folder = container, let proof = proofURL,
+              let own = try? appKey(),
+              let peer = peerBytes(folder.appendingPathComponent("buick-pair-widget.pub")),
+              let code = try? sharedCode(own, peer),
+              let bytes = open(proof, using: derive(code)),
+              let expiry = try? JSONDecoder().decode(Date.self, from: bytes),
+              expiry > Date(), expiry.timeIntervalSinceNow <= 601 else { return nil }
+        return code
+    }
+    @available(iOS 14.0, *)
+    static func startPairing() throws {
+        guard needsPairing, var pending = pendingURL, let proof = proofURL, let folder = container else { throw Failure.unavailable }
+        let own = AgreementKey()
+        let code: String
+        if let peer = peerBytes(folder.appendingPathComponent("buick-pair-app.pub")),
+           let derived = try? sharedCode(own, peer) {
+            code = derived
+            try own.publicKey.rawRepresentation.write(to: folder.appendingPathComponent("buick-pair-widget.pub"), options: .atomic)
+        } else {
+            // The widget can be added before the first app launch.
+            code = SymmetricKey(size: .bits128).withUnsafeBytes { bytes in
+                bytes.prefix(12).map { String(format: "%02X", $0) }.joined()
+            }
         }
         let request = Pending(code: code, expiry: Date().addingTimeInterval(600))
         try JSONEncoder().encode(request).write(to: pending, options: [.atomic, .completeFileProtection])
@@ -143,7 +192,6 @@ enum VehicleWidgetStorage {
         flags.isExcludedFromBackup = true
         try pending.setResourceValues(flags)
         try seal(JSONEncoder().encode(request.expiry), to: proof, using: derive(code))
-        return (code, request.expiry)
     }
     static func accept(_ input: String) throws {
         guard #available(iOS 14.0, *) else { throw Failure.unavailable }
@@ -159,6 +207,7 @@ enum VehicleWidgetStorage {
         try persist(secret)
         UserDefaults.standard.set(identifier(folder), forKey: selected)
         try seal(Data("paired".utf8), to: proof, using: secret)
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("buick-pair-widget.pub"))
     }
     @available(iOS 14.0, *)
     static func pairingDisplay() -> (String, Date)? {

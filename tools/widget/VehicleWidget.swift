@@ -9,12 +9,8 @@ struct PairBuickWidget: AppIntent {
     static var isDiscoverable: Bool { false }
     static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
     func perform() async throws -> some IntentResult {
-        let (code, expiry) = try VehicleWidgetStorage.startPairing()
-        await MainActor.run {
-            UIPasteboard.general.setItems([["public.utf8-plain-text": code]],
-                options: [.localOnly: true, .expirationDate: expiry])
-            WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
-        }
+        try VehicleWidgetStorage.startPairing()
+        WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
         return .result()
     }
 }
@@ -155,19 +151,19 @@ private struct VehicleWidgetView: View {
                     .foregroundStyle(ink).lineLimit(medium ? 1 : 2).minimumScaleFactor(0.7)
                 if #available(iOSApplicationExtension 17.0, *) {
                     Button(intent: PairBuickWidget()) {
-                        Label("再次复制 · 10 分钟内有效", systemImage: "doc.on.doc")
+                        Label("重新生成 · 10 分钟有效", systemImage: "arrow.clockwise")
                             .font(.system(size: 11, weight: .medium)).foregroundStyle(accent)
                     }.buttonStyle(.plain)
                 }
             } else if #available(iOSApplicationExtension 17.0, *) {
                 Button(intent: PairBuickWidget()) {
-                    Text("生成并复制").font(.system(size: 13, weight: .semibold))
+                    Text("生成配对码").font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(ink).padding(8).background(accent.opacity(0.22), in: Capsule())
                 }.buttonStyle(.plain)
             } else {
                 EmptyView()
             }
-            Text("我的 → 小组件配对 → 粘贴").font(.system(size: 11)).foregroundStyle(muted)
+            Text("回到 App → 我的 → 小组件").font(.system(size: 11)).foregroundStyle(muted)
             Spacer(minLength: 1)
             if medium { controls }
         }
