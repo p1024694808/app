@@ -20,8 +20,8 @@ enum VehicleWidgetStorage {
     private static let dedicated = "group.com.buick.lacrosse3d.widget"
     private static let direct = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: dedicated)
     private static let alternatives: [URL] = {
-        guard direct == nil,
-              let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+        if let direct { return [direct] }
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
               let data = try? Data(contentsOf: url),
               let start = data.range(of: Data("<?xml".utf8)),
               let end = data.range(of: Data("</plist>".utf8), in: start.upperBound..<data.endIndex),
@@ -32,6 +32,8 @@ enum VehicleWidgetStorage {
             $0 != dedicated && $0.range(of: "^group[.][A-Za-z0-9.-]+$", options: .regularExpression) != nil
         }.prefix(32).compactMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
     }()
+    static var supportsPairing: Bool { !alternatives.isEmpty }
+    static var needsPairing: Bool { supportsPairing && key == nil }
     private static let selected = "buick.widget.selectedContainer.v1"
     private static func identifier(_ folder: URL) -> String {
         SHA256.hash(data: Data(folder.lastPathComponent.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -43,7 +45,6 @@ enum VehicleWidgetStorage {
         return alternatives.first
     }
     private static func location(_ name: String, _ shared: String) -> URL? {
-        if let direct { return direct.appendingPathComponent(name) }
         guard let secret = key, let folder = container else { return nil }
         let tag = HMAC<SHA256>.authenticationCode(for: Data("buick-file".utf8), using: secret)
             .prefix(12).map { String(format: "%02x", $0) }.joined()
@@ -57,97 +58,33 @@ enum VehicleWidgetStorage {
     }
     static var metricURL: URL? { local?.appendingPathComponent("vehicle-mileage.flag") }
     private static var keyURL: URL? { local?.appendingPathComponent("buick-widget-v2.key") }
+    private static var pendingURL: URL? { local?.appendingPathComponent("buick-widget-pending") }
+    private static var proofURL: URL? { container?.appendingPathComponent("buick-control-v2-proof.bin") }
     static var receiptURL: URL? { location("buick-group-receipt.json", "receipt") }
     static var fileURL: URL? { location("buick-group-status.json", "status") }
-    static var artworkURL: URL? {
-        location("buick-group-car.png", "car") ?? gaugeURL?.deletingLastPathComponent().appendingPathComponent("buick-widget-car-v1.png")
-    }
-
-    // General groups accept only the plate-free 720 x 390 render, never a backdrop or receipt.
-    static func isCarRender(_ data: Data) -> Bool {
-        data.count <= 637500 && data.starts(with: [UInt8(137),80,78,71,13,10,26,10,
-            0,0,0,13,73,72,68,82,0,0,2,208,0,0,1,134])
-    }
-    private static func isGeneralCar(_ url: URL) -> Bool {
-        url.lastPathComponent == "buick-widget-car-v1.png" && url == artworkURL
-    }
+    static var artworkURL: URL? { location("buick-group-car.png", "car") }
     static var appearanceURL: URL? { location("buick-group-style.json", "style") }
 
+    private struct Pending: Codable {
+        let code: String
+        let expiry: Date
+    }
     enum Failure: Error { case unavailable, invalid }
     private static var key: SymmetricKey? {
         guard let url = keyURL, let bytes = try? Data(contentsOf: url), bytes.count == 32 else { return nil }
         return SymmetricKey(data: bytes)
     }
-    // Only the widget public key travels in the link. Pin the derived key in each sandbox.
-    private typealias PrivateKey = Curve25519.KeyAgreement.PrivateKey
-    private static func savePrivate(_ bytes: Data, at url: URL) throws {
-        var target = url
-        try bytes.write(to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    @available(iOS 14.0, *)
+    private static func derive(_ code: String) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(code.utf8)),
+            salt: Data("BuickControl.Widget.2".utf8), info: Data("pairing".utf8), outputByteCount: 32)
+    }
+    private static func persist(_ value: SymmetricKey) throws {
+        guard var url = keyURL else { throw Failure.unavailable }
+        try value.withUnsafeBytes { try Data($0).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
         var flags = URLResourceValues()
         flags.isExcludedFromBackup = true
-        try target.setResourceValues(flags)
-    }
-    static func fingerprint(_ bytes: Data) -> String {
-        SHA256.hash(data: bytes).prefix(4).map { String(format: "%02X", $0) }.joined()
-    }
-    private static func derive(_ own: PrivateKey, peer: Data) throws -> SymmetricKey {
-        let other = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: peer)
-        let shared = try own.sharedSecretFromKeyAgreement(with: other)
-        return shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("buick-widget-v3".utf8),
-                                             sharedInfo: Data("snapshot".utf8), outputByteCount: 32)
-    }
-    private static func reply(_ folder: URL, _ bytes: Data) -> URL {
-        folder.appendingPathComponent("buick-link-" + SHA256.hash(data: bytes).prefix(16).map { String(format: "%02x", $0) }.joined())
-    }
-    static func pendingRequest(for peer: Data) -> URL? {
-        guard direct == nil, let folder = container, peer.count == 32 else { return nil }
-        let request = folder.appendingPathComponent("buick-widget-request-v3")
-        guard let info = try? request.resourceValues(forKeys: [.fileResourceTypeKey, .fileSizeKey]),
-              info.fileResourceType == .regular, info.fileSize == 32,
-              (try? Data(contentsOf: request)) == Data(SHA256.hash(data: peer)) else { return nil }
-        return request
-    }
-    static func acceptLink(_ peer: Data) throws {
-        guard let request = pendingRequest(for: peer), let folder = container,
-              let target = keyURL else { throw Failure.invalid }
-        let own = PrivateKey()
-        let secret = try derive(own, peer: peer)
-        try own.publicKey.rawRepresentation.write(to: reply(folder, peer), options: .atomic)
-        let old = [fileURL, artworkURL, receiptURL, appearanceURL, gaugeURL]
-        try savePrivate(secret.withUnsafeBytes { Data($0) }, at: target)
-        try? FileManager.default.removeItem(at: request)
-        for case let url? in old { try? FileManager.default.removeItem(at: url) }
-    }
-    static func widgetLink() -> Data? {
-        guard direct == nil, key == nil, let folder = container, let target = keyURL,
-              let seed = local?.appendingPathComponent("widget-link-v3.key") else { return nil }
-        do {
-            let own: PrivateKey
-            if FileManager.default.fileExists(atPath: seed.path) {
-                own = try PrivateKey(rawRepresentation: Data(contentsOf: seed))
-            } else {
-                own = PrivateKey()
-                try savePrivate(own.rawRepresentation, at: seed)
-            }
-            let pub = own.publicKey.rawRepresentation
-            let response = reply(folder, pub)
-            if let info = try? response.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-               info.isRegularFile == true, info.isSymbolicLink == false, info.fileSize == 32,
-               let peer = try? Data(contentsOf: response), let secret = try? derive(own, peer: peer) {
-                let tag = HMAC<SHA256>.authenticationCode(for: Data("buick-file".utf8), using: secret)
-                    .prefix(12).map { String(format: "%02x", $0) }.joined()
-                let status = folder.appendingPathComponent("buick-" + tag + "-status.bin")
-                if let data = open(status, using: secret),
-                   (try? JSONDecoder().decode(VehicleWidgetSnapshot.self, from: data)) != nil {
-                    try savePrivate(secret.withUnsafeBytes { Data($0) }, at: target)
-                    try? FileManager.default.removeItem(at: response)
-                    try? FileManager.default.removeItem(at: seed)
-                    return nil
-                }
-            }
-            try Data(SHA256.hash(data: pub)).write(to: folder.appendingPathComponent("buick-widget-request-v3"), options: .atomic)
-            return pub
-        } catch { return nil }
+        try url.setResourceValues(flags)
     }
     private static func seal(_ data: Data, to url: URL, using secret: SymmetricKey) throws {
         let box = try AES.GCM.seal(data, using: secret, authenticating: Data(url.lastPathComponent.utf8))
@@ -160,36 +97,77 @@ enum VehicleWidgetStorage {
         return try? AES.GCM.open(box, using: secret, authenticating: Data(url.lastPathComponent.utf8))
     }
     static func read(_ url: URL) -> Data? {
-        if isGeneralCar(url) {
-            guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-                  info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? Int.max) <= 637500,
-                  let bytes = try? Data(contentsOf: url), isCarRender(bytes) else { return nil }
-            return bytes
-        }
-        if direct != nil {
-            guard let bytes = try? Data(contentsOf: url), bytes.count <= 900000 else { return nil }
-            return bytes
-        }
         guard let secret = key else { return nil }
         return open(url, using: secret)
     }
     static func write(_ data: Data, to url: URL) throws {
-        if isGeneralCar(url) {
-            guard isCarRender(data) else { throw Failure.invalid }
-            try savePrivate(data, at: url)
-            return
-        }
-        if direct != nil {
-            var file = url
-            try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            var flags = URLResourceValues()
-            flags.isExcludedFromBackup = true
-            try file.setResourceValues(flags)
-            return
-        }
         guard let secret = key else { throw Failure.unavailable }
         try seal(data, to: url, using: secret)
     }
+    @available(iOS 14.0, *)
+    static func clearLegacyDisplay() {
+        guard let folder = container else { return }
+        let names = direct == nil ? ["buick-widget-gauge-v1.json", "buick-widget-car-v1.png", "buick-widget-request-v3"] :
+            ["buick-group-status.json", "buick-group-car.png", "buick-group-style.json", "buick-group-receipt.json"]
+        for name in names {
+            let file = folder.appendingPathComponent(name)
+            if (try? file.resourceValues(forKeys: [.fileResourceTypeKey]))?.fileResourceType == .regular {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+    @available(iOS 14.0, *)
+    static func startPairing() throws -> (String, Date) {
+        guard needsPairing, var pending = pendingURL, let proof = proofURL else { throw Failure.unavailable }
+        if let bytes = try? Data(contentsOf: pending),
+           let current = try? JSONDecoder().decode(Pending.self, from: bytes),
+           current.expiry > Date(), let data = open(proof, using: derive(current.code)),
+           (try? JSONDecoder().decode(Date.self, from: data)) == current.expiry {
+            return (current.code, current.expiry)
+        }
+        let code = SymmetricKey(size: .bits128).withUnsafeBytes { bytes in
+            bytes.prefix(12).map { String(format: "%02X", $0) }.joined()
+        }
+        let request = Pending(code: code, expiry: Date().addingTimeInterval(600))
+        try JSONEncoder().encode(request).write(to: pending, options: [.atomic, .completeFileProtection])
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try pending.setResourceValues(flags)
+        try seal(JSONEncoder().encode(request.expiry), to: proof, using: derive(code))
+        return (code, request.expiry)
+    }
+    static func accept(_ input: String) throws {
+        guard #available(iOS 14.0, *) else { throw Failure.unavailable }
+        let code = input.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        guard supportsPairing else { throw Failure.unavailable }
+        let secret = derive(code)
+        guard code.count == 24, code.allSatisfy({ $0.isHexDigit }),
+              let folder = alternatives.first(where: { open($0.appendingPathComponent("buick-control-v2-proof.bin"), using: secret) != nil }),
+              let bytes = open(folder.appendingPathComponent("buick-control-v2-proof.bin"), using: secret),
+              let expiry = try? JSONDecoder().decode(Date.self, from: bytes),
+              expiry > Date(), expiry.timeIntervalSinceNow <= 601 else { throw Failure.invalid }
+        let proof = folder.appendingPathComponent("buick-control-v2-proof.bin")
+        try persist(secret)
+        UserDefaults.standard.set(identifier(folder), forKey: selected)
+        try seal(Data("paired".utf8), to: proof, using: secret)
+    }
+    @available(iOS 14.0, *)
+    static func pairingDisplay() -> (String, Date)? {
+        guard supportsPairing, let pending = pendingURL, let bytes = try? Data(contentsOf: pending),
+              let request = try? JSONDecoder().decode(Pending.self, from: bytes), let proof = proofURL else { return nil }
+        let secret = derive(request.code)
+        if open(proof, using: secret) == Data("paired".utf8) {
+            do { try persist(secret) } catch { return nil }
+            if let folder = container { UserDefaults.standard.set(identifier(folder), forKey: selected) }
+        } else if request.expiry > Date() {
+            let chars = Array(request.code)
+            let display = stride(from: 0, to: 24, by: 4).map { String(chars[$0..<($0+4)]) }.joined(separator: " ")
+            return (display, request.expiry)
+        }
+        try? FileManager.default.removeItem(at: pending)
+        return nil
+    }
+
     static func loadAppearance() -> VehicleWidgetAppearance {
         guard let file = appearanceURL, let data = read(file),
               let model = try? JSONDecoder().decode(VehicleWidgetAppearance.self, from: data) else {
@@ -198,41 +176,7 @@ enum VehicleWidgetStorage {
         return model
     }
 
-    // A general group is untrusted. Only these two vehicle metrics may cross it.
-    private struct Gauge: Codable, Equatable {
-        let rangeKm: Int?
-        let fuelPercent: Int?
-        var valid: Bool {
-            (rangeKm != nil || fuelPercent != nil) &&
-            (0...9999).contains(rangeKm ?? 0) && (0...100).contains(fuelPercent ?? 0)
-        }
-    }
-    static var gaugeURL: URL? {
-        guard direct == nil, key == nil else { return nil }
-        return container?.appendingPathComponent("buick-widget-gauge-v1.json")
-    }
-    static func publishGauge(_ snapshot: VehicleWidgetSnapshot, to url: URL) throws {
-        let value = Gauge(rangeKm: snapshot.rangeKm, fuelPercent: snapshot.fuelPercent)
-        guard value.valid else { throw Failure.invalid }
-        var target = url
-        try JSONEncoder().encode(value).write(to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        var flags = URLResourceValues()
-        flags.isExcludedFromBackup = true
-        try target.setResourceValues(flags)
-    }
-    private static func loadGauge() -> VehicleWidgetSnapshot? {
-        guard let url = gaugeURL,
-              let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]),
-              info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? 257) <= 256,
-              let modified = info.contentModificationDate, modified <= Date(),
-              let bytes = try? Data(contentsOf: url), bytes.count <= 256,
-              let value = try? JSONDecoder().decode(Gauge.self, from: bytes), value.valid else { return nil }
-        return VehicleWidgetSnapshot(name: "别克 Control", rangeKm: value.rangeKm, fuelPercent: value.fuelPercent,
-                                     odometerKm: nil, locked: nil, updatedAt: modified.timeIntervalSince1970 * 1000)
-    }
-
     static func load() -> VehicleWidgetSnapshot? {
-        if fileURL == nil { return loadGauge() }
         guard let file = fileURL, let data = read(file) else { return nil }
         return try? JSONDecoder().decode(VehicleWidgetSnapshot.self, from: data)
     }

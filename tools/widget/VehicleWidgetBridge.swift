@@ -1,5 +1,4 @@
 import Capacitor
-import UIKit
 import WidgetKit
 
 @objc(VehicleWidgetPlugin)
@@ -17,29 +16,30 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     @objc public func widgetMode(_ call: CAPPluginCall) {
-        call.resolve(["pairing": false])
+        call.resolve(["pairing": VehicleWidgetStorage.supportsPairing])
     }
 
     @objc public func pairWidget(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard let peer = Self.pendingPeer, VehicleWidgetStorage.pendingRequest(for: peer) != nil,
-                  let presenter = self.bridge?.viewController,
-                  presenter.presentedViewController == nil else {
+            guard VehicleWidgetStorage.supportsPairing, let presenter = self.bridge?.viewController else {
                 call.resolve(["status": "unavailable"]); return
             }
-            Self.pendingPeer = nil
-            let code = VehicleWidgetStorage.fingerprint(peer)
-            UIPasteboard.general.setItems([["public.utf8-plain-text": code]],
-                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)])
-            let alert = UIAlertController(title: "已复制校验码 · " + code,
-                message: "配对信息已自动导入，无需粘贴。请核对小组件上的 8 位字符。仅在你刚刚点击配对且字符完全一致时确认。确认后会同步车模、里程和车锁状态。",
-                preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in call.resolve(["status": "cancel"]) })
-            alert.addAction(UIAlertAction(title: "一致，确认配对", style: .default) { _ in
+            let alert = UIAlertController(title: "配对桌面小组件", message: "在桌面小组件点「生成并复制」，回到这里长按输入框粘贴。配对码 10 分钟有效，请勿分享。", preferredStyle: .alert)
+            alert.addTextField { field in
+                field.isSecureTextEntry = true
+                field.keyboardType = .asciiCapable
+                field.autocorrectionType = .no
+                field.placeholder = "长按粘贴配对码"
+            }
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in call.resolve(["status":"cancel"]) })
+            alert.addAction(UIAlertAction(title: "配对", style: .default) { [weak alert] _ in
                 do {
-                    try VehicleWidgetStorage.acceptLink(peer)
-                    call.resolve(["status": "paired"])
-                } catch { call.resolve(["status": "unavailable"]) }
+                    try VehicleWidgetStorage.accept(alert?.textFields?.first?.text ?? "")
+                    self.reloadWidget()
+                    call.resolve(["status":"paired"])
+                } catch {
+                    call.resolve(["status":"invalid"])
+                }
             })
             presenter.present(alert, animated: true)
         }
@@ -56,18 +56,6 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             odometerKm: call.getInt("odometerKm"), locked: call.getBool("locked"), updatedAt: updatedAt
         )
         DispatchQueue.main.async {
-            if let url = VehicleWidgetStorage.gaugeURL {
-                do {
-                    try VehicleWidgetStorage.publishGauge(snapshot, to: url)
-                    self.reloadWidget()
-                    call.resolve(["available": true])
-                } catch {
-                    try? FileManager.default.removeItem(at: url)
-                    self.reloadWidget()
-                    call.resolve(["available": false])
-                }
-                return
-            }
             guard let file = VehicleWidgetStorage.fileURL else {
                 call.resolve(["available": false])
                 return
@@ -87,7 +75,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc public func clearSnapshot(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard let file = VehicleWidgetStorage.fileURL ?? VehicleWidgetStorage.gaugeURL else {
+            guard let file = VehicleWidgetStorage.fileURL else {
                 call.resolve(["available": false])
                 return
             }
@@ -106,12 +94,12 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    private static var pendingPeer: Data?
     private static var pendingAction: String?
     private static weak var activePlugin: VehicleWidgetPlugin?
 
     public override func load() {
         DispatchQueue.main.async {
+            if #available(iOS 14.0, *) { VehicleWidgetStorage.clearLegacyDisplay() }
             Self.activePlugin = self
             if let pending = Self.pendingAction {
                 Self.pendingAction = nil
@@ -123,12 +111,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     static func receive(_ url: URL) -> Bool {
         guard url.scheme == "buickcontrol", url.host == "widget" else { return false }
         let action = String(url.path.dropFirst())
-        if action == "pair" {
-            guard let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "key" })?.value,
-                  value.count == 44, let peer = Data(base64Encoded: value), peer.count == 32 else { return true }
-            pendingPeer = peer
-        }
-        if ["pair", "lock", "windows", "trunk", "start", "find"].contains(action) {
+        if ["lock", "windows", "trunk", "start", "find"].contains(action) {
             if let plugin = activePlugin {
                 plugin.notifyListeners("widgetAction", data: ["action": action], retainUntilConsumed: true)
             } else {
@@ -152,10 +135,6 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
               let data = Data(base64Encoded: encoded),
               data.starts(with: [UInt8(137), 80, 78, 71, 13, 10, 26, 10]) else {
             call.reject("Invalid widget artwork")
-            return
-        }
-        if VehicleWidgetStorage.gaugeURL != nil && call.getBool("plateFree") != true {
-            call.resolve(["available": false])
             return
         }
         savePreference(data, to: VehicleWidgetStorage.artworkURL, call: call)

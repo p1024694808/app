@@ -8266,20 +8266,27 @@ function queueWidgetArtwork() {
 }
 
 const widgetPlugin = iosVehicleWidget();
-widgetPlugin?.setAppearance?.({ theme: 'navy' }).catch(() => {});
-widgetPlugin?.addListener?.('widgetAction', async ({ action }) => {
-  if (action === 'pair') {
-    if (!isBound()) return showToast('请登录车辆账号后再点小组件配对');
+if (widgetPlugin?.pairWidget) {
+  widgetPlugin.widgetMode?.().then(({ pairing }) => {
+    const card = document.querySelector('#widgetPairCard');
+    if (card) card.hidden = !pairing;
+  }).catch(() => {});
+  document.querySelector('#widgetPairBtn').addEventListener('click', async () => {
     try {
       const { status } = await widgetPlugin.pairWidget();
       if (status === 'cancel') return;
-      if (status !== 'paired') return showToast('未完成配对，请从桌面小组件重新打开');
+      if (status !== 'paired') {
+        showToast(status === 'unavailable' ? '共享组不可用，请检查重签权限' : '配对码不匹配或已过期，请重新生成');
+        return;
+      }
       if (vehicleWidgetSnapshot && isBound()) publishWidgetSnapshot(vehicleWidgetSnapshot);
       queueWidgetArtwork();
-      showToast(vehicleWidgetSnapshot ? '已确认，等待小组件更新' : '已确认，等待车况刷新');
-    } catch { showToast('小组件配对失败，请重试'); }
-    return;
-  }
+      showToast('已配对，请回到爱车刷新车况');
+    } catch { showToast('小组件配对失败，请检查安装版本'); }
+  });
+}
+widgetPlugin?.setAppearance?.({ theme: 'navy' }).catch(() => {});
+widgetPlugin?.addListener?.('widgetAction', async ({ action }) => {
   const vehicleAction = widgetVehicleAction(action);
   if (!vehicleAction) return;
   switchTab('home');

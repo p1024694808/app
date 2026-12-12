@@ -4,6 +4,22 @@ import WidgetKit
 import AppIntents
 
 @available(iOSApplicationExtension 17.0, *)
+struct PairBuickWidget: AppIntent {
+    static var title: LocalizedStringResource = "生成小组件配对码"
+    static var isDiscoverable: Bool { false }
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
+    func perform() async throws -> some IntentResult {
+        let (code, expiry) = try VehicleWidgetStorage.startPairing()
+        await MainActor.run {
+            UIPasteboard.general.setItems([["public.utf8-plain-text": code]],
+                options: [.localOnly: true, .expirationDate: expiry])
+            WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
+        }
+        return .result()
+    }
+}
+
+@available(iOSApplicationExtension 17.0, *)
 struct ToggleWidgetMileage: AppIntent {
     static var title: LocalizedStringResource = "切换续航与总里程"
     static var isDiscoverable: Bool { false }
@@ -21,7 +37,7 @@ struct ToggleWidgetMileage: AppIntent {
 
 
 private struct VehicleEntry: TimelineEntry {
-    let linkKey: Data?
+    let pairing: (String, Date)?
     let mileage: Bool
     let receipt: VehicleReceipt?
     let date: Date
@@ -32,7 +48,7 @@ private struct VehicleEntry: TimelineEntry {
 
     init(date: Date, snapshot: VehicleWidgetSnapshot?) {
         self.date = date
-        linkKey = snapshot == nil ? VehicleWidgetStorage.widgetLink() : nil
+        pairing = VehicleWidgetStorage.pairingDisplay()
         mileage = VehicleWidgetStorage.metricURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
         receipt = VehicleReceipt.load()
         self.snapshot = snapshot ?? VehicleWidgetStorage.load()
@@ -44,7 +60,7 @@ private struct VehicleEntry: TimelineEntry {
 
     private init(date: Date, previous: Self) {
         self.date = date
-        linkKey = previous.linkKey
+        pairing = previous.pairing
         mileage = previous.mileage
         receipt = previous.receipt
         snapshot = previous.snapshot
@@ -68,20 +84,22 @@ private struct VehicleProvider: TimelineProvider {
     func placeholder(in context: Context) -> VehicleEntry { .sample }
 
     func getSnapshot(in context: Context, completion: @escaping (VehicleEntry) -> Void) {
-        completion(context.isPreview ? .sample : VehicleEntry(date: Date(), snapshot: nil))
+        completion(context.isPreview ? .sample : VehicleEntry(date: Date(), snapshot: VehicleWidgetStorage.load()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<VehicleEntry>) -> Void) {
         let now = Date()
-        let entry = VehicleEntry(date: now, snapshot: nil)
+        let snapshot = VehicleWidgetStorage.load()
+        let entry = VehicleEntry(date: now, snapshot: snapshot)
         var entries = [entry]
+        if let expiry = entry.pairing?.1, expiry > now { entries.append(entry.dated(expiry)) }
         if let snapshot = entry.snapshot, snapshot.staleDate > now {
             entries.append(entry.dated(snapshot.staleDate))
         }
         if let expiry = entry.receipt?.date.addingTimeInterval(120), expiry > now {
             entries.append(entry.dated(expiry))
         }
-        completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: entry.snapshot == nil && (VehicleWidgetStorage.fileURL != nil || VehicleWidgetStorage.gaugeURL != nil) ? .after(now.addingTimeInterval(900)) : .never))
+        completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: entry.snapshot == nil && VehicleWidgetStorage.fileURL != nil ? .after(now.addingTimeInterval(900)) : .never))
     }
 }
 
@@ -102,12 +120,15 @@ private struct VehicleWidgetView: View {
     var body: some View {
         let content = Group {
             if entry.snapshot == nil {
-                showcase
+                if #available(iOSApplicationExtension 17.0, *), VehicleWidgetStorage.supportsPairing,
+                   VehicleWidgetStorage.needsPairing || entry.pairing != nil {
+                    pairingContent
+                } else { showcase }
             } else if night { nightContent } else { standardContent }
         }
         .padding(legacyPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .widgetURL((medium ? nil : pairingURL) ?? URL(string: "buickcontrol://widget"))
+        .widgetURL(URL(string: "buickcontrol://widget"))
         .privacySensitive()
 
         if #available(iOSApplicationExtension 17.0, *) {
@@ -125,6 +146,33 @@ private struct VehicleWidgetView: View {
         }
     }
 
+    private var pairingContent: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            header
+            Spacer(minLength: 1)
+            if let (code, expiry) = entry.pairing, entry.date < expiry {
+                Text(code).font(.system(size: medium ? 16 : 12, weight: .bold, design: .monospaced))
+                    .foregroundStyle(ink).lineLimit(medium ? 1 : 2).minimumScaleFactor(0.7)
+                if #available(iOSApplicationExtension 17.0, *) {
+                    Button(intent: PairBuickWidget()) {
+                        Label("再次复制 · 10 分钟内有效", systemImage: "doc.on.doc")
+                            .font(.system(size: 11, weight: .medium)).foregroundStyle(accent)
+                    }.buttonStyle(.plain)
+                }
+            } else if #available(iOSApplicationExtension 17.0, *) {
+                Button(intent: PairBuickWidget()) {
+                    Text("生成并复制").font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ink).padding(8).background(accent.opacity(0.22), in: Capsule())
+                }.buttonStyle(.plain)
+            } else {
+                EmptyView()
+            }
+            Text("我的 → 小组件配对 → 粘贴").font(.system(size: 11)).foregroundStyle(muted)
+            Spacer(minLength: 1)
+            if medium { controls }
+        }
+    }
+
     private var standardContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -137,7 +185,7 @@ private struct VehicleWidgetView: View {
                     range(snapshot)
                 }
                 fuel(snapshot.fuelPercent)
-                if !medium, snapshot.locked != nil { lockStatus(snapshot.locked).padding(.top, 4) }
+                if !medium { lockStatus(snapshot.locked).padding(.top, 4) }
             }
             Spacer(minLength: 2)
             if medium { controls.padding(.top, 3) }
@@ -241,12 +289,14 @@ private struct VehicleWidgetView: View {
                     Ellipse().fill(accent.opacity(0.28)).frame(width: width * 0.56, height: height * 0.065)
                         .blur(radius: 5).position(x: width * 0.76, y: height * 0.615)
                 }
-                if !night, let car = entry.artwork {
+                if entry.snapshot == nil && entry.pairing != nil {
+                    EmptyView()
+                } else if !night, let car = entry.artwork {
                     Image(uiImage: car)
                         .resizable().scaledToFit()
-                        .frame(width: width * (medium ? (entry.snapshot == nil ? 0.62 : 0.52) : 0.86))
+                        .frame(width: width * (medium ? (entry.snapshot == nil && !VehicleWidgetStorage.needsPairing ? 0.62 : 0.52) : 0.86))
                         .shadow(color: .black.opacity(0.22), radius: 5, x: 0, y: 4)
-                        .position(x: width * (medium ? (entry.snapshot == nil ? 0.50 : 0.74) : 0.50), y: height * (medium ? 0.415 : 0.62))
+                        .position(x: width * (medium ? (entry.snapshot == nil && !VehicleWidgetStorage.needsPairing ? 0.50 : 0.74) : 0.50), y: height * (medium ? 0.415 : 0.62))
                 }
                 LinearGradient(stops: [
                     .init(color: shade.opacity(light ? 0.72 : 0.84), location: 0),
@@ -266,32 +316,17 @@ private struct VehicleWidgetView: View {
         .accessibilityHidden(true)
     }
 
-    private var pairingURL: URL? {
-        guard let pub = entry.linkKey,
-              let encoded = pub.base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
-        return URL(string: "buickcontrol://widget/pair?key=" + encoded)
-    }
-
     private var header: some View {
         HStack(spacing: 5) {
             if medium && !night {
                 Text("BUICK").tracking(1.8).font(.system(size: 10, weight: .heavy)).foregroundStyle(accent)
                 Rectangle().fill(ink.opacity(0.3)).frame(width: 1, height: 9)
             }
-            if medium || entry.linkKey == nil {
-                Text(entry.snapshot?.name ?? "别克 Control")
-                    .font(.system(size: medium ? 12 : 13, weight: .medium))
-                    .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
-            }
+            Text(entry.snapshot?.name ?? "别克 Control")
+                .font(.system(size: medium ? 12 : 13, weight: .medium))
+                .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
-            if let pub = entry.linkKey, let url = pairingURL {
-                Link(destination: url) {
-                    Text((medium ? "复制并配对 · " : "配对 ") + VehicleWidgetStorage.fingerprint(pub))
-                        .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(accent).padding(.horizontal, 7).padding(.vertical, 5)
-                        .background(Capsule().fill(accent.opacity(0.12)))
-                }
-            } else if let snapshot = entry.snapshot {
+            if let snapshot = entry.snapshot {
                 if medium, let result = entry.receipt, entry.date < result.date.addingTimeInterval(120) {
                     Text(result.action + (result.confirmed ? " · 已确认" : " · 未确认"))
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(result.confirmed ? accent : .orange)
