@@ -309,8 +309,6 @@ struct BuickDesktopCommand: AppIntent {
         BuickDesktopSession.busy = true
         defer { BuickDesktopSession.busy = false }
         VehicleReceipt(action: label, confirmed: false, date: Date(), path: action, status: "执行中").publish()
-        // WidgetKit may defer a reload while this intent is running.
-        try? await Task.sleep(nanoseconds: 350_000_000)
         let message = await s.run(cmd)
         if BuickDesktopSession.current === s {
             let short = ["执行成功":"成功", "执行失败":"失败", "已取消":"已取消", "校验未通过，未发送":"未发送"][message] ?? "回执未知"

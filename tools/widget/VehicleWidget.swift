@@ -92,6 +92,10 @@ private struct VehicleProvider: TimelineProvider {
         if let snapshot = entry.snapshot, snapshot.staleDate > now {
             entries.append(entry.dated(snapshot.staleDate))
         }
+        if let receipt = entry.receipt, !receipt.pending {
+            let highlightEnd = receipt.date.addingTimeInterval(5)
+            if highlightEnd > now { entries.append(entry.dated(highlightEnd)) }
+        }
         let receiptExpiry = entry.receipt?.expiry
         if let expiry = receiptExpiry, expiry > now {
             entries.append(entry.dated(expiry))
@@ -407,41 +411,25 @@ private struct VehicleWidgetView: View {
     }
 
     private func desktopLabel(_ path: String, _ title: String) -> some View {
-            Group {
-                if night {
-                    HStack(spacing: 2) {
-                        controlIcon(path)
-                        controlLabel(title)
-                    }
-                } else {
-                    VStack(spacing: 2) {
-                        controlIcon(path)
-                        controlLabel(title)
-                    }
-                }
+        let highlighted = entry.receipt.map {
+            $0.path == path && entry.date < ($0.pending ? $0.expiry : $0.date.addingTimeInterval(5))
+        } ?? false
+        let shape = RoundedRectangle(cornerRadius: 12)
+        return Group {
+            if night {
+                HStack(spacing: 2) { controlIcon(path); controlLabel(title) }
+            } else {
+                VStack(spacing: 2) { controlIcon(path); controlLabel(title) }
             }
-            .frame(maxWidth: .infinity, minHeight: night ? 32 : 39)
-            .background(ink.opacity(0.085), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ink.opacity(0.14), lineWidth: 0.5))
-            .contentShape(Rectangle())
-    }
-
-    @ViewBuilder private func controlIcon(_ path: String) -> some View {
-        if #available(iOSApplicationExtension 17.0, *), let r = entry.receipt,
-           r.pending, r.path == path, entry.date < r.expiry {
-            ProgressView(timerInterval: r.date...r.expiry, countsDown: false) {
-                EmptyView()
-            } currentValueLabel: {
-                EmptyView()
-            }
-            .progressViewStyle(.circular).tint(accent)
-            .frame(width: night ? 13 : 19, height: night ? 13 : 19)
-        } else {
-            idleIcon(path)
         }
+        .frame(maxWidth: .infinity, minHeight: night ? 32 : 39)
+        .background(highlighted ? accent.opacity(0.32) : ink.opacity(0.085), in: shape)
+        .overlay(shape.strokeBorder(highlighted ? accent.opacity(0.85) : ink.opacity(0.14), lineWidth: 0.5))
+        .animation(.easeInOut(duration: 0.35), value: highlighted)
+        .contentShape(Rectangle())
     }
 
-    private func idleIcon(_ path: String) -> some View {
+    private func controlIcon(_ path: String) -> some View {
         Image("control-" + path + (night ? "-night" : (light ? "-light" : "-dark")))
             .renderingMode(.original).resizable().scaledToFit()
             .frame(width: night ? 13 : 19, height: night ? 13 : 19)
