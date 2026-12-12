@@ -6,12 +6,44 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "VehicleWidgetPlugin"
     public let jsName = "VehicleWidget"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "widgetMode", returnType: CAPPluginReturnPromise)!,
+        CAPPluginMethod(name: "pairWidget", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "setReceipt", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "setSnapshot", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "clearSnapshot", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "setArtwork", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "setAppearance", returnType: CAPPluginReturnPromise)!,
     ]
+
+    @objc public func widgetMode(_ call: CAPPluginCall) {
+        call.resolve(["pairing": VehicleWidgetStorage.supportsPairing])
+    }
+
+    @objc public func pairWidget(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard VehicleWidgetStorage.supportsPairing, let presenter = self.bridge?.viewController else {
+                call.resolve(["status": "unavailable"]); return
+            }
+            let alert = UIAlertController(title: "配对桌面小组件", message: "在桌面小组件点「生成配对码」，输入 24 位字符。10 分钟内有效，请勿分享。", preferredStyle: .alert)
+            alert.addTextField { field in
+                field.isSecureTextEntry = true
+                field.keyboardType = .asciiCapable
+                field.autocorrectionType = .no
+                field.placeholder = "无需输入空格"
+            }
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in call.resolve(["status":"cancel"]) })
+            alert.addAction(UIAlertAction(title: "配对", style: .default) { [weak alert] _ in
+                do {
+                    try VehicleWidgetStorage.accept(alert?.textFields?.first?.text ?? "")
+                    self.reloadWidget()
+                    call.resolve(["status":"paired"])
+                } catch {
+                    call.resolve(["status":"invalid"])
+                }
+            })
+            presenter.present(alert, animated: true)
+        }
+    }
 
     @objc public func setSnapshot(_ call: CAPPluginCall) {
         guard let name = call.getString("name"), let updatedAt = call.getDouble("updatedAt"),
@@ -48,6 +80,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             do {
+                if let style = VehicleWidgetStorage.appearanceURL { try? FileManager.default.removeItem(at: style) }
                 if let car = VehicleWidgetStorage.artworkURL { try? FileManager.default.removeItem(at: car) }
                 if let receipt = VehicleWidgetStorage.receiptURL { try? FileManager.default.removeItem(at: receipt) }
                 if FileManager.default.fileExists(atPath: file.path) {

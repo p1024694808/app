@@ -8266,6 +8266,25 @@ function queueWidgetArtwork() {
 }
 
 const widgetPlugin = iosVehicleWidget();
+if (widgetPlugin?.pairWidget) {
+  widgetPlugin.widgetMode?.().then(({ pairing }) => {
+    const card = document.querySelector('#widgetPairCard');
+    if (card) card.hidden = !pairing;
+  }).catch(() => {});
+  document.querySelector('#widgetPairBtn').addEventListener('click', async () => {
+    try {
+      const { status } = await widgetPlugin.pairWidget();
+      if (status === 'cancel') return;
+      if (status !== 'paired') {
+        showToast(status === 'unavailable' ? '共享组不可用，请检查重签权限' : '配对码不匹配或已过期，请重新生成');
+        return;
+      }
+      if (vehicleWidgetSnapshot && isBound()) publishWidgetSnapshot(vehicleWidgetSnapshot);
+      queueWidgetArtwork();
+      showToast('已配对，请回到爱车刷新车况');
+    } catch { showToast('小组件配对失败，请检查安装版本'); }
+  });
+}
 widgetPlugin?.setAppearance?.({ theme: 'navy' }).catch(() => {});
 widgetPlugin?.addListener?.('widgetAction', async ({ action }) => {
   const vehicleAction = widgetVehicleAction(action);

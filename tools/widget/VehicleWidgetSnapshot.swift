@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 struct VehicleWidgetSnapshot: Codable, Equatable {
     let name: String
@@ -15,34 +16,150 @@ struct VehicleWidgetSnapshot: Codable, Equatable {
 enum VehicleWidgetStorage {
     static let kind = "BuickVehicleStatus"
 
+    // A profile is only a source of candidate names. iOS must grant each container.
+    private static let dedicated = "group.com.buick.lacrosse3d.widget"
+    private static let direct = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: dedicated)
+    private static let alternatives: [URL] = {
+        guard direct == nil,
+              let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.upperBound..<data.endIndex),
+              let profile = try? PropertyListSerialization.propertyList(from: data.subdata(in: start.lowerBound..<end.upperBound), format: nil) as? [String: Any],
+              let rights = profile["Entitlements"] as? [String: Any],
+              let names = rights["com.apple.security.application-groups"] as? [String] else { return [] }
+        return names.sorted().filter {
+            $0 != dedicated && $0.range(of: "^group[.][A-Za-z0-9.-]+$", options: .regularExpression) != nil
+        }.prefix(32).compactMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+    }()
+    static var supportsPairing: Bool { direct == nil && !alternatives.isEmpty }
+    static var needsPairing: Bool { supportsPairing && key == nil }
+    private static let selected = "buick.widget.selectedContainer.v1"
+    private static func identifier(_ folder: URL) -> String {
+        SHA256.hash(data: Data(folder.lastPathComponent.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
     private static var container: URL? {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "BuickWidgetAppGroup") as? String else { return nil }
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        if let direct { return direct }
+        if let saved = UserDefaults.standard.string(forKey: selected),
+           let folder = alternatives.first(where: { identifier($0) == saved }) { return folder }
+        return alternatives.first
+    }
+    private static func location(_ name: String, _ shared: String) -> URL? {
+        if let direct { return direct.appendingPathComponent(name) }
+        guard let secret = key, let folder = container else { return nil }
+        let tag = HMAC<SHA256>.authenticationCode(for: Data("buick-file".utf8), using: secret)
+            .prefix(12).map { String(format: "%02x", $0) }.joined()
+        return folder.appendingPathComponent("buick-" + tag + "-" + shared + ".bin")
     }
 
-    // The mileage preference belongs to the widget only.
+    // Application Support is private to each executable. Never write the secret to the group.
     private static var local: URL? {
         try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                      appropriateFor: nil, create: true)
     }
     static var metricURL: URL? { local?.appendingPathComponent("vehicle-mileage.flag") }
-    // Only the dedicated, signed App Group is used. No fallback to unrelated groups.
-    static var receiptURL: URL? { container?.appendingPathComponent("buick-group-receipt.json") }
-    static var fileURL: URL? { container?.appendingPathComponent("buick-group-status.json") }
-    static var artworkURL: URL? { container?.appendingPathComponent("buick-group-car.png") }
-    static var appearanceURL: URL? { container?.appendingPathComponent("buick-group-style.json") }
+    private static var keyURL: URL? { local?.appendingPathComponent("buick-widget-v2.key") }
+    private static var pendingURL: URL? { local?.appendingPathComponent("buick-widget-pending") }
+    private static var proofURL: URL? { container?.appendingPathComponent("buick-control-v2-proof.bin") }
+    static var receiptURL: URL? { location("buick-group-receipt.json", "receipt") }
+    static var fileURL: URL? { location("buick-group-status.json", "status") }
+    static var artworkURL: URL? { location("buick-group-car.png", "car") }
+    static var appearanceURL: URL? { location("buick-group-style.json", "style") }
 
-    static func read(_ url: URL) -> Data? {
-        guard let bytes = try? Data(contentsOf: url), bytes.count <= 900000 else { return nil }
-        return bytes
+    private struct Pending: Codable {
+        let code: String
+        let expiry: Date
     }
-
-    static func write(_ data: Data, to url: URL) throws {
-        var file = url
-        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    enum Failure: Error { case unavailable, invalid }
+    private static var key: SymmetricKey? {
+        guard let url = keyURL, let bytes = try? Data(contentsOf: url), bytes.count == 32 else { return nil }
+        return SymmetricKey(data: bytes)
+    }
+    @available(iOS 14.0, *)
+    private static func derive(_ code: String) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(code.utf8)),
+            salt: Data("BuickControl.Widget.2".utf8), info: Data("pairing".utf8), outputByteCount: 32)
+    }
+    private static func persist(_ value: SymmetricKey) throws {
+        guard var url = keyURL else { throw Failure.unavailable }
+        try value.withUnsafeBytes { try Data($0).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
         var flags = URLResourceValues()
         flags.isExcludedFromBackup = true
-        try file.setResourceValues(flags)
+        try url.setResourceValues(flags)
+    }
+    private static func seal(_ data: Data, to url: URL, using secret: SymmetricKey) throws {
+        let box = try AES.GCM.seal(data, using: secret, authenticating: Data(url.lastPathComponent.utf8))
+        guard let bytes = box.combined else { throw Failure.invalid }
+        try bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+    private static func open(_ url: URL, using secret: SymmetricKey) -> Data? {
+        guard let bytes = try? Data(contentsOf: url), bytes.count <= 900000,
+              let box = try? AES.GCM.SealedBox(combined: bytes) else { return nil }
+        return try? AES.GCM.open(box, using: secret, authenticating: Data(url.lastPathComponent.utf8))
+    }
+    static func read(_ url: URL) -> Data? {
+        if direct != nil {
+            guard let bytes = try? Data(contentsOf: url), bytes.count <= 900000 else { return nil }
+            return bytes
+        }
+        guard let secret = key else { return nil }
+        return open(url, using: secret)
+    }
+    static func write(_ data: Data, to url: URL) throws {
+        if direct != nil {
+            var file = url
+            try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var flags = URLResourceValues()
+            flags.isExcludedFromBackup = true
+            try file.setResourceValues(flags)
+            return
+        }
+        guard let secret = key else { throw Failure.unavailable }
+        try seal(data, to: url, using: secret)
+    }
+    @available(iOS 14.0, *)
+    static func startPairing() throws {
+        guard supportsPairing, var pending = pendingURL, let proof = proofURL else { throw Failure.unavailable }
+        let code = SymmetricKey(size: .bits128).withUnsafeBytes { bytes in
+            bytes.prefix(12).map { String(format: "%02X", $0) }.joined()
+        }
+        let request = Pending(code: code, expiry: Date().addingTimeInterval(600))
+        try JSONEncoder().encode(request).write(to: pending, options: [.atomic, .completeFileProtection])
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try pending.setResourceValues(flags)
+        try seal(JSONEncoder().encode(request.expiry), to: proof, using: derive(code))
+    }
+    static func accept(_ input: String) throws {
+        guard #available(iOS 14.0, *) else { throw Failure.unavailable }
+        let code = input.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        guard supportsPairing else { throw Failure.unavailable }
+        let secret = derive(code)
+        guard code.count == 24, code.allSatisfy({ $0.isHexDigit }),
+              let folder = alternatives.first(where: { open($0.appendingPathComponent("buick-control-v2-proof.bin"), using: secret) != nil }),
+              let bytes = open(folder.appendingPathComponent("buick-control-v2-proof.bin"), using: secret),
+              let expiry = try? JSONDecoder().decode(Date.self, from: bytes),
+              expiry > Date(), expiry.timeIntervalSinceNow <= 601 else { throw Failure.invalid }
+        let proof = folder.appendingPathComponent("buick-control-v2-proof.bin")
+        try persist(secret)
+        UserDefaults.standard.set(identifier(folder), forKey: selected)
+        try seal(Data("paired".utf8), to: proof, using: secret)
+    }
+    @available(iOS 14.0, *)
+    static func pairingDisplay() -> (String, Date)? {
+        guard supportsPairing, let pending = pendingURL, let bytes = try? Data(contentsOf: pending),
+              let request = try? JSONDecoder().decode(Pending.self, from: bytes), let proof = proofURL else { return nil }
+        let secret = derive(request.code)
+        if open(proof, using: secret) == Data("paired".utf8) {
+            do { try persist(secret) } catch { return nil }
+            if let folder = container { UserDefaults.standard.set(identifier(folder), forKey: selected) }
+        } else if request.expiry > Date() {
+            let chars = Array(request.code)
+            let display = stride(from: 0, to: 24, by: 4).map { String(chars[$0..<($0+4)]) }.joined(separator: " ")
+            return (display, request.expiry)
+        }
+        try? FileManager.default.removeItem(at: pending)
+        return nil
     }
 
     static func loadAppearance() -> VehicleWidgetAppearance {

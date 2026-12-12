@@ -180,6 +180,12 @@ const homePage = fs.readFileSync(path.join(__dirname, '../www/index.html'), 'utf
 const iconInfo = { author: 'xcode', version: 1 };
 fs.mkdirSync(catalog, { recursive: true });
 fs.writeFileSync(path.join(catalog, 'Contents.json'), JSON.stringify({ info: iconInfo }));
+const fallback = path.join(catalog, 'BuickFallback.imageset');
+fs.mkdirSync(fallback, { recursive: true });
+fs.copyFileSync(path.join(sourceDir, 'BuickFallback.png'), path.join(fallback, 'BuickFallback.png'));
+fs.writeFileSync(path.join(fallback, 'Contents.json'), JSON.stringify({
+  images: [{ filename: 'BuickFallback.png', idiom: 'universal', scale: '3x' }], info: iconInfo,
+}));
 for (const [action, button] of Object.entries({
   lock: 'Lock', windows: 'Win', trunk: 'Trunk', start: 'Start', find: 'Horn',
 })) {
