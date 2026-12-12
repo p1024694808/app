@@ -29988,7 +29988,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "1.6.11";
+  var APP_BASE_VERSION = "1.6.12";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -38291,12 +38291,29 @@ void main() {
     });
   }
   var widgetPlugin = iosVehicleWidget();
-  if (widgetPlugin?.pairWidget) {
-    widgetPlugin.widgetMode?.().then(({ pairing }) => {
-      const card = document.querySelector("#widgetPairCard");
-      if (card) card.hidden = !pairing;
-    }).catch(() => {
+  async function refreshWidgetStatus() {
+    const card = document.querySelector("#widgetPairCard");
+    if (!card || !widgetPlugin?.widgetMode) return;
+    try {
+      const { pairing, paired, installed } = await widgetPlugin.widgetMode();
+      const android = typeof installed === "boolean";
+      const button = document.querySelector("#widgetPairBtn");
+      const status = document.querySelector("#widgetPairStatus");
+      button.disabled = android || paired || !pairing;
+      status.classList.toggle("badge-ok", android ? installed : !!paired);
+      status.textContent = android ? installed ? "\u5DF2\u6DFB\u52A0" : "\u672A\u6DFB\u52A0" : paired ? "\u914D\u5BF9\u6210\u529F" : pairing ? "\u8F93\u5165\u914D\u5BF9\u7801" : "\u5171\u4EAB\u7EC4\u4E0D\u53EF\u7528";
+      card.hidden = false;
+    } catch {
+      card.hidden = true;
+    }
+  }
+  if (widgetPlugin?.widgetMode) {
+    refreshWidgetStatus();
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refreshWidgetStatus();
     });
+    document.querySelector('[data-jump="me"]')?.addEventListener("click", refreshWidgetStatus);
+    document.querySelector('[data-tab="me"]')?.addEventListener("click", refreshWidgetStatus);
     document.querySelector("#widgetPairBtn").addEventListener("click", async () => {
       try {
         const { status } = await widgetPlugin.pairWidget();
@@ -38307,7 +38324,8 @@ void main() {
         }
         if (vehicleWidgetSnapshot && isBound()) publishWidgetSnapshot(vehicleWidgetSnapshot);
         queueWidgetArtwork();
-        showToast("\u5DF2\u914D\u5BF9\uFF0C\u8BF7\u56DE\u5230\u7231\u8F66\u5237\u65B0\u8F66\u51B5");
+        await refreshWidgetStatus();
+        showToast("\u5C0F\u7EC4\u4EF6\u914D\u5BF9\u6210\u529F");
       } catch {
         showToast("\u5C0F\u7EC4\u4EF6\u914D\u5BF9\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u5B89\u88C5\u7248\u672C");
       }

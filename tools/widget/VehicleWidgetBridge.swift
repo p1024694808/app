@@ -16,12 +16,12 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     @objc public func widgetMode(_ call: CAPPluginCall) {
-        call.resolve(["pairing": VehicleWidgetStorage.supportsPairing])
+        call.resolve(["pairing": VehicleWidgetStorage.supportsPairing, "paired": VehicleWidgetStorage.paired])
     }
 
     @objc public func pairWidget(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard VehicleWidgetStorage.supportsPairing, let presenter = self.bridge?.viewController else {
+            guard VehicleWidgetStorage.supportsPairing, !VehicleWidgetStorage.paired, let presenter = self.bridge?.viewController else {
                 call.resolve(["status": "unavailable"]); return
             }
             let alert = UIAlertController(title: "配对桌面小组件", message: "在桌面小组件点「生成并复制」，回到这里长按输入框粘贴。配对码 10 分钟有效，请勿分享。", preferredStyle: .alert)

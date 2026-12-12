@@ -8266,11 +8266,28 @@ function queueWidgetArtwork() {
 }
 
 const widgetPlugin = iosVehicleWidget();
-if (widgetPlugin?.pairWidget) {
-  widgetPlugin.widgetMode?.().then(({ pairing }) => {
-    const card = document.querySelector('#widgetPairCard');
-    if (card) card.hidden = !pairing;
-  }).catch(() => {});
+async function refreshWidgetStatus() {
+  const card = document.querySelector('#widgetPairCard');
+  if (!card || !widgetPlugin?.widgetMode) return;
+  try {
+    const { pairing, paired, installed } = await widgetPlugin.widgetMode();
+    const android = typeof installed === 'boolean';
+    const button = document.querySelector('#widgetPairBtn');
+    const status = document.querySelector('#widgetPairStatus');
+    button.disabled = android || paired || !pairing;
+    status.classList.toggle('badge-ok', android ? installed : !!paired);
+    status.textContent = android ? (installed ? '已添加' : '未添加') :
+      paired ? '配对成功' : pairing ? '输入配对码' : '共享组不可用';
+    card.hidden = false;
+  } catch { card.hidden = true; }
+}
+if (widgetPlugin?.widgetMode) {
+  refreshWidgetStatus();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshWidgetStatus();
+  });
+  document.querySelector('[data-jump="me"]')?.addEventListener('click', refreshWidgetStatus);
+  document.querySelector('[data-tab="me"]')?.addEventListener('click', refreshWidgetStatus);
   document.querySelector('#widgetPairBtn').addEventListener('click', async () => {
     try {
       const { status } = await widgetPlugin.pairWidget();
@@ -8281,7 +8298,8 @@ if (widgetPlugin?.pairWidget) {
       }
       if (vehicleWidgetSnapshot && isBound()) publishWidgetSnapshot(vehicleWidgetSnapshot);
       queueWidgetArtwork();
-      showToast('已配对，请回到爱车刷新车况');
+      await refreshWidgetStatus();
+      showToast('小组件配对成功');
     } catch { showToast('小组件配对失败，请检查安装版本'); }
   });
 }

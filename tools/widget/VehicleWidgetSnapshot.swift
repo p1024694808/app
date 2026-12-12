@@ -65,6 +65,15 @@ enum VehicleWidgetStorage {
     static var artworkURL: URL? { location("buick-group-car.png", "car") }
     static var appearanceURL: URL? { location("buick-group-style.json", "style") }
 
+    static var paired: Bool {
+        guard let secret = key, let proof = proofURL else { return false }
+        if !FileManager.default.fileExists(atPath: proof.path) {
+            // Earlier public-key builds stored a key without a pairing proof.
+            return fileURL.flatMap { open($0, using: secret) } != nil
+        }
+        return open(proof, using: secret) == Data("paired".utf8)
+    }
+
     private struct Pending: Codable {
         let code: String
         let expiry: Date
