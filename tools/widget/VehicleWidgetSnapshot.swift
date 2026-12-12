@@ -263,7 +263,7 @@ struct VehicleReceipt: Codable {
     var path: String? = nil
     var status: String? = nil
     var pending: Bool { status == "执行中" }
-    var expiry: Date { date.addingTimeInterval(pending ? 45 : 120) }
+    var expiry: Date { date.addingTimeInterval(pending ? 45 : 30) }
     @available(iOS 17.0, *)
     func publish() {
         guard VehicleWidgetStorage.paired, let url = VehicleWidgetStorage.receiptURL,
@@ -273,8 +273,9 @@ struct VehicleReceipt: Codable {
     }
 
     static func load() -> VehicleReceipt? {
-        guard let url = VehicleWidgetStorage.receiptURL, let data = VehicleWidgetStorage.read(url) else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
+        guard let url = VehicleWidgetStorage.receiptURL, let data = VehicleWidgetStorage.read(url),
+              let receipt = try? JSONDecoder().decode(Self.self, from: data), receipt.expiry > Date() else { return nil }
+        return receipt
     }
 }
 
@@ -308,6 +309,8 @@ struct BuickDesktopCommand: AppIntent {
         BuickDesktopSession.busy = true
         defer { BuickDesktopSession.busy = false }
         VehicleReceipt(action: label, confirmed: false, date: Date(), path: action, status: "执行中").publish()
+        // WidgetKit may defer a reload while this intent is running.
+        try? await Task.sleep(nanoseconds: 350_000_000)
         let message = await s.run(cmd)
         if BuickDesktopSession.current === s {
             let short = ["执行成功":"成功", "执行失败":"失败", "已取消":"已取消", "校验未通过，未发送":"未发送"][message] ?? "回执未知"

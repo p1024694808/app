@@ -92,10 +92,11 @@ private struct VehicleProvider: TimelineProvider {
         if let snapshot = entry.snapshot, snapshot.staleDate > now {
             entries.append(entry.dated(snapshot.staleDate))
         }
-        if let expiry = entry.receipt?.expiry, expiry > now {
+        let receiptExpiry = entry.receipt?.expiry
+        if let expiry = receiptExpiry, expiry > now {
             entries.append(entry.dated(expiry))
         }
-        completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: entry.snapshot == nil && VehicleWidgetStorage.fileURL != nil ? .after(now.addingTimeInterval(900)) : .never))
+        completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: receiptExpiry.map { .after(max(now.addingTimeInterval(5), $0)) } ?? .after(now.addingTimeInterval(900))))
     }
 }
 

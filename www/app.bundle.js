@@ -30030,7 +30030,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "2.0.3";
+  var APP_BASE_VERSION = "2.0.4";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -38369,7 +38369,13 @@ void main() {
   if (widgetPlugin?.widgetMode) {
     refreshWidgetStatus();
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) refreshWidgetStatus();
+      if (!document.hidden) {
+        refreshWidgetStatus();
+        if (window.Capacitor?.getPlatform?.() === "ios" && isBound() && !vehicleSwitching && !commandBusy && !passwordLoginBusy) {
+          syncGatewayTelemetry(false).catch(() => {
+          });
+        }
+      }
     });
     document.querySelector('[data-jump="me"]')?.addEventListener("click", refreshWidgetStatus);
     document.querySelector('[data-tab="me"]')?.addEventListener("click", refreshWidgetStatus);

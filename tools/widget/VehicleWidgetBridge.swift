@@ -127,6 +127,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     @MainActor @objc private func desktopReset() {
         generation += 1
         BuickDesktopSession.current = nil
+        reloadWidget()
     }
     @MainActor @objc private func desktopPause() {
         desktopReset()

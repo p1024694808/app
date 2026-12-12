@@ -8300,7 +8300,13 @@ async function refreshWidgetStatus() {
 if (widgetPlugin?.widgetMode) {
   refreshWidgetStatus();
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refreshWidgetStatus();
+    if (!document.hidden) {
+      refreshWidgetStatus();
+      if (window.Capacitor?.getPlatform?.() === 'ios' && isBound() &&
+          !vehicleSwitching && !commandBusy && !passwordLoginBusy) {
+        syncGatewayTelemetry(false).catch(() => {});
+      }
+    }
   });
   document.querySelector('[data-jump="me"]')?.addEventListener('click', refreshWidgetStatus);
   document.querySelector('[data-tab="me"]')?.addEventListener('click', refreshWidgetStatus);
