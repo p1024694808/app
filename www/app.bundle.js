@@ -30869,6 +30869,7 @@ void main() {
   var DEFAULTS = {
     proxyHost: "",
     proxyPort: 8899,
+    apiToken: "",
     step1Done: false,
     step2Done: false,
     step3Done: false,
@@ -30945,6 +30946,7 @@ void main() {
       vpnPanel: $("dkVpnPanel"),
       proxyHost: $("dkProxyHost"),
       proxyPort: $("dkProxyPort"),
+      apiToken: $("dkApiToken"),
       vpnStartBtn: $("dkVpnStartBtn"),
       vpnStopBtn: $("dkVpnStopBtn"),
       caBtn: $("dkCaBtn"),
@@ -31001,6 +31003,9 @@ void main() {
       if (!host) return "";
       const port = Number(state2.proxyPort) || 8899;
       return `http://${host}:${port}`;
+    }
+    function captureHeaders() {
+      return state2.apiToken ? { "X-Capture-Token": state2.apiToken } : {};
     }
     async function bridge(method, params = {}) {
       if (!plugin || typeof plugin[method] !== "function") throw new Error("\u5F53\u524D\u5E73\u53F0\u4E0D\u652F\u6301\u8BE5\u80FD\u529B");
@@ -31095,7 +31100,7 @@ void main() {
       const base = proxyBase();
       if (!base) return null;
       try {
-        const res = await fetch(`${base}/__capture/analysis`, { cache: "no-store" });
+        const res = await fetch(`${base}/__capture/analysis`, { cache: "no-store", headers: captureHeaders() });
         const data = await res.json();
         renderAnalysis(data);
         void loadStaticReport(base);
@@ -31141,7 +31146,7 @@ void main() {
     async function loadStaticReport(base) {
       if (!el.staticBox) return;
       try {
-        const res = await fetch(`${base}/__capture/static`, { cache: "no-store" });
+        const res = await fetch(`${base}/__capture/static`, { cache: "no-store", headers: captureHeaders() });
         const data = await res.json();
         if (!data || !data.available || !data.report) return;
         const report = data.report;
@@ -31159,7 +31164,7 @@ void main() {
         return false;
       }
       try {
-        const res = await fetch(`${base}/__capture/ping`, { cache: "no-store" });
+        const res = await fetch(`${base}/__capture/ping`, { cache: "no-store", headers: captureHeaders() });
         const data = await res.json();
         el.proxyState.textContent = `\u4EE3\u7406\u5728\u7EBF \xB7 v${data.version}`;
         el.proxyState.style.color = "#34c759";
@@ -31183,7 +31188,7 @@ void main() {
       const base = proxyBase();
       if (!base) return false;
       try {
-        const res = await fetch(`${base}/__capture/list?limit=30`, { cache: "no-store" });
+        const res = await fetch(`${base}/__capture/list?limit=30`, { cache: "no-store", headers: captureHeaders() });
         const data = await res.json();
         const since = Date.now() - 3e4;
         return (data.entries || []).some((e) => String(e.host || "").includes(marker) && new Date(e.time).getTime() > since);
@@ -31281,7 +31286,7 @@ void main() {
       const base = proxyBase();
       if (!base) return;
       try {
-        const res = await fetch(`${base}/__capture/keys`, { cache: "no-store" });
+        const res = await fetch(`${base}/__capture/keys`, { cache: "no-store", headers: captureHeaders() });
         const data = await res.json();
         const keys = Array.isArray(data.keys) ? data.keys : [];
         const merged = new Map(state2.capturedKeys.map((k) => [k.digest, k]));
@@ -31344,6 +31349,7 @@ void main() {
     function bindStep1() {
       el.proxyHost.value = state2.proxyHost || defaultProxyHost();
       el.proxyPort.value = String(state2.proxyPort || 8899);
+      if (el.apiToken) el.apiToken.value = state2.apiToken || "";
       if (!state2.proxyHost && el.proxyHost.value) {
         state2.proxyHost = el.proxyHost.value;
         persist();
@@ -31351,11 +31357,13 @@ void main() {
       const saveProxy = () => {
         state2.proxyHost = el.proxyHost.value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
         state2.proxyPort = Number(el.proxyPort.value) || 8899;
+        state2.apiToken = el.apiToken ? el.apiToken.value.trim() : "";
         persist();
         refreshProxyState();
       };
       el.proxyHost.addEventListener("change", saveProxy);
       el.proxyPort.addEventListener("change", saveProxy);
+      el.apiToken?.addEventListener("change", saveProxy);
       el.step1Btn.addEventListener("click", () => {
         el.vpnPanel.hidden = !el.vpnPanel.hidden;
         if (!el.vpnPanel.hidden) refreshProxyState();

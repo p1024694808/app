@@ -41,7 +41,7 @@ const SKIP_RES_HEADERS = new Set([
 /* --------------------------------- CLI --------------------------------- */
 
 function parseArgs(argv) {
-  const args = { host: '0.0.0.0', port: 8899, out: 'captures', caDir: path.join(__dirname, 'ca'), verifyUpstream: false };
+  const args = { host: '0.0.0.0', port: 8899, out: 'captures', caDir: path.join(__dirname, 'ca'), verifyUpstream: false, auth: '', apiToken: '' };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     const next = () => argv[++i];
@@ -49,6 +49,8 @@ function parseArgs(argv) {
     else if (flag === '--port') args.port = Number(next());
     else if (flag === '--out') args.out = next();
     else if (flag === '--ca-dir') args.caDir = next();
+    else if (flag === '--auth') args.auth = next() || '';
+    else if (flag === '--api-token') args.apiToken = next() || '';
     else if (flag === '--verify-upstream') args.verifyUpstream = true;
     else if (flag === '--help' || flag === '-h') args.help = true;
   }
@@ -57,8 +59,15 @@ function parseArgs(argv) {
 
 const args = parseArgs(process.argv.slice(2));
 if (args.help) {
-  console.log('node tools/capture/proxy.js [--host 0.0.0.0] [--port 8899] [--out captures] [--verify-upstream]');
+  console.log('node tools/capture/proxy.js [--host 0.0.0.0] [--port 8899] [--out captures] [--verify-upstream] [--auth user:pass] [--api-token TOKEN]');
   process.exit(0);
+}
+
+const proxyAuthHeader = args.auth ? `Basic ${Buffer.from(args.auth).toString('base64')}` : '';
+
+function proxyAuthorized(req) {
+  if (!proxyAuthHeader) return true;
+  return req.headers['proxy-authorization'] === proxyAuthHeader;
 }
 
 const outDir = path.resolve(process.cwd(), args.out);
@@ -220,6 +229,13 @@ function handleApi(req, res, parsed) {
     res.writeHead(204, CORS);
     res.end();
     return;
+  }
+  if (args.apiToken) {
+    const token = req.headers['x-capture-token'] || parsed.searchParams.get('token');
+    const open = route === 'ca.crt' || route === 'ca.pem' || route === 'ping';
+    if (!open && token !== args.apiToken) {
+      return json(res, { ok: false, error: '需要访问令牌（X-Capture-Token）' }, 401);
+    }
   }
   if (route === 'ping') return json(res, { ok: true, version: VERSION, startedAt: state.startedAt });
   if (route === 'info') {
@@ -484,6 +500,14 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (/^https?:\/\//i.test(req.url)) {
+    if (!proxyAuthorized(req)) {
+      res.writeHead(407, Object.assign({
+        'Proxy-Authenticate': 'Basic realm="BuickCapture"',
+        'Content-Type': 'text/plain; charset=utf-8',
+      }, CORS));
+      res.end('需要代理账号密码');
+      return;
+    }
     forward(req, res, new URL(req.url), new URL(req.url).protocol.replace(':', ''));
     return;
   }
@@ -492,6 +516,11 @@ const server = http.createServer((req, res) => {
 });
 
 server.on('connect', (req, clientSocket, head) => {
+  if (!proxyAuthorized(req)) {
+    clientSocket.write('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="BuickCapture"\r\nContent-Length: 0\r\n\r\n');
+    clientSocket.destroy();
+    return;
+  }
   const match = /^(.+):(\d+)$/.exec(req.url || '');
   const host = match ? match[1] : req.url;
   const port = match ? Number(match[2]) : 443;

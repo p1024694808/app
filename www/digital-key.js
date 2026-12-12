@@ -11,6 +11,7 @@ const GATEWAY_KEY = 'buick_onstar_gateway_cfg_v2';
 const DEFAULTS = {
   proxyHost: '',
   proxyPort: 8899,
+  apiToken: '',
   step1Done: false,
   step2Done: false,
   step3Done: false,
@@ -90,7 +91,7 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
   const el = {
     badge: $('dkBadge'),
     step1Btn: $('dkStep1Btn'), step1Status: $('dkStep1Status'), vpnPanel: $('dkVpnPanel'),
-    proxyHost: $('dkProxyHost'), proxyPort: $('dkProxyPort'),
+    proxyHost: $('dkProxyHost'), proxyPort: $('dkProxyPort'), apiToken: $('dkApiToken'),
     vpnStartBtn: $('dkVpnStartBtn'), vpnStopBtn: $('dkVpnStopBtn'), caBtn: $('dkCaBtn'),
     checkBtn: $('dkCheckBtn'), openIbuickBtn: $('dkOpenIbuickBtn'),
     step2Btn: $('dkStep2Btn'), step2Status: $('dkStep2Status'), keysPanel: $('dkKeysPanel'),
@@ -124,6 +125,10 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
     if (!host) return '';
     const port = Number(state.proxyPort) || 8899;
     return `http://${host}:${port}`;
+  }
+
+  function captureHeaders() {
+    return state.apiToken ? { 'X-Capture-Token': state.apiToken } : {};
   }
 
   async function bridge(method, params = {}) {
@@ -238,7 +243,7 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
     const base = proxyBase();
     if (!base) return null;
     try {
-      const res = await fetch(`${base}/__capture/analysis`, { cache: 'no-store' });
+      const res = await fetch(`${base}/__capture/analysis`, { cache: 'no-store', headers: captureHeaders() });
       const data = await res.json();
       renderAnalysis(data);
       void loadStaticReport(base);
@@ -289,7 +294,7 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
   async function loadStaticReport(base) {
     if (!el.staticBox) return;
     try {
-      const res = await fetch(`${base}/__capture/static`, { cache: 'no-store' });
+      const res = await fetch(`${base}/__capture/static`, { cache: 'no-store', headers: captureHeaders() });
       const data = await res.json();
       if (!data || !data.available || !data.report) return;
       const report = data.report;
@@ -309,7 +314,7 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
       return false;
     }
     try {
-      const res = await fetch(`${base}/__capture/ping`, { cache: 'no-store' });
+      const res = await fetch(`${base}/__capture/ping`, { cache: 'no-store', headers: captureHeaders() });
       const data = await res.json();
       el.proxyState.textContent = `代理在线 · v${data.version}`;
       el.proxyState.style.color = '#34c759';
@@ -336,7 +341,7 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
     const base = proxyBase();
     if (!base) return false;
     try {
-      const res = await fetch(`${base}/__capture/list?limit=30`, { cache: 'no-store' });
+      const res = await fetch(`${base}/__capture/list?limit=30`, { cache: 'no-store', headers: captureHeaders() });
       const data = await res.json();
       const since = Date.now() - 30000;
       return (data.entries || []).some((e) => String(e.host || '').includes(marker)
@@ -441,7 +446,7 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
     const base = proxyBase();
     if (!base) return;
     try {
-      const res = await fetch(`${base}/__capture/keys`, { cache: 'no-store' });
+      const res = await fetch(`${base}/__capture/keys`, { cache: 'no-store', headers: captureHeaders() });
       const data = await res.json();
       const keys = Array.isArray(data.keys) ? data.keys : [];
       const merged = new Map(state.capturedKeys.map((k) => [k.digest, k]));
@@ -506,6 +511,7 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
   function bindStep1() {
     el.proxyHost.value = state.proxyHost || defaultProxyHost();
     el.proxyPort.value = String(state.proxyPort || 8899);
+    if (el.apiToken) el.apiToken.value = state.apiToken || '';
     if (!state.proxyHost && el.proxyHost.value) {
       state.proxyHost = el.proxyHost.value;
       persist();
@@ -514,11 +520,13 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
     const saveProxy = () => {
       state.proxyHost = el.proxyHost.value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
       state.proxyPort = Number(el.proxyPort.value) || 8899;
+      state.apiToken = el.apiToken ? el.apiToken.value.trim() : '';
       persist();
       refreshProxyState();
     };
     el.proxyHost.addEventListener('change', saveProxy);
     el.proxyPort.addEventListener('change', saveProxy);
+    el.apiToken?.addEventListener('change', saveProxy);
 
     el.step1Btn.addEventListener('click', () => {
       el.vpnPanel.hidden = !el.vpnPanel.hidden;

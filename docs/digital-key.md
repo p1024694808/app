@@ -326,3 +326,74 @@ UI    : http://127.0.0.1:19000/
 | `--keep` 打印的端口不是 8899 | 8899 被占用时自动换端口，UI 里按打印的填 |
 | 导入 HAR 后没有候选 | 导出的不是「生成并激活密钥」那段流量，重抓一次 |
 
+---
+
+## 十一、不在同一个局域网怎么连
+
+iPhone 的「Wi-Fi 代理」只能填 `主机:端口`，主机必须是**这台 iPhone 能路由到的地址**。所以只有两种思路：把两台设备弄进同一网段，或者把端口暴露到公网。
+
+### A. 先想办法进同一网段（最省事，推荐）
+
+| 做法 | 电脑侧 IP | iPhone 代理填 |
+| --- | --- | --- |
+| **iPhone 开个人热点，电脑连这个热点** | `ipconfig` 里的默认网关那网段，通常是 `172.20.10.2` | `172.20.10.2:8899` |
+| **电脑开移动热点，iPhone 连电脑** | Windows「移动热点」默认 `192.168.137.1` | `192.168.137.1:8899` |
+| 同一个家用路由器 | `ipconfig` 里的 IPv4，例如 `192.168.1.20` | `192.168.1.20:8899` |
+| 公司/酒店 Wi-Fi | 同上 | 大概率被 **AP 隔离** 挡掉，换前两种 |
+
+查电脑 IP：
+
+```powershell
+ipconfig | Select-String "IPv4"
+# 或
+Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' } | Select-Object IPAddress,InterfaceAlias
+```
+
+Windows 防火墙放行 8899（管理员 PowerShell）：
+
+```powershell
+New-NetFirewallRule -DisplayName "Buick Capture 8899" -Direction Inbound -Protocol TCP -LocalPort 8899 -Action Allow
+```
+
+> iPhone 开热点时，手机自己走蜂窝，但热点网段里的电脑（`172.20.10.x`）手机是能访问的，所以代理照样生效。反过来电脑热点更稳，因为电脑就是网关。
+
+### B. 真的跨网：把端口暴露出去（必须开鉴权）
+
+代理现在支持两层保护：
+
+```powershell
+# user:pass 给 HTTP 代理用（iOS 的代理配置里打开「鉴定」填这个）
+# SECRET123 给抓包接口用（App 第 1 步的「访问令牌」）
+npm run capture:proxy -- --auth user:pass --api-token SECRET123
+```
+
+- iPhone：Wi-Fi → 配置代理 → 手动 → 服务器/端口 → 打开「**鉴定**」→ 填 `user` / `pass`
+- App：第 1 步「访问令牌」填 `SECRET123`，否则列表/解析会返回 401
+- 根证书 `/__capture/ca.crt` 和探活 `/__capture/ping` 不需要令牌，方便先装证书
+
+暴露方式：
+
+| 方式 | 命令 / 做法 | iPhone 里填 |
+| --- | --- | --- |
+| 公网 VPS 直接跑 | 把项目拷到 VPS，`node tools/capture/proxy.js --auth … --api-token …`，安全组放行 8899 | `VPS_IP:8899` |
+| frp | VPS 跑 `frps`，电脑跑 `frpc tcp` 把本地 8899 映射成 `VPS:7000` | `VPS_IP:7000` |
+| ngrok（TCP） | `ngrok tcp 8899` → 给你 `x.tcp.ngrok.io:12345` | 那个域名 + 端口 |
+| Cloudflare Tunnel | ❌ 不适用：它是 HTTPS 隧道，iOS 的 HTTP 代理是明文 CONNECT，不能填域名 443 | — |
+
+⚠️ 明文 HTTP 代理相当于把你 App 的流量交给这个端口，公网暴露时务必：密码 + 令牌都设、只在自己抓包时开、抓完立刻 `Ctrl+C`。
+
+### C. 手机只能用蜂窝（不在任何 Wi-Fi）
+
+iOS 的系统代理只对 Wi-Fi 生效，蜂窝下没有代理设置。这种情况直接走**路径 B（本机抓包 App）**：Shadowrocket / Thor / Reqable 抓 iBuick → 导出 HAR → App 第 2 步导入，完全不需要电脑和同一网段。
+
+### 典型报错对照
+
+| 现象 | 原因 |
+| --- | --- |
+| iPhone 上 App 打不开网页 / 一直转圈 | 代理地址不通：不同网段、防火墙没放行、或 AP 隔离 |
+| 代理连上但所有请求 407 | 代理开了 `--auth`，iOS 的「鉴定」没填或填错 |
+| App 里 `需要访问令牌` / 401 | 代理开了 `--api-token`，App 第 1 步令牌没填 |
+| 装完证书还是提示不受信任 | 描述文件装了但「证书信任设置」没打开完全信任 |
+| 蜂窝下完全没有流量 | 系统代理不作用于蜂窝，改本机抓包 App |
+
+

@@ -3151,6 +3151,10 @@
                   <label for="dkProxyPort">端口</label>
                   <input id="dkProxyPort" type="text" inputmode="numeric" value="8899">
                 </div>
+                <div class="dk-field">
+                  <label for="dkApiToken">访问令牌（跨网/公网暴露时必填，留空=不鉴权）</label>
+                  <input id="dkApiToken" type="text" autocomplete="off" placeholder="对应 proxy 的 --api-token 值">
+                </div>
                 <div class="dk-btn-row">
                   <button class="chip-btn active" id="dkVpnStartBtn" type="button">开启本地拦截</button>
                   <button class="chip-btn" id="dkVpnStopBtn" type="button">停止</button>
