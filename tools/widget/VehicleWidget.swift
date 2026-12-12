@@ -65,13 +65,11 @@ private struct VehicleProvider: TimelineProvider {
     func placeholder(in context: Context) -> VehicleEntry { .sample }
 
     func getSnapshot(in context: Context, completion: @escaping (VehicleEntry) -> Void) {
-        if !context.isPreview { VehicleWidgetStorage.prepareExtension() }
         completion(context.isPreview ? .sample : VehicleEntry(date: Date(), snapshot: VehicleWidgetStorage.load()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<VehicleEntry>) -> Void) {
         let now = Date()
-        VehicleWidgetStorage.prepareExtension()
         let snapshot = VehicleWidgetStorage.load()
         let entry = VehicleEntry(date: now, snapshot: snapshot)
         var entries = [entry]

@@ -29,7 +29,6 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             do {
-                try VehicleWidgetStorage.prepareHost()
                 let previous = VehicleWidgetStorage.load()
                 if previous != snapshot && (previous?.updatedAt ?? 0) <= snapshot.updatedAt {
                     try VehicleWidgetStorage.write(JSONEncoder().encode(snapshot), to: file)
@@ -68,7 +67,6 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     public override func load() {
         DispatchQueue.main.async {
             Self.activePlugin = self
-            if (try? VehicleWidgetStorage.prepareHost()) != nil { self.reloadWidget() }
             if let pending = Self.pendingAction {
                 Self.pendingAction = nil
                 self.notifyListeners("widgetAction", data: ["action": pending], retainUntilConsumed: true)
@@ -130,7 +128,6 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let file else { call.resolve(["available": false]); return }
         DispatchQueue.main.async {
             do {
-                try VehicleWidgetStorage.prepareHost()
                 if VehicleWidgetStorage.read(file) != data {
                     try VehicleWidgetStorage.write(data, to: file)
                     self.reloadWidget()
