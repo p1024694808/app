@@ -44,6 +44,7 @@ enum VehicleWidgetStorage {
         guard let url = keyURL, let bytes = try? Data(contentsOf: url), bytes.count == 32 else { return nil }
         return SymmetricKey(data: bytes)
     }
+    @available(iOS 14.0, *)
     private static func derive(_ code: String) -> SymmetricKey {
         HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(code.utf8)),
             salt: Data("BuickControl.Widget.2".utf8), info: Data("pairing".utf8), outputByteCount: 32)
@@ -73,6 +74,7 @@ enum VehicleWidgetStorage {
         guard let secret = key else { throw Failure.unavailable }
         try seal(data, to: url, using: secret)
     }
+    @available(iOS 14.0, *)
     static func startPairing() throws {
         guard var pending = pendingURL, let proof = proofURL else { throw Failure.unavailable }
         let code = SymmetricKey(size: .bits128).withUnsafeBytes { bytes in
@@ -86,6 +88,7 @@ enum VehicleWidgetStorage {
         try seal(JSONEncoder().encode(request.expiry), to: proof, using: derive(code))
     }
     static func accept(_ input: String) throws {
+        guard #available(iOS 14.0, *) else { throw Failure.unavailable }
         let code = input.uppercased().filter { !$0.isWhitespace && $0 != "-" }
         guard let proof = proofURL else { throw Failure.unavailable }
         let secret = derive(code)
@@ -96,6 +99,7 @@ enum VehicleWidgetStorage {
         try persist(secret)
         try seal(Data("paired".utf8), to: proof, using: secret)
     }
+    @available(iOS 14.0, *)
     static func pairingDisplay() -> (String, Date)? {
         guard let pending = pendingURL, let bytes = try? Data(contentsOf: pending),
               let request = try? JSONDecoder().decode(Pending.self, from: bytes), let proof = proofURL else { return nil }
