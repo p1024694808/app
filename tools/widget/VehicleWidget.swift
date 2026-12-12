@@ -324,7 +324,10 @@ private struct VehicleWidgetView: View {
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if let snapshot = entry.snapshot {
-                if medium, let result = entry.receipt, !result.pending, entry.date < result.expiry {
+                if medium, let result = entry.receipt, result.confirmationID != nil,
+                   result.path == "start", entry.date < result.expiry {
+                    Text("仅限室外安全启动").font(.system(size: 9)).foregroundStyle(.orange)
+                } else if medium, let result = entry.receipt, !result.pending, entry.date < result.expiry {
                     Text(result.action + " · " + (result.status ?? (result.confirmed ? "已确认" : "未确认")))
                         .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(result.pending ? accent : (result.confirmed ? .green : .orange))
@@ -388,7 +391,24 @@ private struct VehicleWidgetView: View {
             .foregroundStyle(locked == false ? Color.orange : accent).lineLimit(1)
     }
 
-    private var controls: some View {
+    @ViewBuilder private var controls: some View {
+        if #available(iOSApplicationExtension 17.0, *), let receipt = entry.receipt,
+           let id = receipt.confirmationID, entry.date < receipt.expiry {
+            HStack(spacing: 5) {
+                Button(intent: BuickDesktopCommand("confirm:" + id)) {
+                    desktopLabel(receipt.path ?? "", "确认" + receipt.action)
+                }
+                Button(intent: BuickDesktopCommand("cancel:" + id)) {
+                    desktopLabel("", "取消")
+                }
+            }
+            .buttonStyle(.plain)
+        } else {
+            actionButtons
+        }
+    }
+
+    private var actionButtons: some View {
         HStack(spacing: 5) {
             control("lock", "锁车")
             control("windows", "车窗")
@@ -411,21 +431,17 @@ private struct VehicleWidgetView: View {
     }
 
     private func desktopLabel(_ path: String, _ title: String) -> some View {
-        let highlighted = entry.receipt.map {
-            $0.path == path && $0.pending && entry.date < $0.expiry
-        } ?? false
         let shape = RoundedRectangle(cornerRadius: 12)
         return Group {
             if night {
-                HStack(spacing: 2) { controlIcon(path); controlLabel(title) }
+                HStack(spacing: 2) { if !path.isEmpty { controlIcon(path) }; controlLabel(title) }
             } else {
-                VStack(spacing: 2) { controlIcon(path); controlLabel(title) }
+                VStack(spacing: 2) { if !path.isEmpty { controlIcon(path) }; controlLabel(title) }
             }
         }
         .frame(maxWidth: .infinity, minHeight: night ? 32 : 39)
-        .background(highlighted ? accent.opacity(0.32) : ink.opacity(0.085), in: shape)
-        .overlay(shape.strokeBorder(highlighted ? accent.opacity(0.85) : ink.opacity(0.14), lineWidth: 0.5))
-        .animation(.easeInOut(duration: 0.35), value: highlighted)
+        .background(ink.opacity(0.085), in: shape)
+        .overlay(shape.strokeBorder(ink.opacity(0.14), lineWidth: 0.5))
         .contentShape(Rectangle())
     }
 

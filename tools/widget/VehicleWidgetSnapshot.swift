@@ -262,8 +262,9 @@ struct VehicleReceipt: Codable {
 
     var path: String? = nil
     var status: String? = nil
-    var pending: Bool { status == "执行中" }
-    var expiry: Date { date.addingTimeInterval(pending ? 45 : 10) }
+    var confirmationID: String? = nil
+    var pending: Bool { status == "执行中" || confirmationID != nil }
+    var expiry: Date { date.addingTimeInterval(confirmationID != nil ? 20 : (pending ? 45 : 10)) }
     @available(iOS 17.0, *)
     func publish() {
         guard VehicleWidgetStorage.paired, let url = VehicleWidgetStorage.receiptURL,
@@ -289,34 +290,56 @@ struct BuickDesktopCommand: AppIntent {
     @Parameter(title: "动作") var action: String
     init() {}
     init(_ value: String) { action = value }
-    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+    #if !BUICK_WIDGET_EXTENSION
+    @MainActor private static var selection: (id: String, session: BuickDesktopSession, command: String, path: String, deadline: Date)?
+    #endif
+    @MainActor func perform() async throws -> some IntentResult {
         #if !BUICK_WIDGET_EXTENSION
-        guard let s = BuickDesktopSession.current, s.valid,
-              let cmd = s.commands[action], let label = BuickDesktopSession.labels[cmd],
-              !BuickDesktopSession.busy else {
-            if !BuickDesktopSession.busy {
-                VehicleReceipt(action: "车控", confirmed: false, date: Date(), status: "请打开应用刷新").publish()
+        if action.hasPrefix("cancel:") {
+            if Self.selection?.id == String(action.dropFirst(7)) {
+                Self.selection = nil
+                if let url = VehicleWidgetStorage.receiptURL { try? FileManager.default.removeItem(at: url) }
+                WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
             }
-            return .result(dialog: "请先打开别克刷新车况，再回桌面操作")
+            return .result()
         }
-        let deadline = Date().addingTimeInterval(20)
-        let warning = cmd == "start" ? "仅限室外通风、车辆停稳且周围安全时启动。" : "请确认车辆及周围安全。"
-        try await requestConfirmation(result: .result(dialog: "车辆尾号 \(String(s.vin.suffix(4)))，确认\(label)？\(warning)"))
+        if !action.hasPrefix("confirm:") {
+            guard let s = BuickDesktopSession.current, s.valid, !BuickDesktopSession.busy,
+                  let cmd = s.commands[action], let label = BuickDesktopSession.labels[cmd] else {
+                if !BuickDesktopSession.busy {
+                    VehicleReceipt(action: "车控", confirmed: false, date: Date(), status: "请打开 App 刷新").publish()
+                }
+                return .result()
+            }
+            guard Self.selection.map({ $0.session !== s || $0.deadline <= Date() }) ?? true else { return .result() }
+            let id = UUID().uuidString
+            let now = Date()
+            Self.selection = (id, s, cmd, action, now.addingTimeInterval(20))
+            VehicleReceipt(action: label, confirmed: false, date: now, path: action, confirmationID: id).publish()
+            return .result()
+        }
+        guard let selected = Self.selection, selected.id == String(action.dropFirst(8)) else { return .result() }
+        Self.selection = nil
+        if let url = VehicleWidgetStorage.receiptURL { try? FileManager.default.removeItem(at: url) }
+        WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
         try Task.checkCancellation()
-        guard s.valid, Date() < deadline, !BuickDesktopSession.busy else {
-            return .result(dialog: "确认过期，请重新操作")
+        let s = selected.session
+        let cmd = selected.command
+        guard s.valid, Date() < selected.deadline, !BuickDesktopSession.busy,
+              let label = BuickDesktopSession.labels[cmd] else {
+            return .result()
         }
         BuickDesktopSession.busy = true
         defer { BuickDesktopSession.busy = false }
-        VehicleReceipt(action: label, confirmed: false, date: Date(), path: action, status: "执行中").publish()
+        VehicleReceipt(action: label, confirmed: false, date: Date(), path: selected.path, status: "执行中").publish()
         let message = await s.run(cmd)
         if BuickDesktopSession.current === s {
             let short = ["执行成功":"成功", "执行失败":"失败", "已取消":"已取消", "校验未通过，未发送":"未发送"][message] ?? "回执未知"
-            VehicleReceipt(action: label, confirmed: message == "执行成功", date: Date(), path: action, status: short).publish()
+            VehicleReceipt(action: label, confirmed: message == "执行成功", date: Date(), path: selected.path, status: short).publish()
         }
-        return .result(dialog: "\(label) · \(message)")
+        return .result()
         #else
-        return .result(dialog: "请打开别克刷新车况")
+        return .result()
         #endif
     }
 }
