@@ -16,33 +16,12 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     @objc public func widgetMode(_ call: CAPPluginCall) {
-        call.resolve(["pairing": VehicleWidgetStorage.supportsPairing])
+        call.resolve(["pairing": false])
     }
 
     @objc public func pairWidget(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            guard VehicleWidgetStorage.supportsPairing, let presenter = self.bridge?.viewController else {
-                call.resolve(["status": "unavailable"]); return
-            }
-            let alert = UIAlertController(title: "配对桌面小组件", message: "在桌面小组件点「生成配对码」，输入 24 位字符。10 分钟内有效，请勿分享。", preferredStyle: .alert)
-            alert.addTextField { field in
-                field.isSecureTextEntry = true
-                field.keyboardType = .asciiCapable
-                field.autocorrectionType = .no
-                field.placeholder = "无需输入空格"
-            }
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in call.resolve(["status":"cancel"]) })
-            alert.addAction(UIAlertAction(title: "配对", style: .default) { [weak alert] _ in
-                do {
-                    try VehicleWidgetStorage.accept(alert?.textFields?.first?.text ?? "")
-                    self.reloadWidget()
-                    call.resolve(["status":"paired"])
-                } catch {
-                    call.resolve(["status":"invalid"])
-                }
-            })
-            presenter.present(alert, animated: true)
-        }
+        // Older web bundles still register this method.
+        call.resolve(["status": "unavailable"])
     }
 
     @objc public func setSnapshot(_ call: CAPPluginCall) {
@@ -56,6 +35,18 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             odometerKm: call.getInt("odometerKm"), locked: call.getBool("locked"), updatedAt: updatedAt
         )
         DispatchQueue.main.async {
+            if let url = VehicleWidgetStorage.gaugeURL {
+                do {
+                    try VehicleWidgetStorage.publishGauge(snapshot, to: url)
+                    self.reloadWidget()
+                    call.resolve(["available": true])
+                } catch {
+                    try? FileManager.default.removeItem(at: url)
+                    self.reloadWidget()
+                    call.resolve(["available": false])
+                }
+                return
+            }
             guard let file = VehicleWidgetStorage.fileURL else {
                 call.resolve(["available": false])
                 return
@@ -75,7 +66,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc public func clearSnapshot(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard let file = VehicleWidgetStorage.fileURL else {
+            guard let file = VehicleWidgetStorage.fileURL ?? VehicleWidgetStorage.gaugeURL else {
                 call.resolve(["available": false])
                 return
             }

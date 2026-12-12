@@ -32,8 +32,6 @@ enum VehicleWidgetStorage {
             $0 != dedicated && $0.range(of: "^group[.][A-Za-z0-9.-]+$", options: .regularExpression) != nil
         }.prefix(32).compactMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
     }()
-    static var supportsPairing: Bool { direct == nil && !alternatives.isEmpty }
-    static var needsPairing: Bool { supportsPairing && key == nil }
     private static let selected = "buick.widget.selectedContainer.v1"
     private static func identifier(_ folder: URL) -> String {
         SHA256.hash(data: Data(folder.lastPathComponent.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -59,33 +57,15 @@ enum VehicleWidgetStorage {
     }
     static var metricURL: URL? { local?.appendingPathComponent("vehicle-mileage.flag") }
     private static var keyURL: URL? { local?.appendingPathComponent("buick-widget-v2.key") }
-    private static var pendingURL: URL? { local?.appendingPathComponent("buick-widget-pending") }
-    private static var proofURL: URL? { container?.appendingPathComponent("buick-control-v2-proof.bin") }
     static var receiptURL: URL? { location("buick-group-receipt.json", "receipt") }
     static var fileURL: URL? { location("buick-group-status.json", "status") }
     static var artworkURL: URL? { location("buick-group-car.png", "car") }
     static var appearanceURL: URL? { location("buick-group-style.json", "style") }
 
-    private struct Pending: Codable {
-        let code: String
-        let expiry: Date
-    }
     enum Failure: Error { case unavailable, invalid }
     private static var key: SymmetricKey? {
         guard let url = keyURL, let bytes = try? Data(contentsOf: url), bytes.count == 32 else { return nil }
         return SymmetricKey(data: bytes)
-    }
-    @available(iOS 14.0, *)
-    private static func derive(_ code: String) -> SymmetricKey {
-        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(code.utf8)),
-            salt: Data("BuickControl.Widget.2".utf8), info: Data("pairing".utf8), outputByteCount: 32)
-    }
-    private static func persist(_ value: SymmetricKey) throws {
-        guard var url = keyURL else { throw Failure.unavailable }
-        try value.withUnsafeBytes { try Data($0).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
-        var flags = URLResourceValues()
-        flags.isExcludedFromBackup = true
-        try url.setResourceValues(flags)
     }
     private static func seal(_ data: Data, to url: URL, using secret: SymmetricKey) throws {
         let box = try AES.GCM.seal(data, using: secret, authenticating: Data(url.lastPathComponent.utf8))
@@ -117,51 +97,6 @@ enum VehicleWidgetStorage {
         guard let secret = key else { throw Failure.unavailable }
         try seal(data, to: url, using: secret)
     }
-    @available(iOS 14.0, *)
-    static func startPairing() throws {
-        guard supportsPairing, var pending = pendingURL, let proof = proofURL else { throw Failure.unavailable }
-        let code = SymmetricKey(size: .bits128).withUnsafeBytes { bytes in
-            bytes.prefix(12).map { String(format: "%02X", $0) }.joined()
-        }
-        let request = Pending(code: code, expiry: Date().addingTimeInterval(600))
-        try JSONEncoder().encode(request).write(to: pending, options: [.atomic, .completeFileProtection])
-        var flags = URLResourceValues()
-        flags.isExcludedFromBackup = true
-        try pending.setResourceValues(flags)
-        try seal(JSONEncoder().encode(request.expiry), to: proof, using: derive(code))
-    }
-    static func accept(_ input: String) throws {
-        guard #available(iOS 14.0, *) else { throw Failure.unavailable }
-        let code = input.uppercased().filter { !$0.isWhitespace && $0 != "-" }
-        guard supportsPairing else { throw Failure.unavailable }
-        let secret = derive(code)
-        guard code.count == 24, code.allSatisfy({ $0.isHexDigit }),
-              let folder = alternatives.first(where: { open($0.appendingPathComponent("buick-control-v2-proof.bin"), using: secret) != nil }),
-              let bytes = open(folder.appendingPathComponent("buick-control-v2-proof.bin"), using: secret),
-              let expiry = try? JSONDecoder().decode(Date.self, from: bytes),
-              expiry > Date(), expiry.timeIntervalSinceNow <= 601 else { throw Failure.invalid }
-        let proof = folder.appendingPathComponent("buick-control-v2-proof.bin")
-        try persist(secret)
-        UserDefaults.standard.set(identifier(folder), forKey: selected)
-        try seal(Data("paired".utf8), to: proof, using: secret)
-    }
-    @available(iOS 14.0, *)
-    static func pairingDisplay() -> (String, Date)? {
-        guard supportsPairing, let pending = pendingURL, let bytes = try? Data(contentsOf: pending),
-              let request = try? JSONDecoder().decode(Pending.self, from: bytes), let proof = proofURL else { return nil }
-        let secret = derive(request.code)
-        if open(proof, using: secret) == Data("paired".utf8) {
-            do { try persist(secret) } catch { return nil }
-            if let folder = container { UserDefaults.standard.set(identifier(folder), forKey: selected) }
-        } else if request.expiry > Date() {
-            let chars = Array(request.code)
-            let display = stride(from: 0, to: 24, by: 4).map { String(chars[$0..<($0+4)]) }.joined(separator: " ")
-            return (display, request.expiry)
-        }
-        try? FileManager.default.removeItem(at: pending)
-        return nil
-    }
-
     static func loadAppearance() -> VehicleWidgetAppearance {
         guard let file = appearanceURL, let data = read(file),
               let model = try? JSONDecoder().decode(VehicleWidgetAppearance.self, from: data) else {
@@ -170,7 +105,41 @@ enum VehicleWidgetStorage {
         return model
     }
 
+    // A general group is untrusted. Only these two display fields may cross it.
+    private struct Gauge: Codable, Equatable {
+        let rangeKm: Int?
+        let fuelPercent: Int?
+        var valid: Bool {
+            (rangeKm != nil || fuelPercent != nil) &&
+            (0...9999).contains(rangeKm ?? 0) && (0...100).contains(fuelPercent ?? 0)
+        }
+    }
+    static var gaugeURL: URL? {
+        guard direct == nil, key == nil else { return nil }
+        return container?.appendingPathComponent("buick-widget-gauge-v1.json")
+    }
+    static func publishGauge(_ snapshot: VehicleWidgetSnapshot, to url: URL) throws {
+        let value = Gauge(rangeKm: snapshot.rangeKm, fuelPercent: snapshot.fuelPercent)
+        guard value.valid else { throw Failure.invalid }
+        var target = url
+        try JSONEncoder().encode(value).write(to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try target.setResourceValues(flags)
+    }
+    private static func loadGauge() -> VehicleWidgetSnapshot? {
+        guard let url = gaugeURL,
+              let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? 257) <= 256,
+              let modified = info.contentModificationDate, modified <= Date(),
+              let bytes = try? Data(contentsOf: url), bytes.count <= 256,
+              let value = try? JSONDecoder().decode(Gauge.self, from: bytes), value.valid else { return nil }
+        return VehicleWidgetSnapshot(name: "别克 Control", rangeKm: value.rangeKm, fuelPercent: value.fuelPercent,
+                                     odometerKm: nil, locked: nil, updatedAt: modified.timeIntervalSince1970 * 1000)
+    }
+
     static func load() -> VehicleWidgetSnapshot? {
+        if fileURL == nil { return loadGauge() }
         guard let file = fileURL, let data = read(file) else { return nil }
         return try? JSONDecoder().decode(VehicleWidgetSnapshot.self, from: data)
     }

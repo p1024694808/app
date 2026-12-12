@@ -4,17 +4,6 @@ import WidgetKit
 import AppIntents
 
 @available(iOSApplicationExtension 17.0, *)
-struct PairBuickWidget: AppIntent {
-    static var title: LocalizedStringResource = "生成小组件配对码"
-    static var isDiscoverable: Bool { false }
-    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-    func perform() async throws -> some IntentResult {
-        try VehicleWidgetStorage.startPairing()
-        return .result()
-    }
-}
-
-@available(iOSApplicationExtension 17.0, *)
 struct ToggleWidgetMileage: AppIntent {
     static var title: LocalizedStringResource = "切换续航与总里程"
     static var isDiscoverable: Bool { false }
@@ -32,7 +21,6 @@ struct ToggleWidgetMileage: AppIntent {
 
 
 private struct VehicleEntry: TimelineEntry {
-    let pairing: (String, Date)?
     let mileage: Bool
     let receipt: VehicleReceipt?
     let date: Date
@@ -43,7 +31,6 @@ private struct VehicleEntry: TimelineEntry {
 
     init(date: Date, snapshot: VehicleWidgetSnapshot?) {
         self.date = date
-        pairing = VehicleWidgetStorage.pairingDisplay()
         mileage = VehicleWidgetStorage.metricURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
         receipt = VehicleReceipt.load()
         self.snapshot = snapshot ?? VehicleWidgetStorage.load()
@@ -55,7 +42,6 @@ private struct VehicleEntry: TimelineEntry {
 
     private init(date: Date, previous: Self) {
         self.date = date
-        pairing = previous.pairing
         mileage = previous.mileage
         receipt = previous.receipt
         snapshot = previous.snapshot
@@ -87,14 +73,13 @@ private struct VehicleProvider: TimelineProvider {
         let snapshot = VehicleWidgetStorage.load()
         let entry = VehicleEntry(date: now, snapshot: snapshot)
         var entries = [entry]
-        if let expiry = entry.pairing?.1, expiry > now { entries.append(entry.dated(expiry)) }
         if let snapshot = entry.snapshot, snapshot.staleDate > now {
             entries.append(entry.dated(snapshot.staleDate))
         }
         if let expiry = entry.receipt?.date.addingTimeInterval(120), expiry > now {
             entries.append(entry.dated(expiry))
         }
-        completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: entry.snapshot == nil && VehicleWidgetStorage.fileURL != nil ? .after(now.addingTimeInterval(900)) : .never))
+        completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: entry.snapshot == nil && (VehicleWidgetStorage.fileURL != nil || VehicleWidgetStorage.gaugeURL != nil) ? .after(now.addingTimeInterval(900)) : .never))
     }
 }
 
@@ -115,10 +100,7 @@ private struct VehicleWidgetView: View {
     var body: some View {
         let content = Group {
             if entry.snapshot == nil {
-                if #available(iOSApplicationExtension 17.0, *), VehicleWidgetStorage.supportsPairing,
-                   VehicleWidgetStorage.needsPairing || entry.pairing != nil {
-                    pairingContent
-                } else { showcase }
+                showcase
             } else if night { nightContent } else { standardContent }
         }
         .padding(legacyPadding)
@@ -141,28 +123,6 @@ private struct VehicleWidgetView: View {
         }
     }
 
-    private var pairingContent: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            header
-            Spacer(minLength: 1)
-            if let (code, expiry) = entry.pairing, entry.date < expiry {
-                Text(code).font(.system(size: medium ? 16 : 12, weight: .bold, design: .monospaced))
-                    .foregroundStyle(ink).lineLimit(medium ? 1 : 2).minimumScaleFactor(0.7)
-                Text("10 分钟有效 · 请勿分享").font(.system(size: 10)).foregroundStyle(muted)
-            } else if #available(iOSApplicationExtension 17.0, *) {
-                Button(intent: PairBuickWidget()) {
-                    Text("生成配对码").font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(ink).padding(8).background(accent.opacity(0.22), in: Capsule())
-                }.buttonStyle(.plain)
-            } else {
-                EmptyView()
-            }
-            Text("我的 → 小组件配对").font(.system(size: 11)).foregroundStyle(muted)
-            Spacer(minLength: 1)
-            if medium { controls }
-        }
-    }
-
     private var standardContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -175,7 +135,7 @@ private struct VehicleWidgetView: View {
                     range(snapshot)
                 }
                 fuel(snapshot.fuelPercent)
-                if !medium { lockStatus(snapshot.locked).padding(.top, 4) }
+                if !medium, snapshot.locked != nil { lockStatus(snapshot.locked).padding(.top, 4) }
             }
             Spacer(minLength: 2)
             if medium { controls.padding(.top, 3) }
@@ -279,14 +239,12 @@ private struct VehicleWidgetView: View {
                     Ellipse().fill(accent.opacity(0.28)).frame(width: width * 0.56, height: height * 0.065)
                         .blur(radius: 5).position(x: width * 0.76, y: height * 0.615)
                 }
-                if entry.snapshot == nil && entry.pairing != nil {
-                    EmptyView()
-                } else if !night, let car = entry.artwork {
+                if !night, let car = entry.artwork {
                     Image(uiImage: car)
                         .resizable().scaledToFit()
-                        .frame(width: width * (medium ? (entry.snapshot == nil && !VehicleWidgetStorage.needsPairing ? 0.62 : 0.52) : 0.86))
+                        .frame(width: width * (medium ? (entry.snapshot == nil ? 0.62 : 0.52) : 0.86))
                         .shadow(color: .black.opacity(0.22), radius: 5, x: 0, y: 4)
-                        .position(x: width * (medium ? (entry.snapshot == nil && !VehicleWidgetStorage.needsPairing ? 0.50 : 0.74) : 0.50), y: height * (medium ? 0.415 : 0.62))
+                        .position(x: width * (medium ? (entry.snapshot == nil ? 0.50 : 0.74) : 0.50), y: height * (medium ? 0.415 : 0.62))
                 }
                 LinearGradient(stops: [
                     .init(color: shade.opacity(light ? 0.72 : 0.84), location: 0),
@@ -364,7 +322,7 @@ private struct VehicleWidgetView: View {
                 }
             } else { Text("油量").foregroundStyle(muted) }
             Text(percent.map { "\($0)%" } ?? "—").foregroundStyle(ink)
-            if medium, let snapshot = entry.snapshot {
+            if medium, let snapshot = entry.snapshot, snapshot.locked != nil {
                 Circle().fill(muted.opacity(0.5)).frame(width: 2, height: 2)
                 lockStatus(snapshot.locked)
             }
