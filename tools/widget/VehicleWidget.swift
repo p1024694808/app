@@ -398,11 +398,16 @@ private struct VehicleWidgetView: View {
         }
     }
 
-    private func control(_ path: String, _ title: String) -> some View {
-        Link(destination: URL(string: "buickcontrol://widget/" + path)!) {
+    @ViewBuilder private func control(_ path: String, _ title: String) -> some View {
+        if #available(iOSApplicationExtension 17.0, *) {
+            Button(intent: BuickDesktopCommand(path)) {
+                desktopLabel(path, title)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+        } else {
             desktopLabel(path, title)
         }
-        .accessibilityLabel(title)
     }
 
     private func desktopLabel(_ path: String, _ title: String) -> some View {
