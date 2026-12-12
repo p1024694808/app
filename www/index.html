@@ -249,6 +249,14 @@
     .app-shell[data-page="health"] .hdr-health { display: flex; }
     .app-shell[data-page="location"] .hdr-location { display: flex; }
     .app-shell[data-page="trip"] .hdr-trip { display: grid; grid-template-columns: 1fr auto 1fr; }
+    .app-shell[data-page="behavior-report"] .stage-wrap { display:none; }
+    .hdr-behavior button { justify-self:start; }
+    #openBehavior { width:100%; color:var(--text-primary); text-align:left; font:inherit; font-size:13px; }
+    #openHealthFuel { position:relative; cursor:pointer; }
+    #openHealthFuel::after { content:"›"; position:absolute; top:5px; right:10px; color:var(--accent); }
+    .fuel-diff { grid-column:1/-1; border-top:1px solid #ffffff38; padding-top:10px; font-size:13px; line-height:1.6; }
+    .fuel-diff small { display:block; color:#d0e5ff; font-size:11px; }
+    .app-shell[data-page="behavior-report"] .hdr-behavior,
     .app-shell[data-page="fuel-report"] .hdr-fuel { display: grid; grid-template-columns: 1fr auto 1fr; }
     .hdr-fuel .mini-pill-btn { justify-self: start; }
     .hdr-trip .mini-pill-btn { justify-self: start; }
@@ -275,6 +283,12 @@
       padding: calc(16px + max(env(safe-area-inset-top, 0px), var(--native-safe-top, 0px))) 18px 6px;
       padding-left: max(18px, env(safe-area-inset-left));
       padding-right: max(18px, env(safe-area-inset-right));
+    }
+    html.has-diy-bg .topbar {
+      background: linear-gradient(to bottom, rgba(6, 9, 15, .38), rgba(6, 9, 15, .20) 67%, transparent);
+    }
+    html.has-diy-bg[data-theme="light"] .topbar {
+      background: linear-gradient(to bottom, rgba(219, 232, 251, .54), rgba(219, 232, 251, .24) 67%, transparent);
     }
     .hdr-home .car-title-wrap { display: contents; }
     .car-title-row {
@@ -1854,7 +1868,13 @@
     .garage-model-state::after { content: " ›"; padding-left: 4px; }
     .garage-preview-toolbar h3 { flex: 1; margin: 0; font-size: clamp(15px, 4vw, 19px); overflow-wrap: anywhere; }
     .garage-variant-control { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 10px; color: var(--text-secondary); font-size: 12px; }
-    .garage-variant-control select { max-width: 72%; min-height: 38px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-elevated); color: var(--text-primary); font: inherit; padding: 0 6px; }
+    .garage-variant-options { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    .garage-variant-option {
+      min-height: 38px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 9px;
+      background: var(--surface-elevated); color: var(--text-primary); font: inherit;
+    }
+    button.garage-variant-option { cursor: pointer; }
+    .garage-variant-option[aria-pressed="true"] { background: var(--accent-soft); }
     .garage-preview-stage {
       position: relative;
       height: clamp(180px, 36vh, 320px);
@@ -2121,7 +2141,7 @@
       background: linear-gradient(90deg, #a4d2ff1c 1px, transparent 1px), linear-gradient(#a4d2ff1c 1px, transparent 1px);
       background-size: 21px 21px; mask-image: linear-gradient(100deg, transparent 14%, #000 100%);
     }
-    .fuel-hero .fuel-reading { margin-top: 6px; font-size: 44px; }
+    .fuel-hero .fuel-reading { margin-top: 6px; font-size: clamp(29px, 8vw, 38px); }
     .fuel-hero .fuel-caption, .fuel-hero .fuel-unit { color: #d0e5ff; }
     .fuel-hero-aside { display: grid; align-content: center; gap: 5px; text-align: right; }
     .fuel-hero-aside strong { font-size: 17px; }
@@ -2146,7 +2166,14 @@
       flex: 1; min-width: 0; padding: 0 2px; border: 0; color: var(--text-secondary);
       background: none; font: inherit; font-size: 9px; cursor: pointer;
     }
+    .fuel-advice { text-align: left; line-height: 1.65; color: var(--text-secondary); }
+    .fuel-advice strong { color: var(--accent); }
+    .fuel-chart-bar > span:first-child::before {
+      content: attr(data-reading); position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+      font-size: 10px; font-weight: 650; color: var(--text-primary); padding-bottom: 3px;
+    }
     .fuel-chart-bar > span:first-child {
+      position: relative;
       width: min(100%, 34px); align-self: end; justify-self: center; height: var(--bar-height);
       border-radius: 7px 7px 3px 3px; background: linear-gradient(0deg, #2561e0, #55c5f6);
       opacity: .7; transition: height .24s ease, opacity .18s ease;
@@ -2390,6 +2417,10 @@
         </button>
       </div>
 
+      <div class="hdr-mode hdr-behavior">
+        <button class="mini-pill-btn" id="behaviorBack" type="button">‹ 行车报告</button>
+        <span class="page-title-lg" style="font-size:19px">驾驶行为评价</span>
+      </div>
       <div class="hdr-mode hdr-fuel">
         <button class="mini-pill-btn" id="fuelReportBack" type="button">‹ 行车报告</button>
         <span class="page-title-lg" style="font-size:19px">综合油耗</span>
@@ -2737,15 +2768,15 @@
               <text id="ringAirVal" x="45" y="57" text-anchor="middle" fill="var(--text-primary)" font-size="17" font-weight="600">--</text>
             </svg>
           </div>
-          <div class="ring-box">
+          <button type="button" class="ring-box" id="openHealthFuel">
             <svg class="ring-svg" viewBox="0 0 90 90">
               <circle cx="45" cy="45" r="36" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="3.5"/>
               <circle id="ringEconArc" cx="45" cy="45" r="36" fill="none" stroke="#60a5fa" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="226" stroke-dashoffset="226" transform="rotate(-90 45 45)"/>
-              <text x="45" y="34" text-anchor="middle" fill="var(--text-secondary)" font-size="10">综合油耗</text>
+              <text id="ringEconLabel" x="45" y="34" text-anchor="middle" fill="var(--text-secondary)" font-size="10">综合油耗</text>
               <text id="ringEconVal" x="45" y="52" text-anchor="middle" fill="var(--text-primary)" font-size="16" font-weight="600">--</text>
               <text x="45" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="8.5">L/100km</text>
             </svg>
-          </div>
+          </button>
         </div>
 
         <div class="trip-jump-card" data-jump="location" data-open-recent-trips>
@@ -2865,7 +2896,7 @@
 
           <!-- Pane 3: 驾驶行为评价 -->
           <div id="reportBehaviorPane" hidden style="display:flex;flex-direction:column;gap:9px">
-            <div id="drivingBehaviorContent" style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">点击右上角「同步云端报告」获取安吉星驾驶行为评分与深度报告</div>
+            <button type="button" class="score-hero-row" id="openBehavior" disabled>暂无驾驶行为评价数据</button>
           </div>
         </div>
       </section>
@@ -2894,6 +2925,7 @@
         </div>
       </section>
 
+      <section data-panel="behavior-report" hidden><div id="drivingBehaviorContent" style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">点击右上角「同步云端报告」获取安吉星驾驶行为评分与深度报告</div></section>
       <section data-panel="fuel-report" hidden>
         <div id="fuelReportHero"></div>
         <div class="section-card fuel-period-card">
@@ -3198,10 +3230,10 @@
           <h3 id="garagePreviewTitle"></h3>
           <button class="mini-pill-btn" id="garageOpenPlateBtn" type="button">车牌</button>
         </div>
-        <label class="garage-variant-control" for="garageVariantSelect">
-          年款 / 版本
-          <select id="garageVariantSelect"></select>
-        </label>
+        <div class="garage-variant-control">
+          <span id="garageVariantLabel">年款 / 版本</span>
+          <div class="garage-variant-options" id="garageVariantOptions" role="group" aria-labelledby="garageVariantLabel"></div>
+        </div>
         <div id="garagePreviewControls">
           <div class="garage-preview-stage" id="garageStageSlot"></div>
           <div class="garage-zones" role="group" aria-label="配色部位">
@@ -3425,7 +3457,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '1.6.1';
+      var BASE_VER = '1.6.2';
       var DB_NAME = 'buick_ota_db_v1';
       var STORE = 'bundles';
       var FAILS_KEY = 'buick_ota_pending_fails';

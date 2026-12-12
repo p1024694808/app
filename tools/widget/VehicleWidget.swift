@@ -1,8 +1,28 @@
 import SwiftUI
 import UIKit
 import WidgetKit
+import AppIntents
+
+@available(iOSApplicationExtension 17.0, *)
+struct ToggleWidgetMileage: AppIntent {
+    static var title: LocalizedStringResource = "切换续航与总里程"
+    static var isDiscoverable: Bool { false }
+    func perform() async throws -> some IntentResult {
+        if let url = VehicleWidgetStorage.metricURL {
+            if FileManager.default.fileExists(atPath: url.path) {
+                try FileManager.default.removeItem(at: url)
+            } else {
+                try Data([1]).write(to: url, options: .atomic)
+            }
+        }
+        return .result()
+    }
+}
+
 
 private struct VehicleEntry: TimelineEntry {
+    let mileage: Bool
+    let receipt: VehicleReceipt?
     let date: Date
     let snapshot: VehicleWidgetSnapshot?
     let artwork: UIImage?
@@ -11,6 +31,8 @@ private struct VehicleEntry: TimelineEntry {
 
     init(date: Date, snapshot: VehicleWidgetSnapshot?) {
         self.date = date
+        mileage = VehicleWidgetStorage.metricURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        receipt = VehicleReceipt.load()
         self.snapshot = snapshot
         artwork = VehicleWidgetStorage.artworkURL.flatMap { UIImage(contentsOfFile: $0.path) }
         let settings = VehicleWidgetStorage.loadAppearance()
@@ -20,6 +42,8 @@ private struct VehicleEntry: TimelineEntry {
 
     private init(date: Date, previous: Self) {
         self.date = date
+        mileage = previous.mileage
+        receipt = previous.receipt
         snapshot = previous.snapshot
         artwork = previous.artwork
         appearance = previous.appearance
@@ -52,7 +76,10 @@ private struct VehicleProvider: TimelineProvider {
         if let snapshot, snapshot.staleDate > now {
             entries.append(entry.dated(snapshot.staleDate))
         }
-        completion(Timeline(entries: entries, policy: .never))
+        if let expiry = entry.receipt?.date.addingTimeInterval(120), expiry > now {
+            entries.append(entry.dated(expiry))
+        }
+        completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: .never))
     }
 }
 
@@ -89,24 +116,24 @@ private struct VehicleWidgetView: View {
     private var standardContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Spacer(minLength: 4)
+            Spacer(minLength: 1)
             if let snapshot = entry.snapshot {
-                VStack(alignment: .leading, spacing: 2) {
+                if #available(iOSApplicationExtension 17.0, *), snapshot.odometerKm != nil, snapshot.rangeKm != nil {
+                    Button(intent: ToggleWidgetMileage()) { range(snapshot) }
+                        .buttonStyle(.plain).accessibilityHint("切换续航和总里程")
+                } else {
                     range(snapshot)
-                    fuel(snapshot.fuelPercent)
                 }
-                Spacer(minLength: 4)
-                if !medium { lockStatus(snapshot.locked) }
+                fuel(snapshot.fuelPercent)
+                if !medium { lockStatus(snapshot.locked).padding(.top, 4) }
             } else {
-                Text("等待车辆同步").font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
-                Text("打开 App 更新车况")
-                    .font(.system(size: 10, weight: .medium)).foregroundStyle(muted).padding(.top, 4)
-                Spacer(minLength: 4)
+                Text(VehicleWidgetStorage.fileURL == nil ? "共享权限不可用" : "等待车辆同步")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
+                Text(VehicleWidgetStorage.fileURL == nil ? "请检查 App Groups 签名" : "打开 App 更新车况")
+                    .font(.system(size: 10)).foregroundStyle(muted)
             }
-            if medium {
-                Rectangle().fill(ink.opacity(0.12)).frame(height: 0.5)
-                controls.padding(.top, 5)
-            }
+            Spacer(minLength: 2)
+            if medium { controls.padding(.top, 3) }
         }
     }
 
@@ -201,12 +228,18 @@ private struct VehicleWidgetView: View {
                     Image(uiImage: photo)
                         .resizable().scaledToFill().frame(width: width, height: height).clipped()
                 }
+                if !night {
+                    RadialGradient(colors: [accent.opacity(0.43), .clear], center: UnitPoint(x: 0.79, y: 0.44),
+                                   startRadius: 0, endRadius: width * 0.52)
+                    Ellipse().fill(accent.opacity(0.28)).frame(width: width * 0.56, height: height * 0.065)
+                        .blur(radius: 5).position(x: width * 0.76, y: height * 0.615)
+                }
                 if !night, let car = entry.artwork {
                     Image(uiImage: car)
                         .resizable().scaledToFit()
-                        .frame(width: width * (medium ? 0.49 : 0.86))
+                        .frame(width: width * (medium ? 0.52 : 0.86))
                         .shadow(color: .black.opacity(0.22), radius: 5, x: 0, y: 4)
-                        .position(x: width * (medium ? 0.74 : 0.59), y: height * (medium ? 0.45 : 0.62))
+                        .position(x: width * (medium ? 0.74 : 0.59), y: height * (medium ? 0.415 : 0.62))
                 }
                 LinearGradient(stops: [
                     .init(color: shade.opacity(light ? 0.72 : 0.84), location: 0),
@@ -228,12 +261,19 @@ private struct VehicleWidgetView: View {
 
     private var header: some View {
         HStack(spacing: 5) {
+            if medium && !night {
+                Text("BUICK").tracking(1.8).font(.system(size: 10, weight: .heavy)).foregroundStyle(accent)
+                Rectangle().fill(ink.opacity(0.3)).frame(width: 1, height: 9)
+            }
             Text(entry.snapshot?.name ?? "别克 Control")
-                .font(.system(size: medium ? 14 : 13, weight: .medium))
+                .font(.system(size: medium ? 12 : 13, weight: .medium))
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if let snapshot = entry.snapshot {
-                if entry.date >= snapshot.staleDate {
+                if medium, let result = entry.receipt, entry.date < result.date.addingTimeInterval(120) {
+                    Text(result.action + (result.confirmed ? " · 已确认" : " · 未确认"))
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(result.confirmed ? accent : .orange)
+                } else if entry.date >= snapshot.staleDate {
                     Text("数据较旧").font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
                 } else if medium {
                     (Text("更新于 ") + Text(snapshot.syncDate, style: .time))
@@ -245,10 +285,16 @@ private struct VehicleWidgetView: View {
 
     private func range(_ snapshot: VehicleWidgetSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("预计续航").font(.system(size: 10)).foregroundStyle(muted)
+            let showMileage = entry.mileage && snapshot.odometerKm != nil && snapshot.rangeKm != nil
+            HStack(spacing: 4) {
+                Text(showMileage ? "总里程" : "预计续航")
+                if #available(iOSApplicationExtension 17.0, *), snapshot.odometerKm != nil, snapshot.rangeKm != nil {
+                    Image(systemName: "arrow.left.arrow.right").font(.system(size: 8))
+                }
+            }.font(.system(size: 10)).foregroundStyle(muted)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(snapshot.rangeKm.map { $0.formatted() } ?? "—")
-                    .font(.system(size: medium ? 30 : 29, weight: .medium)).monospacedDigit()
+                Text((showMileage ? snapshot.odometerKm : snapshot.rangeKm).map { $0.formatted() } ?? "—")
+                    .font(.system(size: showMileage ? 23 : 31, weight: .bold, design: .rounded)).monospacedDigit()
                     .foregroundStyle(ink).minimumScaleFactor(0.55).lineLimit(1)
                 Text("km").font(.system(size: 11, weight: .medium)).foregroundStyle(muted)
             }
@@ -258,7 +304,18 @@ private struct VehicleWidgetView: View {
     private func fuel(_ percent: Int?) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "fuelpump.fill").foregroundStyle(accent)
-            Text("油量").foregroundStyle(muted)
+            if !night && medium {
+                HStack(spacing: 2) {
+                    ForEach(0..<10, id: \.self) { index in
+                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.17))
+                            .frame(width: 3, height: 7)
+                            .overlay(alignment: .leading) {
+                                Rectangle().fill((percent ?? 100) <= 15 ? Color.orange : accent)
+                                    .frame(width: 3 * CGFloat(min(10, max(0, (percent ?? 0) - index * 10))) / 10)
+                            }
+                    }
+                }
+            } else { Text("油量").foregroundStyle(muted) }
             Text(percent.map { "\($0)%" } ?? "—").foregroundStyle(ink)
             if medium, let snapshot = entry.snapshot {
                 Circle().fill(muted.opacity(0.5)).frame(width: 2, height: 2)
@@ -277,7 +334,7 @@ private struct VehicleWidgetView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 5) {
             control("lock", "锁车")
             control("windows", "车窗")
             control("trunk", "后备箱")
@@ -301,9 +358,9 @@ private struct VehicleWidgetView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 32)
-            .background(accent.opacity(night ? 0.08 : 0), in: Capsule())
-            .overlay(Capsule().strokeBorder(accent.opacity(night ? 0.20 : 0), lineWidth: 0.5))
+            .frame(maxWidth: .infinity, minHeight: night ? 32 : 39)
+            .background(ink.opacity(0.085), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ink.opacity(0.14), lineWidth: 0.5))
             .contentShape(Rectangle())
         }
         .accessibilityLabel(title)
@@ -332,3 +389,4 @@ struct BuickVehicleWidget: Widget {
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
+

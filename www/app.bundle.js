@@ -1,5 +1,5 @@
 (() => {
-  // node_modules/three/build/three.module.js
+  // ../../../../Desktop/buick-3d-ios/node_modules/three/build/three.module.js
   var REVISION = "170";
   var MOUSE = { LEFT: 0, MIDDLE: 1, RIGHT: 2, ROTATE: 0, DOLLY: 1, PAN: 2 };
   var TOUCH = { ROTATE: 0, PAN: 1, DOLLY_PAN: 2, DOLLY_ROTATE: 3 };
@@ -22986,7 +22986,7 @@ void main() {
     }
   }
 
-  // node_modules/three/examples/jsm/controls/OrbitControls.js
+  // ../../../../Desktop/buick-3d-ios/node_modules/three/examples/jsm/controls/OrbitControls.js
   var _changeEvent = { type: "change" };
   var _startEvent = { type: "start" };
   var _endEvent = { type: "end" };
@@ -23772,7 +23772,7 @@ void main() {
     }
   }
 
-  // node_modules/three/examples/jsm/utils/BufferGeometryUtils.js
+  // ../../../../Desktop/buick-3d-ios/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js
   function toTrianglesDrawMode(geometry, drawMode) {
     if (drawMode === TrianglesDrawMode) {
       console.warn("THREE.BufferGeometryUtils.toTrianglesDrawMode(): Geometry already defined as triangles.");
@@ -23828,7 +23828,7 @@ void main() {
     }
   }
 
-  // node_modules/three/examples/jsm/loaders/GLTFLoader.js
+  // ../../../../Desktop/buick-3d-ios/node_modules/three/examples/jsm/loaders/GLTFLoader.js
   var GLTFLoader = class extends Loader {
     constructor(manager) {
       super(manager);
@@ -26312,7 +26312,7 @@ void main() {
     });
   }
 
-  // node_modules/three/examples/jsm/objects/Reflector.js
+  // ../../../../Desktop/buick-3d-ios/node_modules/three/examples/jsm/objects/Reflector.js
   var Reflector = class _Reflector extends Mesh {
     constructor(geometry, options = {}) {
       super(geometry);
@@ -27233,11 +27233,11 @@ void main() {
     const val = toNum(item.value);
     if (val == null || val <= 0) return null;
     const unit = String(item.unit || "").toLowerCase();
-    if (unit.includes("l/100")) return Number(val.toFixed(1));
+    if (unit.includes("l/100")) return Number(val.toFixed(2));
     if (unit.includes("kmpl") || unit.includes("km/l") || unit.includes("km_l") || unit.includes("kml")) {
-      return Number((100 / val).toFixed(1));
+      return Number((100 / val).toFixed(2));
     }
-    return Number(val.toFixed(1));
+    return Number(val.toFixed(2));
   }
   function formatVehicleModel(vehicle) {
     const v = vehicle || {};
@@ -28103,17 +28103,30 @@ void main() {
       return Array.isArray(d) ? d : d && Array.isArray(d.data) ? d.data : [];
     }
     async getDailyFuel() {
-      const [dayRes, avgRes] = await Promise.allSettled([
-        this._trailRequest("POST", "/sos/trail/v2/oilConsumption/day/info", {}, "https://www.onstar.com.cn/mweb/ma80/oilmain/"),
-        this._trailRequest("POST", "/sos/trail/v2/oilConsumption/avg/info", {}, "https://www.onstar.com.cn/mweb/ma80/oilmain/")
+      const root2 = "/sos/trail/v2/oilConsumption/";
+      const referer = "https://www.onstar.com.cn/mweb/ma80/oilmain/";
+      const read = async (path, payload = null) => {
+        try {
+          const response = await this._trailRequest(payload ? "POST" : "GET", path, payload, referer);
+          return response?.data ?? null;
+        } catch {
+          return null;
+        }
+      };
+      const [day, avg, recent, status] = await Promise.all([
+        read(root2 + "day/info", {}),
+        read(root2 + "avg/info", {}),
+        read("/sos/mobileBizAggr/v2/oilConsumption/recent/infolist", { dataType: "day", number: 30 }),
+        read(root2 + "vehicle/status")
       ]);
-      const dayData = dayRes.status === "fulfilled" ? dayRes.value && dayRes.value.data ? dayRes.value.data : dayRes.value : null;
-      const avgData = avgRes.status === "fulfilled" ? avgRes.value && avgRes.value.data ? avgRes.value.data : avgRes.value : null;
-      if (!dayData && !avgData) {
-        const reason = dayRes.status === "rejected" && dayRes.reason?.message || avgRes.status === "rejected" && avgRes.reason?.message || "\u6682\u65E0\u5355\u65E5\u6CB9\u8017\u6570\u636E";
-        throw new Error(reason);
-      }
-      return { day: dayData, avg: avgData };
+      const history2 = Array.isArray(recent?.listOilInfo) ? recent.listOilInfo : [];
+      if (!day && !avg && !history2.length) throw new Error("\u6682\u65E0\u5B89\u5409\u661F\u6CB9\u8017\u8BB0\u5F55");
+      const date = String(status?.statisticsDate || "");
+      const [driving, tips] = await Promise.all([
+        /^\d{8}$/.test(date) ? read("/sos/mobileBizAggr/v1/service/vehicle/oil/merger/driving", { date, type: "day" }) : null,
+        /^\d{8}$/.test(day?.date) ? read(root2 + "drive/keyword/evaluate?searchdate=" + day.date) : null
+      ]);
+      return { day, avg, history: history2, driving, date, tips };
     }
     async getDrivingBehavior() {
       const [dailyRes, reportRes] = await Promise.allSettled([
@@ -29975,7 +29988,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "1.6.1";
+  var APP_BASE_VERSION = "1.6.2";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30641,11 +30654,13 @@ void main() {
   }
   function dailyFuelEntry(day) {
     if (!day) return null;
-    const cost = fuelNumber(day.dayfuelCosts, -Infinity);
+    const cost = fuelNumber(day.dayfuelCosts);
     const entry = {
       date: fuelDate(day.date),
       economy: fuelNumber(day.compFuelRatio, Number.MIN_VALUE),
-      cost: cost == null ? null : Math.abs(cost),
+      cost,
+      liters: fuelNumber(day.dailyFuelConsumption),
+      mileage: fuelNumber(day.dailyMileage),
       comparison: fuelNumber(day.dailyFuelRatioCompare, -Infinity),
       rank: fuelNumber(day.compRatioRank, 1),
       percentile: fuelNumber(day.beatPercentum)
@@ -30682,6 +30697,7 @@ void main() {
       day.count++;
       days.set(trip.date, day);
     }
+    for (const day of days.values()) day.distance ??= day.mileage ?? null;
     const rows = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
     const total = (key) => rows.reduce((sum, row) => row[key] == null ? sum : (sum ?? 0) + row[key], null);
     return { rows, distance: total("distance"), cost: total("cost"), trips: total("count") ?? 0 };
@@ -34283,15 +34299,12 @@ void main() {
     if (data.avgConsumption != null) {
       const econ = Number(data.avgConsumption);
       fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
-      requestAnimationFrame(renderFuelReport);
+      requestAnimationFrame(() => {
+        renderFuelReport();
+        if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) loadCloudDrivingReports(true);
+      });
       const ler = document.querySelector("#lifetimeEconRow");
-      const hhs = document.querySelector("#homeHealthSub");
-      if (ler) ler.textContent = `${econ} L/100km`;
-      if (hhs) hhs.textContent = `\u7EFC\u5408\u6CB9\u8017 ${econ} L/100km`;
-      const rev = document.querySelector("#ringEconVal");
-      const rea = document.querySelector("#ringEconArc");
-      if (rev) rev.textContent = `${econ}`;
-      if (rea) rea.setAttribute("stroke-dashoffset", String(Math.round(226 * (1 - Math.min(1, econ / 16)))));
+      if (ler) ler.textContent = String(econ) + " L/100km";
     }
     if (data.lastTripDistanceKm != null || data.lastTripEcon != null) {
       const parts = [];
@@ -36305,7 +36318,7 @@ void main() {
     }
   }
   var fuelMetrics = {
-    economy: { label: "\u6CB9\u8017", unit: "L/100 km", digits: 1 },
+    economy: { label: "\u6CB9\u8017", unit: "L/100 km", digits: 2 },
     cost: { label: "\u6CB9\u8D39", unit: "\u5143", digits: 2 },
     distance: { label: "\u91CC\u7A0B", unit: "km", digits: 1 }
   };
@@ -36320,14 +36333,16 @@ void main() {
     if (storageKey) {
       try {
         const saved = JSON.parse(localStorage.getItem(storageKey) || "[]");
-        if (Array.isArray(saved)) fuelDays = saved.map((row) => dailyFuelEntry({
+        if (Array.isArray(saved)) fuelDays = saved.map((row) => ({ ...dailyFuelEntry({
           date: row?.date,
           compFuelRatio: row?.economy,
-          dayfuelCosts: row?.cost,
+          dayfuelCosts: row?.verified ? row.cost : null,
+          dailyMileage: row?.mileage,
+          dailyFuelConsumption: row?.liters,
           dailyFuelRatioCompare: row?.comparison,
           compRatioRank: row?.rank,
           beatPercentum: row?.percentile
-        })).filter((row) => row?.date).sort((a, b) => b.date.localeCompare(a.date));
+        }), verified: row?.verified === true })).filter((row) => row?.date).sort((a, b) => b.date.localeCompare(a.date));
       } catch {
       }
     }
@@ -36348,7 +36363,7 @@ void main() {
     const view = fuelReportState;
     if (storageKey) fuelArchive(owner).then((rows) => {
       if (view !== fuelReportState) return;
-      const days = new Map(rows.filter((row) => !row.id).map((row) => [row.date, row]));
+      const days = new Map(rows.filter((row) => !row.id).map((row) => [row.date, row.verified ? row : { ...row, cost: null }]));
       for (const row of view.fuelDays) days.set(row.date, row);
       view.fuelDays = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
       for (const row of rows) if (row.id && !view.trips.has(String(row.id))) view.trips.set(String(row.id), row);
@@ -36360,7 +36375,8 @@ void main() {
   }
   function rememberDailyFuel(entry) {
     const view = fuelViewState();
-    view.fuelDays = mergeDailyFuel(view.fuelDays, entry);
+    if (!entry?.date) return;
+    view.fuelDays = mergeDailyFuel(view.fuelDays, { ...entry, verified: true });
     if (!view.storageKey || !entry?.date) return;
     fuelArchive(view.owner, view.fuelDays.filter((row) => row.date === entry.date)).catch(() => {
       view.archiveFailed = true;
@@ -36381,9 +36397,9 @@ void main() {
     }
     return { count: trips.length, added: view.trips.size - before };
   }
-  function fuelPeriodCutoff(period) {
+  function fuelPeriodCutoff(period, end) {
     if (period === "all") return "";
-    const date = /* @__PURE__ */ new Date();
+    const date = new Date(end);
     date.setDate(date.getDate() - Number(period) + 1);
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
   }
@@ -36398,23 +36414,48 @@ void main() {
     const currentFuel = view.owner && cloudReportState.fuelOwner === view.owner ? cloudReportState.fuel : null;
     const cloudAverage = fuelNumber(currentFuel?.avg?.avgFuelRatio ?? currentFuel?.avg?.compFuelRatio ?? currentFuel?.avg?.avgOil, Number.MIN_VALUE);
     const vehicleAverage = view.owner ? fuelVehicleAverage : null;
-    const overall = cloudAverage ?? vehicleAverage;
-    const overallLabel = cloudAverage != null ? "\u5386\u53F2\u5E73\u5747\u6CB9\u8017" : vehicleAverage != null ? "\u5168\u751F\u547D\u5468\u671F\u6CB9\u8017" : "\u5E73\u5747\u6CB9\u8017";
+    const overall = vehicleAverage ?? cloudAverage;
+    const overallLabel = vehicleAverage != null ? "\u8F66\u8F86\u5E73\u5747\u6CB9\u8017" : cloudAverage != null ? "\u5B89\u5409\u661F\u884C\u8F66\u62A5\u544A\u5747\u503C" : "\u5E73\u5747\u6CB9\u8017";
     const daily = dailyFuelEntry(currentFuel?.day);
-    const archived = view.fuelDays[0];
-    const latest = daily && (!daily.date || daily.date > (archived?.date || "")) ? daily : archived || daily;
+    const archived = view.fuelDays.find((row) => row.economy != null);
+    const latest = daily?.economy != null && (!archived || daily.date > archived.date) ? daily : archived || daily || view.fuelDays[0];
     const defaultNote = !view.owner ? "\u7ED1\u5B9A\u5B89\u5409\u661F\u540E\u53EF\u540C\u6B65\u6CB9\u8017" : "\u6682\u65E0\u7EFC\u5408\u5747\u503C\uFF0C\u53EF\u67E5\u770B\u5DF2\u6709\u7EDF\u8BA1\u8BB0\u5F55";
-    const dailyEconomy = fuelValue(latest?.economy, 1, "L/100 km");
     const dailyCost = latest?.cost == null ? "\u2014" : "\xA5" + fuelValue(latest.cost, 2);
-    const reading = '<span class="fuel-reading">' + fuelValue(overall) + "</span>" + (overall == null ? "" : '<span class="fuel-unit">L/100 km</span>');
-    fuelOverview.innerHTML = '<span class="fuel-overview-top"><strong>\u6CB9\u8017\u6982\u89C8</strong><span class="fuel-open-label">\u67E5\u770B\u5168\u90E8 \u203A</span></span><span><span class="fuel-caption">' + overallLabel + "</span><br>" + reading + "</span>" + (overall == null && !latest ? '<span class="fuel-caption">' + defaultNote + "</span>" : '<span class="fuel-summary-metrics">' + fuelMetricTiles([
-      [(latest?.date?.slice(5) || "\u65E5\u62A5") + " \u6CB9\u8017", dailyEconomy],
+    const headline = latest?.economy ?? overall;
+    const headlineLabel = latest?.economy != null ? "\u5B89\u5409\u661F\u65E5\u62A5 \xB7 " + (latest.date || "") : overallLabel;
+    const reading = '<span class="fuel-reading">' + fuelValue(headline, 2) + "</span>" + (headline == null ? "" : '<span class="fuel-unit">L/100 km</span>');
+    const shortLabel = latest?.economy != null ? "\u65E5\u62A5\u6CB9\u8017" : "\u5E73\u5747\u6CB9\u8017";
+    document.querySelector("#homeHealthSub").textContent = shortLabel + " " + fuelValue(headline, 2, "L/100km");
+    document.querySelector("#ringEconLabel").textContent = shortLabel;
+    document.querySelector("#ringEconVal").textContent = fuelValue(headline, 2);
+    document.querySelector("#ringEconArc").setAttribute("stroke-dashoffset", String(Math.round(226 * (1 - Math.min(1, (headline ?? 0) / 16)))));
+    fuelOverview.innerHTML = '<span class="fuel-overview-top"><strong>\u6CB9\u8017\u6982\u89C8</strong><span class="fuel-open-label">\u67E5\u770B\u5168\u90E8 \u203A</span></span><span><span class="fuel-caption">' + headlineLabel + "</span><br>" + reading + "</span>" + (overall == null && !latest ? '<span class="fuel-caption">' + defaultNote + "</span>" : '<span class="fuel-summary-metrics">' + fuelMetricTiles([
+      ["\u5F53\u65E5\u8017\u6CB9", fuelValue(latest?.liters, 2, "L")],
       [(latest?.date?.slice(5) || "\u65E5\u62A5") + " \u6CB9\u8D39", dailyCost],
       ["\u5DF2\u540C\u6B65\u884C\u7A0B", view.trips.size ? view.trips.size + " \u6BB5" : "\u2014"]
     ]) + "</span>");
     if (document.documentElement.dataset.activeTab !== "fuel-report") return;
-    document.querySelector("#fuelReportHero").innerHTML = '<div class="fuel-hero"><div><div class="fuel-caption">' + overallLabel + "</div>" + reading + '</div><div class="fuel-hero-aside"><span class="fuel-caption">' + (latest?.date ? "\u5B89\u5409\u661F\u65E5\u62A5 \xB7 " + latest.date.slice(5) : "\u5B89\u5409\u661F\u65E5\u62A5") + "</span><strong>" + dailyEconomy + "</strong></div></div>";
-    const totals = summarizeFuelPeriod(view.fuelDays, view.trips.values(), fuelPeriodCutoff(view.period));
+    let analysis = "";
+    if (latest?.economy != null && overall > 0) {
+      const diff = Number((latest.economy - overall).toFixed(2));
+      const extra = Math.abs(diff) * latest.mileage / 100;
+      analysis = '<div class="fuel-diff">\u5F53\u65E5' + (diff === 0 ? "\u4E0E" : "\u6BD4") + overallLabel + (diff === 0 ? "\u6301\u5E73" : (diff > 0 ? "\u9AD8 " : "\u4F4E ") + Math.abs(diff).toFixed(2) + " L/100 km\uFF08" + (Math.abs(diff) * 100 / overall).toFixed(1) + "%\uFF09") + (extra >= 5e-3 ? "<small>\u6309\u5F53\u65E5 " + fuelValue(latest.mileage, 2) + " km \u6298\u7B97\uFF0C" + (diff > 0 ? "\u591A" : "\u5C11") + "\u7528\u7EA6 " + extra.toFixed(2) + " L \u6C7D\u6CB9</small>" : "") + "</div>";
+    }
+    document.querySelector("#fuelReportHero").innerHTML = '<div class="fuel-hero"><div><div class="fuel-caption">' + headlineLabel + "</div>" + reading + '</div><div class="fuel-hero-aside"><span class="fuel-caption">' + (latest?.economy != null ? overallLabel : "\u5355\u65E5\u6CB9\u8D39") + "</span><strong>" + (latest?.economy != null ? fuelValue(overall, 2, "L/100 km") : dailyCost) + "</strong></div>" + analysis + "</div>";
+    const end = /* @__PURE__ */ new Date();
+    const yesterday = new Date(end);
+    yesterday.setDate(end.getDate() - 1);
+    const dateKey = (date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+    const lastReportDay = currentFuel?.history?.some((row) => row.countDate === dateKey(yesterday).replaceAll("-", ""));
+    const closedPeriod = view.period !== "all" && lastReportDay && !currentFuel.history.some((row) => row.countDate === dateKey(end).replaceAll("-", ""));
+    const through = closedPeriod ? yesterday : end;
+    const cutoff = fuelPeriodCutoff(view.period, through);
+    const until = dateKey(through);
+    const totals = summarizeFuelPeriod(
+      view.fuelDays.filter((row) => row.date <= until),
+      [...view.trips.values()].filter((row) => row.date <= until),
+      cutoff
+    );
     const fuelDayCount = totals.rows.filter((row) => row.economy != null).length;
     estimateDays(totals.rows, overall, fuelUnitPrice);
     const costs = totals.rows.filter((row) => row.cost != null);
@@ -36427,13 +36468,13 @@ void main() {
       ["\u6CB9\u8D39", displayedCost == null ? "\u2014" : "\xA5" + fuelValue(displayedCost, 2)]
     ]);
     const coverage = document.querySelector("#fuelCoverage");
-    coverage.textContent = view.loading ? "\u6B63\u5728\u67E5\u8BE2\u5B89\u5409\u661F\u884C\u7A0B\u2026" : !view.owner ? "\u7ED1\u5B9A\u5B89\u5409\u661F\u540E\u53EF\u67E5\u8BE2\u7528\u8F66\u8BB0\u5F55\u3002" : view.error ? view.error : !latest && cloudReportState.fuelOwner === view.owner && cloudReportState.fuelError ? "\u6CB9\u8017\u540C\u6B65\u6682\u4E0D\u53EF\u7528\uFF0C\u53EF\u5728\u884C\u8F66\u62A5\u544A\u4E2D\u91CD\u8BD5\u3002" : "\u5B89\u5409\u661F\u65E5\u6CB9\u8017 " + fuelDayCount + " \u5929\u3002\u7F3A\u5931\u65E5\u6309\u5747\u503C\u4F30\u7B97\uFF0C\u6CB9\u8D39\u6309 95 \u53F7\u53C2\u8003\u4EF7\u4F30\u7B97\u3002" + (view.archiveFailed ? "\u672C\u673A\u884C\u7A0B\u5B58\u50A8\u4E0D\u53EF\u7528\u3002" : "");
+    coverage.textContent = view.loading ? "\u6B63\u5728\u67E5\u8BE2\u5B89\u5409\u661F\u884C\u7A0B\u2026" : !view.owner ? "\u7ED1\u5B9A\u5B89\u5409\u661F\u540E\u53EF\u67E5\u8BE2\u7528\u8F66\u8BB0\u5F55\u3002" : view.error ? view.error : !latest && cloudReportState.fuelOwner === view.owner && cloudReportState.fuelError ? "\u6CB9\u8017\u540C\u6B65\u6682\u4E0D\u53EF\u7528\uFF0C\u53EF\u5728\u884C\u8F66\u62A5\u544A\u4E2D\u91CD\u8BD5\u3002" : (cutoff ? cutoff.slice(5) + " \u81F3 " + until.slice(5) + " \xB7 " : "") + "\u5B89\u5409\u661F\u65E5\u62A5 " + fuelDayCount + " \u5929" + (costs.some((row) => row.costEstimated) ? "\uFF0C\u7F3A\u5931\u6CB9\u8D39\u6309 95 \u53F7\u53C2\u8003\u4EF7\u4F30\u7B97" : "") + (view.archiveFailed ? "\u672C\u673A\u884C\u7A0B\u5B58\u50A8\u4E0D\u53EF\u7528\u3002" : "");
     renderFuelTrend(view, totals.rows);
     renderLatestFuelDay(latest, cloudAverage != null ? vehicleAverage : null);
     const records = document.querySelector("#fuelPeriodRecords");
     document.querySelector("#fuelRecordsCount").textContent = totals.rows.length + " \u5929";
     records.innerHTML = totals.rows.length ? totals.rows.map((row) => '<div class="diag-row fuel-record-row"><span>' + row.date + "</span><strong>" + [
-      row.economy == null ? "" : (row.economyEstimated ? "\u7EA6" : "") + fuelValue(row.economy, 1, "L/100 km"),
+      row.economy == null ? "" : (row.economyEstimated ? "\u7EA6" : "") + fuelValue(row.economy, 2, "L/100 km"),
       row.cost == null ? "" : (row.costEstimated ? "\u7EA6\xA5" : "\xA5") + fuelValue(row.cost, 2),
       row.distance == null ? "" : fuelValue(row.distance, 1, "km")
     ].filter(Boolean).join(" \xB7 ") + (row.economy == null && row.cost == null && row.distance == null ? row.count + " \u6BB5\u884C\u7A0B" : "") + "</strong></div>").join("") : '<p class="fuel-caption fuel-report-note">\u6B64\u65F6\u6BB5\u6682\u65E0\u7EDF\u8BA1\u8BB0\u5F55</p>';
@@ -36445,19 +36486,19 @@ void main() {
   function renderFuelTrend(view, rows) {
     const { metric } = view;
     const { label, unit, digits } = fuelMetrics[metric];
-    const recorded = rows.filter((row) => row[metric] != null).slice(0, 7).reverse();
+    const recorded = rows.filter((row) => row[metric] != null && (metric !== "economy" || !row.economyEstimated)).slice(0, 7).reverse();
     const selected = recorded.find((row) => row.date === view.selected);
     const chart = document.querySelector("#fuelTrendChart");
     for (const button of document.querySelectorAll("[data-fuel-metric]")) {
       button.setAttribute("aria-pressed", String(button.dataset.fuelMetric === metric));
     }
     if (!recorded.length) {
-      chart.innerHTML = '<p class="fuel-caption fuel-report-note">\u6B64\u65F6\u6BB5\u6682\u65E0' + label + "\u8BB0\u5F55</p>";
+      chart.innerHTML = '<p class="fuel-caption fuel-report-note">\u6B64\u65F6\u6BB5\u6682\u65E0' + label + (metric === "economy" ? "\u65E5\u62A5\u8BB0\u5F55" : "\u8BB0\u5F55") + "</p>";
       return;
     }
     const max = Math.max(...recorded.map((row) => row[metric]), 0.1);
     chart.innerHTML = '<div class="fuel-chart" aria-label="' + label + '\u8D8B\u52BF">' + recorded.map(
-      (row) => '<button type="button" class="fuel-chart-bar" data-fuel-date="' + row.date + '" aria-pressed="' + (row === selected) + '" aria-label="' + row.date + " " + fuelValue(row[metric], digits, unit) + '" style="--bar-height:' + (row[metric] > 0 ? Math.max(8, Math.round(row[metric] / max * 90)) : 2) + '%"><span aria-hidden="true"></span><span>' + (row[metric + "Estimated"] ? "\u2248" : "") + row.date.slice(5) + "</span></button>"
+      (row) => '<button type="button" class="fuel-chart-bar" data-fuel-date="' + row.date + '" aria-pressed="' + (row === selected) + '" aria-label="' + row.date + " " + fuelValue(row[metric], digits, unit) + '" style="--bar-height:' + (row[metric] > 0 ? Math.max(8, Math.round(row[metric] / max * 90)) : 2) + '%"><span aria-hidden="true" data-reading="' + fuelValue(row[metric], digits) + '"></span><span>' + (row[metric + "Estimated"] ? "\u2248" : "") + row.date.slice(5) + "</span></button>"
     ).join("") + '</div><p class="fuel-caption fuel-report-note">\u663E\u793A\u6700\u8FD1 ' + recorded.length + " \u4E2A\u6709\u8BB0\u5F55\u7684\u65E5\u671F</p>";
   }
   function renderLatestFuelDay(day, vehicleAverage) {
@@ -36466,7 +36507,9 @@ void main() {
     if (container.hidden) return;
     const facts = [
       ["\u5168\u751F\u547D\u5468\u671F\u6CB9\u8017", vehicleAverage, 1, " L/100 km"],
-      ["\u5F53\u65E5\u7EFC\u5408\u6CB9\u8017", day?.economy, 1, " L/100 km"],
+      ["\u5F53\u65E5\u91CC\u7A0B", day?.mileage, 2, " km"],
+      ["\u6D88\u8017\u71C3\u6CB9", day?.liters, 2, " L"],
+      ["\u5F53\u65E5\u7EFC\u5408\u6CB9\u8017", day?.economy, 2, " L/100 km"],
       ["\u5F53\u65E5\u6CB9\u8D39", day?.cost, 2, " \u5143"],
       ["\u8F83\u4E0A\u4E00\u7EDF\u8BA1\u65E5", day?.comparison, 2, " L/100 km"],
       ["\u540C\u8F66\u7CFB\u8D85\u8D8A\u6BD4\u4F8B", day?.percentile, 2, "%"],
@@ -36503,6 +36546,8 @@ void main() {
       if (fuelViewState() === view) renderFuelReport();
     }
   }
+  document.querySelector("#openHealthFuel").addEventListener("click", () => switchTab("fuel-report"));
+  document.querySelector("#openBehavior").addEventListener("click", () => switchTab("behavior-report"));
   fuelOverview.addEventListener("click", () => switchTab("fuel-report"));
   document.querySelector("#fuelQueryMore").addEventListener("click", queryFuelTripPages);
   document.querySelector('[data-panel="fuel-report"]').addEventListener("click", (event) => {
@@ -36525,9 +36570,12 @@ void main() {
   renderFuelReport();
   function renderDrivingBehaviorSection() {
     if (!drivingBehaviorContent) return;
-    const b = cloudReportState.behavior;
-    if (!b || !b.daily && !b.report) {
+    const openBehavior = document.querySelector("#openBehavior");
+    openBehavior.disabled = true;
+    const b = cloudReportState.behavior || {};
+    if (!b.daily && !b.report && !cloudReportState.fuel?.tips?.length && !Object.values(cloudReportState.fuel?.driving || {}).some((value) => value != null)) {
       drivingBehaviorContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.behaviorError ? `\u9A7E\u9A76\u8BC4\u4EF7\u62C9\u53D6\u63D0\u793A\uFF1A${escHtml(cloudReportState.behaviorError)}` : "\u6682\u65E0\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7\u6570\u636E"}</div>`;
+      openBehavior.textContent = drivingBehaviorContent.textContent;
       return;
     }
     const bs = b.daily && b.daily.behaviorScore || {};
@@ -36537,16 +36585,31 @@ void main() {
     const scoreNum = Number(score);
     const scoreColor = Number.isFinite(scoreNum) ? scoreNum >= 80 ? "var(--success)" : scoreNum >= 60 ? "var(--accent)" : "var(--warning)" : "var(--accent)";
     const periodTxt = rep.reportStartTime && rep.reportEndTime ? `${rep.reportStartTime} ~ ${rep.reportEndTime}` : b.daily && b.daily.callDate ? `\u7EDF\u8BA1\u65E5 ${b.daily.callDate}` : "";
+    openBehavior.disabled = false;
+    openBehavior.innerHTML = (score === "--" ? "" : '<strong class="score-badge-ring" style="font-size:22px;color:' + scoreColor + ";border-color:" + scoreColor + '">' + escHtml(score) + "</strong>") + '<span style="flex:1"><b>\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7</b><br><small style="color:var(--text-secondary)">' + escHtml(periodTxt) + '</small></span><span class="fuel-open-label">\u67E5\u770B\u8BE6\u60C5 \u203A</span>';
     const personalTips = b.tips && Array.isArray(b.tips.personalTips) ? b.tips.personalTips : [];
     const commonTips = b.tips && Array.isArray(b.tips.commonTips) ? b.tips.commonTips : [];
     const tipHtml = personalTips.length || commonTips.length ? `<div class="tip-pill-row">${personalTips.map((t) => `<span class="tip-pill warn">\u26A0 ${escHtml(t.keyWord)}</span>`).join("")}${commonTips.slice(0, 4).map((t) => `<span class="tip-pill">${escHtml(t.keyWord)}</span>`).join("")}</div>` : "";
-    const dailyGridHtml = b.daily && b.daily.DailyBehaviorStatistic ? `<div class="cloud-trip-card"><div style="font-size:11.5px;font-weight:600;color:var(--text-primary)">\u6628\u65E5\u884C\u8F66\u7EDF\u8BA1 (${escHtml(b.daily.callDate || "")})</div><div class="cloud-trip-metrics"><div><strong>${st.drv_dist ?? "--"} km</strong>\u884C\u9A76\u91CC\u7A0B</div><div><strong>${st.drv_time ?? "--"} \u5206</strong>\u884C\u9A76\u65F6\u957F</div><div><strong>${st.speed_avg ?? "--"}/${st.speed_max ?? "--"}</strong>\u5747/\u6781\u901F</div><div><strong>${st.idling_time ?? 0} \u5206</strong>\u6020\u901F\u65F6\u957F</div></div><div style="font-size:11px;color:var(--text-secondary)">\u6025\u52A0\u901F ${st.ha_times ?? 0} \u6B21 \xB7 \u6025\u5239\u8F66 ${st.hb_times ?? 0} \u6B21</div></div>` : "";
+    const fuel = cloudReportState.fuelOwner === fuelAccount() ? cloudReportState.fuel : null;
+    const formatDay = (value) => escHtml(String(value || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"));
+    const merged = fuel?.driving || {};
+    const extras = [
+      ["\u884C\u9A76\u91CC\u7A0B", fuelNumber(merged.dailyMileage), "km"],
+      ["\u8017\u6CB9\u91CF", fuelNumber(merged.dailyFuelConsumption), "L"],
+      ["\u6CB9\u8D39", fuelNumber(merged.fuelCosts), "\u5143"],
+      ["\u6025\u52A0\u901F", fuelNumber(merged.haTimes), "\u6B21"],
+      ["\u6025\u5239\u8F66", fuelNumber(merged.hbTimes), "\u6B21"]
+    ].filter(([, value]) => value != null);
+    const mergedHtml = extras.length ? '<div class="cloud-trip-card"><strong>\u6CB9\u8017\u4E0E\u9A7E\u9A76 \xB7 ' + formatDay(fuel.date) + '</strong><div class="fuel-summary-metrics">' + fuelMetricTiles(extras.map(([name, value, unit]) => [name, value + " " + unit])) + "</div></div>" : "";
+    const advice = Array.isArray(fuel?.tips) ? fuel.tips.find((t) => t?.earmWords) : null;
+    const adviceHtml = advice ? '<div class="cloud-trip-card fuel-advice"><strong>\u8282\u6CB9\u5EFA\u8BAE \xB7 ' + formatDay(fuel.day?.date) + "</strong><div>" + escHtml(advice.earmWords) + "</div></div>" : "";
+    const dailyGridHtml = b.daily && b.daily.DailyBehaviorStatistic ? `<div class="cloud-trip-card"><div style="font-size:11.5px;font-weight:600;color:var(--text-primary)">\u884C\u8F66\u7EDF\u8BA1 (${formatDay(b.daily.callDate)})</div><div class="cloud-trip-metrics"><div><strong>${st.drv_dist ?? "--"} km</strong>\u884C\u9A76\u91CC\u7A0B</div><div><strong>${st.drv_time ?? "--"} \u5206</strong>\u884C\u9A76\u65F6\u957F</div><div><strong>${st.speed_avg ?? "--"}/${st.speed_max ?? "--"}</strong>\u5747/\u6781\u901F</div><div><strong>${st.idling_time ?? 0} \u5206</strong>\u6020\u901F\u65F6\u957F</div></div><div style="font-size:11px;color:var(--text-secondary)">\u6025\u52A0\u901F ${st.ha_times ?? 0} \u6B21 \xB7 \u6025\u5239\u8F66 ${st.hb_times ?? 0} \u6B21</div></div>` : "";
     const analysisRows = Array.isArray(rep.dataList) ? rep.dataList.map((item) => {
       const cmp = Number(item.compareData);
       const cmpStr = Number.isFinite(cmp) ? `${cmp > 0 ? "+" : ""}${cmp}%` : "";
       return `<div class="diag-row" style="flex-direction:column;align-items:stretch;gap:3px"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;color:var(--text-primary)">${escHtml(item.dataTitle)}</span><strong style="color:var(--accent)">${escHtml(item.ownerData)} <small style="font-weight:500;color:var(--text-muted)">(\u5747\u503C ${escHtml(item.avgData)}${cmpStr ? ` \xB7 ${cmpStr}` : ""})</small></strong></div>${item.message ? `<div style="font-size:10.5px;color:var(--text-muted);line-height:1.4">${escHtml(item.message)}</div>` : ""}</div>`;
     }).join("") : "";
-    drivingBehaviorContent.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px"><div class="score-hero-row"><div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">\u9A7E\u9A76\u8BC4\u5206</span></div><div style="min-width:0;flex:1"><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u4EF7</div><div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || "\u5468\u671F\u884C\u8F66\u5206\u6790\u62A5\u544A")}</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || gatewayConfig.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A")}</div></div></div>` + tipHtml + dailyGridHtml + `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ""}</div>`;
+    drivingBehaviorContent.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px">` + (b.daily || b.report ? `<div class="score-hero-row"><div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">\u9A7E\u9A76\u8BC4\u5206</span></div><div style="min-width:0;flex:1"><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u4EF7</div><div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || "\u5468\u671F\u884C\u8F66\u5206\u6790\u62A5\u544A")}</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || gatewayConfig.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A")}</div></div></div>` : "") + tipHtml + dailyGridHtml + mergedHtml + adviceHtml + `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ""}</div>`;
   }
   async function loadCloudDrivingReports(silent = false) {
     if (vehicleSwitching || passwordLoginBusy) return;
@@ -36568,6 +36631,7 @@ void main() {
     try {
       nativeOnStarClient2.configure(gatewayConfig);
       const all = await nativeOnStarClient2.getAllDrivingReports();
+      if (fuelOwner !== fuelAccount()) return;
       cloudReportState.loaded = true;
       cloudReportState.tripsData = all.trips;
       cloudReportState.tripsError = all.tripsError;
@@ -36580,6 +36644,15 @@ void main() {
       renderCloudTripsSection();
       if (fuelAccount() === fuelOwner) {
         rememberDailyFuel(dailyFuelEntry(all.fuel?.day));
+        for (const row of all.fuel?.history || []) {
+          rememberDailyFuel(dailyFuelEntry({
+            date: row.countDate,
+            compFuelRatio: row.fuelRatio,
+            dayfuelCosts: row.totalFuelCosts,
+            dailyFuelConsumption: row.totalFuelConsumption,
+            dailyMileage: row.totalMileage
+          }));
+        }
         addFuelTrips(fuelViewState(), all.trips);
       }
       renderFuelReport();
@@ -36936,16 +37009,24 @@ void main() {
     const pending = current.brand !== model.brand || current.series !== model.series;
     const title = document.querySelector("#garagePreviewTitle");
     if (title) title.textContent = `${model.brand} ${model.series}`;
-    const selector = document.querySelector("#garageVariantSelect");
+    const selector = document.querySelector("#garageVariantOptions");
     if (selector) {
       const variants = garageCatalog.filter((item) => item.brand === model.brand && item.series === model.series);
       if (!pending && !variants.some((item) => item.id === current.id)) variants.unshift(current);
-      const options = variants.sort((a, b) => b.year - a.year).map((item) => new Option(`${item.year}\u6B3E \xB7 ${item.trim || "\u6807\u51C6\u7248"}`, item.id, false, !pending && item.id === current.id));
-      if (pending) {
-        const prompt = new Option("\u8BF7\u9009\u62E9\u7248\u672C", "", false, true);
-        prompt.disabled = true;
-        options.unshift(prompt);
-      }
+      const options = variants.sort((a, b) => b.year - a.year).map((item) => {
+        const selected = !pending && item.id === current.id;
+        const option = document.createElement(selected && variants.length === 1 ? "span" : "button");
+        option.className = "garage-variant-option";
+        option.textContent = `${item.year}\u6B3E \xB7 ${item.trim || "\u6807\u51C6\u7248"}`;
+        option.setAttribute("aria-pressed", String(selected));
+        if (option instanceof HTMLButtonElement) {
+          option.type = "button";
+          option.dataset.modelId = item.id;
+        } else {
+          option.removeAttribute("aria-pressed");
+        }
+        return option;
+      });
       selector.replaceChildren(...options);
     }
     const controls2 = document.querySelector("#garagePreviewControls");
@@ -36982,8 +37063,10 @@ void main() {
   }
   garageSearch?.addEventListener("input", renderGarageModels);
   document.querySelector("#garageBackToModels")?.addEventListener("click", showGaragePicker);
-  document.querySelector("#garageVariantSelect")?.addEventListener("change", (event) => {
-    const model = garageCatalog.find((item) => item.id === event.target.value);
+  document.querySelector("#garageVariantOptions")?.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-model-id]");
+    if (!button || button.getAttribute("aria-pressed") === "true") return;
+    const model = garageCatalog.find((item) => item.id === button.dataset.modelId);
     if (model) void selectGarageModel(model);
   });
   syncModelHeaderLabels();
@@ -37918,7 +38001,7 @@ void main() {
   function paintTab(shell, tabName, from) {
     shell.dataset.page = tabName;
     const locationParent = from === "health" ? "health" : "home";
-    const navTab = ["location", "trip", "fuel-report"].includes(tabName) ? locationParent : tabName;
+    const navTab = ["location", "trip", "fuel-report", "behavior-report"].includes(tabName) ? locationParent : tabName;
     if (tabName === "location") {
       shell.querySelector("#locationBackBtn").textContent = locationParent === "health" ? "\u2039 \u8F66\u51B5" : "\u2039 \u7231\u8F66";
     }
@@ -37945,7 +38028,7 @@ void main() {
     if (recordHistory && previousTab !== tabName) {
       clearBackSlide();
       saveBackStageFrame(previousTab);
-      if (previousTab === "location" && (tabName === "trip" || tabName === "fuel-report")) {
+      if (previousTab === "location" && (tabName === "trip" || tabName === "fuel-report" || tabName === "behavior-report")) {
         tabHistory.scrollTop = appShell.querySelector(".app-page").scrollTop;
         history.replaceState({ ...history.state, buickPage: tabHistory }, "");
       }
@@ -37953,7 +38036,9 @@ void main() {
       history.pushState({ buickPage: tabHistory }, "");
     }
     document.documentElement.setAttribute("data-active-tab", tabName);
-    paintTab(appShell, tabName, tabName === "trip" || tabName === "fuel-report" ? tabHistory.fromParent : tabHistory.from);
+    const fromHealth = tabName === "fuel-report" && tabHistory.from === "health";
+    document.querySelector("#fuelReportBack").textContent = fromHealth ? "\u2039 \u8F66\u51B5" : "\u2039 \u884C\u8F66\u62A5\u544A";
+    paintTab(appShell, tabName, fromHealth ? "health" : tabName === "trip" || tabName === "fuel-report" || tabName === "behavior-report" ? tabHistory.fromParent : tabHistory.from);
     setTripMapActive(tabName === "trip");
     if (previousTab !== tabName) {
       preparedBackPage = null;
@@ -37965,7 +38050,7 @@ void main() {
         if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 180 });
         else setTimeout(prepare, 55);
       }
-      const returnToReport = tabName === "location" && (previousTab === "trip" || previousTab === "fuel-report");
+      const returnToReport = tabName === "location" && (previousTab === "trip" || previousTab === "fuel-report" || previousTab === "behavior-report");
       appShell.querySelector(".app-page").scrollTop = returnToReport ? tabHistory.scrollTop || 0 : 0;
       syncNativeHeaderInset();
     }
@@ -38113,6 +38198,9 @@ void main() {
   document.querySelector("#tripBackBtn").addEventListener("click", () => {
     if (!returnToPreviousTab()) switchTab("location");
   });
+  document.querySelector("#behaviorBack").addEventListener("click", () => {
+    if (!returnToPreviousTab()) switchTab("location");
+  });
   document.querySelector("#fuelReportBack").addEventListener("click", () => {
     if (!returnToPreviousTab()) switchTab("location");
   });
@@ -38213,7 +38301,12 @@ void main() {
       openLicenseGateModal("\u8BF7\u5148\u6FC0\u6D3B\u5E94\u7528\uFF0C\u518D\u4F7F\u7528\u8F66\u63A7\u3002", { mandatory: true });
       return;
     }
-    await dispatchRealVehicleAction(vehicleAction, true);
+    const vehicle = { vin: gatewayConfig.vin, username: gatewayConfig.username };
+    const confirmed = await dispatchRealVehicleAction(vehicleAction, true).catch(() => false);
+    if (isBound() && vehicle.vin === gatewayConfig.vin && vehicle.username === gatewayConfig.username) {
+      await widgetPlugin.setReceipt?.({ action, confirmed }).catch(() => {
+      });
+    }
   });
   function resize() {
     const width = stage.clientWidth;

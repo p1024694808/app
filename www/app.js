@@ -3926,15 +3926,12 @@ function applyRemoteTelemetry(data, persist = true) {
   if (data.avgConsumption != null) {
     const econ = Number(data.avgConsumption);
     fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
-    requestAnimationFrame(renderFuelReport);
+    requestAnimationFrame(() => {
+      renderFuelReport();
+      if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) loadCloudDrivingReports(true);
+    });
     const ler = document.querySelector('#lifetimeEconRow');
-    const hhs = document.querySelector('#homeHealthSub');
-    if (ler) ler.textContent = `${econ} L/100km`;
-    if (hhs) hhs.textContent = `综合油耗 ${econ} L/100km`;
-    const rev = document.querySelector('#ringEconVal');
-    const rea = document.querySelector('#ringEconArc');
-    if (rev) rev.textContent = `${econ}`;
-    if (rea) rea.setAttribute('stroke-dashoffset', String(Math.round(226 * (1 - Math.min(1, econ / 16)))));
+    if (ler) ler.textContent = String(econ) + ' L/100km';
   }
 
   if (data.lastTripDistanceKm != null || data.lastTripEcon != null) {
@@ -6113,7 +6110,7 @@ async function refreshQuote() {
 }
 
 const fuelMetrics = {
-  economy: { label: '油耗', unit: 'L/100 km', digits: 1 },
+  economy: { label: '油耗', unit: 'L/100 km', digits: 2 },
   cost: { label: '油费', unit: '元', digits: 2 },
   distance: { label: '里程', unit: 'km', digits: 1 },
 };
@@ -6130,10 +6127,10 @@ function fuelViewState() {
   if (storageKey) {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      if (Array.isArray(saved)) fuelDays = saved.map(row => dailyFuelEntry({
-        date: row?.date, compFuelRatio: row?.economy, dayfuelCosts: row?.cost,
+      if (Array.isArray(saved)) fuelDays = saved.map(row => ({...dailyFuelEntry({
+        date: row?.date, compFuelRatio: row?.economy, dayfuelCosts: row?.verified ? row.cost : null, dailyMileage: row?.mileage, dailyFuelConsumption: row?.liters,
         dailyFuelRatioCompare: row?.comparison, compRatioRank: row?.rank, beatPercentum: row?.percentile,
-      })).filter(row => row?.date).sort((a, b) => b.date.localeCompare(a.date));
+      }), verified: row?.verified === true})).filter(row => row?.date).sort((a, b) => b.date.localeCompare(a.date));
     } catch {}
   }
   fuelReportState = {
@@ -6143,7 +6140,7 @@ function fuelViewState() {
   const view = fuelReportState;
   if (storageKey) fuelArchive(owner).then(rows => {
     if (view !== fuelReportState) return;
-    const days = new Map(rows.filter(row => !row.id).map(row => [row.date,row]));
+    const days = new Map(rows.filter(row => !row.id).map(row => [row.date,row.verified ? row : {...row,cost:null}]));
     for (const row of view.fuelDays) days.set(row.date,row);
     view.fuelDays = [...days.values()].sort((a,b) => b.date.localeCompare(a.date));
     for (const row of rows) if (row.id && !view.trips.has(String(row.id))) view.trips.set(String(row.id),row);
@@ -6154,7 +6151,8 @@ function fuelViewState() {
 
 function rememberDailyFuel(entry) {
   const view = fuelViewState();
-  view.fuelDays = mergeDailyFuel(view.fuelDays, entry);
+  if (!entry?.date) return;
+  view.fuelDays = mergeDailyFuel(view.fuelDays, {...entry, verified:true});
   if (!view.storageKey || !entry?.date) return;
   fuelArchive(view.owner, view.fuelDays.filter(row => row.date === entry.date)).catch(() => {view.archiveFailed = true;});
   try { localStorage.setItem(view.storageKey, JSON.stringify(view.fuelDays)); } catch {}
@@ -6170,9 +6168,9 @@ function addFuelTrips(view, data) {
   return { count: trips.length, added: view.trips.size - before };
 }
 
-function fuelPeriodCutoff(period) {
+function fuelPeriodCutoff(period, end) {
   if (period === 'all') return '';
-  const date = new Date();
+  const date = new Date(end);
   date.setDate(date.getDate() - Number(period) + 1);
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
 }
@@ -6190,35 +6188,61 @@ function renderFuelReport() {
   const currentFuel = view.owner && cloudReportState.fuelOwner === view.owner ? cloudReportState.fuel : null;
   const cloudAverage = fuelNumber(currentFuel?.avg?.avgFuelRatio ?? currentFuel?.avg?.compFuelRatio ?? currentFuel?.avg?.avgOil, Number.MIN_VALUE);
   const vehicleAverage = view.owner ? fuelVehicleAverage : null;
-  const overall = cloudAverage ?? vehicleAverage;
-  const overallLabel = cloudAverage != null ? '历史平均油耗' : vehicleAverage != null ? '全生命周期油耗' : '平均油耗';
+  const overall = vehicleAverage ?? cloudAverage;
+  const overallLabel = vehicleAverage != null ? '车辆平均油耗' : cloudAverage != null ? '安吉星行车报告均值' : '平均油耗';
   const daily = dailyFuelEntry(currentFuel?.day);
-  const archived = view.fuelDays[0];
-  const latest = daily && (!daily.date || daily.date > (archived?.date || '')) ? daily : archived || daily;
+  const archived = view.fuelDays.find(row => row.economy != null);
+  const latest = daily?.economy != null && (!archived || daily.date > archived.date) ? daily : archived || daily || view.fuelDays[0];
   const defaultNote = !view.owner ? '绑定安吉星后可同步油耗' : '暂无综合均值，可查看已有统计记录';
-  const dailyEconomy = fuelValue(latest?.economy, 1, 'L/100 km');
   const dailyCost = latest?.cost == null ? '—' : '¥' + fuelValue(latest.cost, 2);
-  const reading = '<span class="fuel-reading">' + fuelValue(overall) + '</span>' +
-    (overall == null ? '' : '<span class="fuel-unit">L/100 km</span>');
+  const headline = latest?.economy ?? overall;
+  const headlineLabel = latest?.economy != null ? '安吉星日报 · ' + (latest.date || '') : overallLabel;
+  const reading = '<span class="fuel-reading">' + fuelValue(headline, 2) + '</span>' +
+    (headline == null ? '' : '<span class="fuel-unit">L/100 km</span>');
 
+  const shortLabel = latest?.economy != null ? '日报油耗' : '平均油耗';
+  document.querySelector('#homeHealthSub').textContent = shortLabel + ' ' + fuelValue(headline, 2, 'L/100km');
+  document.querySelector('#ringEconLabel').textContent = shortLabel;
+  document.querySelector('#ringEconVal').textContent = fuelValue(headline, 2);
+  document.querySelector('#ringEconArc').setAttribute('stroke-dashoffset', String(Math.round(226 * (1 - Math.min(1, (headline ?? 0) / 16)))));
   fuelOverview.innerHTML =
     '<span class="fuel-overview-top"><strong>油耗概览</strong><span class="fuel-open-label">查看全部 ›</span></span>' +
-    '<span><span class="fuel-caption">' + overallLabel + '</span><br>' + reading + '</span>' +
+    '<span><span class="fuel-caption">' + headlineLabel + '</span><br>' + reading + '</span>' +
     (overall == null && !latest ? '<span class="fuel-caption">' + defaultNote + '</span>' :
       '<span class="fuel-summary-metrics">' + fuelMetricTiles([
-        [(latest?.date?.slice(5) || '日报') + ' 油耗', dailyEconomy], [(latest?.date?.slice(5) || '日报') + ' 油费', dailyCost],
+        ['当日耗油', fuelValue(latest?.liters, 2, 'L')], [(latest?.date?.slice(5) || '日报') + ' 油费', dailyCost],
         ['已同步行程', view.trips.size ? view.trips.size + ' 段' : '—'],
       ]) + '</span>');
 
   if (document.documentElement.dataset.activeTab !== 'fuel-report') return;
 
+  let analysis = '';
+  if (latest?.economy != null && overall > 0) {
+    const diff = Number((latest.economy - overall).toFixed(2));
+    const extra = Math.abs(diff) * latest.mileage / 100;
+    analysis = '<div class="fuel-diff">当日' + (diff === 0 ? '与' : '比') + overallLabel +
+      (diff === 0 ? '持平' : (diff > 0 ? '高 ' : '低 ') + Math.abs(diff).toFixed(2) + ' L/100 km（' +
+        (Math.abs(diff) * 100 / overall).toFixed(1) + '%）') +
+      (extra >= 0.005 ? '<small>按当日 ' + fuelValue(latest.mileage, 2) + ' km 折算，' +
+        (diff > 0 ? '多' : '少') + '用约 ' + extra.toFixed(2) + ' L 汽油</small>' : '') + '</div>';
+  }
   document.querySelector('#fuelReportHero').innerHTML = '<div class="fuel-hero"><div>' +
-    '<div class="fuel-caption">' + overallLabel + '</div>' + reading +
+    '<div class="fuel-caption">' + headlineLabel + '</div>' + reading +
     '</div><div class="fuel-hero-aside"><span class="fuel-caption">' +
-    (latest?.date ? '安吉星日报 · ' + latest.date.slice(5) : '安吉星日报') +
-    '</span><strong>' + dailyEconomy + '</strong></div></div>';
+    (latest?.economy != null ? overallLabel : '单日油费') +
+    '</span><strong>' + (latest?.economy != null ? fuelValue(overall, 2, 'L/100 km') : dailyCost) + '</strong></div>' + analysis + '</div>';
 
-  const totals = summarizeFuelPeriod(view.fuelDays, view.trips.values(), fuelPeriodCutoff(view.period));
+  const end = new Date();
+  const yesterday = new Date(end);
+  yesterday.setDate(end.getDate() - 1);
+  const dateKey = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
+  const lastReportDay = currentFuel?.history?.some(row => row.countDate === dateKey(yesterday).replaceAll('-', ''));
+  const closedPeriod = view.period !== 'all' && lastReportDay && !currentFuel.history.some(row => row.countDate === dateKey(end).replaceAll('-', ''));
+  const through = closedPeriod ? yesterday : end;
+  const cutoff = fuelPeriodCutoff(view.period, through);
+  const until = dateKey(through);
+  const totals = summarizeFuelPeriod(view.fuelDays.filter(row => row.date <= until),
+    [...view.trips.values()].filter(row => row.date <= until), cutoff);
   const fuelDayCount = totals.rows.filter(row => row.economy != null).length;
   estimateDays(totals.rows, overall, fuelUnitPrice);
   const costs = totals.rows.filter(row => row.cost != null);
@@ -6236,7 +6260,8 @@ function renderFuelReport() {
     !view.owner ? '绑定安吉星后可查询用车记录。' :
     view.error ? view.error :
     !latest && cloudReportState.fuelOwner === view.owner && cloudReportState.fuelError ? '油耗同步暂不可用，可在行车报告中重试。' :
-    '安吉星日油耗 ' + fuelDayCount + ' 天。缺失日按均值估算，油费按 95 号参考价估算。' +
+    (cutoff ? cutoff.slice(5) + ' 至 ' + until.slice(5) + ' · ' : '') + '安吉星日报 ' + fuelDayCount + ' 天' +
+    (costs.some(row => row.costEstimated) ? '，缺失油费按 95 号参考价估算' : '') +
     (view.archiveFailed ? '本机行程存储不可用。' : '');
   renderFuelTrend(view, totals.rows);
   renderLatestFuelDay(latest, cloudAverage != null ? vehicleAverage : null);
@@ -6244,7 +6269,7 @@ function renderFuelReport() {
   document.querySelector('#fuelRecordsCount').textContent = totals.rows.length + ' 天';
   records.innerHTML = totals.rows.length ? totals.rows.map(row =>
     '<div class="diag-row fuel-record-row"><span>' + row.date + '</span><strong>' +
-    [row.economy == null ? '' : (row.economyEstimated ? '约' : '') + fuelValue(row.economy, 1, 'L/100 km'),
+    [row.economy == null ? '' : (row.economyEstimated ? '约' : '') + fuelValue(row.economy, 2, 'L/100 km'),
       row.cost == null ? '' : (row.costEstimated ? '约¥' : '¥') + fuelValue(row.cost, 2),
       row.distance == null ? '' : fuelValue(row.distance, 1, 'km')].filter(Boolean).join(' · ') +
     (row.economy == null && row.cost == null && row.distance == null ? row.count + ' 段行程' : '') +
@@ -6258,14 +6283,14 @@ function renderFuelReport() {
 function renderFuelTrend(view, rows) {
   const { metric } = view;
   const { label, unit, digits } = fuelMetrics[metric];
-  const recorded = rows.filter(row => row[metric] != null).slice(0, 7).reverse();
+  const recorded = rows.filter(row => row[metric] != null && (metric !== 'economy' || !row.economyEstimated)).slice(0, 7).reverse();
   const selected = recorded.find(row => row.date === view.selected);
   const chart = document.querySelector('#fuelTrendChart');
   for (const button of document.querySelectorAll('[data-fuel-metric]')) {
     button.setAttribute('aria-pressed', String(button.dataset.fuelMetric === metric));
   }
   if (!recorded.length) {
-    chart.innerHTML = '<p class="fuel-caption fuel-report-note">此时段暂无' + label + '记录</p>';
+    chart.innerHTML = '<p class="fuel-caption fuel-report-note">此时段暂无' + label + (metric === 'economy' ? '日报记录' : '记录') + '</p>';
     return;
   }
   const max = Math.max(...recorded.map(row => row[metric]), 0.1);
@@ -6273,7 +6298,7 @@ function renderFuelTrend(view, rows) {
     '<button type="button" class="fuel-chart-bar" data-fuel-date="' + row.date +
     '" aria-pressed="' + (row === selected) + '" aria-label="' + row.date + ' ' + fuelValue(row[metric], digits, unit) +
     '" style="--bar-height:' + (row[metric] > 0 ? Math.max(8, Math.round(row[metric] / max * 90)) : 2) + '%">' +
-    '<span aria-hidden="true"></span><span>' + (row[metric+'Estimated'] ? '≈' : '') + row.date.slice(5) + '</span></button>'
+    '<span aria-hidden="true" data-reading="' + fuelValue(row[metric], digits) + '"></span><span>' + (row[metric+'Estimated'] ? '≈' : '') + row.date.slice(5) + '</span></button>'
   ).join('') + '</div><p class="fuel-caption fuel-report-note">显示最近 ' + recorded.length + ' 个有记录的日期</p>';
 }
 
@@ -6283,7 +6308,9 @@ function renderLatestFuelDay(day, vehicleAverage) {
   if (container.hidden) return;
   const facts = [
     ['全生命周期油耗', vehicleAverage, 1, ' L/100 km'],
-    ['当日综合油耗', day?.economy, 1, ' L/100 km'],
+    ['当日里程', day?.mileage, 2, ' km'],
+    ['消耗燃油', day?.liters, 2, ' L'],
+    ['当日综合油耗', day?.economy, 2, ' L/100 km'],
     ['当日油费', day?.cost, 2, ' 元'],
     ['较上一统计日', day?.comparison, 2, ' L/100 km'],
     ['同车系超越比例', day?.percentile, 2, '%'],
@@ -6328,6 +6355,8 @@ async function queryFuelTripPages() {
   }
 }
 
+document.querySelector('#openHealthFuel').addEventListener('click', () => switchTab('fuel-report'));
+document.querySelector('#openBehavior').addEventListener('click', () => switchTab('behavior-report'));
 fuelOverview.addEventListener('click', () => switchTab('fuel-report'));
 document.querySelector('#fuelQueryMore').addEventListener('click', queryFuelTripPages);
 document.querySelector('[data-panel="fuel-report"]').addEventListener('click', event => {
@@ -6352,9 +6381,12 @@ renderFuelReport();
 
 function renderDrivingBehaviorSection() {
   if (!drivingBehaviorContent) return;
-  const b = cloudReportState.behavior;
-  if (!b || (!b.daily && !b.report)) {
+  const openBehavior = document.querySelector('#openBehavior');
+  openBehavior.disabled = true;
+  const b = cloudReportState.behavior || {};
+  if (!b.daily && !b.report && !cloudReportState.fuel?.tips?.length && !Object.values(cloudReportState.fuel?.driving || {}).some(value => value != null)) {
     drivingBehaviorContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.behaviorError ? `驾驶评价拉取提示：${escHtml(cloudReportState.behaviorError)}` : '暂无驾驶行为评价数据'}</div>`;
+    openBehavior.textContent = drivingBehaviorContent.textContent;
     return;
   }
   const bs = (b.daily && b.daily.behaviorScore) || {};
@@ -6365,15 +6397,34 @@ function renderDrivingBehaviorSection() {
   const scoreColor = Number.isFinite(scoreNum) ? (scoreNum >= 80 ? 'var(--success)' : scoreNum >= 60 ? 'var(--accent)' : 'var(--warning)') : 'var(--accent)';
   const periodTxt = rep.reportStartTime && rep.reportEndTime ? `${rep.reportStartTime} ~ ${rep.reportEndTime}` : (b.daily && b.daily.callDate ? `统计日 ${b.daily.callDate}` : '');
 
+  openBehavior.disabled = false;
+  openBehavior.innerHTML = (score === '--' ? '' : '<strong class="score-badge-ring" style="font-size:22px;color:' + scoreColor + ';border-color:' + scoreColor + '">' + escHtml(score) + '</strong>') +
+    '<span style="flex:1"><b>驾驶行为评价</b><br><small style="color:var(--text-secondary)">' + escHtml(periodTxt) + '</small></span><span class="fuel-open-label">查看详情 ›</span>';
   const personalTips = (b.tips && Array.isArray(b.tips.personalTips) ? b.tips.personalTips : []);
   const commonTips = (b.tips && Array.isArray(b.tips.commonTips) ? b.tips.commonTips : []);
   const tipHtml = (personalTips.length || commonTips.length)
     ? `<div class="tip-pill-row">${personalTips.map(t => `<span class="tip-pill warn">⚠ ${escHtml(t.keyWord)}</span>`).join('')}${commonTips.slice(0, 4).map(t => `<span class="tip-pill">${escHtml(t.keyWord)}</span>`).join('')}</div>`
     : '';
 
+  const fuel = cloudReportState.fuelOwner === fuelAccount() ? cloudReportState.fuel : null;
+  const formatDay = value => escHtml(String(value || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'));
+  const merged = fuel?.driving || {};
+  const extras = [
+    ['行驶里程', fuelNumber(merged.dailyMileage), 'km'],
+    ['耗油量', fuelNumber(merged.dailyFuelConsumption), 'L'],
+    ['油费', fuelNumber(merged.fuelCosts), '元'],
+    ['急加速', fuelNumber(merged.haTimes), '次'],
+    ['急刹车', fuelNumber(merged.hbTimes), '次'],
+  ].filter(([,value]) => value != null);
+  const mergedHtml = extras.length ? '<div class="cloud-trip-card"><strong>油耗与驾驶 · ' +
+    formatDay(fuel.date) + '</strong><div class="fuel-summary-metrics">' +
+    fuelMetricTiles(extras.map(([name,value,unit]) => [name, value + ' ' + unit])) + '</div></div>' : '';
+  const advice = Array.isArray(fuel?.tips) ? fuel.tips.find(t => t?.earmWords) : null;
+  const adviceHtml = advice ? '<div class="cloud-trip-card fuel-advice"><strong>节油建议 · ' +
+    formatDay(fuel.day?.date) + '</strong><div>' + escHtml(advice.earmWords) + '</div></div>' : '';
   const dailyGridHtml = b.daily && b.daily.DailyBehaviorStatistic
     ? `<div class="cloud-trip-card">` +
-      `<div style="font-size:11.5px;font-weight:600;color:var(--text-primary)">昨日行车统计 (${escHtml(b.daily.callDate || '')})</div>` +
+      `<div style="font-size:11.5px;font-weight:600;color:var(--text-primary)">行车统计 (${formatDay(b.daily.callDate)})</div>` +
       `<div class="cloud-trip-metrics">` +
       `<div><strong>${st.drv_dist ?? '--'} km</strong>行驶里程</div>` +
       `<div><strong>${st.drv_time ?? '--'} 分</strong>行驶时长</div>` +
@@ -6404,16 +6455,16 @@ function renderDrivingBehaviorSection() {
 
   drivingBehaviorContent.innerHTML =
     `<div style="display:flex;flex-direction:column;gap:9px">` +
-    `<div class="score-hero-row">` +
+    (b.daily || b.report ? `<div class="score-hero-row">` +
     `<div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">驾驶评分</span></div>` +
     `<div style="min-width:0;flex:1">` +
     `<div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">安吉星驾驶行为综合评价</div>` +
     `<div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || '周期行车分析报告')}</div>` +
     `<div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || gatewayConfig.modelName || '2025款 别克君越')}</div>` +
     `</div>` +
-    `</div>` +
+    `</div>` : '') +
     tipHtml +
-    dailyGridHtml +
+    dailyGridHtml + mergedHtml + adviceHtml +
     `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ''}` +
     `</div>`;
 }
@@ -6438,6 +6489,7 @@ async function loadCloudDrivingReports(silent = false) {
   try {
     nativeOnStarClient.configure(gatewayConfig);
     const all = await nativeOnStarClient.getAllDrivingReports();
+    if (fuelOwner !== fuelAccount()) return;
     cloudReportState.loaded = true;
     cloudReportState.tripsData = all.trips;
     cloudReportState.tripsError = all.tripsError;
@@ -6450,6 +6502,12 @@ async function loadCloudDrivingReports(silent = false) {
     renderCloudTripsSection();
     if (fuelAccount() === fuelOwner) {
       rememberDailyFuel(dailyFuelEntry(all.fuel?.day));
+      for (const row of all.fuel?.history || []) {
+        rememberDailyFuel(dailyFuelEntry({
+          date: row.countDate, compFuelRatio: row.fuelRatio, dayfuelCosts: row.totalFuelCosts,
+          dailyFuelConsumption: row.totalFuelConsumption, dailyMileage: row.totalMileage,
+        }));
+      }
       addFuelTrips(fuelViewState(), all.trips);
     }
     renderFuelReport();
@@ -6827,17 +6885,24 @@ function syncGaragePreview() {
   const pending = current.brand !== model.brand || current.series !== model.series;
   const title = document.querySelector('#garagePreviewTitle');
   if (title) title.textContent = `${model.brand} ${model.series}`;
-  const selector = document.querySelector('#garageVariantSelect');
+  const selector = document.querySelector('#garageVariantOptions');
   if (selector) {
     const variants = garageCatalog.filter(item => item.brand === model.brand && item.series === model.series);
     if (!pending && !variants.some(item => item.id === current.id)) variants.unshift(current);
-    const options = variants.sort((a, b) => b.year - a.year).map(item =>
-      new Option(`${item.year}款 · ${item.trim || '标准版'}`, item.id, false, !pending && item.id === current.id));
-    if (pending) {
-      const prompt = new Option('请选择版本', '', false, true);
-      prompt.disabled = true;
-      options.unshift(prompt);
-    }
+    const options = variants.sort((a, b) => b.year - a.year).map(item => {
+      const selected = !pending && item.id === current.id;
+      const option = document.createElement(selected && variants.length === 1 ? 'span' : 'button');
+      option.className = 'garage-variant-option';
+      option.textContent = `${item.year}款 · ${item.trim || '标准版'}`;
+      option.setAttribute('aria-pressed', String(selected));
+      if (option instanceof HTMLButtonElement) {
+        option.type = 'button';
+        option.dataset.modelId = item.id;
+      } else {
+        option.removeAttribute('aria-pressed');
+      }
+      return option;
+    });
     selector.replaceChildren(...options);
   }
   const controls = document.querySelector('#garagePreviewControls');
@@ -6877,8 +6942,10 @@ function showGaragePreview(series = null) {
 
 garageSearch?.addEventListener('input', renderGarageModels);
 document.querySelector('#garageBackToModels')?.addEventListener('click', showGaragePicker);
-document.querySelector('#garageVariantSelect')?.addEventListener('change', event => {
-  const model = garageCatalog.find(item => item.id === event.target.value);
+document.querySelector('#garageVariantOptions')?.addEventListener('click', event => {
+  const button = event.target.closest('button[data-model-id]');
+  if (!button || button.getAttribute('aria-pressed') === 'true') return;
+  const model = garageCatalog.find(item => item.id === button.dataset.modelId);
   if (model) void selectGarageModel(model);
 });
 syncModelHeaderLabels();
@@ -7891,7 +7958,7 @@ let preparedBackPage = null;
 function paintTab(shell, tabName, from) {
   shell.dataset.page = tabName;
   const locationParent = from === 'health' ? 'health' : 'home';
-  const navTab = ['location', 'trip', 'fuel-report'].includes(tabName) ? locationParent : tabName;
+  const navTab = ['location', 'trip', 'fuel-report', 'behavior-report'].includes(tabName) ? locationParent : tabName;
   if (tabName === 'location') {
     shell.querySelector('#locationBackBtn').textContent = locationParent === 'health' ? '‹ 车况' : '‹ 爱车';
   }
@@ -7919,7 +7986,7 @@ function switchTab(tabName, recordHistory = true) {
   if (recordHistory && previousTab !== tabName) {
     clearBackSlide();
     saveBackStageFrame(previousTab);
-    if (previousTab === 'location' && (tabName === 'trip' || tabName === 'fuel-report')) {
+    if (previousTab === 'location' && (tabName === 'trip' || tabName === 'fuel-report' || tabName === 'behavior-report')) {
       tabHistory.scrollTop = appShell.querySelector('.app-page').scrollTop;
       history.replaceState({ ...history.state, buickPage: tabHistory }, '');
     }
@@ -7927,7 +7994,9 @@ function switchTab(tabName, recordHistory = true) {
     history.pushState({ buickPage: tabHistory }, '');
   }
   document.documentElement.setAttribute('data-active-tab', tabName);
-  paintTab(appShell, tabName, tabName === 'trip' || tabName === 'fuel-report' ? tabHistory.fromParent : tabHistory.from);
+  const fromHealth = tabName === 'fuel-report' && tabHistory.from === 'health';
+  document.querySelector('#fuelReportBack').textContent = fromHealth ? '‹ 车况' : '‹ 行车报告';
+  paintTab(appShell, tabName, fromHealth ? 'health' : tabName === 'trip' || tabName === 'fuel-report' || tabName === 'behavior-report' ? tabHistory.fromParent : tabHistory.from);
   setTripMapActive(tabName === 'trip');
   if (previousTab !== tabName) {
     preparedBackPage = null;
@@ -7939,7 +8008,7 @@ function switchTab(tabName, recordHistory = true) {
       if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 180 });
       else setTimeout(prepare, 55);
     }
-    const returnToReport = tabName === 'location' && (previousTab === 'trip' || previousTab === 'fuel-report');
+    const returnToReport = tabName === 'location' && (previousTab === 'trip' || previousTab === 'fuel-report' || previousTab === 'behavior-report');
     appShell.querySelector('.app-page').scrollTop = returnToReport ? (tabHistory.scrollTop || 0) : 0;
     syncNativeHeaderInset();
   }
@@ -8096,6 +8165,7 @@ locationBackBtn.addEventListener('click', () => {
 document.querySelector('#tripBackBtn').addEventListener('click', () => {
   if (!returnToPreviousTab()) switchTab('location');
 });
+document.querySelector('#behaviorBack').addEventListener('click', () => { if (!returnToPreviousTab()) switchTab('location'); });
 document.querySelector('#fuelReportBack').addEventListener('click', () => {
   if (!returnToPreviousTab()) switchTab('location');
 });
@@ -8205,7 +8275,11 @@ widgetPlugin?.addListener?.('widgetAction', async ({ action }) => {
     openLicenseGateModal('请先激活应用，再使用车控。', { mandatory: true });
     return;
   }
-  await dispatchRealVehicleAction(vehicleAction, true);
+  const vehicle = { vin: gatewayConfig.vin, username: gatewayConfig.username };
+  const confirmed = await dispatchRealVehicleAction(vehicleAction, true).catch(() => false);
+  if (isBound() && vehicle.vin === gatewayConfig.vin && vehicle.username === gatewayConfig.username) {
+    await widgetPlugin.setReceipt?.({ action, confirmed }).catch(() => {});
+  }
 });
 
 // ---------- Responsive Resize (Telephoto Lens + High-FPS 2x Retina Cap) ----------

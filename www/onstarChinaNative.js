@@ -458,11 +458,11 @@ function normalizeFuelEconomyL100(item) {
   const val = toNum(item.value);
   if (val == null || val <= 0) return null;
   const unit = String(item.unit || '').toLowerCase();
-  if (unit.includes('l/100')) return Number(val.toFixed(1));
+  if (unit.includes('l/100')) return Number(val.toFixed(2));
   if (unit.includes('kmpl') || unit.includes('km/l') || unit.includes('km_l') || unit.includes('kml')) {
-    return Number((100 / val).toFixed(1));
+    return Number((100 / val).toFixed(2));
   }
-  return Number(val.toFixed(1));
+  return Number(val.toFixed(2));
 }
 
 function formatVehicleModel(vehicle) {
@@ -1398,17 +1398,30 @@ export class NativeOnStarChinaClient {
   }
 
   async getDailyFuel() {
-    const [dayRes, avgRes] = await Promise.allSettled([
-      this._trailRequest('POST', '/sos/trail/v2/oilConsumption/day/info', {}, 'https://www.onstar.com.cn/mweb/ma80/oilmain/'),
-      this._trailRequest('POST', '/sos/trail/v2/oilConsumption/avg/info', {}, 'https://www.onstar.com.cn/mweb/ma80/oilmain/'),
+    const root = '/sos/trail/v2/oilConsumption/';
+    const referer = 'https://www.onstar.com.cn/mweb/ma80/oilmain/';
+    const read = async (path, payload = null) => {
+      try {
+        const response = await this._trailRequest(payload ? 'POST' : 'GET', path, payload, referer);
+        return response?.data ?? null;
+      } catch {
+        return null;
+      }
+    };
+    const [day, avg, recent, status] = await Promise.all([
+      read(root + 'day/info', {}),
+      read(root + 'avg/info', {}),
+      read('/sos/mobileBizAggr/v2/oilConsumption/recent/infolist', { dataType: 'day', number: 30 }),
+      read(root + 'vehicle/status'),
     ]);
-    const dayData = dayRes.status === 'fulfilled' ? (dayRes.value && dayRes.value.data ? dayRes.value.data : dayRes.value) : null;
-    const avgData = avgRes.status === 'fulfilled' ? (avgRes.value && avgRes.value.data ? avgRes.value.data : avgRes.value) : null;
-    if (!dayData && !avgData) {
-      const reason = (dayRes.status === 'rejected' && dayRes.reason?.message) || (avgRes.status === 'rejected' && avgRes.reason?.message) || '暂无单日油耗数据';
-      throw new Error(reason);
-    }
-    return { day: dayData, avg: avgData };
+    const history = Array.isArray(recent?.listOilInfo) ? recent.listOilInfo : [];
+    if (!day && !avg && !history.length) throw new Error('暂无安吉星油耗记录');
+    const date = String(status?.statisticsDate || '');
+    const [driving, tips] = await Promise.all([
+      /^\d{8}$/.test(date) ? read('/sos/mobileBizAggr/v1/service/vehicle/oil/merger/driving', { date, type: 'day' }) : null,
+      /^\d{8}$/.test(day?.date) ? read(root + 'drive/keyword/evaluate?searchdate=' + day.date) : null,
+    ]);
+    return { day, avg, history, driving, date, tips };
   }
 
   async getDrivingBehavior() {

@@ -20,6 +20,9 @@ enum VehicleWidgetStorage {
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
     }
 
+    static var metricURL: URL? { container?.appendingPathComponent("vehicle-mileage.flag") }
+    static var receiptURL: URL? { container?.appendingPathComponent("vehicle-receipt.json") }
+
     static var fileURL: URL? { container?.appendingPathComponent("vehicle-widget-v1.json") }
     static var artworkURL: URL? { container?.appendingPathComponent("vehicle-artwork.png") }
     static var appearanceURL: URL? { container?.appendingPathComponent("vehicle-appearance.json") }
@@ -43,4 +46,15 @@ enum VehicleWidgetStorage {
 struct VehicleWidgetAppearance: Codable, Equatable {
     let theme: String
     let jpeg: Data?
+}
+
+struct VehicleReceipt: Codable {
+    let action: String
+    let confirmed: Bool
+    let date: Date
+
+    static func load() -> VehicleReceipt? {
+        guard let url = VehicleWidgetStorage.receiptURL, let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
 }

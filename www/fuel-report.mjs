@@ -14,11 +14,13 @@ export function fuelDate(value) {
 
 export function dailyFuelEntry(day) {
   if (!day) return null;
-  const cost = fuelNumber(day.dayfuelCosts, -Infinity);
+  const cost = fuelNumber(day.dayfuelCosts);
   const entry = {
     date: fuelDate(day.date),
     economy: fuelNumber(day.compFuelRatio, Number.MIN_VALUE),
-    cost: cost == null ? null : Math.abs(cost),
+    cost,
+    liters: fuelNumber(day.dailyFuelConsumption),
+    mileage: fuelNumber(day.dailyMileage),
     comparison: fuelNumber(day.dailyFuelRatioCompare, -Infinity),
     rank: fuelNumber(day.compRatioRank, 1),
     percentile: fuelNumber(day.beatPercentum),
@@ -59,6 +61,7 @@ export function summarizeFuelPeriod(fuelDays, trips, cutoff = '') {
     day.count++;
     days.set(trip.date, day);
   }
+  for (const day of days.values()) day.distance ??= day.mileage ?? null;
   const rows = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
   const total = key => rows.reduce((sum, row) => row[key] == null ? sum : (sum ?? 0) + row[key], null);
   return { rows, distance: total('distance'), cost: total('cost'), trips: total('count') ?? 0 };

@@ -1,8 +1,8 @@
 name: Build Unsigned iOS IPA (For WanNengQian / Sideload)
 
 env:
-  IOS_VERSION: '1.6.1'
-  IOS_BUILD: '11'
+  IOS_VERSION: '1.6.2'
+  IOS_BUILD: '12'
 
 on:
   push:
@@ -108,7 +108,6 @@ jobs:
           fi
           mkdir -p dist/Payload
           cp -R "$APP_PATH" dist/Payload/
-          cp ios/App/App/BuickWidget.entitlements ios/App/VehicleWidget/VehicleWidget.entitlements dist/
           cd dist
           zip -qry "BuickControl-${IOS_VERSION}-unsigned.ipa" Payload
           ls -lh "BuickControl-${IOS_VERSION}-unsigned.ipa"
@@ -119,6 +118,4 @@ jobs:
           name: BuickControl-${{ env.IOS_VERSION }}-unsigned-ipa
           path: |
             dist/BuickControl-${{ env.IOS_VERSION }}-unsigned.ipa
-            dist/BuickWidget.entitlements
-            dist/VehicleWidget.entitlements
           retention-days: 30

@@ -6,6 +6,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "VehicleWidgetPlugin"
     public let jsName = "VehicleWidget"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "setReceipt", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "setSnapshot", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "clearSnapshot", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "setArtwork", returnType: CAPPluginReturnPromise)!,
@@ -47,6 +48,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             do {
+                if let receipt = VehicleWidgetStorage.receiptURL { try? FileManager.default.removeItem(at: receipt) }
                 if FileManager.default.fileExists(atPath: file.path) {
                     try FileManager.default.removeItem(at: file)
                     self.reloadWidget()
@@ -82,6 +84,15 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
         return true
+    }
+
+    @objc public func setReceipt(_ call: CAPPluginCall) {
+        guard let key = call.getString("action"),
+              let title = ["lock":"锁车", "windows":"车窗", "trunk":"后备箱", "start":"启动", "find":"寻车"][key],
+              let confirmed = call.getBool("confirmed"),
+              let data = try? JSONEncoder().encode(VehicleReceipt(action: title, confirmed: confirmed, date: Date()))
+        else { call.reject("Invalid widget receipt"); return }
+        savePreference(data, to: VehicleWidgetStorage.receiptURL, call: call)
     }
 
     @objc public func setArtwork(_ call: CAPPluginCall) {
@@ -133,3 +144,4 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 }
+

@@ -6,7 +6,8 @@ test('fuel snapshots merge by date, preserve reported zero cost and never invent
   const first = dailyFuelEntry({ date: '20261211', compFuelRatio: '8.4', dayfuelCosts: '-39.1' });
   const second = dailyFuelEntry({ date: '2026-12-11', dayfuelCosts: 0 });
   let rows = mergeDailyFuel([], first);
-  assert.equal(rows[0].cost, 39.1);
+  assert.equal(first.cost, null);
+  assert.equal(rows[0].cost, undefined);
   rows = mergeDailyFuel(rows, second);
   assert.deepEqual(rows, [{ date: '2026-12-11', economy: 8.4, cost: 0 }]);
   assert.equal(mergeDailyFuel(rows, dailyFuelEntry({ date: '2026-02-31', compFuelRatio: 7 })), rows);
