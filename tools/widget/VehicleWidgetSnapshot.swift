@@ -59,7 +59,18 @@ enum VehicleWidgetStorage {
     private static var keyURL: URL? { local?.appendingPathComponent("buick-widget-v2.key") }
     static var receiptURL: URL? { location("buick-group-receipt.json", "receipt") }
     static var fileURL: URL? { location("buick-group-status.json", "status") }
-    static var artworkURL: URL? { location("buick-group-car.png", "car") }
+    static var artworkURL: URL? {
+        location("buick-group-car.png", "car") ?? gaugeURL?.deletingLastPathComponent().appendingPathComponent("buick-widget-car-v1.png")
+    }
+
+    // General groups accept only the plate-free 720 x 390 render, never a backdrop or receipt.
+    static func isCarRender(_ data: Data) -> Bool {
+        data.count <= 637500 && data.starts(with: [UInt8(137),80,78,71,13,10,26,10,
+            0,0,0,13,73,72,68,82,0,0,2,208,0,0,1,134])
+    }
+    private static func isGeneralCar(_ url: URL) -> Bool {
+        url.lastPathComponent == "buick-widget-car-v1.png" && url == artworkURL
+    }
     static var appearanceURL: URL? { location("buick-group-style.json", "style") }
 
     enum Failure: Error { case unavailable, invalid }
@@ -144,6 +155,12 @@ enum VehicleWidgetStorage {
         return try? AES.GCM.open(box, using: secret, authenticating: Data(url.lastPathComponent.utf8))
     }
     static func read(_ url: URL) -> Data? {
+        if isGeneralCar(url) {
+            guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                  info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? Int.max) <= 637500,
+                  let bytes = try? Data(contentsOf: url), isCarRender(bytes) else { return nil }
+            return bytes
+        }
         if direct != nil {
             guard let bytes = try? Data(contentsOf: url), bytes.count <= 900000 else { return nil }
             return bytes
@@ -152,6 +169,11 @@ enum VehicleWidgetStorage {
         return open(url, using: secret)
     }
     static func write(_ data: Data, to url: URL) throws {
+        if isGeneralCar(url) {
+            guard isCarRender(data) else { throw Failure.invalid }
+            try savePrivate(data, at: url)
+            return
+        }
         if direct != nil {
             var file = url
             try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -171,7 +193,7 @@ enum VehicleWidgetStorage {
         return model
     }
 
-    // A general group is untrusted. Only these two display fields may cross it.
+    // A general group is untrusted. Only these two vehicle metrics may cross it.
     private struct Gauge: Codable, Equatable {
         let rangeKm: Int?
         let fuelPercent: Int?

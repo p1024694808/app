@@ -150,6 +150,10 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("Invalid widget artwork")
             return
         }
+        if VehicleWidgetStorage.gaugeURL != nil && call.getBool("plateFree") != true {
+            call.resolve(["available": false])
+            return
+        }
         savePreference(data, to: VehicleWidgetStorage.artworkURL, call: call)
     }
 

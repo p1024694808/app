@@ -29988,7 +29988,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "1.6.8";
+  var APP_BASE_VERSION = "1.6.9";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -38284,7 +38284,7 @@ void main() {
     widgetArtworkFrame = requestAnimationFrame(() => {
       try {
         const png = renderWidgetVehicle(renderer, root, scene.environment, plateHitMeshes, plateMaterials);
-        if (png) plugin.setArtwork({ png }).catch(() => {
+        if (png) plugin.setArtwork({ png, plateFree: true }).catch(() => {
         });
       } catch {
       }

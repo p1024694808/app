@@ -8258,7 +8258,7 @@ function queueWidgetArtwork() {
   widgetArtworkFrame = requestAnimationFrame(() => {
     try {
       const png = renderWidgetVehicle(renderer, root, scene.environment, plateHitMeshes, plateMaterials);
-      if (png) plugin.setArtwork({ png }).catch(() => {});
+      if (png) plugin.setArtwork({ png, plateFree: true }).catch(() => {});
     } catch {
       // The car view remains usable if the GPU cannot render the widget artwork.
     }
