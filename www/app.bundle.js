@@ -30030,7 +30030,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "1.6.16";
+  var APP_BASE_VERSION = "2.0.3";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -39089,7 +39089,10 @@ void main() {
   function renderOtaVersionUI() {
     const ver = getActiveVersion();
     if (otaVersionText) {
-      otaVersionText.textContent = "\u5E94\u7528\u7248\u672C v" + ver;
+      const source = window.__BUICK_OTA_VERSION__ ? "OTA" : "\u5185\u7F6E";
+      otaVersionText.textContent = "\u5E94\u7528\u7248\u672C v" + ver + " \xB7 " + source;
+      const badge = document.querySelector("#otaSourceBadge");
+      if (badge) badge.textContent = source + " v" + ver;
     }
   }
   function showOtaReadyModal(version, notes) {
@@ -39106,6 +39109,7 @@ void main() {
     if (otaUpdateModal) otaUpdateModal.hidden = false;
   }
   async function runOtaCheck() {
+    if (state.ready) queueWidgetArtwork();
     if (otaCheckBtn) {
       otaCheckBtn.disabled = true;
       otaCheckBtn.textContent = "\u68C0\u67E5\u4E2D\u2026";

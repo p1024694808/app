@@ -9130,7 +9130,10 @@ const otaModalApplyBtn = document.querySelector('#otaModalApplyBtn');
 function renderOtaVersionUI() {
   const ver = getActiveVersion();
   if (otaVersionText) {
-    otaVersionText.textContent = '应用版本 v' + ver;
+    const source = window.__BUICK_OTA_VERSION__ ? 'OTA' : '内置';
+    otaVersionText.textContent = '应用版本 v' + ver + ' · ' + source;
+    const badge = document.querySelector('#otaSourceBadge');
+    if (badge) badge.textContent = source + ' v' + ver;
   }
 }
 
@@ -9149,6 +9152,7 @@ function showOtaReadyModal(version, notes) {
 }
 
 async function runOtaCheck() {
+  if (state.ready) queueWidgetArtwork();
   if (otaCheckBtn) {
     otaCheckBtn.disabled = true;
     otaCheckBtn.textContent = '检查中…';

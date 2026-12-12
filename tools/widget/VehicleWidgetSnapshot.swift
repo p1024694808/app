@@ -1,4 +1,5 @@
 import Foundation
+import WidgetKit
 import CryptoKit
 
 struct VehicleWidgetSnapshot: Codable, Equatable {
@@ -259,6 +260,17 @@ struct VehicleReceipt: Codable {
     let confirmed: Bool
     let date: Date
 
+    var path: String? = nil
+    var status: String? = nil
+    var pending: Bool { status == "执行中" }
+    var expiry: Date { date.addingTimeInterval(pending ? 45 : 120) }
+    func publish() {
+        guard VehicleWidgetStorage.paired, let url = VehicleWidgetStorage.receiptURL,
+              let data = try? JSONEncoder().encode(self) else { return }
+        try? VehicleWidgetStorage.write(data, to: url)
+        WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
+    }
+
     static func load() -> VehicleReceipt? {
         guard let url = VehicleWidgetStorage.receiptURL, let data = VehicleWidgetStorage.read(url) else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)
@@ -280,6 +292,9 @@ struct BuickDesktopCommand: AppIntent {
         guard let s = BuickDesktopSession.current, s.valid,
               let cmd = s.commands[action], let label = BuickDesktopSession.labels[cmd],
               !BuickDesktopSession.busy else {
+            if !BuickDesktopSession.busy {
+                VehicleReceipt(action: "车控", confirmed: false, date: Date(), status: "请打开应用刷新").publish()
+            }
             return .result(dialog: "请先打开别克刷新车况，再回桌面操作")
         }
         let deadline = Date().addingTimeInterval(20)
@@ -291,11 +306,11 @@ struct BuickDesktopCommand: AppIntent {
         }
         BuickDesktopSession.busy = true
         defer { BuickDesktopSession.busy = false }
+        VehicleReceipt(action: label, confirmed: false, date: Date(), path: action, status: "执行中").publish()
         let message = await s.run(cmd)
-        if s.valid, let url = VehicleWidgetStorage.receiptURL,
-           let data = try? JSONEncoder().encode(VehicleReceipt(action: label, confirmed: message == "执行成功", date: Date())) {
-            try? VehicleWidgetStorage.write(data, to: url)
-            WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
+        if BuickDesktopSession.current === s {
+            let short = ["执行成功":"成功", "执行失败":"失败", "已取消":"已取消", "校验未通过，未发送":"未发送"][message] ?? "回执未知"
+            VehicleReceipt(action: label, confirmed: message == "执行成功", date: Date(), path: action, status: short).publish()
         }
         return .result(dialog: "\(label) · \(message)")
         #else

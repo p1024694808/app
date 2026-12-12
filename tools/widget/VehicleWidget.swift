@@ -92,7 +92,7 @@ private struct VehicleProvider: TimelineProvider {
         if let snapshot = entry.snapshot, snapshot.staleDate > now {
             entries.append(entry.dated(snapshot.staleDate))
         }
-        if let expiry = entry.receipt?.date.addingTimeInterval(120), expiry > now {
+        if let expiry = entry.receipt?.expiry, expiry > now {
             entries.append(entry.dated(expiry))
         }
         completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: entry.snapshot == nil && VehicleWidgetStorage.fileURL != nil ? .after(now.addingTimeInterval(900)) : .never))
@@ -323,9 +323,10 @@ private struct VehicleWidgetView: View {
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if let snapshot = entry.snapshot {
-                if medium, let result = entry.receipt, entry.date < result.date.addingTimeInterval(120) {
-                    Text(result.action + (result.confirmed ? " · 已确认" : " · 未确认"))
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(result.confirmed ? accent : .orange)
+                if medium, let result = entry.receipt, entry.date < result.expiry {
+                    Text(result.action + " · " + (result.status ?? (result.confirmed ? "已确认" : "未确认")))
+                        .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(result.pending ? accent : (result.confirmed ? .green : .orange))
                 } else if entry.date >= snapshot.staleDate {
                     Text("数据较旧").font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
                 } else if medium {
@@ -424,7 +425,22 @@ private struct VehicleWidgetView: View {
             .contentShape(Rectangle())
     }
 
-    private func controlIcon(_ path: String) -> some View {
+    @ViewBuilder private func controlIcon(_ path: String) -> some View {
+        if #available(iOSApplicationExtension 17.0, *), let r = entry.receipt,
+           r.pending, r.path == path, entry.date < r.expiry {
+            ProgressView(timerInterval: r.date...r.expiry, countsDown: false) {
+                EmptyView()
+            } currentValueLabel: {
+                EmptyView()
+            }
+            .progressViewStyle(.circular).tint(accent)
+            .frame(width: night ? 13 : 19, height: night ? 13 : 19)
+        } else {
+            idleIcon(path)
+        }
+    }
+
+    private func idleIcon(_ path: String) -> some View {
         Image("control-" + path + (night ? "-night" : (light ? "-light" : "-dark")))
             .renderingMode(.original).resizable().scaledToFit()
             .frame(width: night ? 13 : 19, height: night ? 13 : 19)
