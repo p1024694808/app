@@ -11,3 +11,4 @@ tools/capture/ca/
 _max_import/
 debug.log
 hs_err_pid*.log
+builds/
