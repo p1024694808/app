@@ -20,8 +20,25 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc public func pairWidget(_ call: CAPPluginCall) {
-        // Older web bundles still register this method.
-        call.resolve(["status": "unavailable"])
+        DispatchQueue.main.async {
+            guard let peer = Self.pendingPeer, let presenter = self.bridge?.viewController,
+                  presenter.presentedViewController == nil else {
+                call.resolve(["status": "unavailable"]); return
+            }
+            Self.pendingPeer = nil
+            let code = VehicleWidgetStorage.fingerprint(peer)
+            let alert = UIAlertController(title: "配对小组件 · " + code,
+                message: "请核对桌面小组件右上角的 8 位字符。仅在你刚刚点击配对且字符完全一致时确认。确认后会同步车模、里程和车锁状态。",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in call.resolve(["status": "cancel"]) })
+            alert.addAction(UIAlertAction(title: "一致，确认配对", style: .default) { _ in
+                do {
+                    try VehicleWidgetStorage.acceptLink(peer)
+                    call.resolve(["status": "paired"])
+                } catch { call.resolve(["status": "unavailable"]) }
+            })
+            presenter.present(alert, animated: true)
+        }
     }
 
     @objc public func setSnapshot(_ call: CAPPluginCall) {
@@ -85,6 +102,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    private static var pendingPeer: Data?
     private static var pendingAction: String?
     private static weak var activePlugin: VehicleWidgetPlugin?
 
@@ -101,7 +119,12 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     static func receive(_ url: URL) -> Bool {
         guard url.scheme == "buickcontrol", url.host == "widget" else { return false }
         let action = String(url.path.dropFirst())
-        if ["lock", "windows", "trunk", "start", "find"].contains(action) {
+        if action == "pair" {
+            guard let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "key" })?.value,
+                  value.count == 44, let peer = Data(base64Encoded: value), peer.count == 32 else { return true }
+            pendingPeer = peer
+        }
+        if ["pair", "lock", "windows", "trunk", "start", "find"].contains(action) {
             if let plugin = activePlugin {
                 plugin.notifyListeners("widgetAction", data: ["action": action], retainUntilConsumed: true)
             } else {

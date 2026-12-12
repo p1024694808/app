@@ -67,6 +67,72 @@ enum VehicleWidgetStorage {
         guard let url = keyURL, let bytes = try? Data(contentsOf: url), bytes.count == 32 else { return nil }
         return SymmetricKey(data: bytes)
     }
+    // Only the widget public key travels in the link. Pin the derived key in each sandbox.
+    private typealias PrivateKey = Curve25519.KeyAgreement.PrivateKey
+    private static func savePrivate(_ bytes: Data, at url: URL) throws {
+        var target = url
+        try bytes.write(to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try target.setResourceValues(flags)
+    }
+    static func fingerprint(_ bytes: Data) -> String {
+        SHA256.hash(data: bytes).prefix(4).map { String(format: "%02X", $0) }.joined()
+    }
+    private static func derive(_ own: PrivateKey, peer: Data) throws -> SymmetricKey {
+        let other = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: peer)
+        let shared = try own.sharedSecretFromKeyAgreement(with: other)
+        return shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("buick-widget-v3".utf8),
+                                             sharedInfo: Data("snapshot".utf8), outputByteCount: 32)
+    }
+    private static func reply(_ folder: URL, _ bytes: Data) -> URL {
+        folder.appendingPathComponent("buick-link-" + SHA256.hash(data: bytes).prefix(16).map { String(format: "%02x", $0) }.joined())
+    }
+    static func acceptLink(_ peer: Data) throws {
+        guard direct == nil, let folder = container, let target = keyURL, peer.count == 32 else { throw Failure.unavailable }
+        let request = folder.appendingPathComponent("buick-widget-request-v3")
+        guard let details = try? request.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              details.isRegularFile == true, details.isSymbolicLink == false, details.fileSize == 32,
+              (try? Data(contentsOf: request)) == Data(SHA256.hash(data: peer)) else { throw Failure.invalid }
+        let own = PrivateKey()
+        let secret = try derive(own, peer: peer)
+        try own.publicKey.rawRepresentation.write(to: reply(folder, peer), options: .atomic)
+        let old = [fileURL, artworkURL, receiptURL, appearanceURL, gaugeURL]
+        try savePrivate(secret.withUnsafeBytes { Data($0) }, at: target)
+        try? FileManager.default.removeItem(at: request)
+        for case let url? in old { try? FileManager.default.removeItem(at: url) }
+    }
+    static func widgetLink() -> Data? {
+        guard direct == nil, key == nil, let folder = container, let target = keyURL,
+              let seed = local?.appendingPathComponent("widget-link-v3.key") else { return nil }
+        do {
+            let own: PrivateKey
+            if FileManager.default.fileExists(atPath: seed.path) {
+                own = try PrivateKey(rawRepresentation: Data(contentsOf: seed))
+            } else {
+                own = PrivateKey()
+                try savePrivate(own.rawRepresentation, at: seed)
+            }
+            let pub = own.publicKey.rawRepresentation
+            let response = reply(folder, pub)
+            if let info = try? response.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+               info.isRegularFile == true, info.isSymbolicLink == false, info.fileSize == 32,
+               let peer = try? Data(contentsOf: response), let secret = try? derive(own, peer: peer) {
+                let tag = HMAC<SHA256>.authenticationCode(for: Data("buick-file".utf8), using: secret)
+                    .prefix(12).map { String(format: "%02x", $0) }.joined()
+                let status = folder.appendingPathComponent("buick-" + tag + "-status.bin")
+                if let data = open(status, using: secret),
+                   (try? JSONDecoder().decode(VehicleWidgetSnapshot.self, from: data)) != nil {
+                    try savePrivate(secret.withUnsafeBytes { Data($0) }, at: target)
+                    try? FileManager.default.removeItem(at: response)
+                    try? FileManager.default.removeItem(at: seed)
+                    return nil
+                }
+            }
+            try Data(SHA256.hash(data: pub)).write(to: folder.appendingPathComponent("buick-widget-request-v3"), options: .atomic)
+            return pub
+        } catch { return nil }
+    }
     private static func seal(_ data: Data, to url: URL, using secret: SymmetricKey) throws {
         let box = try AES.GCM.seal(data, using: secret, authenticating: Data(url.lastPathComponent.utf8))
         guard let bytes = box.combined else { throw Failure.invalid }

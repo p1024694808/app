@@ -21,6 +21,7 @@ struct ToggleWidgetMileage: AppIntent {
 
 
 private struct VehicleEntry: TimelineEntry {
+    let linkKey: Data?
     let mileage: Bool
     let receipt: VehicleReceipt?
     let date: Date
@@ -31,6 +32,7 @@ private struct VehicleEntry: TimelineEntry {
 
     init(date: Date, snapshot: VehicleWidgetSnapshot?) {
         self.date = date
+        linkKey = snapshot == nil ? VehicleWidgetStorage.widgetLink() : nil
         mileage = VehicleWidgetStorage.metricURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
         receipt = VehicleReceipt.load()
         self.snapshot = snapshot ?? VehicleWidgetStorage.load()
@@ -42,6 +44,7 @@ private struct VehicleEntry: TimelineEntry {
 
     private init(date: Date, previous: Self) {
         self.date = date
+        linkKey = previous.linkKey
         mileage = previous.mileage
         receipt = previous.receipt
         snapshot = previous.snapshot
@@ -65,13 +68,12 @@ private struct VehicleProvider: TimelineProvider {
     func placeholder(in context: Context) -> VehicleEntry { .sample }
 
     func getSnapshot(in context: Context, completion: @escaping (VehicleEntry) -> Void) {
-        completion(context.isPreview ? .sample : VehicleEntry(date: Date(), snapshot: VehicleWidgetStorage.load()))
+        completion(context.isPreview ? .sample : VehicleEntry(date: Date(), snapshot: nil))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<VehicleEntry>) -> Void) {
         let now = Date()
-        let snapshot = VehicleWidgetStorage.load()
-        let entry = VehicleEntry(date: now, snapshot: snapshot)
+        let entry = VehicleEntry(date: now, snapshot: nil)
         var entries = [entry]
         if let snapshot = entry.snapshot, snapshot.staleDate > now {
             entries.append(entry.dated(snapshot.staleDate))
@@ -274,7 +276,15 @@ private struct VehicleWidgetView: View {
                 .font(.system(size: medium ? 12 : 13, weight: .medium))
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
-            if let snapshot = entry.snapshot {
+            if medium, let pub = entry.linkKey,
+               let url = URL(string: "buickcontrol://widget/pair?key=" + pub.base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics)!) {
+                Link(destination: url) {
+                    Text("配对 " + VehicleWidgetStorage.fingerprint(pub))
+                        .font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(accent).padding(.horizontal, 7).padding(.vertical, 5)
+                        .background(Capsule().fill(accent.opacity(0.12)))
+                }
+            } else if let snapshot = entry.snapshot {
                 if medium, let result = entry.receipt, entry.date < result.date.addingTimeInterval(120) {
                     Text(result.action + (result.confirmed ? " · 已确认" : " · 未确认"))
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(result.confirmed ? accent : .orange)
