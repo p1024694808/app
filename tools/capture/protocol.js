@@ -22,9 +22,12 @@ const STAGE_RULES = [
 ];
 
 function stageOf(url, body) {
-  const text = `${url} ${body || ''}`;
   for (const [stage, re] of STAGE_RULES) {
-    if (re.test(text)) return stage;
+    if (re.test(url)) return stage;
+  }
+  // URL 看不出阶段时，只把强特征（钥匙物料）当成 key，避免被页面里的"登录"字样误判
+  if (body && /(digital[-_]?key|ble[-_]?key|key[-_]?material|vehicle[-_]?key|smart[-_]?key)/i.test(body)) {
+    return 'key';
   }
   return 'other';
 }

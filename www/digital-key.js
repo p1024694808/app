@@ -315,12 +315,34 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
     }
     try {
       const res = await fetch(`${base}/__capture/ping`, { cache: 'no-store', headers: captureHeaders() });
-      const data = await res.json();
-      el.proxyState.textContent = `代理在线 · v${data.version}`;
+      if (res.status === 407) {
+        el.proxyState.textContent = '代理要账号密码：重启代理时去掉 --auth';
+        el.proxyState.style.color = '#ff453a';
+        return false;
+      }
+      if (res.status === 401) {
+        el.proxyState.textContent = '需要访问令牌：填 --api-token 的值';
+        el.proxyState.style.color = '#ff453a';
+        return false;
+      }
+      if (!res.ok) {
+        el.proxyState.textContent = `代理返回 HTTP ${res.status}`;
+        el.proxyState.style.color = '#ff453a';
+        return false;
+      }
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        el.proxyState.textContent = '代理地址通了，但返回的不是抓包接口（端口填错了？）';
+        el.proxyState.style.color = '#ff453a';
+        return false;
+      }
+      el.proxyState.textContent = `代理在线 · v${data.version || '?'}`;
       el.proxyState.style.color = '#34c759';
       return true;
-    } catch {
-      el.proxyState.textContent = '代理连不上（先在本机运行 npm run capture:proxy）';
+    } catch (err) {
+      el.proxyState.textContent = `连不上 ${base}${err && err.message ? `（${err.message}）` : ''}`;
       el.proxyState.style.color = '#ff453a';
       return false;
     }
@@ -584,9 +606,12 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
     });
 
     el.checkBtn.addEventListener('click', async () => {
+      // 点按钮时先把输入框里的值取出来，避免没触发 change 事件导致用旧端口
+      saveProxy();
+      el.proxyState.textContent = '检测中…';
       const proxyOk = await refreshProxyState();
       if (!proxyOk) {
-        showToast('代理连不上：先在电脑运行 npm run capture:proxy');
+        showToast('代理没通，看下面的红字原因');
         return;
       }
       const trustOk = await probeTrust();
@@ -852,10 +877,15 @@ export function mountDigitalKey({ showToast = () => {}, openUrl = (url) => windo
     if (!savedKey) void restoreFromAccount();
   }, 20000);
 
+  // 面板开着时定时探活，代理起来后红字会自己变绿，不用反复点按钮
+  const statusTimer = setInterval(() => {
+    if (card.open) void refreshProxyState();
+  }, 8000);
+
   return {
     refresh: refreshAll,
     state,
     stopPolling,
-    stop: () => { stopPolling(); clearInterval(restoreTimer); },
+    stop: () => { stopPolling(); clearInterval(restoreTimer); clearInterval(statusTimer); },
   };
 }

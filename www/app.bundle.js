@@ -31165,12 +31165,34 @@ void main() {
       }
       try {
         const res = await fetch(`${base}/__capture/ping`, { cache: "no-store", headers: captureHeaders() });
-        const data = await res.json();
-        el.proxyState.textContent = `\u4EE3\u7406\u5728\u7EBF \xB7 v${data.version}`;
+        if (res.status === 407) {
+          el.proxyState.textContent = "\u4EE3\u7406\u8981\u8D26\u53F7\u5BC6\u7801\uFF1A\u91CD\u542F\u4EE3\u7406\u65F6\u53BB\u6389 --auth";
+          el.proxyState.style.color = "#ff453a";
+          return false;
+        }
+        if (res.status === 401) {
+          el.proxyState.textContent = "\u9700\u8981\u8BBF\u95EE\u4EE4\u724C\uFF1A\u586B --api-token \u7684\u503C";
+          el.proxyState.style.color = "#ff453a";
+          return false;
+        }
+        if (!res.ok) {
+          el.proxyState.textContent = `\u4EE3\u7406\u8FD4\u56DE HTTP ${res.status}`;
+          el.proxyState.style.color = "#ff453a";
+          return false;
+        }
+        let data = null;
+        try {
+          data = await res.json();
+        } catch {
+          el.proxyState.textContent = "\u4EE3\u7406\u5730\u5740\u901A\u4E86\uFF0C\u4F46\u8FD4\u56DE\u7684\u4E0D\u662F\u6293\u5305\u63A5\u53E3\uFF08\u7AEF\u53E3\u586B\u9519\u4E86\uFF1F\uFF09";
+          el.proxyState.style.color = "#ff453a";
+          return false;
+        }
+        el.proxyState.textContent = `\u4EE3\u7406\u5728\u7EBF \xB7 v${data.version || "?"}`;
         el.proxyState.style.color = "#34c759";
         return true;
-      } catch {
-        el.proxyState.textContent = "\u4EE3\u7406\u8FDE\u4E0D\u4E0A\uFF08\u5148\u5728\u672C\u673A\u8FD0\u884C npm run capture:proxy\uFF09";
+      } catch (err) {
+        el.proxyState.textContent = `\u8FDE\u4E0D\u4E0A ${base}${err && err.message ? `\uFF08${err.message}\uFF09` : ""}`;
         el.proxyState.style.color = "#ff453a";
         return false;
       }
@@ -31417,9 +31439,11 @@ void main() {
         }
       });
       el.checkBtn.addEventListener("click", async () => {
+        saveProxy();
+        el.proxyState.textContent = "\u68C0\u6D4B\u4E2D\u2026";
         const proxyOk = await refreshProxyState();
         if (!proxyOk) {
-          showToast2("\u4EE3\u7406\u8FDE\u4E0D\u4E0A\uFF1A\u5148\u5728\u7535\u8111\u8FD0\u884C npm run capture:proxy");
+          showToast2("\u4EE3\u7406\u6CA1\u901A\uFF0C\u770B\u4E0B\u9762\u7684\u7EA2\u5B57\u539F\u56E0");
           return;
         }
         const trustOk = await probeTrust();
@@ -31670,6 +31694,9 @@ void main() {
     const restoreTimer = setInterval(() => {
       if (!savedKey) void restoreFromAccount();
     }, 2e4);
+    const statusTimer = setInterval(() => {
+      if (card.open) void refreshProxyState();
+    }, 8e3);
     return {
       refresh: refreshAll,
       state: state2,
@@ -31677,6 +31704,7 @@ void main() {
       stop: () => {
         stopPolling();
         clearInterval(restoreTimer);
+        clearInterval(statusTimer);
       }
     };
   }

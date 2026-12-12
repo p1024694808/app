@@ -552,15 +552,36 @@ server.on('clientError', (err, socket) => {
   try { socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); } catch { /* ignore */ }
 });
 
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`[capture] 端口 ${args.port} 已被占用（可能是上一个代理没关，或别的程序占用）。`);
+    console.error(`          换一个端口重试：node tools/capture/proxy.js --port ${args.port + 1}`);
+    console.error(`          查占用进程：netstat -ano | findstr :${args.port}`);
+    process.exit(1);
+  }
+  throw err;
+});
+
 server.listen(args.port, args.host, () => {
+  const os = require('os');
   const caCert = new crypto.X509Certificate(ca.certPem);
+  const addresses = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const item of list || []) {
+      if (item.family === 'IPv4' && !item.internal) addresses.push(item.address);
+    }
+  }
   console.log('');
   console.log('  🔐 本地抓包代理已启动');
-  console.log(`     地址      : http://${args.host}:${args.port}`);
-  console.log(`     根证书    : http://<电脑IP>:${args.port}/__capture/ca.crt`);
+  console.log(`     监听      : ${args.host}:${args.port}`);
+  console.log(`     手机填    : ${addresses.length ? addresses.join(' / ') : '<电脑局域网IP>'}:${args.port}`);
+  console.log(`     根证书    : http://${addresses[0] || '<电脑IP>'}:${args.port}/__capture/ca.crt`);
   console.log(`     指纹      : ${caCert.fingerprint256}`);
   console.log(`     会话日志  : ${sessionFile}`);
-  console.log('     手机端：装 CA → 代理指向本机 IP:' + args.port + ' → App 内「我的 → 调试抓包」看结果');
+  if (args.auth || args.apiToken) {
+    console.log(`     鉴权      : 代理口令 ${args.auth ? '开' : '关'}${args.apiToken ? ' · 接口令牌 开（App 第 1 步要填）' : ''}`);
+  }
+  console.log('     手机端：装 CA → 代理指向上面的「手机填」地址 → App 内「我的 → 蓝牙数字钥匙」看结果');
   console.log('');
 });
 
