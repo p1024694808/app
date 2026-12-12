@@ -141,6 +141,7 @@ for (const config of hostConfigs) {
   const targetConfig = config.name === 'Debug' ? id.debug : id.release;
   const settings = {
     APPLICATION_EXTENSION_API_ONLY: 'YES',
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: 'BUICK_WIDGET_EXTENSION',
     CODE_SIGN_ENTITLEMENTS: 'VehicleWidget/VehicleWidget.entitlements',
     CURRENT_PROJECT_VERSION: config.build,
     INFOPLIST_FILE: 'VehicleWidget/Info.plist',

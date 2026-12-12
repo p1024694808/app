@@ -396,8 +396,15 @@ private struct VehicleWidgetView: View {
         }
     }
 
-    private func control(_ path: String, _ title: String) -> some View {
-        Link(destination: URL(string: "buickcontrol://widget/" + path)!) {
+    @ViewBuilder private func control(_ path: String, _ title: String) -> some View {
+        if #available(iOSApplicationExtension 17.0, *), entry.snapshot != nil, VehicleWidgetStorage.paired {
+            Button(intent: BuickDesktopCommand(path)) { desktopLabel(path, title) }.buttonStyle(.plain).accessibilityLabel(title)
+        } else {
+            Link(destination: URL(string: "buickcontrol://widget/" + path)!) { desktopLabel(path, title) }.accessibilityLabel(title)
+        }
+    }
+
+    private func desktopLabel(_ path: String, _ title: String) -> some View {
             Group {
                 if night {
                     HStack(spacing: 2) {
@@ -415,8 +422,6 @@ private struct VehicleWidgetView: View {
             .background(ink.opacity(0.085), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ink.opacity(0.14), lineWidth: 0.5))
             .contentShape(Rectangle())
-        }
-        .accessibilityLabel(title)
     }
 
     private func controlIcon(_ path: String) -> some View {

@@ -546,6 +546,13 @@ export class NativeOnStarChinaClient {
     }
   }
 
+  desktopHeaders() {
+    return { 'CLIENT-INFO': CLIENT_INFO, 'CLIENT-VERSION': CLIENT_VERSION, APPLICANT: 'ONSTAR_IOS',
+      Accept: 'application/json', 'Accept-Language': 'zh-CN', 'User-Agent': NATIVE_USER_AGENT,
+      'Content-Type': 'application/json', Authorization: 'Bearer ' + this.accessToken,
+      Cookie: this._cookieHeader(), 'client-user-id': this.username, channel: 'SOSWMP' };
+  }
+
   _cookieHeader() {
     if (this.cookies.size === 0) return '';
     return Array.from(this.cookies.entries())

@@ -264,3 +264,42 @@ struct VehicleReceipt: Codable {
         return try? JSONDecoder().decode(Self.self, from: data)
     }
 }
+
+// Shared intent metadata. Only the host process has access to a live session.
+import AppIntents
+@available(iOS 17.0, *)
+struct BuickDesktopCommand: AppIntent {
+    static var title: LocalizedStringResource = "确认别克车控"
+    static var isDiscoverable: Bool { false }
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
+    @Parameter(title: "动作") var action: String
+    init() {}
+    init(_ value: String) { action = value }
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        #if !BUICK_WIDGET_EXTENSION
+        guard let s = BuickDesktopSession.current, s.valid,
+              let cmd = s.commands[action], let label = BuickDesktopSession.labels[cmd],
+              !BuickDesktopSession.busy else {
+            return .result(dialog: "请先打开别克刷新车况，再回桌面操作")
+        }
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        let warning = cmd == "start" ? "仅限室外通风、车辆停稳且周围安全时启动。" : "请确认车辆及周围安全。"
+        try await requestConfirmation(result: .result(dialog: "车辆尾号 \(String(s.vin.suffix(4)))，确认\(label)？\(warning)"))
+        try Task.checkCancellation()
+        guard s.valid, ProcessInfo.processInfo.systemUptime < deadline, !BuickDesktopSession.busy else {
+            return .result(dialog: "确认过期，请重新操作")
+        }
+        BuickDesktopSession.busy = true
+        defer { BuickDesktopSession.busy = false }
+        let message = await s.run(cmd)
+        if s.valid, let url = VehicleWidgetStorage.receiptURL,
+           let data = try? JSONEncoder().encode(VehicleReceipt(action: label, confirmed: message == "执行成功", date: Date())) {
+            try? VehicleWidgetStorage.write(data, to: url)
+            WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
+        }
+        return .result(dialog: "\(label) · \(message)")
+        #else
+        return .result(dialog: "请打开别克刷新车况")
+        #endif
+    }
+}

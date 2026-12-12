@@ -27314,6 +27314,21 @@ void main() {
         }
       }
     }
+    desktopHeaders() {
+      return {
+        "CLIENT-INFO": CLIENT_INFO,
+        "CLIENT-VERSION": CLIENT_VERSION,
+        APPLICANT: "ONSTAR_IOS",
+        Accept: "application/json",
+        "Accept-Language": "zh-CN",
+        "User-Agent": NATIVE_USER_AGENT,
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + this.accessToken,
+        Cookie: this._cookieHeader(),
+        "client-user-id": this.username,
+        channel: "SOSWMP"
+      };
+    }
     _cookieHeader() {
       if (this.cookies.size === 0) return "";
       return Array.from(this.cookies.entries()).map(([k, v]) => `${k}=${v}`).join("; ");
@@ -29729,6 +29744,7 @@ void main() {
       clear,
       getSummary,
       onChange,
+      desktopLease: (vin) => storedCode && vin === leaseVin ? Math.min(leaseUntil, leaseExpiresAtLocal) : 0,
       getStoredCode: () => storedCode
     };
   }
@@ -29988,7 +30004,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "1.6.14";
+  var APP_BASE_VERSION = "1.6.15";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -38291,6 +38307,19 @@ void main() {
     });
   }
   var widgetPlugin = iosVehicleWidget();
+  window.buickDesktopSession = () => {
+    const c = nativeOnStarClient;
+    if (!isBound() || !useNativeChinaDirect() || commandBusy || vehicleSwitching || passwordLoginBusy || !c.accessToken || !c.pin || c.username !== gatewayConfig.username || c.vin !== gatewayConfig.vin || !/^[A-Z0-9]{17}$/.test(c.vin)) return null;
+    const ttl = Math.min(appLicense.desktopLease(c.vin), c.expiresAt * 1e3 - 15e3) - Date.now();
+    if (!(ttl > 0)) return null;
+    return { vin: c.vin, pin: c.pin, ttl, headers: c.desktopHeaders(), commands: {
+      lock: "lockDoor",
+      windows: state.windowsOpen ? "closeWindows" : "openWindows",
+      trunk: state.trunkOpen ? "lockTrunk" : "unlockTrunk",
+      start: "start",
+      find: "alert"
+    } };
+  };
   var widgetStatusRequest = 0;
   async function refreshWidgetStatus() {
     const card = document.querySelector("#widgetPairCard");

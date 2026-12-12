@@ -531,6 +531,7 @@ export function createAppLicense(options = {}) {
     clear,
     getSummary,
     onChange,
+    desktopLease: vin => storedCode && vin === leaseVin ? Math.min(leaseUntil, leaseExpiresAtLocal) : 0,
     getStoredCode: () => storedCode,
   };
 }

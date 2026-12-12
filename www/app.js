@@ -8266,6 +8266,19 @@ function queueWidgetArtwork() {
 }
 
 const widgetPlugin = iosVehicleWidget();
+// Read once by the native host as it leaves the foreground. Never persist in widget storage.
+window.buickDesktopSession = () => {
+  const c = rawNativeOnStarClient;
+  if (!isBound() || !useNativeChinaDirect() || commandBusy || vehicleSwitching || passwordLoginBusy ||
+      !c.accessToken || !c.pin || c.username !== gatewayConfig.username || c.vin !== gatewayConfig.vin ||
+      !/^[A-Z0-9]{17}$/.test(c.vin)) return null;
+  const ttl = Math.min(appLicense.desktopLease(c.vin), c.expiresAt * 1000 - 15000) - Date.now();
+  if (!(ttl > 0)) return null;
+  return { vin: c.vin, pin: c.pin, ttl, headers: c.desktopHeaders(), commands: {
+    lock: 'lockDoor', windows: state.windowsOpen ? 'closeWindows' : 'openWindows',
+    trunk: state.trunkOpen ? 'lockTrunk' : 'unlockTrunk', start: 'start', find: 'alert'
+  }};
+};
 let widgetStatusRequest = 0;
 async function refreshWidgetStatus() {
   const card = document.querySelector('#widgetPairCard');

@@ -123,6 +123,24 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    private var generation = 0
+    @MainActor @objc private func desktopReset() {
+        generation += 1
+        BuickDesktopSession.current = nil
+    }
+    @MainActor @objc private func desktopPause() {
+        desktopReset()
+        let id = generation
+        guard VehicleWidgetStorage.paired else { return }
+        bridge?.webView?.evaluateJavaScript("window.buickDesktopSession?.()") { [weak self] value, _ in
+            guard self?.generation == id, let session = BuickDesktopSession(value) else { return }
+            BuickDesktopSession.current = session
+            DispatchQueue.main.asyncAfter(deadline: .now() + 300) { [weak session] in
+                if BuickDesktopSession.current === session { BuickDesktopSession.current = nil }
+            }
+        }
+    }
+
     private static var pendingAction: String?
     private static weak var activePlugin: VehicleWidgetPlugin?
 
@@ -133,6 +151,8 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             VehicleWidgetStorage.preparePairing()
             if VehicleWidgetStorage.needsPairing { self.reloadWidget() }
             Self.activePlugin = self
+            NotificationCenter.default.addObserver(self, selector: #selector(self.desktopPause), name: UIApplication.willResignActiveNotification, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(self.desktopReset), name: UIApplication.didBecomeActiveNotification, object: nil)
             if let pending = Self.pendingAction {
                 Self.pendingAction = nil
                 self.notifyListeners("widgetAction", data: ["action": pending], retainUntilConsumed: true)
@@ -209,5 +229,63 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         if #available(iOS 14.0, *) {
             WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
         }
+    }
+}
+
+@available(iOS 17.0, *)
+extension BuickDesktopCommand: ForegroundContinuableIntent {}
+
+private final class BuickNoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+}
+
+@MainActor private final class BuickDesktopSession {
+    static var current: BuickDesktopSession?
+    static var busy = false
+    static let labels = ["lockDoor":"锁车", "openWindows":"打开车窗", "closeWindows":"关闭车窗", "unlockTrunk":"解锁后备箱", "lockTrunk":"锁定后备箱", "start":"远程启动", "alert":"闪灯鸣笛"]
+    let vin: String, pin: String, headers: [String:String], commands: [String:String], end: TimeInterval
+    init?(_ obj: Any?) {
+        guard let o = obj as? [String:Any], let v = o["vin"] as? String, let p = o["pin"] as? String,
+              let h = o["headers"] as? [String:String], let c = o["commands"] as? [String:String],
+              let ttl = o["ttl"] as? Double, ttl > 0 else { return nil }
+        vin = v; pin = p; headers = h; commands = c
+        end = ProcessInfo.processInfo.systemUptime + min(ttl / 1000, 300)
+    }
+    var valid: Bool { Self.current === self && ProcessInfo.processInfo.systemUptime < end && VehicleWidgetStorage.paired }
+    func run(_ cmd: String) async -> String {
+        let session = URLSession(configuration: .ephemeral, delegate: BuickNoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        func post(_ path: String, _ fields: [String:Any]) async throws -> [String:Any] {
+            var r = URLRequest(url: URL(string:"https://api.shanghaionstar.com/sos/" + path)!)
+            r.timeoutInterval = 4
+            r.httpMethod = "POST"
+            r.allHTTPHeaderFields = headers
+            r.httpBody = try JSONSerialization.data(withJSONObject: fields)
+            try Task.checkCancellation()
+            guard valid else { throw URLError(.cancelled) }
+            let (data, response) = try await session.data(for: r)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let obj = try JSONSerialization.jsonObject(with: data) as? [String:Any],
+                  obj["bizCode"] as? String == "E0000" else { throw URLError(.badServerResponse) }
+            return obj["data"] as? [String:Any] ?? [:]
+        }
+        var sent = false
+        do {
+            _ = try await post("personoa/v1/pin/verifyPin", ["vin":vin,"pin":pin])
+            guard valid, !Task.isCancelled else { return "已取消" }
+            sent = true
+            let result = try await post("vehoa/v2/remote/control", ["vin":vin,"type":cmd,"requestChannel":"legacy"])
+            guard let id = result["requestId"] else { return "回执未知，请核实车况" }
+            for _ in 0..<4 {
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+                let data = try await post("vehoa/v2/remote/result", ["vin":vin,"requestId":id,"requestChannel":result["requestChannel"] as? String ?? "legacy"])
+                let response = data["commandResponse"] as? [String:Any]
+                let status = (response?["status"] as? String ?? "").lowercased()
+                if ["success","succeeded","complete","completed"].contains(status) { return "执行成功" }
+                if ["failed","failure","rejected"].contains(status) { return "执行失败" }
+            }
+        } catch {}
+        return sent ? "回执未知，请核实车况" : "校验未通过，未发送"
     }
 }
