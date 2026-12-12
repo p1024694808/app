@@ -1,22 +1,39 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { hasNativeOnStarHttp, nativeOnStarClient as rawNativeOnStarClient } from './onstarChinaNative.js';
+import { createOnStarPasswordProof, gcj02ToWgs84, hasNativeOnStarHttp, nativeOnStarClient as rawNativeOnStarClient } from './onstarChinaNative.js';
+import { createOnStarRecoveryClient } from './onstar-recovery.js';
+import { nativeVehicleWidget, mergeWidgetSnapshot, publishWidgetSnapshot, widgetVehicleAction } from './vehicle-widget.mjs';
+import { renderWidgetVehicle } from './vehicle-widget-art.mjs';
+import { mobileReleaseOptions } from './mobile-release.mjs';
 import { createAppLicense, gateNativeRequests, isLicenseError } from './license.js';
-import { createOtaUpdater, markOtaBootSuccess, getActiveVersion, isRunningOta } from './ota.js';
-import { fetchCloudModelCatalog, fetchOrLoadCloudModelGlb, hasCachedModelGlb } from './modelStore.js';
+import { createOtaUpdater, markOtaBootSuccess, getActiveVersion } from './ota.js';
+import { fetchCloudModelCatalog, fetchOrLoadCloudModelGlb, getCloudModelRevision, hasCachedModelGlb } from './modelStore.js';
 import { createVehicleFraming } from './vehicle-framing.js';
+import { mountAndroidInterconnect } from './android-interconnect.js';
+import { mountDigitalKey } from './digital-key.js';
+import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments, vehicleMapPoint } from './vehicle-map.mjs';
+import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
+import { dailyFuelEntry, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
 
 let getLicenseVin = () => '';
 let latestNativeProfile = null;
 let editingOnStarLogin = false;
+let vehicleSwitching = false;
+let passwordLoginBusy = false;
+let nativeTelemetryRequests = 0;
 const appLicense = createAppLicense({
   getVin: () => getLicenseVin(),
 });
+const onStarRecovery = createOnStarRecoveryClient({ license: appLicense });
 const nativeOnStarClient = gateNativeRequests(rawNativeOnStarClient, () => appLicense.verify(false));
+const THEME_STORAGE_KEY = 'buick_showroom_theme_v1';
+let initialTheme = 'dark';
+try {
+  if (localStorage.getItem(THEME_STORAGE_KEY) === 'light') initialTheme = 'light';
+} catch {}
+document.documentElement.dataset.theme = initialTheme;
 
 // ---------- DOM References ----------
 const carTitleEl = document.querySelector('#carTitle');
@@ -35,6 +52,7 @@ const pinLockBtn = document.querySelector('#pinLockBtn');
 const openGarageBtn = document.querySelector('#openGarageBtn');
 const modelSwitchLabel = document.querySelector('#modelSwitchLabel');
 const garageModal = document.querySelector('#garageModal');
+const garageDialogHeader = garageModal?.querySelector('.garage-dialog-header');
 const closeGarageBtn = document.querySelector('#closeGarageBtn');
 const garageModelList = document.querySelector('#garageModelList');
 const garageSearch = document.querySelector('#garageSearch');
@@ -63,6 +81,9 @@ const cabinExitBtn = document.querySelector('#cabinExitBtn');
 const cabinSunroofBtn = document.querySelector('#cabinSunroofBtn');
 const statusEl = document.querySelector('#status');
 const loadingOverlay = document.querySelector('#loadingOverlay');
+const modelLoadPlaceholder = document.querySelector('#modelLoadPlaceholder');
+const modelLoadStatus = document.querySelector('#modelLoadStatus');
+const retryModelLoadBtn = document.querySelector('#retryModelLoadBtn');
 const introOverlay = document.querySelector('#introOverlay');
 const syncBanner = document.querySelector('#syncBanner');
 const syncDot = document.querySelector('#syncDot');
@@ -114,12 +135,9 @@ const introAnim = {
 
 function finishBootShowroomReveal() {
   document.documentElement.classList.remove('boot-dark');
-  scene.environmentIntensity = 1.0;
-  keyLight.intensity = 1.35;
-  hemiLight.intensity = 0.28;
+  applyShowroomTheme();
   rimLight.intensity = 0.95;
   fillLight.intensity = 0.24;
-  shadowMat.opacity = 0.95;
   camera.position.copy(cameraViews.home.pos);
   controls.target.copy(cameraViews.home.target);
   controls.update();
@@ -134,6 +152,14 @@ function finishBootShowroomReveal() {
 function startIntroReveal() {
   if (introAnim.started) return;
   introAnim.started = true;
+  if (state.theme === 'light') {
+    introAnim.done = true;
+    root.position.z = 0;
+    controls.autoRotate = state.autoRotate;
+    if (introOverlay) introOverlay.hidden = true;
+    finishBootShowroomReveal();
+    return;
+  }
   if (introOverlay) {
     introOverlay.classList.add('reveal');
     setTimeout(() => {
@@ -175,7 +201,7 @@ setTimeout(() => {
 // ---------- App & Vehicle State ----------
 const state = {
   ready: false,
-  theme: 'dark',
+  theme: initialTheme,
   sceneMode: 'studio', // 'studio' | 'city' | 'snow' | 'desert'
   soundEnabled: true,
   autoRotate: true,
@@ -405,7 +431,7 @@ const envTextures = {
   dark: buildAutomotiveStudioEnv('dark'),
   light: buildAutomotiveStudioEnv('light'),
 };
-scene.environment = envTextures.dark;
+scene.environment = envTextures[state.theme];
 scene.environmentIntensity = 1.0;
 
 // Sculpted Studio Lighting (controlled low diffuse so dark paint never washes out!)
@@ -1165,10 +1191,10 @@ for (const side of [-1, 1]) {
 const MODEL_RIGS = {
   'buick-lacrosse-2025': {
     id: 'buick-lacrosse-2025',
-    source: 'builtin-obj',
+    source: 'cloud-glb',
+    useOriginalNodeNames: true,
     customLightBars: true,
     paintMat: 'mesh_8_57_nr.0',
-    lampMat: 'mesh_6_11_nr.1',
     tireMat: 'mesh_7_22_nr.2',
     rimMat: 'mesh_7_21_nr.0',
     glossMat: 'mesh_6_8_nr.0',
@@ -1200,10 +1226,8 @@ const MODEL_RIGS = {
     source: 'cloud-glb',
     customLightBars: false,
     paintMat: 'mesh_7_31_nr.0',
-    lampMat: 'mesh_6_10_nr.1',
     tireMat: 'wheel.5',
     rimMat: 'wheel.6',
-    rimDetailMat: 'mesh_8_57_nr.0',
     glossMat: 'mesh_6_6_nr.1',
     interiorExtra: 'mesh_10_97_nr.0',
     // GLTFLoader strips dots from node names, but leaves material names intact.
@@ -1265,6 +1289,7 @@ MODEL_RIGS['buick-lacrosse-platinum-2025'] = {
   id: 'buick-lacrosse-platinum-2025',
   source: 'cloud-glb',
   assetPreview: true,
+  useOriginalNodeNames: false,
   useAssetMaterials: true,
   customLightBars: false,
   doorDefs: {},
@@ -1872,6 +1897,7 @@ function updateTpms3dCardTexts() {
 }
 
 const lamps = [];
+let renderedLights = null;
 const mirrorSignalMats = [];
 const tintedGlassMats = [];
 const plateMaterials = [];
@@ -1888,6 +1914,45 @@ function trackPlateMaterial(material) {
   return material;
 }
 
+function matchesModelMaterial(rules, material, mesh) {
+  const nodeName = mesh.userData.name || mesh.name;
+  return rules?.some(rule => typeof rule === 'string'
+    ? rule === material?.name
+    : rule.name === material?.name && rule.nodes.includes(nodeName));
+}
+
+function createLampMaterial(source, front) {
+  const material = source.clone();
+  material.emissive.set(front ? 0xe4f1ff : 0xff261b);
+  material.emissiveMap = source.emissiveMap || source.map;
+  material.emissiveIntensity = 0;
+  lamps.push({ material, intensity: front ? 5 : 3, front });
+  return material;
+}
+
+// Several models store the front and rear lenses in a single mesh.
+function splitLampMesh(mesh, material) {
+  const geometry = mesh.geometry;
+  const positions = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  const front = [];
+  const rear = [];
+  for (let i = 0; i < (index?.count ?? positions.count); i += 3) {
+    const a = index ? index.getX(i) : i;
+    const b = index ? index.getX(i + 1) : i + 1;
+    const c = index ? index.getX(i + 2) : i + 2;
+    const side = positions.getZ(a) + positions.getZ(b) + positions.getZ(c) < 0 ? front : rear;
+    side.push(a, b, c);
+  }
+  if (!front.length || !rear.length) return createLampMaterial(material, Boolean(front.length));
+  mesh.geometry = geometry.clone();
+  mesh.geometry.setIndex(front.concat(rear));
+  mesh.geometry.clearGroups();
+  mesh.geometry.addGroup(0, front.length, 0);
+  mesh.geometry.addGroup(front.length, rear.length, 1);
+  return [createLampMaterial(material, true), createLampMaterial(material, false)];
+}
+
 function mapMaterial(material, mesh, id, rig = activeRig) {
   const matName = (material && material.name) || '';
   if (rig.useAssetMaterials) {
@@ -1895,15 +1960,10 @@ function mapMaterial(material, mesh, id, rig = activeRig) {
     if (matName === rig.glassMat && !tintedGlassMats.includes(material)) {
       tintedGlassMats.push(material);
     }
-    const zone = Object.keys(garageFinishMaterials).find(key => rig.finishMaterials?.[key]?.includes(matName)) ||
-      (rig.id === 'buick-verano-pro-2022' && (matName === 'mat_2' ? 'body' :
-        matName === 'mat_9' && id >= 88 && id <= 95 ? 'wheels' :
-        [96, 97, 98, 100, 102, 104, 105, 107].includes(id) ? 'interior' : ''));
-    if (zone) return trackGarageMaterial(zone, material.clone());
     return material;
   }
   if (matName === rig.paintMat) {
-    return trackGarageMaterial('body', paint);
+    return paint;
   }
 
   if (matName === 'glass') {
@@ -1999,7 +2059,6 @@ function mapMaterial(material, mesh, id, rig = activeRig) {
       mapped.metalness = 0.86;
       mapped.roughness = 0.19;
       mapped.envMapIntensity = 1.45;
-      trackGarageMaterial('wheels', mapped);
     } else {
       // Satin piano black grille, window trim, pillars, lower splitter
       mapped.color.set(0xa6aeb9);
@@ -2007,15 +2066,12 @@ function mapMaterial(material, mesh, id, rig = activeRig) {
       mapped.roughness = 0.26;
       mapped.envMapIntensity = 0.95;
     }
-  } else if (isWheelMesh && matName === rig.rimDetailMat) {
-    trackGarageMaterial('wheels', mapped);
   } else if (matName.startsWith('mesh_11_') || matName === rig.interiorExtra) {
     // Rich matte-satin cabin leather & trim
     mapped.color.set(0xc8cdd6);
     mapped.metalness = 0.04;
     mapped.roughness = 0.76;
     mapped.envMapIntensity = 0.4;
-    trackGarageMaterial('interior', mapped);
   } else if (matName === 'zeekr.0' || matName === 'zeekr.1') {
     // License plate crisp matte enamel
     mapped.color.set(0xdde2ea);
@@ -2025,15 +2081,6 @@ function mapMaterial(material, mesh, id, rig = activeRig) {
     if (matName === 'zeekr.1') {
       trackPlateMaterial(mapped);
     }
-  } else if (matName === rig.lampMat) {
-    mesh.geometry.computeBoundingBox();
-    const front = mesh.geometry.boundingBox.max.z < 0;
-    mapped.roughness = 0.18;
-    mapped.metalness = 0.12;
-    mapped.emissive.set(front ? 0xe4f1ff : 0xff261b);
-    mapped.emissiveMap = material.map;
-    mapped.emissiveIntensity = 0;
-    lamps.push({ material: mapped, intensity: front ? 7.8 : 5.0, front });
   }
 
   return mapped;
@@ -2044,12 +2091,15 @@ function clearMountedVehicle() {
     for (const material of materials.keys()) if (material !== paint) material.dispose();
     materials.clear();
   }
+  paint.color.set('#05070b');
   while (mountedCarMeshes.length) {
     const m = mountedCarMeshes.pop();
     if (m.parent) m.parent.remove(m);
     if (m.geometry) m.geometry.dispose();
   }
+  for (const lamp of lamps) lamp.material.dispose();
   lamps.length = 0;
+  renderedLights = null;
   mirrorSignalMats.length = 0;
   tintedGlassMats.length = 0;
   for (const material of plateMaterials) material.dispose();
@@ -2103,16 +2153,26 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
 
   for (const mesh of meshes) {
     if (rig.assetPreview) mesh.geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
-    const rawName = mesh.name || (mesh.parent && mesh.parent.name) || '';
+    const rawName = (rig.useOriginalNodeNames && mesh.userData.name) || mesh.name || (mesh.parent && mesh.parent.name) || '';
     const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
     const id = match ? Number(match[1]) : -1;
     const glassMat = rig.glassMat || 'glass';
     const isGlass = Array.isArray(mesh.material)
       ? mesh.material.some(m => m && m.name === glassMat)
       : mesh.material && mesh.material.name === glassMat;
-    mesh.material = Array.isArray(mesh.material)
-      ? mesh.material.map(mat => mapMaterial(mat, mesh, id, rig))
-      : mapMaterial(mesh.material, mesh, id, rig);
+    const multiMaterial = Array.isArray(mesh.material);
+    const mapMeshMaterial = source => {
+      const mapped = mapMaterial(source, mesh, id, rig);
+      const front = matchesModelMaterial(rig.lights?.front, source, mesh);
+      const rear = matchesModelMaterial(rig.lights?.rear, source, mesh);
+      if (mapped.emissive) {
+        if (front && rear && !multiMaterial) return splitLampMesh(mesh, mapped);
+        if (Boolean(front) !== Boolean(rear)) return createLampMaterial(mapped, Boolean(front));
+      }
+      const zone = Object.keys(garageFinishMaterials).find(key => matchesModelMaterial(rig.finishMaterials?.[key], source, mesh));
+      return zone ? trackGarageMaterial(zone, mapped === source ? mapped.clone() : mapped) : mapped;
+    };
+    mesh.material = multiMaterial ? mesh.material.map(mapMeshMaterial) : mapMeshMaterial(mesh.material);
     mesh.castShadow = !isGlass;
     mesh.receiveShadow = !isGlass;
     mesh.position.set(0, 0, 0);
@@ -2199,26 +2259,14 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
   state.ready = true;
   renderer.shadowMap.needsUpdate = true;
   if (loadingOverlay) loadingOverlay.hidden = true;
+  if (modelLoadPlaceholder) modelLoadPlaceholder.hidden = true;
   applyCustomPlate(loadSavedPlateConfig(), false);
+  queueWidgetArtwork();
   buildInteractiveHotspots();
   syncUIState();
   if (isInitialBoot) {
     setTimeout(() => startIntroReveal(), 120);
   }
-}
-
-function loadBuiltInLaCrosseObj() {
-  return new Promise((resolve, reject) => {
-    new MTLLoader().setPath('./assets/').load(
-      '1.mtl',
-      mtl => {
-        mtl.preload();
-        new OBJLoader().setMaterials(mtl).setPath('./assets/').load('1.obj', resolve, undefined, reject);
-      },
-      undefined,
-      reject
-    );
-  });
 }
 
 function parseGlbArrayBuffer(arrayBuffer) {
@@ -2228,50 +2276,83 @@ function parseGlbArrayBuffer(arrayBuffer) {
 }
 
 let modelLoadBusy = false;
-async function loadVehicleModelById(modelId, isInitialBoot = false) {
+let activeModelRevision = null;
+function appearanceMappingChanged(rig) {
+  return JSON.stringify(activeRig.finishMaterials || {}) !== JSON.stringify(rig?.finishMaterials || {}) ||
+    JSON.stringify(activeRig.lights || {}) !== JSON.stringify(rig?.lights || {});
+}
+
+async function loadVehicleModelById(modelId, isInitialBoot = false, catalog) {
   if (modelLoadBusy) return false;
-  const rig = MODEL_RIGS[modelId] || MODEL_RIGS['buick-lacrosse-2025'];
+  const rig = MODEL_RIGS[modelId];
+  if (!rig) return false;
   modelLoadBusy = true;
   try {
-    if (rig.source === 'builtin-obj') {
-      if (!isInitialBoot && loadingOverlay) {
-        loadingOverlay.hidden = false;
-        const lt = loadingOverlay.querySelector('.loader-text');
-        if (lt) lt.textContent = '正在切换 2025款君越…';
-      }
-      const obj = await loadBuiltInLaCrosseObj();
-      mountVehicleObject(obj, rig, isInitialBoot);
-      return true;
+    if (catalog === undefined) {
+      await refreshGarageCatalog();
+      catalog = garageCatalogRows;
     }
-
-    if (loadingOverlay) {
+    if (!state.ready && modelLoadStatus) modelLoadStatus.textContent = '正在准备云端 3D 车型…';
+    if (retryModelLoadBtn) retryModelLoadBtn.disabled = true;
+    if (loadingOverlay && (!state.ready || !garageModal || garageModal.hidden)) {
       loadingOverlay.hidden = false;
       const lt = loadingOverlay.querySelector('.loader-text');
       if (lt) lt.textContent = '正在准备云端 3D 车型…';
     }
+    let gltfScene;
+    let revision;
     const buf = await fetchOrLoadCloudModelGlb(rig.id, appLicense.requestModelTicket, (pct, fromCache) => {
+      if (garageModal && !garageModal.hidden) {
+        const status = document.querySelector('#garagePickerStatus');
+        if (status) status.textContent = fromCache ? '正在打开已缓存的车模…' : `正在下载 3D 车型 ${pct}%…`;
+      }
       if (!loadingOverlay) return;
       const lt = loadingOverlay.querySelector('.loader-text');
       if (lt) lt.textContent = fromCache ? '正在加载已缓存车型…' : `正在下载 3D 车型 ${pct}%…`;
+        if (!state.ready && modelLoadStatus) modelLoadStatus.textContent = lt?.textContent || '正在加载车模…';
+    }, {
+      catalog,
+      onRevision: value => { revision = value; },
+      validateDownload: async buffer => { gltfScene = await parseGlbArrayBuffer(buffer); },
     });
-    const gltfScene = await parseGlbArrayBuffer(buf);
-    mountVehicleObject(gltfScene, rig, isInitialBoot);
+    const latestRig = MODEL_RIGS[modelId];
+    if (!state.ready || activeRig.id !== modelId || activeModelRevision !== revision || appearanceMappingChanged(latestRig) || isInitialBoot) {
+      mountVehicleObject(gltfScene || await parseGlbArrayBuffer(buf), latestRig, isInitialBoot);
+      activeModelRevision = revision;
+    } else if (loadingOverlay) {
+      loadingOverlay.hidden = true;
+    }
     return true;
   } catch (err) {
     console.error('[ModelLoader]', err);
-    if (isInitialBoot && rig.id !== 'buick-lacrosse-2025') {
-      // Fallback safely to built-in LaCrosse so App always boots even offline
-      const fallbackObj = await loadBuiltInLaCrosseObj();
-      mountVehicleObject(fallbackObj, MODEL_RIGS['buick-lacrosse-2025'], true);
-      return false;
+    if (!state.ready) {
+      if (modelLoadStatus) modelLoadStatus.textContent = err?.message || '车模暂时无法加载，请检查网络后重试';
+      if (modelLoadPlaceholder) modelLoadPlaceholder.hidden = false;
     }
     if (loadingOverlay) loadingOverlay.hidden = true;
     showToast(`模型切换失败：${err?.message || '请检查网络'}`);
     return false;
   } finally {
     modelLoadBusy = false;
+    if (retryModelLoadBtn) retryModelLoadBtn.disabled = false;
   }
 }
+
+async function loadShowroomModelIfNeeded() {
+  if (!state.ready && !modelLoadBusy && appLicense.getSummary().active) {
+    await loadVehicleModelById(currentModelId);
+  }
+}
+
+retryModelLoadBtn?.addEventListener('click', async () => {
+  try {
+    await appLicense.verify(false);
+    await loadShowroomModelIfNeeded();
+  } catch (err) {
+    if (isLicenseError(err)) openLicenseGateModal(err.message);
+    else showToast(err.message);
+  }
+});
 
 // ---------- Automatic 3D Model Matching from OnStar Vehicle Metadata (perm_token -> real car) ----------
 const MODEL_MANUAL_VIN_KEY = 'buick_car_model_manual_vin_v1';
@@ -2292,9 +2373,12 @@ function matchCarModelFromOnStar({ modelName = '', vin = '' } = {}) {
   return null;
 }
 
-async function autoSelectVehicleModelByOnStar({ modelName = '', vin = '' } = {}, forceOnLogin = false) {
-  const matchedId = matchCarModelFromOnStar({ modelName, vin });
-  if (!matchedId || !MODEL_RIGS[matchedId]) return false;
+async function autoSelectVehicleModelByOnStar({ modelName: reportedName = '', vin = '' } = {}, forceOnLogin = false) {
+  const matchedId = matchCarModelFromOnStar({ modelName: reportedName, vin });
+  if (!matchedId || !MODEL_RIGS[matchedId]) {
+    if (forceOnLogin) void loadShowroomModelIfNeeded();
+    return false;
+  }
 
   const cleanVin = String(vin || '').trim().toUpperCase();
   const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || '';
@@ -2306,7 +2390,7 @@ async function autoSelectVehicleModelByOnStar({ modelName = '', vin = '' } = {},
     try { localStorage.removeItem(MODEL_MANUAL_VIN_KEY); } catch {}
   }
 
-  if (matchedId === currentModelId && activeRig && activeRig.id === matchedId) {
+  if (state.ready && matchedId === currentModelId && activeRig && activeRig.id === matchedId) {
     return false;
   }
 
@@ -2329,13 +2413,11 @@ async function autoSelectVehicleModelByOnStar({ modelName = '', vin = '' } = {},
 // ---------- Initial 3D Vehicle Boot ----------
 (async () => {
   await Promise.resolve(); // Wait for top-level declarations (currentModelId / CAR_MODELS) to finish initializing
-  let savedGw = {};
-  try { savedGw = JSON.parse(localStorage.getItem('buick_onstar_gateway_v1') || '{}') || {}; } catch {}
-  const autoMatched = matchCarModelFromOnStar({ modelName: savedGw.modelName, vin: savedGw.vin });
+  const autoMatched = matchCarModelFromOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin });
   const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || '';
   const savedModel = localStorage.getItem('buick_car_model_v1') || '';
 
-  let targetId = 'buick-lacrosse-2025';
+  let targetId = DEFAULT_MODEL_ID;
   if (manualVin && savedModel && MODEL_RIGS[savedModel]) {
     targetId = savedModel;
   } else if (autoMatched && MODEL_RIGS[autoMatched]) {
@@ -2345,22 +2427,16 @@ async function autoSelectVehicleModelByOnStar({ modelName = '', vin = '' } = {},
   } else if (savedModel && MODEL_RIGS[savedModel]) {
     targetId = savedModel;
   }
+  currentModelId = targetId;
   syncModelHeaderLabels();
 
-  // Boot cloud model immediately if cached; if not cached yet, boot built-in first then auto-download & swap
-  const needCloud = targetId !== 'buick-lacrosse-2025';
-  const cachedCloud = needCloud && (await hasCachedModelGlb(targetId));
-  await loadVehicleModelById(cachedCloud ? targetId : 'buick-lacrosse-2025', true);
-  if (needCloud && !cachedCloud) {
-    setTimeout(async () => {
-      if (currentModelId !== targetId || activeRig.id === targetId) return;
-      const loaded = await loadVehicleModelById(targetId);
-      if (!loaded && currentModelId === targetId && activeRig.id !== targetId) {
-        currentModelId = activeRig.id;
-        syncModelHeaderLabels();
-      }
-    }, 1800);
-  }
+  if (await hasCachedModelGlb(targetId) && await loadVehicleModelById(targetId, true)) return;
+  introAnim.started = true;
+  introAnim.done = true;
+  root.position.z = 0;
+  if (introOverlay) introOverlay.hidden = true;
+  if (modelLoadPlaceholder) modelLoadPlaceholder.hidden = false;
+  finishBootShowroomReveal();
 })();
 
 // ---------- Vehicle Control Actions (Real-Time 3D Linkage) ----------
@@ -2484,8 +2560,6 @@ function syncUIState() {
   const tileStates = {
     start: bound && state.engineOn,
     cancelStart: false,
-    unlock: bound && !state.locked,
-    lock: bound && state.locked,
     openWindows: bound && state.windowsOpen,
     closeWindows: false,
     openTrunk: bound && state.trunkOpen,
@@ -2741,6 +2815,10 @@ function executeAction(action, fromRemote = false) {
       break;
     }
     case 'lights': {
+      if (!lamps.length && !activeRig.customLightBars) {
+        showToast('当前车模暂无独立车灯');
+        break;
+      }
       state.lightsOn = !state.lightsOn;
       setBanner(state.lightsOn ? '展厅迎宾车灯已开启' : '展厅车灯已关闭');
       showToast(state.lightsOn ? '展厅车灯已开启' : '展厅车灯已关闭');
@@ -2842,7 +2920,64 @@ function executeAction(action, fromRemote = false) {
 // ---------- OnStar China Direct Only Configuration + Persistent JSON Config & Telemetry ----------
 const GATEWAY_STORAGE_KEY = 'buick_onstar_gateway_cfg_v2';
 const TELEMETRY_STORAGE_KEY = 'buick_onstar_last_telemetry_v1';
+let vehicleWidgetSnapshot = null;
+const mobileRelease = mobileReleaseOptions(window.Capacitor?.getPlatform?.(),
+  typeof __BUICK_HIDE_ANDROID_INTERCONNECT__ !== 'undefined' && __BUICK_HIDE_ANDROID_INTERCONNECT__);
 const TRIP_HISTORY_STORAGE_KEY = 'buick_onstar_trip_history_v1';
+let fuelVehicleAverage = null;
+
+function logOnStarDiagnostic(detail, level = 'info') {
+  addActionLog(`安吉星续期诊断 v${getActiveVersion()} · ${detail}`, level);
+}
+
+rawNativeOnStarClient.onRenewalDiagnostic = ({ source, reason, method, result, status, details = {} }) => {
+  const parts = [source, reason, method, result];
+  if (status) parts.push(`HTTP ${status}`);
+  if (details.credentialFingerprint) {
+    const label = method === 'jwt-bearer' ? '提交 assertion' : '提交 refresh_token';
+    const expiry = method === 'jwt-bearer'
+      ? `，${formatRenewalLifetime(details.assertionSeconds, details.assertionExpiryIssue)}` : '';
+    parts.push(`${label} #${details.credentialFingerprint}${expiry}`);
+  }
+  if (details.accessFingerprint) {
+    parts.push(`续期前 access_token #${details.accessFingerprint}，${formatRenewalLifetime(details.accessSeconds)}`);
+  } else if (details.accessTokenState) {
+    parts.push(details.accessTokenState);
+  }
+  if (result === '成功') {
+    parts.push(`返回 access_token #${details.newAccessFingerprint}，有效期 ${details.newAccessSeconds} 秒`);
+    if (details.recoveryUsed) {
+      parts.push('已使用保存的凭据重新登录');
+    } else {
+      if (details.assertionRetainedForTest) {
+        const response = details.returnedIdTokenFingerprint ? `#${details.returnedIdTokenFingerprint}` : '未返回';
+        parts.push(`响应 id_token ${response}，对照测试保留原 assertion，下次使用 #${details.nextCredentialFingerprint}`);
+      } else {
+        const label = method === 'jwt-bearer' ? 'id_token' : 'refresh_token';
+        parts.push(`${label} ${details.renewalCredentialResponse}，下次使用 #${details.nextCredentialFingerprint}`);
+      }
+      parts.push(`响应 ${details.returnedRefreshToken ? '已返回' : '未返回'} refresh_token`);
+      if (details.returnedIdTokenExpiry) {
+        const { seconds, issue } = details.returnedIdTokenExpiry;
+        parts.push(`响应 id_token ${formatRenewalLifetime(seconds, issue)}`);
+      }
+    }
+  } else if (result === '失败' && details.accessFingerprint) {
+    parts.push(details.oldAccessUsable ? '可继续用原 access_token 发起业务请求' : '未回退到原 access_token');
+  }
+  for (const [index, attempt] of (details.attempts || []).entries()) {
+    const response = attempt.noResponse ? '无响应' : attempt.status ? `HTTP ${attempt.status}` : '状态未知';
+    const outcome = [response, attempt.code, attempt.description, `${attempt.elapsedMs} ms`];
+    if (attempt.requestId) outcome.push(`请求 ID ${attempt.requestId}`);
+    parts.push(`第 ${index + 1} 次 ${outcome.filter(Boolean).join(' / ')}`);
+  }
+  logOnStarDiagnostic(parts.join(' · '), result === '失败' ? 'err' : 'info');
+};
+
+function formatRenewalLifetime(seconds, issue) {
+  if (!Number.isFinite(seconds)) return issue ? `剩余有效期未知（${issue}）` : '剩余有效期未知';
+  return seconds < 0 ? `已到期 ${Math.abs(seconds)} 秒` : `剩余 ${seconds} 秒`;
+}
 
 let gatewayConfig = {
   mode: 'gateway',
@@ -2850,6 +2985,7 @@ let gatewayConfig = {
   url: '',
   username: '',
   permToken: '',
+  refreshGrant: '',
   vin: '',
   token: '',
   pin: '',
@@ -2859,6 +2995,18 @@ try {
   const saved = JSON.parse(localStorage.getItem(GATEWAY_STORAGE_KEY) || 'null');
   if (saved && typeof saved === 'object') {
     gatewayConfig = { ...gatewayConfig, ...saved, mode: 'gateway', driver: 'onstar_china' };
+    if (gatewayConfig.username && gatewayConfig.token === 'native-direct') {
+      const session = gatewayConfig.accessSession;
+      let restored = '未保存访问令牌';
+      if (session?.accessToken) {
+        restored = session.expiresAt > Date.now() / 1000 ? '已保存未过期的访问令牌' : '保存的访问令牌已到期';
+      }
+      logOnStarDiagnostic(`启动读取会话 · ${restored}`);
+    }
+    if (gatewayConfig.accessSession && !(gatewayConfig.accessSession.expiresAt > Date.now() / 1000)) {
+      delete gatewayConfig.accessSession;
+      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    }
   }
 } catch (e) {}
 
@@ -2867,11 +3015,41 @@ function isChinaGateway() {
 }
 
 function isBound() {
-  return Boolean(gatewayConfig.username && gatewayConfig.permToken && gatewayConfig.token);
+  return Boolean(gatewayConfig.username && gatewayConfig.token &&
+    (gatewayConfig.permToken || (gatewayConfig.token === 'native-direct' && useNativeChinaDirect())));
 }
 
 function useNativeChinaDirect() {
   return hasNativeOnStarHttp() && !(gatewayConfig.url && gatewayConfig.url.trim());
+}
+
+const recoveryMessage = '正在连接安吉星';
+rawNativeOnStarClient.getRecoveryCredential = (account, vin, onStart) => onStarRecovery.get(account, vin, onStart);
+rawNativeOnStarClient.onRecoveryState = state => {
+  if (state === 'recovering') setBanner(recoveryMessage, 'busy');
+  else if (state === 'recovered' && syncMsg?.textContent === recoveryMessage) setBanner('安吉星连接已恢复');
+  else if (state === 'finished' && syncMsg?.textContent === recoveryMessage) syncBanner.hidden = true;
+  else if (state === 'rejected') {
+    void onStarRecovery.forget(gatewayConfig.username);
+    syncOnStarRecoveryUI();
+  }
+};
+rawNativeOnStarClient.onSessionChanged = ({ username, previousToken, permToken, refreshGrant, accessSession }) => {
+  if (!isBound() || !useNativeChinaDirect()) return;
+  if (gatewayConfig.username !== username || gatewayConfig.permToken !== previousToken) return;
+  gatewayConfig.permToken = permToken;
+  if (refreshGrant !== undefined) gatewayConfig.refreshGrant = refreshGrant;
+  gatewayConfig.accessSession = accessSession;
+  try { localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig)); } catch {}
+};
+void onStarRecovery.flushDeletes();
+window.addEventListener('online', () => { void onStarRecovery.flushDeletes(); });
+
+function syncOnStarRecoveryUI() {
+  const consentRow = document.getElementById('onstarRecoveryConsentRow');
+  const disableBtn = document.getElementById('disableOnStarRecoveryBtn');
+  if (consentRow) consentRow.hidden = !hasNativeOnStarHttp();
+  if (disableBtn) disableBtn.hidden = !isBound() || !useNativeChinaDirect() || !onStarRecovery.has(gatewayConfig.username);
 }
 
 function getOnStarConnectionLabel() {
@@ -2890,11 +3068,11 @@ const gwUser = document.querySelector('#gwUser');
 const gwPermToken = document.querySelector('#gwPermToken');
 const gwUrl = document.querySelector('#gwUrl');
 const gwVin = document.querySelector('#gwVin');
+const boundVehicleBtn = document.querySelector('#boundVehicleBtn');
+const boundVehicleModal = document.querySelector('#boundVehicleModal');
+const boundVehicleList = document.querySelector('#boundVehicleList');
 const gwPin = document.querySelector('#gwPin');
 const pasteCredBtn = document.querySelector('#pasteCredBtn');
-const importConfigBtn = document.querySelector('#importConfigBtn');
-const importConfigInput = document.querySelector('#importConfigInput');
-const exportConfigBtn = document.querySelector('#exportConfigBtn');
 const saveGatewayBtn = document.querySelector('#saveGatewayBtn');
 const unbindGatewayBtn = document.querySelector('#unbindGatewayBtn');
 const fetchLocationBtn = document.querySelector('#fetchLocationBtn');
@@ -2938,203 +3116,470 @@ function formatIsoTime(ts) {
   return `${mm}-${dd} ${hh}:${mi}`;
 }
 
-// ---------- Real Interactive Amap GCJ-02 Tile Map (Zero External Library, Pinpoint China Accuracy) ----------
+// ---------- Vehicle map and trip playback ----------
 const realMapBox = document.querySelector('#realMapBox');
 const realMapTiles = document.querySelector('#realMapTiles');
+const mapTrackSvg = document.querySelector('#mapTrackSvg');
 const mapCarMarker = document.querySelector('#mapCarMarker');
 const mapCtrlStack = document.querySelector('#mapCtrlStack');
 const mapEmptyMask = document.querySelector('#mapEmptyMask');
-const mapZoomIn = document.querySelector('#mapZoomIn');
-const mapZoomOut = document.querySelector('#mapZoomOut');
-const mapRecenter = document.querySelector('#mapRecenter');
+const mapStatus = document.querySelector('#locStatusSub');
+const mapAttribution = document.querySelector('#mapAttribution');
+const mapTileStatus = document.querySelector('#mapTileStatus');
+const routeReplay = document.querySelector('#mapReplayTrack');
+const mapExpand = document.querySelector('#mapExpand');
+const layerButtons = document.querySelectorAll('[data-map-layer]');
+const locationMapHost = document.querySelector('#locationMapHost');
+const tripMapHost = document.querySelector('#tripMapHost');
+const mapSheet = document.querySelector('#mapSheet');
+const mapSheetPanel = document.querySelector('#mapSheetPanel');
+const mapSheetHost = document.querySelector('#mapSheetHost');
+const mapTripProgress = document.querySelector('#mapTripProgress');
+const mapTripSummary = document.querySelector('#mapTripSummary');
+const mapTripPlayback = document.querySelector('#mapTripPlayback');
+const tileImages = new Map();
+let locationMapPreview;
 
 const mapView = {
-  carLat: null, // GCJ-02 native for Amap tiles
+  carLat: null,
   carLon: null,
-  centerLat: null,
-  centerLon: null,
-  zoom: 16,
-  trackPoints: [], // Optional cloud trip GPS route [{ lat, lon }]
+  carGps: null,
+  locationStatus: '',
+  camera: null,
+  layer: 'road',
+  trackPoints: [],
+  satelliteTrack: [],
+  progress: 1,
+  tripActive: false,
+  trip: null,
+  tripMessage: '',
+  locationCamera: null,
 };
 
-function latLonToWorldPx(lat, lon, zoom) {
-  const scale = 256 * Math.pow(2, zoom);
-  const x = ((lon + 180) / 360) * scale;
-  const sinLat = Math.sin((lat * Math.PI) / 180);
-  const clamped = Math.max(-0.9999, Math.min(0.9999, sinLat));
-  const y = (0.5 - Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) * scale;
-  return { x, y };
+let mapRenderFrame = 0;
+let playbackFrame = 0;
+let trackRequestId = 0;
+let playbackShape = null;
+
+function updateMapTileStatus() {
+  if (!tileImages.size) {
+    mapTileStatus.hidden = true;
+    return;
+  }
+  const tiles = [...tileImages.values()];
+  mapTileStatus.hidden = tiles.some(tile => tile.complete && tile.naturalWidth > 0);
+  if (!mapTileStatus.hidden) {
+    const layerName = mapView.layer === 'satellite' ? '卫星影像' : '高德地图';
+    mapTileStatus.textContent = tiles.every(tile => tile.complete)
+      ? layerName + '加载失败，请检查网络后重试'
+      : '正在加载' + layerName + '…';
+  }
 }
 
-function worldPxToLatLon(x, y, zoom) {
-  const scale = 256 * Math.pow(2, zoom);
-  const lon = (x / scale) * 360 - 180;
-  const n = Math.PI - (2 * Math.PI * y) / scale;
-  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-  return { lat, lon };
+function mapSize() {
+  return { width: realMapBox.clientWidth || 360, height: realMapBox.clientHeight || 400 };
+}
+
+function displayedTrack() {
+  if (!mapView.tripActive) return [];
+  return mapView.layer === 'satellite' ? mapView.satelliteTrack : mapView.trackPoints;
+}
+
+function displayedCar() {
+  if (mapView.carLat == null) return null;
+  return mapView.layer === 'satellite' ? mapView.carGps : { lat: mapView.carLat, lon: mapView.carLon };
+}
+
+function renderMapTiles(center, width, height, zoom) {
+  const tileZoom = Math.floor(zoom);
+  const tileSize = 256 * 2 ** (zoom - tileZoom);
+  const tileCount = 2 ** tileZoom;
+  const left = (center.x - width / 2) / tileSize;
+  const top = (center.y - height / 2) / tileSize;
+  const visible = new Set();
+  for (let x = Math.floor(left); x <= Math.floor(left + width / tileSize); x++) {
+    for (let y = Math.max(0, Math.floor(top)); y < tileCount && y <= Math.floor(top + height / tileSize); y++) {
+      const key = [mapView.layer, tileZoom, x, y].join('/');
+      visible.add(key);
+      let tile = tileImages.get(key);
+      if (!tile) {
+        const wrappedX = (x % tileCount + tileCount) % tileCount;
+        tile = document.createElement('img');
+        tile.alt = '';
+        tile.decoding = 'async';
+        tile.draggable = false;
+        tile.addEventListener('load', updateMapTileStatus);
+        tile.addEventListener('error', updateMapTileStatus);
+        if (mapView.layer === 'satellite') {
+          tile.src = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' +
+            [tileZoom, y, wrappedX].join('/');
+        } else {
+          const host = ((wrappedX + y) & 3) + 1;
+          tile.src = 'https://webrd0' + host + '.is.autonavi.com/appmaptile?' +
+            new URLSearchParams({ lang: 'zh_cn', size: '1', scale: '2', style: '8', x: wrappedX, y, z: tileZoom });
+        }
+        realMapTiles.append(tile);
+        tileImages.set(key, tile);
+      }
+      const x0 = Math.round((x - left) * tileSize);
+      const y0 = Math.round((y - top) * tileSize);
+      tile.style.left = x0 + 'px';
+      tile.style.top = y0 + 'px';
+      tile.style.width = Math.round((x + 1 - left) * tileSize) - x0 + 'px';
+      tile.style.height = Math.round((y + 1 - top) * tileSize) - y0 + 'px';
+    }
+  }
+  for (const [key, tile] of tileImages) {
+    if (!visible.has(key)) {
+      tile.remove();
+      tileImages.delete(key);
+    }
+  }
+  updateMapTileStatus();
+}
+
+function updateTrackProgress() {
+  mapTripProgress.value = mapView.progress;
+  if (!playbackShape) return;
+  const { line, marker, length } = playbackShape;
+  line.setAttribute('stroke-dashoffset', String(length * (1 - mapView.progress)));
+  line.style.visibility = mapView.progress === 0 ? 'hidden' : 'visible';
+  const point = line.getPointAtLength(length * mapView.progress);
+  marker.setAttribute('cx', point.x);
+  marker.setAttribute('cy', point.y);
+  marker.classList.toggle('is-finished', mapView.progress === 1);
 }
 
 function renderAmapView() {
-  const hasCar = mapView.carLat != null && mapView.carLon != null;
-  const hasTrack = Array.isArray(mapView.trackPoints) && mapView.trackPoints.length >= 2;
-  if (!realMapBox || !realMapTiles || (!hasCar && !hasTrack)) return;
-  if (mapView.centerLat == null || mapView.centerLon == null) {
-    const pt = hasCar ? { lat: mapView.carLat, lon: mapView.carLon } : mapView.trackPoints[0];
-    mapView.centerLat = pt.lat;
-    mapView.centerLon = pt.lon;
-  }
-  if (mapEmptyMask) mapEmptyMask.hidden = true;
-  if (mapCarMarker) mapCarMarker.hidden = !hasCar;
-  if (mapCtrlStack) mapCtrlStack.hidden = false;
-  realMapTiles.classList.toggle('dark-filter', state.theme === 'dark');
-
-  const w = realMapBox.clientWidth || 360;
-  const h = realMapBox.clientHeight || 228;
-  const z = mapView.zoom;
-  const maxTile = Math.pow(2, z);
-
-  const centerPx = latLonToWorldPx(mapView.centerLat, mapView.centerLon, z);
-  const topLeftX = centerPx.x - w / 2;
-  const topLeftY = centerPx.y - h / 2;
-
-  const startTx = Math.floor(topLeftX / 256);
-  const endTx = Math.floor((topLeftX + w) / 256);
-  const startTy = Math.floor(topLeftY / 256);
-  const endTy = Math.floor((topLeftY + h) / 256);
-
-  const frag = document.createDocumentFragment();
-  for (let tx = startTx; tx <= endTx; tx++) {
-    for (let ty = startTy; ty <= endTy; ty++) {
-      if (ty < 0 || ty >= maxTile) continue;
-      const wrappedTx = ((tx % maxTile) + maxTile) % maxTile;
-      const hostIdx = ((wrappedTx + ty) & 3) + 1;
-      const img = document.createElement('img');
-      img.alt = '';
-      img.decoding = 'async';
-      img.src = `https://webrd0${hostIdx}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x=${wrappedTx}&y=${ty}&z=${z}`;
-      img.style.left = `${Math.round(tx * 256 - topLeftX)}px`;
-      img.style.top = `${Math.round(ty * 256 - topLeftY)}px`;
-      frag.appendChild(img);
-    }
-  }
-  realMapTiles.innerHTML = '';
-  realMapTiles.appendChild(frag);
-
-  // Render optional cloud trip GPS route polyline + start/end markers
-  const trackSvg = document.querySelector('#mapTrackSvg');
-  if (trackSvg) {
-    trackSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    if (hasTrack) {
-      const coords = mapView.trackPoints.map(pt => {
-        const px = latLonToWorldPx(pt.lat, pt.lon, z);
-        return [px.x - topLeftX, px.y - topLeftY];
-      });
-      const ptsStr = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-      const [sx, sy] = coords[0];
-      const [ex, ey] = coords[coords.length - 1];
-      trackSvg.innerHTML =
-        `<polyline points="${ptsStr}" fill="none" stroke="rgba(56,189,248,0.34)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>` +
-        `<polyline points="${ptsStr}" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>` +
-        `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6" fill="#22d37a" stroke="#ffffff" stroke-width="1.8"/>` +
-        `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="6" fill="#f87171" stroke="#ffffff" stroke-width="1.8"/>`;
-    } else {
-      trackSvg.innerHTML = '';
-    }
-  }
-
-  // Position car pin accurately relative to current panned map viewport
-  if (mapCarMarker && hasCar) {
-    const carPx = latLonToWorldPx(mapView.carLat, mapView.carLon, z);
-    mapCarMarker.style.left = `${Math.round(carPx.x - topLeftX)}px`;
-    mapCarMarker.style.top = `${Math.round(carPx.y - topLeftY)}px`;
-  }
-}
-
-function showTrackOnAmap(rawPoints, titleLabel = '') {
-  const pts = (rawPoints || [])
-    .map(p => ({
-      lat: Number(p.LATITUDE ?? p.latitude ?? p.lat),
-      lon: Number(p.LONGITUDE ?? p.longitude ?? p.lon ?? p.lng),
-    }))
-    .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180);
-  if (pts.length < 2) {
-    showToast('该行程暂无有效轨迹坐标点');
+  if (!realMapBox.clientWidth) return;
+  const track = displayedTrack();
+  const hasTrack = track.length >= 2;
+  const car = displayedCar();
+  mapEmptyMask.hidden = !!mapView.camera;
+  document.querySelector('#mapEmptyTitle').textContent = mapView.tripActive ? '行程轨迹' : '尚未获取车辆位置';
+  document.querySelector('#mapEmptyMessage').textContent = mapView.tripActive
+    ? (mapView.tripMessage || '请从近期行程选择一条记录') : '绑定安吉星后，可获取车辆最新位置';
+  mapCtrlStack.hidden = !mapView.camera;
+  mapCarMarker.hidden = !car || mapView.tripActive;
+  routeReplay.hidden = !hasTrack;
+  mapTripSummary.hidden = !mapView.tripActive || !mapView.trip;
+  mapTripPlayback.hidden = !hasTrack;
+  document.querySelector('#mapSpeedLegend').hidden = !track.some(point => point.speed != null);
+  realMapBox.querySelector('.map-layer-controls').hidden = mapView.tripActive;
+  if (!mapView.camera) {
+    playbackShape = null;
+    mapTrackSvg.replaceChildren();
+    mapAttribution.textContent = '';
+    tileImages.clear();
+    realMapTiles.replaceChildren();
+    updateMapTileStatus();
     return;
   }
-  mapView.trackPoints = pts;
-  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
-  for (const p of pts) {
-    if (p.lat < minLat) minLat = p.lat;
-    if (p.lat > maxLat) maxLat = p.lat;
-    if (p.lon < minLon) minLon = p.lon;
-    if (p.lon > maxLon) maxLon = p.lon;
+  mapAttribution.textContent = mapView.layer === 'satellite'
+    ? '影像 © Esri, Vantor, Earthstar Geographics, GIS User Community' : '地图 © 高德地图';
+  realMapTiles.classList.toggle('dark-filter', mapView.layer === 'road');
+
+  const { width, height } = mapSize();
+  const { lat, lon, zoom } = mapView.camera;
+  const center = projectMapPoint(lat, lon, zoom);
+  renderMapTiles(center, width, height, zoom);
+  const viewportPoint = point => {
+    const world = projectMapPoint(point.lat, longitudeNear(point.lon, lon), zoom);
+    return [world.x - center.x + width / 2, world.y - center.y + height / 2];
+  };
+
+  mapTrackSvg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+  playbackShape = null;
+  if (hasTrack) {
+    const coordinates = track.map(viewportPoint);
+    const points = coordinates.map(point => point.join(','));
+    const [sx, sy] = coordinates[0];
+    const [ex, ey] = coordinates[coordinates.length - 1];
+    mapTrackSvg.innerHTML =
+      '<defs><mask id="tripRouteReveal" maskUnits="userSpaceOnUse" x="0" y="0" width="' + width + '" height="' + height + '"><polyline class="map-track-reveal" stroke="white" stroke-width="14" points="' + points.join(' ') + '"/></mask></defs>' +
+      '<g mask="url(#tripRouteReveal)">' + trackColorSegments(track).map(({ color, start, end }) =>
+        '<polyline class="map-track-progress" stroke="' + color + '" points="' + points.slice(start, end + 1).join(' ') + '"/>').join('') + '</g>' +
+      '<circle class="map-track-start" r="10" cx="' + sx + '" cy="' + sy + '"/><text x="' + sx + '" y="' + sy + '">起</text>' +
+      '<circle class="map-track-end" r="10" cx="' + ex + '" cy="' + ey + '"/><text x="' + ex + '" y="' + ey + '">终</text>' +
+      '<circle class="map-track-marker" r="7" cx="' + sx + '" cy="' + sy + '"/>';
+    const line = mapTrackSvg.querySelector('.map-track-reveal');
+    const length = line.getTotalLength();
+    line.setAttribute('stroke-dasharray', length + ' ' + length);
+    playbackShape = { line, marker: mapTrackSvg.querySelector('.map-track-marker'), length };
+    updateTrackProgress();
+  } else {
+    mapTrackSvg.replaceChildren();
   }
-  mapView.centerLat = (minLat + maxLat) / 2;
-  mapView.centerLon = (minLon + maxLon) / 2;
-  const span = Math.max(maxLat - minLat, maxLon - minLon, 0.002);
-  let z = 16;
-  if (span > 0.25) z = 10;
-  else if (span > 0.12) z = 11;
-  else if (span > 0.06) z = 12;
-  else if (span > 0.028) z = 13;
-  else if (span > 0.012) z = 14;
-  else if (span > 0.005) z = 15;
-  mapView.zoom = z;
-  renderAmapView();
-  const subEl = document.querySelector('#locStatusSub');
-  if (subEl && titleLabel) subEl.textContent = `轨迹回放：${titleLabel} (${pts.length}点)`;
-  realMapBox?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (car && !mapView.tripActive) {
+    const [x, y] = viewportPoint(car);
+    mapCarMarker.style.left = x + 'px';
+    mapCarMarker.style.top = y + 'px';
+  }
 }
 
-// Interactive map pan (touch + mouse) and zoom controls
-let mapDragStart = null;
-function startMapDrag(x, y) {
-  if (mapView.centerLat == null) return;
-  const c = latLonToWorldPx(mapView.centerLat, mapView.centerLon, mapView.zoom);
-  mapDragStart = { x, y, cx: c.x, cy: c.y };
-}
-function moveMapDrag(x, y) {
-  if (!mapDragStart) return;
-  const next = worldPxToLatLon(mapDragStart.cx - (x - mapDragStart.x), mapDragStart.cy - (y - mapDragStart.y), mapView.zoom);
-  mapView.centerLat = next.lat;
-  mapView.centerLon = next.lon;
-  renderAmapView();
-}
-function endMapDrag() {
-  mapDragStart = null;
-}
-realMapTiles?.addEventListener('mousedown', e => startMapDrag(e.clientX, e.clientY));
-window.addEventListener('mousemove', e => moveMapDrag(e.clientX, e.clientY));
-window.addEventListener('mouseup', endMapDrag);
-realMapTiles?.addEventListener('touchstart', e => {
-  if (e.touches.length === 1) {
-    e.preventDefault();
-    startMapDrag(e.touches[0].clientX, e.touches[0].clientY);
-  }
-}, { passive: false });
-realMapTiles?.addEventListener('touchmove', e => {
-  if (e.touches.length === 1 && mapDragStart) {
-    e.preventDefault();
-    moveMapDrag(e.touches[0].clientX, e.touches[0].clientY);
-  }
-}, { passive: false });
-realMapTiles?.addEventListener('touchend', endMapDrag, { passive: true });
-realMapTiles?.addEventListener('touchcancel', endMapDrag, { passive: true });
-
-mapZoomIn?.addEventListener('click', () => {
-  if (mapView.zoom < 18) { mapView.zoom++; renderAmapView(); }
-});
-mapZoomOut?.addEventListener('click', () => {
-  if (mapView.zoom > 11) { mapView.zoom--; renderAmapView(); }
-});
-mapRecenter?.addEventListener('click', () => {
-  if (mapView.carLat != null) {
-    mapView.centerLat = mapView.carLat;
-    mapView.centerLon = mapView.carLon;
-    mapView.zoom = 16;
+function queueMapRender() {
+  if (mapRenderFrame) return;
+  mapRenderFrame = requestAnimationFrame(() => {
+    mapRenderFrame = 0;
     renderAmapView();
+  });
+}
+
+function fitDisplayedTrack() {
+  const { width, height } = mapSize();
+  mapView.camera = fitTripCamera(displayedTrack(), width - 28, height - 57);
+}
+
+function placeInlineMap() {
+  (mapView.tripActive ? tripMapHost : locationMapHost).append(realMapBox);
+}
+
+function setTripMapActive(active) {
+  if (mapView.tripActive === active) return;
+  if (active) {
+    locationMapPreview = realMapBox.cloneNode(true);
+    mapView.locationCamera = mapView.camera;
+    mapView.locationLayer = mapView.layer;
+    mapView.layer = 'road';
+  } else {
+    cancelAnimationFrame(playbackFrame);
+    mapView.layer = mapView.locationLayer || 'road';
   }
+  mapView.tripActive = active;
+  placeInlineMap();
+  syncMapViewport(true);
+}
+
+function syncMapViewport(recenter = false) {
+  if (mapView.tripActive) {
+    if (displayedTrack().length >= 2) fitDisplayedTrack();
+    else mapView.camera = null;
+  } else if (recenter) {
+    mapView.camera = mapView.locationCamera;
+  }
+  for (const button of layerButtons) button.setAttribute('aria-pressed', String(button.dataset.mapLayer === mapView.layer));
+  renderAmapView();
+}
+
+function playMapTrack() {
+  cancelAnimationFrame(playbackFrame);
+  mapView.progress = 0;
+  renderAmapView();
+  resumeMapTrack();
+}
+
+function resumeMapTrack() {
+  cancelAnimationFrame(playbackFrame);
+  if (mapView.progress >= 1 || !playbackShape || document.documentElement.dataset.activeTab !== 'trip') return;
+  let previousTime;
+  const tick = now => {
+    const elapsed = previousTime == null ? 0 : Math.min(now - previousTime, 100);
+    previousTime = now;
+    mapView.progress = Math.min(mapView.progress + elapsed / 6800, 1);
+    updateTrackProgress();
+    if (mapView.progress < 1) playbackFrame = requestAnimationFrame(tick);
+  };
+  playbackFrame = requestAnimationFrame(tick);
+}
+
+function showTrackOnAmap(rawPoints) {
+  const track = normalizeTrack(rawPoints);
+  if (track.length < 2) return false;
+  mapView.trackPoints = track;
+  mapView.satelliteTrack = track.map(point => ({ ...point, ...gcj02ToWgs84(point.lat, point.lon) }));
+  mapView.progress = 0;
+  if (mapView.tripActive) {
+    fitDisplayedTrack();
+    playMapTrack();
+  }
+  return true;
+}
+
+const mapPointers = new Map();
+
+function mapGesture() {
+  const points = [...mapPointers.values()];
+  if (points.length < 2) return { center: points[0], distance: 1 };
+  const [first, second] = points;
+  return {
+    center: { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 },
+    distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+  };
+}
+
+function mapPointerPosition(event) {
+  const bounds = realMapBox.getBoundingClientRect();
+  return { x: event.clientX - bounds.left - bounds.width / 2, y: event.clientY - bounds.top - bounds.height / 2 };
+}
+
+realMapTiles?.addEventListener('pointerdown', event => {
+  if (!mapView.camera || (event.pointerType === 'mouse' && event.button !== 0) || mapPointers.size >= 2) return;
+  mapPointers.set(event.pointerId, mapPointerPosition(event));
+  realMapTiles.setPointerCapture(event.pointerId);
 });
+realMapTiles?.addEventListener('pointermove', event => {
+  if (!mapPointers.has(event.pointerId) || !mapView.camera) return;
+  const before = mapGesture();
+  mapPointers.set(event.pointerId, mapPointerPosition(event));
+  const after = mapGesture();
+  mapView.camera = moveMapCamera(mapView.camera, before.center, after.center, after.distance / before.distance);
+  queueMapRender();
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  realMapTiles?.addEventListener(event, pointer => mapPointers.delete(pointer.pointerId));
+}
+
+for (const [selector, factor] of [['#mapZoomIn', 2], ['#mapZoomOut', 0.5]]) {
+  document.querySelector(selector)?.addEventListener('click', () => {
+    if (!mapView.camera) return;
+    const center = { x: 0, y: 0 };
+    mapView.camera = moveMapCamera(mapView.camera, center, center, factor);
+    renderAmapView();
+  });
+}
+
+for (const button of layerButtons) {
+  button.addEventListener('click', () => {
+    if (mapView.layer === button.dataset.mapLayer) {
+      for (const [key, tile] of tileImages) {
+        if (tile.complete && !tile.naturalWidth) {
+          tile.remove();
+          tileImages.delete(key);
+        }
+      }
+      renderAmapView();
+      return;
+    }
+    mapView.layer = button.dataset.mapLayer;
+    for (const layerButton of layerButtons) layerButton.setAttribute('aria-pressed', String(layerButton === button));
+    if (displayedTrack().length >= 2) fitDisplayedTrack();
+    else if (displayedCar()) mapView.camera = { ...displayedCar(), zoom: mapView.camera?.zoom ?? 16 };
+    renderAmapView();
+  });
+}
+
+let sheetAnimation;
+let sheetClosing = false;
+let sheetSwipe = null;
+let sheetInlinePreview;
+
+function toggleMapSheet(open, instant = false) {
+  if (open === !mapSheet.hidden && !sheetClosing) return;
+  if (sheetClosing && !instant) return;
+  sheetAnimation?.cancel();
+  mapExpand.setAttribute('aria-expanded', String(open));
+  mapExpand.hidden = open;
+  const reduceMotion = instant || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const frames = [{ transform: 'translateY(105%)' }, { transform: 'translateY(0)' }];
+  const timing = { duration: open ? 340 : 300, easing: 'cubic-bezier(.22,.72,.25,1)', fill: 'both' };
+  if (open) {
+    document.querySelector('#mapSheetTitle').textContent = mapView.tripActive ? '行程地图' : '车辆位置';
+    mapSheet.hidden = false;
+    document.querySelector('.app-shell').inert = true;
+    sheetInlinePreview = realMapBox.cloneNode(true);
+    sheetInlinePreview.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+    sheetInlinePreview.removeAttribute('id');
+    sheetInlinePreview.setAttribute('aria-hidden', 'true');
+    const inlineMask = sheetInlinePreview.querySelector('mask');
+    if (inlineMask) {
+      inlineMask.id = 'inlineTripRouteReveal';
+      sheetInlinePreview.querySelector('g[mask]').setAttribute('mask', 'url(#inlineTripRouteReveal)');
+    }
+    realMapBox.before(sheetInlinePreview);
+    mapSheetHost.append(realMapBox);
+    syncMapViewport();
+    if (!reduceMotion) sheetAnimation = mapSheetPanel.animate(frames, timing);
+    document.querySelector('#mapSheetClose').focus({ preventScroll: true });
+    return;
+  }
+  sheetClosing = true;
+  const finish = () => {
+    mapSheet.hidden = true;
+    document.querySelector('.app-shell').inert = false;
+    sheetClosing = false;
+    sheetSwipe = null;
+    sheetInlinePreview?.remove();
+    sheetInlinePreview = null;
+    placeInlineMap();
+    syncMapViewport();
+    if (!instant) mapExpand.focus({ preventScroll: true });
+  };
+  if (reduceMotion) finish();
+  else {
+    sheetAnimation = mapSheetPanel.animate(frames.reverse(), timing);
+    sheetAnimation.onfinish = finish;
+  }
+}
+
+mapExpand.addEventListener('click', () => toggleMapSheet(true));
+document.querySelector('#mapSheetClose').addEventListener('click', () => toggleMapSheet(false));
+mapSheet.querySelector('.map-sheet-dismiss').addEventListener('click', () => toggleMapSheet(false));
+mapSheet.addEventListener('keydown', event => {
+  if (event.key === 'Escape') toggleMapSheet(false);
+});
+mapSheet.addEventListener('touchstart', event => {
+  sheetSwipe = null;
+  if (event.touches.length !== 1 || event.target.closest('button:not(.map-sheet-dismiss)')) return;
+  const touch = event.touches[0];
+  if (event.target.closest('#realMapBox') && touch.clientX > 34 && touch.clientX < window.innerWidth - 34) return;
+  sheetSwipe = { x: touch.clientX, y: touch.clientY };
+}, { passive: true });
+mapSheet.addEventListener('touchmove', event => {
+  if (!sheetSwipe) return;
+  const touch = event.touches[0];
+  if (event.touches.length !== 1 || Math.abs(touch.clientY - sheetSwipe.y) > 42) sheetSwipe = null;
+}, { passive: true });
+mapSheet.addEventListener('touchcancel', () => { sheetSwipe = null; });
+mapSheet.addEventListener('touchend', event => {
+  const start = sheetSwipe;
+  sheetSwipe = null;
+  if (!start || event.touches.length) return;
+  const touch = event.changedTouches[0];
+  const distance = Math.abs(touch.clientX - start.x);
+  if (distance < 72 || distance < Math.abs(touch.clientY - start.y) * 1.8) return;
+  event.preventDefault();
+  toggleMapSheet(false);
+}, { passive: false });
+
+document.querySelector('#mapRecenter')?.addEventListener('click', () => {
+  if (displayedTrack().length >= 2) fitDisplayedTrack();
+  else if (displayedCar()) mapView.camera = { ...displayedCar(), zoom: 16 };
+  renderAmapView();
+});
+
+routeReplay?.addEventListener('click', () => {
+  fitDisplayedTrack();
+  playMapTrack();
+});
+
+if (realMapBox && 'ResizeObserver' in window) new ResizeObserver(queueMapRender).observe(realMapBox);
+
+for (const [selector, provider] of [['#openAmapLink', 'amap'], ['#openAppleMapLink', 'apple']]) {
+  document.querySelector(selector)?.addEventListener('click', async () => {
+    if (!mapView.carGps) return;
+    const capacitor = window.Capacitor;
+    const platform = capacitor?.getPlatform?.();
+    const { app, web } = mapNavigationLinks(provider, platform,
+      { lat: mapView.carLat, lon: mapView.carLon }, mapView.carGps);
+    const launcher = capacitor?.Plugins?.MapNavigation;
+    if (capacitor?.isNativePlatform?.()) {
+      try {
+        if (platform === 'ios') {
+          if ((await launcher?.open({ url: app || web, fallbackUrl: web }))?.opened) return;
+        } else if (launcher) {
+          if (app && (await launcher.open({ url: app })).opened) return;
+          if ((await launcher.open({ url: web })).opened) return;
+        }
+      } catch {}
+      if (platform === 'ios') {
+        showToast('无法打开导航，请确认地图应用或系统浏览器可用');
+        return;
+      }
+    }
+    window.open(web, '_blank', 'noopener');
+  });
+}
+
 
 // ---------- Persistent Expandable Trip Report History ----------
 const tripHistoryList = document.querySelector('#tripHistoryList');
@@ -3203,44 +3648,69 @@ function recordTripEntry(entry) {
   renderTripHistory();
 }
 
+const locAddressDetail = document.querySelector('#locAddressDetail');
+const locAddressValue = document.querySelector('#locAddressValue');
+let lastAddressLookup;
+
+function displayVehicleAddress(address) {
+  locAddressDetail.hidden = false;
+  locAddressValue.textContent = address || '暂未获取到详细地址';
+  document.querySelector('#locPinLabel').textContent = '车辆位置';
+  document.querySelector('#homeLocationSub').textContent = address || '已定位 · 查看地图';
+}
+
+function resolveVehicleAddress(loc, gcj, wgs) {
+  const address = [loc.address, loc.raw?.address, loc.raw?.formattedAddress, loc.raw?.formatted_address]
+    .find(value => typeof value === 'string' && value.trim())?.trim();
+  displayVehicleAddress(address);
+  const geocoder = window.Capacitor?.Plugins?.MapNavigation;
+  if (address || !geocoder?.reverseGeocode) return;
+  const key = [gatewayConfig.vin, gcj.lat, gcj.lon].join('/');
+  if (lastAddressLookup?.key === key && Date.now() - lastAddressLookup.time < 60000) return;
+  const lookup = { key, time: Date.now() };
+  lastAddressLookup = lookup;
+  geocoder.reverseGeocode(wgs).then(result => {
+    const saved = gatewayConfig.lastLocation;
+    if (lastAddressLookup !== lookup || saved?.gcj02?.lat !== gcj.lat || saved?.gcj02?.lon !== gcj.lon) return;
+    const resolved = result?.address?.trim();
+    if (!resolved || saved.address) return;
+    saved.address = resolved;
+    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    displayVehicleAddress(resolved);
+  }).catch(() => {});
+}
+
 function applyVehicleLocation(loc) {
   if (!loc || typeof loc !== 'object') return;
-  const gcj = loc.gcj02 || { lat: loc.lat, lon: loc.lon };
-  const wgs = loc.wgs84 || { lat: loc.lat, lon: loc.lon };
-  if (gcj.lat == null || gcj.lon == null) return;
+  const gcj = vehicleMapPoint(loc.gcj02 || loc);
+  if (!gcj) return;
+  const gps = vehicleMapPoint(loc.wgs84);
+  const wgs = gps || gcj02ToWgs84(gcj.lat, gcj.lon);
 
-  gatewayConfig.lastLocation = loc;
+  const previous = gatewayConfig.lastLocation;
+  const previousAddress = previous?.gcj02?.lat === gcj.lat && previous?.gcj02?.lon === gcj.lon ? previous.address : '';
+  gatewayConfig.lastLocation = { ...loc, gcj02: gcj, address: loc.address || previousAddress };
   localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
 
-  mapView.carLat = Number(gcj.lat);
-  mapView.carLon = Number(gcj.lon);
-  mapView.centerLat = Number(gcj.lat);
-  mapView.centerLon = Number(gcj.lon);
+  mapView.carLat = gcj.lat;
+  mapView.carLon = gcj.lon;
+  mapView.carGps = wgs;
+  if (!mapView.tripActive) {
+    mapView.camera = { ...displayedCar(), zoom: mapView.camera?.zoom ?? 16 };
+    mapView.locationCamera = mapView.camera;
+  } else {
+    mapView.locationCamera = { ...(mapView.locationLayer === 'satellite' ? wgs : gcj), zoom: mapView.locationCamera?.zoom ?? 16 };
+  }
   renderAmapView();
 
-  const label = loc.address
-    ? loc.address.split(',').slice(0, 2).join(' · ')
-    : `实车位置 (${gcj.lat}, ${gcj.lon})`;
-  const pinEl = document.querySelector('#locPinLabel');
-  if (pinEl) pinEl.textContent = label;
-  const subEl = document.querySelector('#locStatusSub');
-  if (subEl) subEl.textContent = loc.updated ? `上报于 ${formatIsoTime(loc.updated)}` : '实时定位已更新';
-  const homeLocSub = document.querySelector('#homeLocationSub');
-  if (homeLocSub) homeLocSub.textContent = loc.address || `${gcj.lat}, ${gcj.lon}`;
-
-  const detailEl = document.querySelector('#locCoordDetail');
-  if (detailEl) {
-    detailEl.style.display = 'block';
-    detailEl.textContent = `高德坐标(GCJ-02): ${gcj.lat}, ${gcj.lon} ｜ GPS(WGS-84): ${wgs.lat}, ${wgs.lon}`;
-  }
+  mapView.locationStatus = loc.updated ? '上报于 ' + formatIsoTime(loc.updated) : '实时定位已更新';
+  mapStatus.textContent = mapView.locationStatus;
+  resolveVehicleAddress(gatewayConfig.lastLocation, gcj, wgs);
 
   const linksWrap = document.querySelector('#locMapLinks');
-  const amapLink = document.querySelector('#openAmapLink');
-  const appleLink = document.querySelector('#openAppleMapLink');
-  if (linksWrap && amapLink && appleLink) {
+  if (linksWrap) {
     linksWrap.style.display = 'grid';
-    amapLink.href = `https://uri.amap.com/marker?position=${gcj.lon},${gcj.lat}&name=${encodeURIComponent('我的爱车')}`;
-    appleLink.href = `https://maps.apple.com/?ll=${gcj.lat},${gcj.lon}&q=${encodeURIComponent('我的爱车')}`;
+    linksWrap.style.gridTemplateColumns = mobileRelease.appleMaps ? 'repeat(2, minmax(0, 1fr))' : '1fr';
   }
 }
 
@@ -3256,6 +3726,34 @@ function renderHeroFuelSegments(pct) {
 }
 
 function resetTelemetryDisplayToUnbound() {
+  fuelVehicleAverage = null;
+  requestAnimationFrame(renderFuelReport);
+  vehicleWidgetSnapshot = null;
+  publishWidgetSnapshot(null);
+  trackRequestId++;
+  lastAddressLookup = null;
+  locationMapPreview = null;
+  cancelAnimationFrame(playbackFrame);
+  mapPointers.clear();
+  Object.assign(mapView, {
+    carLat: null, carLon: null, carGps: null, camera: null, trackPoints: [], satelliteTrack: [],
+    trip: null, tripMessage: '', locationStatus: '', locationCamera: null,
+  });
+  if (realMapTiles) {
+    tileImages.clear();
+    realMapTiles.replaceChildren();
+    mapTrackSvg.replaceChildren();
+    playbackShape = null;
+    mapCarMarker.hidden = true;
+    mapCtrlStack.hidden = true;
+    routeReplay.hidden = true;
+    mapEmptyMask.hidden = false;
+    mapAttribution.textContent = '';
+    mapTileStatus.hidden = true;
+    mapStatus.textContent = '未获取位置';
+    document.querySelector('#locMapLinks').style.display = 'none';
+    locAddressDetail.hidden = true;
+  }
   const setText = (sel, txt) => { const el = document.querySelector(sel); if (el) el.textContent = txt; };
   syncHomeVehicleTitle('君越艾维亚');
   setText('#carSubtitle', '安吉星未绑定 · 点此登录');
@@ -3293,6 +3791,16 @@ function resetTelemetryDisplayToUnbound() {
 
 function applyRemoteTelemetry(data, persist = true) {
   if (!data || typeof data !== 'object') return;
+  if (isBound() && (!data.vin || !gatewayConfig.vin ||
+      String(data.vin).toUpperCase() === String(gatewayConfig.vin).toUpperCase())) {
+    const snapshot = mergeWidgetSnapshot(
+      vehicleWidgetSnapshot, data, data.modelName || gatewayConfig.modelName, persist ? Date.now() : null);
+    if (snapshot !== vehicleWidgetSnapshot) {
+      vehicleWidgetSnapshot = snapshot;
+      publishWidgetSnapshot(snapshot);
+    }
+  }
+
   if (persist) {
     try {
       const prev = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || '{}');
@@ -3305,13 +3813,12 @@ function applyRemoteTelemetry(data, persist = true) {
     const cleanModelName = String(data.modelName).replace(/\s+(20\d{2})$/, (m, yr, idx, full) =>
       full.slice(0, idx).includes(yr) ? '' : m
     ).trim();
-    const meModelEl = document.querySelector('#meVehicleModel');
     syncHomeVehicleTitle(cleanModelName);
-    if (meModelEl) meModelEl.textContent = cleanModelName;
     if (gatewayConfig && gatewayConfig.modelName !== cleanModelName) {
       gatewayConfig.modelName = cleanModelName;
       try { localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig)); } catch {}
     }
+    syncBoundVehicleLabel(isBound());
     autoSelectVehicleModelByOnStar({ modelName: cleanModelName, vin: data.vin || gatewayConfig?.vin }, false);
   } else if (data.vin) {
     autoSelectVehicleModelByOnStar({ modelName: gatewayConfig?.modelName, vin: data.vin }, false);
@@ -3419,14 +3926,13 @@ function applyRemoteTelemetry(data, persist = true) {
 
   if (data.avgConsumption != null) {
     const econ = Number(data.avgConsumption);
+    fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
+    requestAnimationFrame(() => {
+      renderFuelReport();
+      if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) loadCloudDrivingReports(true);
+    });
     const ler = document.querySelector('#lifetimeEconRow');
-    const hhs = document.querySelector('#homeHealthSub');
-    if (ler) ler.textContent = `${econ} L/100km`;
-    if (hhs) hhs.textContent = `综合油耗 ${econ} L/100km`;
-    const rev = document.querySelector('#ringEconVal');
-    const rea = document.querySelector('#ringEconArc');
-    if (rev) rev.textContent = `${econ}`;
-    if (rea) rea.setAttribute('stroke-dashoffset', String(Math.round(226 * (1 - Math.min(1, econ / 16)))));
+    if (ler) ler.textContent = String(econ) + ' L/100km';
   }
 
   if (data.lastTripDistanceKm != null || data.lastTripEcon != null) {
@@ -3596,12 +4102,19 @@ function syncOnStarAccountCard(bound) {
   if (cancel) cancel.hidden = !editing;
 }
 
+function syncBoundVehicleLabel(bound) {
+  const label = document.querySelector('#meVehicleModel');
+  if (!label) return;
+  const name = String(gatewayConfig.modelName || '').trim();
+  const vinSuffix = String(gatewayConfig.vin || '').trim().slice(-6);
+  label.textContent = !bound ? '未绑定' : name || (vinSuffix ? `VIN 尾号 ${vinSuffix}` : '已绑定');
+}
+
 function syncGatewayUI() {
   const bound = isBound();
   const modeText = getOnStarConnectionLabel();
   if (connModeBadge) {
-    connModeBadge.hidden = bound;
-    connModeBadge.textContent = bound ? `已连接 (${modeText})` : '未绑定';
+    connModeBadge.textContent = bound ? '已登录' : '未绑定';
     connModeBadge.style.background = bound ? '' : 'rgba(245,165,36,0.18)';
     connModeBadge.style.color = bound ? '' : 'var(--warning)';
   }
@@ -3631,14 +4144,22 @@ function syncGatewayUI() {
   if (unbindGatewayBtn) {
     unbindGatewayBtn.hidden = !bound;
   }
+  const account = document.querySelector('#onstarAccountCard');
+  if (account.dataset.bound !== String(bound)) {
+    account.dataset.bound = String(bound);
+    account.open = !bound;
+  }
   syncOnStarAccountCard(bound);
+  syncOnStarRecoveryUI();
+  syncBoundVehicleLabel(bound);
+  if (boundVehicleBtn) boundVehicleBtn.disabled = !bound || !useNativeChinaDirect() || vehicleSwitching || passwordLoginBusy;
   if (!bound) editingOnStarLogin = false;
   if (gwUser) gwUser.value = gatewayConfig.username || '';
   if (gwPermToken) gwPermToken.value = gatewayConfig.permToken || '';
   if (gwUrl) gwUrl.value = gatewayConfig.url || '';
   if (gwVin) gwVin.value = gatewayConfig.vin || '';
   if (gwPin) gwPin.value = gatewayConfig.pin || '';
-  if (useNativeChinaDirect() && gatewayConfig.username && gatewayConfig.permToken) {
+  if (bound && useNativeChinaDirect()) {
     nativeOnStarClient.configure(gatewayConfig);
   }
   if (syncBanner) syncBanner.hidden = true;
@@ -3720,93 +4241,11 @@ pasteCredBtn?.addEventListener('click', async () => {
   }
 });
 
-// Export configuration file (onstar-config.json) so reinstalls never need re-capturing
-exportConfigBtn?.addEventListener('click', async () => {
-  const cfg = {
-    username: (gwUser?.value || gatewayConfig.username || '').trim(),
-    perm_token: (gwPermToken?.value || gatewayConfig.permToken || '').trim(),
-    vin: (gwVin?.value || gatewayConfig.vin || '').trim().toUpperCase(),
-    pin: (gwPin?.value || gatewayConfig.pin || '').trim(),
-    url: (gwUrl?.value || gatewayConfig.url || '').trim(),
-    licenseCode: (appLicense.getStoredCode() || (licenseCodeInput?.value || '')).trim(),
-    exportedAt: new Date().toISOString(),
-  };
-  if (!cfg.username || !cfg.perm_token) {
-    showToast('请先填写用户 ID 和 perm_token 再导出配置');
-    return;
-  }
-  const jsonStr = JSON.stringify(cfg, null, 2);
-  try {
-    const file = new File([jsonStr], 'onstar-config.json', { type: 'application/json' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({
-        title: '安吉星配置文件 (onstar-config.json)',
-        text: '保存到 iPhone「文件」后，下次重装 App 点「导入配置」即可免抓包直接恢复',
-        files: [file],
-      });
-      addActionLog('已导出配置文件 onstar-config.json', 'info');
-      return;
-    }
-  } catch (e) {
-    // Fallback to download + clipboard below if share cancelled/unsupported
-  }
-  try {
-    const blob = new Blob([jsonStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'onstar-config.json';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  } catch (e) {}
-  try {
-    await navigator.clipboard.writeText(jsonStr);
-    showToast('已导出 onstar-config.json 并同步复制到剪贴板');
-  } catch (e) {
-    showToast('已导出配置文件 onstar-config.json');
-  }
-  addActionLog('已导出配置文件 onstar-config.json', 'info');
-});
-
-// Import configuration file (onstar-config.json) from iPhone Files / PC
-importConfigBtn?.addEventListener('click', () => {
-  importConfigInput?.click();
-});
-importConfigInput?.addEventListener('change', e => {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async () => {
-    const rawStr = String(reader.result || '');
-    try {
-      const parsedCfg = JSON.parse(rawStr);
-      if (parsedCfg && typeof parsedCfg.licenseCode === 'string' && parsedCfg.licenseCode.trim().startsWith('B3D2.')) {
-        const importedCode = parsedCfg.licenseCode.trim();
-        if (licenseCodeInput) licenseCodeInput.value = importedCode;
-        if (!appLicense.getStoredCode()) {
-          await handleActivateSerial(importedCode, false);
-        }
-      }
-    } catch {}
-    const res = applyCredentialTextToForm(rawStr);
-    if (!res.matched) {
-      showToast('配置文件格式无效，请选择 onstar-config.json');
-      return;
-    }
-    showToast('已读取配置文件，正在自动连接安吉星…');
-    addActionLog(`从配置文件导入凭据 (${file.name})`, 'info');
-    if ((gwUser?.value || '').trim() && (gwPermToken?.value || '').trim()) {
-      await connectOnStarDirect();
-    }
-  };
-  reader.readAsText(file, 'utf-8');
-  e.target.value = '';
-});
-
 // Unbind vehicle & reset to clean unbound state
 unbindGatewayBtn?.addEventListener('click', () => {
+  void onStarRecovery.forget(gatewayConfig.username);
+  const consent = document.getElementById('onstarRecoveryConsent');
+  if (consent) consent.checked = false;
   gatewayConfig = {
     mode: 'gateway',
     driver: 'onstar_china',
@@ -3818,6 +4257,7 @@ unbindGatewayBtn?.addEventListener('click', () => {
     pin: '',
     lastLocation: null,
   };
+  nativeOnStarClient.configure(gatewayConfig);
   localStorage.removeItem(GATEWAY_STORAGE_KEY);
   localStorage.removeItem(TELEMETRY_STORAGE_KEY);
   state.lastOdometer = null;
@@ -3840,7 +4280,11 @@ if (isBound()) {
   try {
     const cachedTel = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || 'null');
     if (cachedTel && typeof cachedTel === 'object') {
-      applyRemoteTelemetry(cachedTel, false);
+      // Restore after the garage catalogue and page handlers are initialized.
+      const binding = gatewayConfig;
+      queueMicrotask(() => {
+        if (binding === gatewayConfig && isBound()) applyRemoteTelemetry(cachedTel, false);
+      });
     }
   } catch (e) {}
   setTimeout(() => {
@@ -3851,7 +4295,7 @@ if (isBound()) {
       }
     } catch (e) {}
     if (hasNativeOnStarHttp() && isBound()) {
-      refreshNativeVehicleProfile(false);
+      refreshNativeVehicleProfile(false, '启动自动刷新档案');
     }
   }, 600);
 } else {
@@ -3945,7 +4389,7 @@ const ACTION_NAME_CN = {
 };
 
 let commandBusy = false;
-async function dispatchGatewayCommand(action) {
+async function dispatchGatewayCommand(action, expectedVehicle) {
   try {
     await appLicense.verify(false);
   } catch (err) {
@@ -3961,8 +4405,13 @@ async function dispatchGatewayCommand(action) {
     showToast('请先在「我的」绑定安吉星后再操作实车');
     return { ok: false };
   }
-  if (commandBusy) {
+  if (commandBusy || vehicleSwitching || passwordLoginBusy) {
     showToast('上一条安吉星指令正在执行中，请稍候…');
+    return { ok: false };
+  }
+  if (expectedVehicle && (expectedVehicle.username !== gatewayConfig.username ||
+      expectedVehicle.vin !== gatewayConfig.vin || expectedVehicle.url !== gatewayConfig.url)) {
+    showToast('绑定车辆已变更，请重新确认操作');
     return { ok: false };
   }
 
@@ -3981,18 +4430,24 @@ async function dispatchGatewayCommand(action) {
         const stTxt = prog.bizCode && prog.bizCode !== 'E0000'
           ? `${prog.bizCode}${prog.bizMsg ? ' ' + prog.bizMsg : ''}`
           : (prog.status || 'inProgress');
-        setBanner(`正在等待「${label}」实车回执… 已等待 ${prog.elapsedSec}s (${stTxt})`, 'busy');
+        const message = prog.elapsedSec > 0
+          ? `正在等待「${label}」实车回执… 已等待 ${prog.elapsedSec}s (${stTxt})`
+          : `「${label}」已下发，正在等待实车回执…`;
+        setBanner(message, 'busy');
         if (action === 'location' && locStatusSub) {
           locStatusSub.textContent = `车机定位中… 已等待 ${prog.elapsedSec}s (${stTxt})`;
         }
       });
-      if (nativeOnStarClient.permToken && nativeOnStarClient.permToken !== gatewayConfig.permToken) {
-        gatewayConfig.permToken = nativeOnStarClient.permToken;
-        localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-      }
       if (data.status === 'pending') {
         const msg = data.message || `「${label}」等待车辆确认超时，请稍后刷新车况`;
         setBanner(msg, 'busy');
+        showToast(msg);
+        addActionLog(msg, 'info');
+        return { ok: true, confirmed: false, data };
+      }
+      if (action === 'openTrunk' || action === 'closeTrunk') {
+        const msg = `「${label}」安吉星已回执，后备箱实际状态待核实`;
+        setBanner(msg);
         showToast(msg);
         addActionLog(msg, 'info');
         return { ok: true, confirmed: false, data };
@@ -4049,6 +4504,13 @@ async function dispatchGatewayCommand(action) {
       return { ok: true, confirmed: false, data };
     }
 
+    if (action === 'openTrunk' || action === 'closeTrunk') {
+      const msg = `「${label}」安吉星已回执，后备箱实际状态待核实`;
+      setBanner(msg);
+      showToast(msg);
+      addActionLog(msg, 'info');
+      return { ok: true, confirmed: false, data };
+    }
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
     if (data.location) applyVehicleLocation(data.location);
     const okMsg = data.message || `安吉星回执成功：「${label}」`;
@@ -4071,20 +4533,22 @@ async function dispatchGatewayCommand(action) {
   }
 }
 
-async function syncGatewayTelemetry(live = false) {
+async function syncGatewayTelemetry(live = false, onProgress = null) {
   await appLicense.verify(false);
+  if (vehicleSwitching || passwordLoginBusy) throw new Error('正在切换绑定车辆，请稍候');
   if (!isBound()) {
     throw new Error('尚未绑定安吉星车辆，请先在「我的」连接');
   }
   if (useNativeChinaDirect()) {
-    nativeOnStarClient.configure(gatewayConfig);
-    const data = await nativeOnStarClient.getTelemetry(live);
-    if (nativeOnStarClient.permToken && nativeOnStarClient.permToken !== gatewayConfig.permToken) {
-      gatewayConfig.permToken = nativeOnStarClient.permToken;
-      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    nativeTelemetryRequests++;
+    try {
+      nativeOnStarClient.configure(gatewayConfig);
+      const data = await nativeOnStarClient.getTelemetry(live, onProgress);
+      applyRemoteTelemetry(data);
+      return data;
+    } finally {
+      nativeTelemetryRequests--;
     }
-    applyRemoteTelemetry(data);
-    return data;
   }
 
   const base = getEffectiveGatewayUrl();
@@ -4126,6 +4590,8 @@ async function connectOnStarDirect() {
   gatewayConfig.driver = 'onstar_china';
   gatewayConfig.username = (gwUser?.value || '').trim();
   gatewayConfig.permToken = (gwPermToken?.value || '').trim();
+  gatewayConfig.refreshGrant = '';
+  gatewayConfig.accessSession = null;
   gatewayConfig.url = (gwUrl?.value || '').trim();
   gatewayConfig.vin = (gwVin?.value || '').trim().toUpperCase();
   gatewayConfig.pin = (gwPin?.value || '').trim();
@@ -4150,6 +4616,7 @@ async function connectOnStarDirect() {
       await appLicense.verify(true);
       gatewayConfig.token = data.token || 'native-direct';
       if (data.permToken) gatewayConfig.permToken = data.permToken;
+      gatewayConfig.accessSession = data.accessSession || null;
       if (data.modelName || data.telemetry?.modelName) {
         gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
       }
@@ -4226,6 +4693,13 @@ saveGatewayBtn?.addEventListener('click', connectOnStarDirect);
 const onstarPhoneInput = document.querySelector('#onstarPhoneInput');
 const onstarPwdInput = document.querySelector('#onstarPwdInput');
 const onstarLoginPinInput = document.querySelector('#onstarLoginPinInput');
+const onstarRecoveryConsent = document.querySelector('#onstarRecoveryConsent');
+document.getElementById('disableOnStarRecoveryBtn')?.addEventListener('click', () => {
+  void onStarRecovery.forget(gatewayConfig.username);
+  if (onstarRecoveryConsent) onstarRecoveryConsent.checked = false;
+  syncOnStarRecoveryUI();
+  showToast('已关闭安吉星自动登录');
+});
 const pwdLoginBtn = document.querySelector('#pwdLoginBtn');
 const onstarCaptchaModal = document.querySelector('#onstarCaptchaModal');
 const captchaRefreshBtn = document.querySelector('#captchaRefreshBtn');
@@ -4259,6 +4733,7 @@ const reloginOnStarBtn = document.querySelector('#reloginOnStarBtn');
 reloginOnStarBtn?.addEventListener('click', () => {
   if (!isBound()) return;
   editingOnStarLogin = !editingOnStarLogin;
+  if (editingOnStarLogin && onstarRecoveryConsent) onstarRecoveryConsent.checked = onStarRecovery.has(gatewayConfig.username);
   syncOnStarAccountCard(true);
   if (editingOnStarLogin) onstarPhoneInput?.focus();
 });
@@ -4326,22 +4801,145 @@ async function loadFreshCaptcha() {
   }
 }
 
-async function finishPasswordLoginSuccess(data, pin) {
+let finishVehicleSelection = null;
+
+function pickBoundVehicle(vehicles, currentVin = '') {
+  return new Promise(resolve => {
+    const trigger = document.activeElement;
+    finishVehicleSelection = vin => {
+      finishVehicleSelection = null;
+      boundVehicleModal.hidden = true;
+      trigger?.focus();
+      resolve(vin);
+    };
+    boundVehicleList.replaceChildren(...vehicles.map(vehicle => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'diag-row';
+      const title = document.createElement('strong');
+      title.textContent = vehicle.modelName || '安吉星车辆';
+      const detail = document.createElement('small');
+      detail.textContent = `${vehicle.vin === currentVin ? '当前 · ' : ''}VIN 尾号 ${vehicle.vin.slice(-6)}`;
+      if (vehicle.vin === currentVin) button.setAttribute('aria-current', 'true');
+      button.append(title, detail);
+      button.addEventListener('click', () => finishVehicleSelection?.(vehicle.vin));
+      return button;
+    }));
+    boundVehicleModal.hidden = false;
+    boundVehicleList.querySelector('button')?.focus();
+  });
+}
+
+document.querySelector('#cancelBoundVehicleBtn')?.addEventListener('click', () => finishVehicleSelection?.(''));
+boundVehicleModal?.addEventListener('click', event => {
+  if (event.target === boundVehicleModal) finishVehicleSelection?.('');
+});
+boundVehicleModal?.addEventListener('keydown', event => {
+  if (event.key === 'Escape') finishVehicleSelection?.('');
+});
+
+async function choosePasswordLoginVehicle(vehicles) {
+  if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
+  const vin = vehicles.length === 1 ? vehicles[0].vin : await pickBoundVehicle(vehicles, gatewayConfig.vin);
+  if (!vin) throw Object.assign(new Error('已取消选择绑定车辆'), { code: 'VEHICLE_SELECTION_CANCELLED' });
+  await appLicense.verify(true, vin);
+  return vin;
+}
+
+function resetPreviousVehicleData(previousVin, nextVin) {
+  if (!previousVin || previousVin === nextVin) return;
+  gatewayConfig.lastLocation = null;
+  trackRequestId++;
+  lastAddressLookup = null;
+  locationMapPreview = null;
+  state.lastOdometer = null;
+  state.telemetryDriving = false;
+  state.telemetryDriveUntil = 0;
+  if (state.driveMode === 'telemetry') {
+    state.driveMode = 'off';
+    state.targetSpeedKmh = 0;
+    state.currentSpeedKmh = 0;
+  }
+  Object.assign(mapView, { carLat: null, carLon: null, carGps: null, camera: null, locationCamera: null, trackPoints: [], satelliteTrack: [], trip: null, tripMessage: '' });
+  locAddressDetail.hidden = true;
+  document.querySelector('#locMapLinks').style.display = 'none';
+  mapStatus.textContent = '未获取位置';
+  renderAmapView();
+  localStorage.removeItem(TELEMETRY_STORAGE_KEY);
+  localStorage.removeItem(NATIVE_PROFILE_STORAGE_KEY);
+  localStorage.setItem(`${TRIP_HISTORY_STORAGE_KEY}:${previousVin}`, JSON.stringify(tripHistory));
+  try {
+    const savedTrips = JSON.parse(localStorage.getItem(`${TRIP_HISTORY_STORAGE_KEY}:${nextVin}`) || '[]');
+    tripHistory = Array.isArray(savedTrips) ? savedTrips.slice(0, 30) : [];
+  } catch {
+    tripHistory = [];
+  }
+  saveTripHistory();
+  Object.assign(cloudReportState, { loaded: false, tripsData: null, tripsError: null, cities: [], fuel: null, fuelError: null, behavior: null, behaviorError: null });
+  resetTelemetryDisplayToUnbound();
+  applyNativeVehicleProfile({}, { persist: false, autoPlate: false });
+  latestNativeProfile = null;
+}
+
+boundVehicleBtn?.addEventListener('click', async () => {
+  if (!isBound() || !useNativeChinaDirect() || vehicleSwitching || passwordLoginBusy) return;
+  if (commandBusy || nativeTelemetryRequests || cloudReportState.loading) {
+    showToast('车辆请求正在处理，请稍后再切换');
+    return;
+  }
+  const binding = gatewayConfig;
+  vehicleSwitching = true;
+  boundVehicleBtn.disabled = true;
+  try {
+    nativeOnStarClient.configure(binding);
+    const vehicles = await nativeOnStarClient.getVehicleList();
+    if (binding !== gatewayConfig) return;
+    if (!vehicles.length) throw new Error('安吉星暂未返回绑定车辆，请稍后重试');
+    const vin = await pickBoundVehicle(vehicles, binding.vin);
+    if (!vin || vin === binding.vin || binding !== gatewayConfig) return;
+    await appLicense.verify(true, vin);
+    if (binding !== gatewayConfig) return;
+    const previousVin = binding.vin;
+    const selected = vehicles.find(vehicle => vehicle.vin === vin);
+    const vehicle = rawNativeOnStarClient.selectVehicle(vin);
+    gatewayConfig = { ...binding, vin, modelName: selected.modelName, permToken: nativeOnStarClient.permToken || binding.permToken };
+    resetPreviousVehicleData(previousVin, vin);
+    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    syncGatewayUI();
+    applyRemoteTelemetry({ vin, vehicle, modelName: selected.modelName || `VIN 尾号 ${vin.slice(-6)}` });
+    showToast('已切换绑定车辆');
+  } catch (err) {
+    showToast(err.message || '切换车辆失败');
+  } finally {
+    vehicleSwitching = false;
+    boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
+  }
+  if (gatewayConfig !== binding && isBound()) {
+    void syncGatewayTelemetry(false).catch(() => showToast('已切换车辆，暂未同步到车况'));
+    void refreshNativeVehicleProfile(false);
+  }
+});
+
+async function finishPasswordLoginSuccess(data, pin, { phone, password }) {
+  const previousVin = gatewayConfig.vin;
+  const previousAccount = gatewayConfig.username;
+  const wantsRecovery = Boolean(onstarRecoveryConsent?.checked && data.vin);
   gatewayConfig.mode = 'gateway';
   gatewayConfig.driver = 'onstar_china';
   gatewayConfig.username = data.username || '';
   gatewayConfig.permToken = data.permToken || '';
+  gatewayConfig.refreshGrant = data.refreshGrant || '';
+  gatewayConfig.accessSession = data.accessSession || null;
   gatewayConfig.pin = pin;
   gatewayConfig.url = '';
-  if (data.vin) gatewayConfig.vin = data.vin;
-  if (data.modelName || data.telemetry?.modelName) {
-    gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
-  }
+  gatewayConfig.vin = data.vin || '';
+  gatewayConfig.modelName = data.modelName || data.telemetry?.modelName || '';
 
   // 绑定车辆后立即向授权服务器登记/核验当前 VIN，防跨车共用序列码
-  await appLicense.verify(true);
+  if (!data.vin) await appLicense.verify(true);
 
   gatewayConfig.token = data.token || 'native-direct';
+  resetPreviousVehicleData(previousVin, gatewayConfig.vin);
   localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
   if (onstarPwdInput) onstarPwdInput.value = '';
   editingOnStarLogin = false;
@@ -4357,6 +4955,18 @@ async function finishPasswordLoginSuccess(data, pin) {
   setBanner(`安吉星账号登录成功 · VIN ${gatewayConfig.vin || ''} · 已同步实车数据`);
   showToast('安吉星账号密码登录成功！已自动同步爱车');
   addActionLog(`安吉星账号密码直登成功 (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ''})`, 'ok');
+  if (!wantsRecovery || previousAccount !== data.username) void onStarRecovery.forget(previousAccount);
+  if (wantsRecovery) {
+    const binding = gatewayConfig;
+    try {
+      await onStarRecovery.remember({ account: data.username, vin: data.vin, phone,
+        passwordProof: createOnStarPasswordProof(password) },
+        () => gatewayConfig === binding && gatewayConfig.username === data.username && onstarRecoveryConsent.checked);
+    } catch {
+      showToast('安吉星已登录，暂时无法更新自动恢复凭据');
+    }
+    syncOnStarRecoveryUI();
+  }
 }
 
 // ---------- 安吉星原生车辆档案：自动真车牌、服务剩余天数、保险/驾照、年度足迹城市 ----------
@@ -4490,8 +5100,10 @@ function applyNativeVehicleProfile(profile, { persist = true, autoPlate = true }
   if (emptyHint) emptyHint.hidden = hasAnyRow;
 }
 
-async function refreshNativeVehicleProfile(manual = false) {
-  if (!isBound() || !hasNativeOnStarHttp()) return;
+async function refreshNativeVehicleProfile(manual = false, source = manual ? '我的·手动刷新档案' : '车辆档案/服务期限') {
+  if (!isBound() || !hasNativeOnStarHttp() || vehicleSwitching) return;
+  const vin = gatewayConfig.vin;
+  const username = gatewayConfig.username;
   const btn = document.querySelector('#refreshNativeProfileBtn');
   if (manual && btn) {
     btn.disabled = true;
@@ -4499,7 +5111,8 @@ async function refreshNativeVehicleProfile(manual = false) {
   }
   try {
     nativeOnStarClient.configure(gatewayConfig);
-    const prof = await nativeOnStarClient.getNativeVehicleProfile();
+    const prof = await nativeOnStarClient.getNativeVehicleProfile(source);
+    if (gatewayConfig.vin !== vin || gatewayConfig.username !== username) return;
     if (prof) {
       applyNativeVehicleProfile(prof, { persist: true, autoPlate: true });
       if (manual) {
@@ -4537,8 +5150,13 @@ document.querySelector('#syncRealPlateBtn')?.addEventListener('click', () => {
 });
 
 async function submitPasswordLoginWithSlider() {
-  if (!captchaState.picId || captchaState.submitting) return;
+  if (!captchaState.picId || captchaState.submitting || passwordLoginBusy || vehicleSwitching) return;
+  if (commandBusy || nativeTelemetryRequests || cloudReportState.loading) {
+    showToast('车辆请求正在处理，请稍后再登录');
+    return;
+  }
   captchaState.submitting = true;
+  passwordLoginBusy = true;
   const stageW = (captchaStage && captchaStage.clientWidth) || 300;
   const blockW = (captchaBlockImg && captchaBlockImg.clientWidth) || (stageW * (100 / captchaState.bgPicWidth));
   const maxBlockLeft = Math.max(1, stageW - blockW);
@@ -4562,10 +5180,15 @@ async function submitPasswordLoginWithSlider() {
       x: xCoord,
       y: yCoord,
       picId: captchaState.picId,
+      chooseVehicle: choosePasswordLoginVehicle,
     });
-    await finishPasswordLoginSuccess(data, pin);
+    await finishPasswordLoginSuccess(data, pin, { phone, password });
   } catch (err) {
-    captchaState.submitting = false;
+    if (err.code === 'VEHICLE_SELECTION_CANCELLED' || err.code === 'LICENSE_VIN_MISMATCH') {
+      syncGatewayUI();
+      if (err.code === 'LICENSE_VIN_MISMATCH') showToast(err.message);
+      return;
+    }
     if (isLicenseError(err)) {
       gatewayConfig.token = '';
       if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
@@ -4582,6 +5205,10 @@ async function submitPasswordLoginWithSlider() {
       showToast(err.message || '安吉星登录失败');
       setTimeout(() => loadFreshCaptcha(), 1100);
     }
+  } finally {
+    captchaState.submitting = false;
+    passwordLoginBusy = false;
+    if (boundVehicleBtn) boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
   }
 }
 
@@ -4610,7 +5237,12 @@ pwdLoginBtn?.addEventListener('click', async () => {
     showToast('请输入安吉星登录密码');
     return;
   }
+  if (passwordLoginBusy || vehicleSwitching || commandBusy || nativeTelemetryRequests || cloudReportState.loading) {
+    showToast('车辆请求正在处理，请稍后再登录');
+    return;
+  }
 
+  passwordLoginBusy = true;
   const origText = pwdLoginBtn.textContent;
   pwdLoginBtn.disabled = true;
   pwdLoginBtn.textContent = '正在直连安吉星登录…';
@@ -4619,9 +5251,15 @@ pwdLoginBtn?.addEventListener('click', async () => {
       phone,
       password,
       pin,
+      chooseVehicle: choosePasswordLoginVehicle,
     });
-    await finishPasswordLoginSuccess(data, pin);
+    await finishPasswordLoginSuccess(data, pin, { phone, password });
   } catch (err) {
+    if (err.code === 'VEHICLE_SELECTION_CANCELLED' || err.code === 'LICENSE_VIN_MISMATCH') {
+      syncGatewayUI();
+      if (err.code === 'LICENSE_VIN_MISMATCH') showToast(err.message);
+      return;
+    }
     if (isLicenseError(err)) {
       gatewayConfig.token = '';
       openLicenseGateModal(err.message);
@@ -4635,6 +5273,8 @@ pwdLoginBtn?.addEventListener('click', async () => {
     showToast(err.message || '安吉星登录失败，请检查账号密码');
     addActionLog(`安吉星直登失败：${err.message || '未知错误'}`, 'warn');
   } finally {
+    passwordLoginBusy = false;
+    if (boundVehicleBtn) boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
     pwdLoginBtn.disabled = false;
     pwdLoginBtn.textContent = origText;
   }
@@ -5279,7 +5919,7 @@ fetchLocationBtn?.addEventListener('click', async () => {
 const reportTripsPane = document.querySelector('#reportTripsPane');
 const reportFuelPane = document.querySelector('#reportFuelPane');
 const reportBehaviorPane = document.querySelector('#reportBehaviorPane');
-const dailyFuelContent = document.querySelector('#dailyFuelContent');
+const fuelOverview = document.querySelector('#openFuelReport');
 const drivingBehaviorContent = document.querySelector('#drivingBehaviorContent');
 const visitedCitiesRow = document.querySelector('#visitedCitiesRow');
 const visitedCitiesVal = document.querySelector('#visitedCitiesVal');
@@ -5296,6 +5936,7 @@ const cloudReportState = {
   behavior: null,
   behaviorError: null,
 };
+let fuelReportState;
 
 function escHtml(s) {
   return String(s ?? '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
@@ -5314,6 +5955,48 @@ function formatTripClock(ts) {
   // "2026-12-09:15:06:09" -> "15:06"
   const m = s.match(/(\d{2}:\d{2})(?::\d{2})?$/);
   return m ? m[1] : s;
+}
+
+function setTripDetails(trip) {
+  const numberWithUnit = (value, digits, unit) => value != null && String(value).trim() && Number.isFinite(Number(value))
+    ? Number(value).toFixed(digits) + ' ' + unit : '—';
+  const seconds = Math.floor(Number(trip?.tripTime) / 1000);
+  const duration = seconds > 0 ? Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒' : '—';
+  const distance = numberWithUnit(trip?.tripMileage, 2, 'km');
+  const fields = {
+    tripDetailTime: trip?._date || '',
+    tripDetailStart: trip?.ignitionPOIAddress || trip?.ignitionPOI || '—',
+    tripDetailEnd: trip?.parkPOIAddress || trip?.parkPOI || '—',
+    tripDetailDistance: distance,
+    tripDetailDuration: duration,
+    tripDetailMaxSpeed: numberWithUnit(trip?.speedMaximum, 0, 'km/h'),
+    tripDetailAvgSpeed: numberWithUnit(trip?.speedAverage, 1, 'km/h'),
+  };
+  for (const [id, value] of Object.entries(fields)) document.getElementById(id).textContent = value;
+  mapTripSummary.textContent = [distance, duration].filter(value => value !== '—').join(' · ') || '行程轨迹';
+}
+
+async function openTripDetails(trip) {
+  const requestId = ++trackRequestId;
+  cancelAnimationFrame(playbackFrame);
+  Object.assign(mapView, {
+    trip, trackPoints: [], satelliteTrack: [], progress: 0,
+    tripMessage: trip.tripID ? '正在加载行程轨迹…' : '该行程暂无轨迹数据',
+  });
+  setTripDetails(trip);
+  switchTab('trip');
+  syncMapViewport();
+  if (!trip.tripID) return;
+  try {
+    nativeOnStarClient.configure(gatewayConfig);
+    const points = await nativeOnStarClient.getTripTrack(trip.tripID);
+    if (requestId !== trackRequestId) return;
+    if (!showTrackOnAmap(points)) mapView.tripMessage = '该行程暂无有效轨迹';
+  } catch {
+    if (requestId !== trackRequestId) return;
+    mapView.tripMessage = '轨迹加载失败，请返回后重试';
+  }
+  if (mapView.tripActive) renderAmapView();
 }
 
 function renderCloudReportTabs() {
@@ -5393,10 +6076,10 @@ function renderCloudTripsSection() {
       const hb = Number(t.hbCounter || 0);
       const timeRange = `${escHtml(t._date)} ${formatTripClock(t.firstRecordTimstm)}-${formatTripClock(t.lastRecordTimstm)}`;
       return (
-        `<div class="cloud-trip-card">` +
+        `<div class="cloud-trip-card" data-cloud-track-idx="${idx}">` +
         `<div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)">` +
         `<span>${timeRange}</span>` +
-        `${t.tripID ? `<button class="mini-pill-btn active" type="button" data-cloud-track-idx="${idx}" style="padding:3px 9px;font-size:10.5px">地图轨迹</button>` : ''}` +
+        `<button class="mini-pill-btn active" type="button" style="padding:3px 9px;font-size:10.5px">行程详情 ›</button>` +
         `</div>` +
         `<div class="cloud-trip-poi"><span class="poi-dot start"></span><span>${escHtml(t.ignitionPOI || t.ignitionPOIAddress || '出发地')}</span></div>` +
         `<div class="cloud-trip-poi"><span class="poi-dot end"></span><span>${escHtml(t.parkPOI || t.parkPOIAddress || '目的地')}</span></div>` +
@@ -5412,65 +6095,317 @@ function renderCloudTripsSection() {
     })
     .join('');
 
-  tripHistoryList.querySelectorAll('[data-cloud-track-idx]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const trip = flatTrips[Number(btn.dataset.cloudTrackIdx)];
-      if (!trip || !trip.tripID) return;
-      btn.disabled = true;
-      btn.textContent = '加载中…';
-      try {
-        nativeOnStarClient.configure(gatewayConfig);
-        const pts = await nativeOnStarClient.getTripTrack(trip.tripID);
-        showTrackOnAmap(pts, `${trip.ignitionPOI || ''}→${trip.parkPOI || ''}`);
-        showToast(`已在地图绘制该趟真实轨迹（${pts.length} 个定位点）`);
-      } catch (err) {
-        showToast(`轨迹加载失败：${err.message}`);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '地图轨迹';
-      }
-    });
+  tripHistoryList.querySelectorAll('[data-cloud-track-idx]').forEach(card => {
+    card.addEventListener('click', () => openTripDetails(flatTrips[Number(card.dataset.cloudTrackIdx)]));
   });
 }
 
-function renderDailyFuelSection() {
-  if (!dailyFuelContent) return;
-  const f = cloudReportState.fuel;
-  if (!f || (!f.day && !f.avg)) {
-    dailyFuelContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.fuelError ? `单日油耗拉取提示：${escHtml(cloudReportState.fuelError)}` : '暂无安吉星单日油耗数据（用车次日更新）'}</div>`;
+// 2026-12-11 江苏 95 号参考价，仅在没有近期报价时用于估算。
+let fuelUnitPrice = 8.49;
+let nextQuoteRefresh = 0;
+try {
+  const saved = JSON.parse(localStorage.getItem('buickQuote'));
+  if (saved?.grade === '95' && saved.price > 0 && saved.price < 100 &&
+      Date.now() - Date.parse(saved.date + 'T00:00:00+08:00') < 30 * 86400000) {
+    fuelUnitPrice = saved.price;
+  }
+} catch {}
+
+async function refreshQuote() {
+  if (Date.now() < nextQuoteRefresh || !isBound() || !window.Capacitor?.Plugins?.CapacitorHttp) return;
+  nextQuoteRefresh = Date.now() + 3600000;
+  try {
+    const {province} = await phoneRegion();
+    const result = await window.Capacitor.Plugins.CapacitorHttp.get({
+      url:'https://www.autohome.com.cn/oil/', responseType:'text', connectTimeout:6000, readTimeout:8000
+    });
+    const quote = readQuote(result.data, province, '95');
+    fuelUnitPrice = quote.price;
+    renderFuelReport();
+    localStorage.setItem('buickQuote', JSON.stringify({...quote, grade:'95'}));
+  } catch {
+    // 定位拒绝、网络错误和缺价均保留估算参考价。
+  }
+}
+
+const fuelMetrics = {
+  economy: { label: '油耗', unit: 'L/100 km', digits: 2 },
+  cost: { label: '油费', unit: '元', digits: 2 },
+  distance: { label: '里程', unit: 'km', digits: 1 },
+};
+
+function fuelAccount() {
+  return isBound() ? [gatewayConfig.username, gatewayConfig.vin || ''].join(':') : '';
+}
+
+function fuelViewState() {
+  const owner = fuelAccount();
+  if (fuelReportState?.owner === owner) return fuelReportState;
+  const storageKey = owner && gatewayConfig.vin ? 'buick_daily_fuel_v1:' + owner : '';
+  let fuelDays = [];
+  if (storageKey) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      if (Array.isArray(saved)) fuelDays = saved.map(row => ({...dailyFuelEntry({
+        date: row?.date, compFuelRatio: row?.economy, dayfuelCosts: row?.verified ? row.cost : null, dailyMileage: row?.mileage, dailyFuelConsumption: row?.liters,
+        dailyFuelRatioCompare: row?.comparison, compRatioRank: row?.rank, beatPercentum: row?.percentile,
+      }), verified: row?.verified === true})).filter(row => row?.date).sort((a, b) => b.date.localeCompare(a.date));
+    } catch {}
+  }
+  fuelReportState = {
+    owner, storageKey, fuelDays, trips: new Map(), period: '30', metric: 'economy', selected: '',
+    page: 1, complete: false, loading: false, error: '', attempted: false,
+  };
+  const view = fuelReportState;
+  if (storageKey) fuelArchive(owner).then(rows => {
+    if (view !== fuelReportState) return;
+    const days = new Map(rows.filter(row => !row.id).map(row => [row.date,row.verified ? row : {...row,cost:null}]));
+    for (const row of view.fuelDays) days.set(row.date,row);
+    view.fuelDays = [...days.values()].sort((a,b) => b.date.localeCompare(a.date));
+    for (const row of rows) if (row.id && !view.trips.has(String(row.id))) view.trips.set(String(row.id),row);
+    renderFuelReport();
+  }).catch(() => {view.archiveFailed = true;});
+  return view;
+}
+
+function rememberDailyFuel(entry) {
+  const view = fuelViewState();
+  if (!entry?.date) return;
+  view.fuelDays = mergeDailyFuel(view.fuelDays, {...entry, verified:true});
+  if (!view.storageKey || !entry?.date) return;
+  fuelArchive(view.owner, view.fuelDays.filter(row => row.date === entry.date)).catch(() => {view.archiveFailed = true;});
+  try { localStorage.setItem(view.storageKey, JSON.stringify(view.fuelDays)); } catch {}
+}
+
+function addFuelTrips(view, data) {
+  const trips = fuelTripsFromPage(data);
+  const before = view.trips.size;
+  if (view.storageKey && trips.length) fuelArchive(view.owner,trips.filter(row => row.id)).catch(() => {view.archiveFailed = true;});
+  for (const trip of trips) {
+    if (trip.id) view.trips.set(String(trip.id), trip);
+  }
+  return { count: trips.length, added: view.trips.size - before };
+}
+
+function fuelPeriodCutoff(period, end) {
+  if (period === 'all') return '';
+  const date = new Date(end);
+  date.setDate(date.getDate() - Number(period) + 1);
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
+
+function fuelValue(value, digits = 1, unit = '') {
+  return value == null ? '—' : value.toFixed(digits) + (unit ? ' ' + unit : '');
+}
+
+function fuelMetricTiles(metrics) {
+  return metrics.map(([label, value]) => '<span><small>' + label + '</small><strong>' + value + '</strong></span>').join('');
+}
+
+function renderFuelReport() {
+  const view = fuelViewState();
+  const currentFuel = view.owner && cloudReportState.fuelOwner === view.owner ? cloudReportState.fuel : null;
+  const cloudAverage = fuelNumber(currentFuel?.avg?.avgFuelRatio ?? currentFuel?.avg?.compFuelRatio ?? currentFuel?.avg?.avgOil, Number.MIN_VALUE);
+  const vehicleAverage = view.owner ? fuelVehicleAverage : null;
+  const overall = vehicleAverage ?? cloudAverage;
+  const overallLabel = vehicleAverage != null ? '车辆平均油耗' : cloudAverage != null ? '安吉星行车报告均值' : '平均油耗';
+  const daily = dailyFuelEntry(currentFuel?.day);
+  const archived = view.fuelDays.find(row => row.economy != null);
+  const latest = daily?.economy != null && (!archived || daily.date > archived.date) ? daily : archived || daily || view.fuelDays[0];
+  const defaultNote = !view.owner ? '绑定安吉星后可同步油耗' : '暂无综合均值，可查看已有统计记录';
+  const dailyCost = latest?.cost == null ? '—' : '¥' + fuelValue(latest.cost, 2);
+  const headline = latest?.economy ?? overall;
+  const headlineLabel = latest?.economy != null ? '安吉星日报 · ' + (latest.date || '') : overallLabel;
+  const reading = '<span class="fuel-reading">' + fuelValue(headline, 2) + '</span>' +
+    (headline == null ? '' : '<span class="fuel-unit">L/100 km</span>');
+
+  const shortLabel = latest?.economy != null ? '日报油耗' : '平均油耗';
+  document.querySelector('#homeHealthSub').textContent = shortLabel + ' ' + fuelValue(headline, 2, 'L/100km');
+  document.querySelector('#ringEconLabel').textContent = shortLabel;
+  document.querySelector('#ringEconVal').textContent = fuelValue(headline, 2);
+  document.querySelector('#ringEconArc').setAttribute('stroke-dashoffset', String(Math.round(226 * (1 - Math.min(1, (headline ?? 0) / 16)))));
+  fuelOverview.innerHTML =
+    '<span class="fuel-overview-top"><strong>油耗概览</strong><span class="fuel-open-label">查看全部 ›</span></span>' +
+    '<span><span class="fuel-caption">' + headlineLabel + '</span><br>' + reading + '</span>' +
+    (overall == null && !latest ? '<span class="fuel-caption">' + defaultNote + '</span>' :
+      '<span class="fuel-summary-metrics">' + fuelMetricTiles([
+        ['当日耗油', fuelValue(latest?.liters, 2, 'L')], [(latest?.date?.slice(5) || '日报') + ' 油费', dailyCost],
+        ['已同步行程', view.trips.size ? view.trips.size + ' 段' : '—'],
+      ]) + '</span>');
+
+  if (document.documentElement.dataset.activeTab !== 'fuel-report') return;
+
+  let analysis = '';
+  if (latest?.economy != null && overall > 0) {
+    const diff = Number((latest.economy - overall).toFixed(2));
+    const extra = Math.abs(diff) * latest.mileage / 100;
+    analysis = '<div class="fuel-diff">当日' + (diff === 0 ? '与' : '比') + overallLabel +
+      (diff === 0 ? '持平' : (diff > 0 ? '高 ' : '低 ') + Math.abs(diff).toFixed(2) + ' L/100 km（' +
+        (Math.abs(diff) * 100 / overall).toFixed(1) + '%）') +
+      (extra >= 0.005 ? '<small>按当日 ' + fuelValue(latest.mileage, 2) + ' km 折算，' +
+        (diff > 0 ? '多' : '少') + '用约 ' + extra.toFixed(2) + ' L 汽油</small>' : '') + '</div>';
+  }
+  document.querySelector('#fuelReportHero').innerHTML = '<div class="fuel-hero"><div>' +
+    '<div class="fuel-caption">' + headlineLabel + '</div>' + reading +
+    '</div><div class="fuel-hero-aside"><span class="fuel-caption">' +
+    (latest?.economy != null ? overallLabel : '单日油费') +
+    '</span><strong>' + (latest?.economy != null ? fuelValue(overall, 2, 'L/100 km') : dailyCost) + '</strong></div>' + analysis + '</div>';
+
+  const end = new Date();
+  const yesterday = new Date(end);
+  yesterday.setDate(end.getDate() - 1);
+  const dateKey = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
+  const lastReportDay = currentFuel?.history?.some(row => row.countDate === dateKey(yesterday).replaceAll('-', ''));
+  const closedPeriod = view.period !== 'all' && lastReportDay && !currentFuel.history.some(row => row.countDate === dateKey(end).replaceAll('-', ''));
+  const through = closedPeriod ? yesterday : end;
+  const cutoff = fuelPeriodCutoff(view.period, through);
+  const until = dateKey(through);
+  const totals = summarizeFuelPeriod(view.fuelDays.filter(row => row.date <= until),
+    [...view.trips.values()].filter(row => row.date <= until), cutoff);
+  const fuelDayCount = totals.rows.filter(row => row.economy != null).length;
+  estimateDays(totals.rows, overall, fuelUnitPrice);
+  const costs = totals.rows.filter(row => row.cost != null);
+  const periodCost = costs.length ? costs.reduce((sum, row) => sum + row.cost, 0) : null;
+  const selectedDay = totals.rows.find(row => row.date === view.selected);
+  const displayedCost = selectedDay ? selectedDay.cost : periodCost;
+  document.querySelector('#fuelPeriodMetrics').innerHTML = fuelMetricTiles([
+    ['行程里程', fuelValue(totals.distance, 1, 'km')],
+    ['行程数', totals.trips ? totals.trips + ' 段' : '—'],
+    ['油费', displayedCost == null ? '—' : '¥' + fuelValue(displayedCost, 2)],
+  ]);
+  const coverage = document.querySelector('#fuelCoverage');
+
+  coverage.textContent = view.loading ? '正在查询安吉星行程…' :
+    !view.owner ? '绑定安吉星后可查询用车记录。' :
+    view.error ? view.error :
+    !latest && cloudReportState.fuelOwner === view.owner && cloudReportState.fuelError ? '油耗同步暂不可用，可在行车报告中重试。' :
+    (cutoff ? cutoff.slice(5) + ' 至 ' + until.slice(5) + ' · ' : '') + '安吉星日报 ' + fuelDayCount + ' 天' +
+    (costs.some(row => row.costEstimated) ? '，缺失油费按 95 号参考价估算' : '') +
+    (view.archiveFailed ? '本机行程存储不可用。' : '');
+  renderFuelTrend(view, totals.rows);
+  renderLatestFuelDay(latest, cloudAverage != null ? vehicleAverage : null);
+  const records = document.querySelector('#fuelPeriodRecords');
+  document.querySelector('#fuelRecordsCount').textContent = totals.rows.length + ' 天';
+  records.innerHTML = totals.rows.length ? totals.rows.map(row =>
+    '<div class="diag-row fuel-record-row"><span>' + row.date + '</span><strong>' +
+    [row.economy == null ? '' : (row.economyEstimated ? '约' : '') + fuelValue(row.economy, 2, 'L/100 km'),
+      row.cost == null ? '' : (row.costEstimated ? '约¥' : '¥') + fuelValue(row.cost, 2),
+      row.distance == null ? '' : fuelValue(row.distance, 1, 'km')].filter(Boolean).join(' · ') +
+    (row.economy == null && row.cost == null && row.distance == null ? row.count + ' 段行程' : '') +
+    '</strong></div>').join('') : '<p class="fuel-caption fuel-report-note">此时段暂无统计记录</p>';
+  document.querySelector('#fuelQueryMore').hidden = !view.owner || view.loading || view.complete || !view.attempted;
+  for (const button of document.querySelectorAll('[data-fuel-period]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.fuelPeriod === view.period));
+  }
+}
+
+function renderFuelTrend(view, rows) {
+  const { metric } = view;
+  const { label, unit, digits } = fuelMetrics[metric];
+  const recorded = rows.filter(row => row[metric] != null && (metric !== 'economy' || !row.economyEstimated)).slice(0, 7).reverse();
+  const selected = recorded.find(row => row.date === view.selected);
+  const chart = document.querySelector('#fuelTrendChart');
+  for (const button of document.querySelectorAll('[data-fuel-metric]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.fuelMetric === metric));
+  }
+  if (!recorded.length) {
+    chart.innerHTML = '<p class="fuel-caption fuel-report-note">此时段暂无' + label + (metric === 'economy' ? '日报记录' : '记录') + '</p>';
     return;
   }
-  const d = f.day || {};
-  const avg = f.avg || {};
-  const ratio = d.compFuelRatio != null && Number(d.compFuelRatio) > 0 ? Number(d.compFuelRatio).toFixed(1) : '--';
-  const beat = d.beatPercentum != null ? `${d.beatPercentum}%` : '--';
-  const rank = d.compRatioRank != null && Number(d.compRatioRank) > 0 ? `第 ${d.compRatioRank} 名` : (d.nationCompFuelRatio != null ? `${Math.abs(d.nationCompFuelRatio)}${d.isPercentum === 1 ? '%' : ''}` : '--');
-  const cost = d.dayfuelCosts != null ? `¥${Math.abs(Number(d.dayfuelCosts)).toFixed(1)}` : '--';
-  const cmpDay = d.dailyFuelRatioCompare != null ? `${Number(d.dailyFuelRatioCompare) > 0 ? '+' : ''}${d.dailyFuelRatioCompare} L/100km` : '--';
-  const dateFmt = d.date ? String(d.date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '最新统计日';
-  const avgVal = avg.avgFuelRatio ?? avg.compFuelRatio ?? avg.avgOil;
-
-  dailyFuelContent.innerHTML =
-    `<div class="fuel-hero-box">` +
-    `<div style="display:flex;align-items:baseline;justify-content:space-between">` +
-    `<div><div style="font-size:11.5px;color:var(--text-secondary)">单日综合油耗 (${escHtml(dateFmt)})</div>` +
-    `<div style="font-size:30px;font-weight:700;color:var(--text-primary);margin-top:4px;font-variant-numeric:tabular-nums">${ratio} <small style="font-size:12px;font-weight:500;color:var(--text-secondary)">L/100km</small></div></div>` +
-    `<div style="text-align:right"><div style="font-size:11px;color:var(--text-secondary)">击败全国同车系</div><div style="font-size:18px;font-weight:700;color:var(--success);margin-top:3px">${escHtml(beat)}</div></div>` +
-    `</div>` +
-    `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)">` +
-    `<div><div style="font-size:10.5px;color:var(--text-secondary)">单日油费</div><strong style="font-size:13.5px;color:var(--text-primary)">${escHtml(cost)}</strong></div>` +
-    `<div><div style="font-size:10.5px;color:var(--text-secondary)">较上日对比</div><strong style="font-size:13px;color:var(--text-primary)">${escHtml(cmpDay)}</strong></div>` +
-    `<div><div style="font-size:10.5px;color:var(--text-secondary)">全国排名</div><strong style="font-size:13px;color:var(--text-primary)">${escHtml(rank)}</strong></div>` +
-    `</div>` +
-    `${avgVal != null ? `<div style="font-size:11px;color:var(--text-secondary)">历史平均油耗：${escHtml(avgVal)} L/100km</div>` : ''}` +
-    `</div>`;
+  const max = Math.max(...recorded.map(row => row[metric]), 0.1);
+  chart.innerHTML = '<div class="fuel-chart" aria-label="' + label + '趋势">' + recorded.map(row =>
+    '<button type="button" class="fuel-chart-bar" data-fuel-date="' + row.date +
+    '" aria-pressed="' + (row === selected) + '" aria-label="' + row.date + ' ' + fuelValue(row[metric], digits, unit) +
+    '" style="--bar-height:' + (row[metric] > 0 ? Math.max(8, Math.round(row[metric] / max * 90)) : 2) + '%">' +
+    '<span aria-hidden="true" data-reading="' + fuelValue(row[metric], digits) + '"></span><span>' + (row[metric+'Estimated'] ? '≈' : '') + row.date.slice(5) + '</span></button>'
+  ).join('') + '</div><p class="fuel-caption fuel-report-note">显示最近 ' + recorded.length + ' 个有记录的日期</p>';
 }
+
+function renderLatestFuelDay(day, vehicleAverage) {
+  const container = document.querySelector('#fuelLatestDay');
+  container.hidden = !day && vehicleAverage == null;
+  if (container.hidden) return;
+  const facts = [
+    ['全生命周期油耗', vehicleAverage, 1, ' L/100 km'],
+    ['当日里程', day?.mileage, 2, ' km'],
+    ['消耗燃油', day?.liters, 2, ' L'],
+    ['当日综合油耗', day?.economy, 2, ' L/100 km'],
+    ['当日油费', day?.cost, 2, ' 元'],
+    ['较上一统计日', day?.comparison, 2, ' L/100 km'],
+    ['同车系超越比例', day?.percentile, 2, '%'],
+    ['全国排名', day?.rank, 0, ' 名'],
+  ];
+  container.innerHTML = '<div class="section-head"><span class="section-title">最近安吉星日报</span>' +
+    '<span class="section-sub">' + (day?.date || '') + '</span></div><div class="diag-list">' +
+    facts.filter(([, value]) => value != null).map(([label, value, digits, unit]) =>
+      '<div class="diag-row"><span>' + label + '</span><strong>' +
+      (label === '较上一统计日' && value > 0 ? '+' : '') + fuelValue(value, digits) + unit +
+      '</strong></div>').join('') + '</div>';
+}
+
+async function queryFuelTripPages() {
+  const view = fuelViewState();
+  if (!view.owner || view.loading || view.complete || !useNativeChinaDirect()) return;
+  view.loading = true;
+  view.attempted = true;
+  view.error = '';
+  renderFuelReport();
+  try {
+    nativeOnStarClient.configure(gatewayConfig);
+    const pageSize = 10;
+    for (let query = 0; query < 12 && !view.complete; query++) {
+      const data = await nativeOnStarClient.getCloudTrips(view.page, pageSize);
+      if (fuelViewState() !== view) return;
+      const { count } = addFuelTrips(view, data);
+      view.queried ||= new Set();
+      const before = view.queried.size;
+      for (const trip of fuelTripsFromPage(data)) if (trip.id) view.queried.add(String(trip.id));
+      const added = view.queried.size - before;
+      const total = fuelNumber(data?.rowsCount);
+      view.complete = count === 0 || (view.page > 1 && added === 0) ||
+        (count < pageSize && (total == null || view.queried.size >= total));
+      view.page++;
+    }
+  } catch (error) {
+    if (fuelViewState() === view) view.error = '行程查询失败，可继续查询。' + (error?.message ? ' ' + error.message : '');
+  } finally {
+    view.loading = false;
+    if (fuelViewState() === view) renderFuelReport();
+  }
+}
+
+document.querySelector('#openHealthFuel').addEventListener('click', () => switchTab('fuel-report'));
+document.querySelector('#openBehavior').addEventListener('click', () => switchTab('behavior-report'));
+fuelOverview.addEventListener('click', () => switchTab('fuel-report'));
+document.querySelector('#fuelQueryMore').addEventListener('click', queryFuelTripPages);
+document.querySelector('[data-panel="fuel-report"]').addEventListener('click', event => {
+  const setting = event.target.closest('[data-fuel-period], [data-fuel-metric], [data-fuel-date]');
+  if (!setting) return;
+  const view = fuelViewState();
+  if (setting.dataset.fuelPeriod) {
+    view.period = setting.dataset.fuelPeriod;
+    view.selected = '';
+  }
+  if (setting.dataset.fuelMetric) view.metric = setting.dataset.fuelMetric;
+  const date = setting.dataset.fuelDate;
+  const restoreKeyboardFocus = date && event.detail === 0 && document.activeElement === setting;
+  if (date) view.selected = date;
+  renderFuelReport();
+  if (restoreKeyboardFocus) {
+    document.querySelector(`#fuelTrendChart [data-fuel-date="${date}"]`)?.focus({ preventScroll: true });
+  }
+});
+
+renderFuelReport();
 
 function renderDrivingBehaviorSection() {
   if (!drivingBehaviorContent) return;
-  const b = cloudReportState.behavior;
-  if (!b || (!b.daily && !b.report)) {
+  const openBehavior = document.querySelector('#openBehavior');
+  openBehavior.disabled = true;
+  const b = cloudReportState.behavior || {};
+  if (!b.daily && !b.report && !cloudReportState.fuel?.tips?.length && !Object.values(cloudReportState.fuel?.driving || {}).some(value => value != null)) {
     drivingBehaviorContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.behaviorError ? `驾驶评价拉取提示：${escHtml(cloudReportState.behaviorError)}` : '暂无驾驶行为评价数据'}</div>`;
+    openBehavior.textContent = drivingBehaviorContent.textContent;
     return;
   }
   const bs = (b.daily && b.daily.behaviorScore) || {};
@@ -5481,15 +6416,34 @@ function renderDrivingBehaviorSection() {
   const scoreColor = Number.isFinite(scoreNum) ? (scoreNum >= 80 ? 'var(--success)' : scoreNum >= 60 ? 'var(--accent)' : 'var(--warning)') : 'var(--accent)';
   const periodTxt = rep.reportStartTime && rep.reportEndTime ? `${rep.reportStartTime} ~ ${rep.reportEndTime}` : (b.daily && b.daily.callDate ? `统计日 ${b.daily.callDate}` : '');
 
+  openBehavior.disabled = false;
+  openBehavior.innerHTML = (score === '--' ? '' : '<strong class="score-badge-ring" style="font-size:22px;color:' + scoreColor + ';border-color:' + scoreColor + '">' + escHtml(score) + '</strong>') +
+    '<span style="flex:1"><b>驾驶行为评价</b><br><small style="color:var(--text-secondary)">' + escHtml(periodTxt) + '</small></span><span class="fuel-open-label">查看详情 ›</span>';
   const personalTips = (b.tips && Array.isArray(b.tips.personalTips) ? b.tips.personalTips : []);
   const commonTips = (b.tips && Array.isArray(b.tips.commonTips) ? b.tips.commonTips : []);
   const tipHtml = (personalTips.length || commonTips.length)
     ? `<div class="tip-pill-row">${personalTips.map(t => `<span class="tip-pill warn">⚠ ${escHtml(t.keyWord)}</span>`).join('')}${commonTips.slice(0, 4).map(t => `<span class="tip-pill">${escHtml(t.keyWord)}</span>`).join('')}</div>`
     : '';
 
+  const fuel = cloudReportState.fuelOwner === fuelAccount() ? cloudReportState.fuel : null;
+  const formatDay = value => escHtml(String(value || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'));
+  const merged = fuel?.driving || {};
+  const extras = [
+    ['行驶里程', fuelNumber(merged.dailyMileage), 'km'],
+    ['耗油量', fuelNumber(merged.dailyFuelConsumption), 'L'],
+    ['油费', fuelNumber(merged.fuelCosts), '元'],
+    ['急加速', fuelNumber(merged.haTimes), '次'],
+    ['急刹车', fuelNumber(merged.hbTimes), '次'],
+  ].filter(([,value]) => value != null);
+  const mergedHtml = extras.length ? '<div class="cloud-trip-card"><strong>油耗与驾驶 · ' +
+    formatDay(fuel.date) + '</strong><div class="fuel-summary-metrics">' +
+    fuelMetricTiles(extras.map(([name,value,unit]) => [name, value + ' ' + unit])) + '</div></div>' : '';
+  const advice = Array.isArray(fuel?.tips) ? fuel.tips.find(t => t?.earmWords) : null;
+  const adviceHtml = advice ? '<div class="cloud-trip-card fuel-advice"><strong>节油建议 · ' +
+    formatDay(fuel.day?.date) + '</strong><div>' + escHtml(advice.earmWords) + '</div></div>' : '';
   const dailyGridHtml = b.daily && b.daily.DailyBehaviorStatistic
     ? `<div class="cloud-trip-card">` +
-      `<div style="font-size:11.5px;font-weight:600;color:var(--text-primary)">昨日行车统计 (${escHtml(b.daily.callDate || '')})</div>` +
+      `<div style="font-size:11.5px;font-weight:600;color:var(--text-primary)">行车统计 (${formatDay(b.daily.callDate)})</div>` +
       `<div class="cloud-trip-metrics">` +
       `<div><strong>${st.drv_dist ?? '--'} km</strong>行驶里程</div>` +
       `<div><strong>${st.drv_time ?? '--'} 分</strong>行驶时长</div>` +
@@ -5520,21 +6474,22 @@ function renderDrivingBehaviorSection() {
 
   drivingBehaviorContent.innerHTML =
     `<div style="display:flex;flex-direction:column;gap:9px">` +
-    `<div class="score-hero-row">` +
+    (b.daily || b.report ? `<div class="score-hero-row">` +
     `<div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">驾驶评分</span></div>` +
     `<div style="min-width:0;flex:1">` +
     `<div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">安吉星驾驶行为综合评价</div>` +
     `<div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || '周期行车分析报告')}</div>` +
     `<div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || gatewayConfig.modelName || '2025款 别克君越')}</div>` +
     `</div>` +
-    `</div>` +
+    `</div>` : '') +
     tipHtml +
-    dailyGridHtml +
+    dailyGridHtml + mergedHtml + adviceHtml +
     `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ''}` +
     `</div>`;
 }
 
 async function loadCloudDrivingReports(silent = false) {
+  if (vehicleSwitching || passwordLoginBusy) return;
   if (!isBound()) {
     if (!silent) showToast('请先在「我的」绑定并连接安吉星');
     return;
@@ -5545,6 +6500,7 @@ async function loadCloudDrivingReports(silent = false) {
   }
   if (cloudReportState.loading) return;
   cloudReportState.loading = true;
+  const fuelOwner = fuelAccount();
   if (tripRefreshBtn) {
     tripRefreshBtn.disabled = true;
     tripRefreshBtn.textContent = '同步中…';
@@ -5552,19 +6508,31 @@ async function loadCloudDrivingReports(silent = false) {
   try {
     nativeOnStarClient.configure(gatewayConfig);
     const all = await nativeOnStarClient.getAllDrivingReports();
+    if (fuelOwner !== fuelAccount()) return;
     cloudReportState.loaded = true;
     cloudReportState.tripsData = all.trips;
     cloudReportState.tripsError = all.tripsError;
     cloudReportState.cities = all.cities || [];
     cloudReportState.fuel = all.fuel;
+    cloudReportState.fuelOwner = fuelOwner;
     cloudReportState.fuelError = all.fuelError;
     cloudReportState.behavior = all.behavior;
     cloudReportState.behaviorError = all.behaviorError;
     renderCloudTripsSection();
-    renderDailyFuelSection();
+    if (fuelAccount() === fuelOwner) {
+      rememberDailyFuel(dailyFuelEntry(all.fuel?.day));
+      for (const row of all.fuel?.history || []) {
+        rememberDailyFuel(dailyFuelEntry({
+          date: row.countDate, compFuelRatio: row.fuelRatio, dayfuelCosts: row.totalFuelCosts,
+          dailyFuelConsumption: row.totalFuelConsumption, dailyMileage: row.totalMileage,
+        }));
+      }
+      addFuelTrips(fuelViewState(), all.trips);
+    }
+    renderFuelReport();
     renderDrivingBehaviorSection();
     if (!silent) {
-      showToast('云端近期行程、单日油耗与驾驶评价已同步');
+      showToast('云端近期行程、油耗与驾驶评价已同步');
       addActionLog('已同步云端行车报告（行程/油耗/驾驶评价）', 'ok');
     }
   } catch (err) {
@@ -5602,7 +6570,7 @@ const CHINA_SUPPORTED_REMOTE_ACTIONS = [
   'stopHorn',
 ];
 
-async function dispatchRealVehicleAction(rawAct) {
+async function dispatchRealVehicleAction(rawAct, confirm = false) {
   if (!isBound()) {
     setBanner('尚未绑定车辆信息 · 请先前往「我的」连接安吉星', 'alert');
     showToast('请先在「我的」登录绑定安吉星实车');
@@ -5624,13 +6592,24 @@ async function dispatchRealVehicleAction(rawAct) {
     return false;
   }
 
-  const res = await dispatchGatewayCommand(resolvedAct);
+  let expectedVehicle;
+  if (confirm) {
+    const { username, vin, url } = gatewayConfig;
+    expectedVehicle = { username, vin, url };
+    const confirmed = await showConfirmCommandModal({
+      title: '实车远程控制确认',
+      desc: `是否确定执行「${ACTION_NAME_CN[resolvedAct]}」？`,
+    });
+    if (!confirmed) return false;
+  }
+
+  const res = await dispatchGatewayCommand(resolvedAct, expectedVehicle);
   if (!res.ok || !res.confirmed) return false;
   executeAction(resolvedAct, true);
   return true;
 }
 
-// Custom Obsidian Confirmation Modal for 3D Lock Pins
+// Shared confirmation for remote vehicle controls
 const confirmCmdModal = document.querySelector('#confirmCmdModal');
 const confirmCmdTitle = document.querySelector('#confirmCmdTitle');
 const confirmCmdDesc = document.querySelector('#confirmCmdDesc');
@@ -5674,7 +6653,7 @@ document.querySelectorAll('[data-act]').forEach(btn => {
   btn.addEventListener('click', async () => {
     const rawAct = btn.dataset.act;
     if (REMOTE_VEHICLE_ACTIONS.includes(rawAct)) {
-      await dispatchRealVehicleAction(rawAct);
+      await dispatchRealVehicleAction(rawAct, btn.classList.contains('round-ctl'));
       return;
     }
     // Local 3D camera/showcase actions (reset, lights, and ONLY the "3D 展厅开合演示" buttons in Control tab)
@@ -5695,11 +6674,11 @@ const PAINT_STORAGE_KEY = 'buick_paint_hex_v1';
 const PLATE_STORAGE_KEY = 'buick_custom_plate_v1';
 const MODEL_STORAGE_KEY = 'buick_car_model_v1';
 
-const BUILTIN_MODEL_ID = 'buick-lacrosse-2025';
+const DEFAULT_MODEL_ID = 'buick-lacrosse-2025';
 const GARAGE_CATALOG_KEY = 'buick_garage_catalog_v1';
 const GARAGE_FINISH_KEY = 'buick_garage_finishes_v1';
 const CAR_MODELS = [
-  { id: BUILTIN_MODEL_ID, brand: '别克', series: '君越', year: 2025, trim: '艾维亚', cloud: false },
+  { id: DEFAULT_MODEL_ID, brand: '别克', series: '君越', year: 2025, trim: '艾维亚', cloud: true },
   { id: 'buick-lacrosse-platinum-2025', brand: '别克', series: '君越', year: 2025, trim: '白金款', cloud: true },
   { id: 'buick-regal-2024', brand: '别克', series: '君威', year: 2024, trim: 'GS / 纵享版', cloud: true },
   { id: 'buick-verano-pro-2022', brand: '别克', series: '威朗 Pro', year: 2022, trim: '533T 乐趣版', cloud: true },
@@ -5709,12 +6688,22 @@ function modelName(model) {
   return `${model.year}款 ${model.brand}${model.series} ${model.trim}`.trim();
 }
 
+function normalizeModelMaterialRules(rules) {
+  if (!Array.isArray(rules)) return [];
+  return rules.slice(0, 48).flatMap(rule => {
+    if (typeof rule === 'string' && rule.trim()) return [rule];
+    if (typeof rule?.name !== 'string' || !Array.isArray(rule.nodes)) return [];
+    const nodes = rule.nodes.filter(name => typeof name === 'string' && name.trim()).slice(0, 128);
+    return nodes.length ? [{ name: rule.name, nodes }] : [];
+  });
+}
+
 function mergeGarageCatalog(rows) {
   if (!Array.isArray(rows)) return null;
   const known = new Map(CAR_MODELS.map(model => [model.id, model]));
-  const listed = new Map([[BUILTIN_MODEL_ID, CAR_MODELS[0]]]);
+  const listed = new Map();
   for (const row of rows) {
-    if (typeof row?.id !== 'string' || !/^[a-z0-9-]{2,64}$/.test(row.id) || row.id === BUILTIN_MODEL_ID) continue;
+    if (typeof row?.id !== 'string' || !/^[a-z0-9-]{2,64}$/.test(row.id)) continue;
     const fallback = known.get(row.id);
     const text = (key, max) => (typeof row[key] === 'string' ? row[key].trim().slice(0, max) : '') || fallback?.[key] || '';
     const brand = text('brand', 25);
@@ -5722,28 +6711,33 @@ function mergeGarageCatalog(rows) {
     const trim = text('trim', 35);
     const year = Number(row.year || fallback?.year);
     if (!brand || !series || !Number.isInteger(year) || year < 1900 || year > 2100) continue;
-    const materialNames = Object.fromEntries(Object.keys(garageFinishMaterials).map(key => [
-      key, Array.isArray(row.materials?.[key]) ? row.materials[key].filter(name => typeof name === 'string').slice(0, 48) : [],
-    ]));
-    if (!MODEL_RIGS[row.id] || MODEL_RIGS[row.id].assetPreview) {
-      MODEL_RIGS[row.id] = {
-        ...MODEL_RIGS['buick-lacrosse-platinum-2025'],
-        id: row.id,
-        finishMaterials: materialNames,
-      };
-    }
+    const finishMaterials = Object.fromEntries(Object.keys(garageFinishMaterials).map(key =>
+      [key, normalizeModelMaterialRules(row.materials?.[key])]
+    ));
+    MODEL_RIGS[row.id] = {
+      ...(MODEL_RIGS[row.id] || MODEL_RIGS['buick-lacrosse-platinum-2025']),
+      id: row.id,
+      finishMaterials,
+      lights: {
+        front: normalizeModelMaterialRules(row.materials?.lights?.front),
+        rear: normalizeModelMaterialRules(row.materials?.lights?.rear),
+      },
+    };
     listed.set(row.id, { id: row.id, cloud: true, brand, series, year, trim });
   }
   return [...listed.values()];
 }
 
-let garageCatalog = [CAR_MODELS[0]];
-try { garageCatalog = mergeGarageCatalog(JSON.parse(localStorage.getItem(GARAGE_CATALOG_KEY))) || garageCatalog; } catch {}
-let currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || BUILTIN_MODEL_ID;
-if (!MODEL_RIGS[currentModelId]) currentModelId = BUILTIN_MODEL_ID;
+let garageCatalogRows = null;
+try { garageCatalogRows = JSON.parse(localStorage.getItem(GARAGE_CATALOG_KEY)); } catch {}
+let garageCatalog = mergeGarageCatalog(garageCatalogRows) || [];
+if (!Array.isArray(garageCatalogRows)) garageCatalogRows = null;
+let currentModelId = localStorage.getItem(MODEL_STORAGE_KEY) || DEFAULT_MODEL_ID;
+if (!MODEL_RIGS[currentModelId]) currentModelId = DEFAULT_MODEL_ID;
 let garageZone = 'body';
 let garageEntryView = null;
 let garageCatalogRequest = null;
+const collapsedGarageBrands = new Set();
 let savedGarageFinishes = {};
 try { savedGarageFinishes = JSON.parse(localStorage.getItem(GARAGE_FINISH_KEY)) || {}; } catch {}
 
@@ -5802,10 +6796,18 @@ async function refreshGarageCatalog() {
     garageCatalogRequest = fetchCloudModelCatalog().then(rows => {
       const models = mergeGarageCatalog(rows);
       if (!models) return;
+      garageCatalogRows = rows;
       garageCatalog = models;
       try { localStorage.setItem(GARAGE_CATALOG_KEY, JSON.stringify(rows)); } catch {}
       renderGarageModels();
       syncGaragePreview();
+      const revision = getCloudModelRevision(rows.find(model => model.id === currentModelId));
+      const modelChanged = revision && revision !== activeModelRevision;
+      if (state.ready && activeRig.id === currentModelId && (modelChanged || appearanceMappingChanged(MODEL_RIGS[currentModelId]))) {
+        void loadVehicleModelById(currentModelId, false, rows).then(() => {
+          if (garageModal && !garageModal.hidden) syncGaragePreview();
+        });
+      }
     }).finally(() => { garageCatalogRequest = null; });
   }
   return garageCatalogRequest;
@@ -5825,10 +6827,16 @@ function renderGarageModels() {
   }
   garageModelList.replaceChildren();
   for (const [brand, series] of brands) {
-    const section = document.createElement('section');
+    const section = document.createElement('details');
     section.className = 'garage-brand-group';
-    const title = document.createElement('h3');
+    section.open = terms.length > 0 || !collapsedGarageBrands.has(brand);
+    const title = document.createElement('summary');
     title.textContent = brand;
+    title.addEventListener('click', () => {
+      if (terms.length) return;
+      if (section.open) collapsedGarageBrands.add(brand);
+      else collapsedGarageBrands.delete(brand);
+    });
     section.append(title);
     const rows = document.createElement('div');
     rows.className = 'garage-series-list';
@@ -5873,7 +6881,7 @@ async function selectGarageModel(model) {
   if (modelLoadBusy) return;
   const status = document.querySelector('#garagePickerStatus');
   if (status) status.textContent = model.id === activeRig.id ? '' : `正在加载 ${modelName(model)}…`;
-  if (model.id !== activeRig.id && !await loadVehicleModelById(model.id, false)) {
+  if ((!state.ready || model.id !== activeRig.id) && !await loadVehicleModelById(model.id, false, garageCatalogRows)) {
     if (status) status.textContent = '加载失败，当前车型仍可使用';
     syncGaragePreview();
     return;
@@ -5896,17 +6904,24 @@ function syncGaragePreview() {
   const pending = current.brand !== model.brand || current.series !== model.series;
   const title = document.querySelector('#garagePreviewTitle');
   if (title) title.textContent = `${model.brand} ${model.series}`;
-  const selector = document.querySelector('#garageVariantSelect');
+  const selector = document.querySelector('#garageVariantOptions');
   if (selector) {
     const variants = garageCatalog.filter(item => item.brand === model.brand && item.series === model.series);
     if (!pending && !variants.some(item => item.id === current.id)) variants.unshift(current);
-    const options = variants.sort((a, b) => b.year - a.year).map(item =>
-      new Option(`${item.year}款 · ${item.trim || '标准版'}`, item.id, false, !pending && item.id === current.id));
-    if (pending) {
-      const prompt = new Option('请选择版本', '', false, true);
-      prompt.disabled = true;
-      options.unshift(prompt);
-    }
+    const options = variants.sort((a, b) => b.year - a.year).map(item => {
+      const selected = !pending && item.id === current.id;
+      const option = document.createElement(selected && variants.length === 1 ? 'span' : 'button');
+      option.className = 'garage-variant-option';
+      option.textContent = `${item.year}款 · ${item.trim || '标准版'}`;
+      option.setAttribute('aria-pressed', String(selected));
+      if (option instanceof HTMLButtonElement) {
+        option.type = 'button';
+        option.dataset.modelId = item.id;
+      } else {
+        option.removeAttribute('aria-pressed');
+      }
+      return option;
+    });
     selector.replaceChildren(...options);
   }
   const controls = document.querySelector('#garagePreviewControls');
@@ -5946,8 +6961,10 @@ function showGaragePreview(series = null) {
 
 garageSearch?.addEventListener('input', renderGarageModels);
 document.querySelector('#garageBackToModels')?.addEventListener('click', showGaragePicker);
-document.querySelector('#garageVariantSelect')?.addEventListener('change', event => {
-  const model = garageCatalog.find(item => item.id === event.target.value);
+document.querySelector('#garageVariantOptions')?.addEventListener('click', event => {
+  const button = event.target.closest('button[data-model-id]');
+  if (!button || button.getAttribute('aria-pressed') === 'true') return;
+  const model = garageCatalog.find(item => item.id === button.dataset.modelId);
   if (model) void selectGarageModel(model);
 });
 syncModelHeaderLabels();
@@ -5979,7 +6996,7 @@ function storedGarageColor(modelId, zone) {
 
 function applySavedGarageColors(modelId) {
   let legacyBody = '';
-  if (modelId === BUILTIN_MODEL_ID) {
+  if (modelId === DEFAULT_MODEL_ID) {
     try { legacyBody = localStorage.getItem(PAINT_STORAGE_KEY) || ''; } catch {}
   }
   for (const [zone, materials] of Object.entries(garageFinishMaterials)) {
@@ -6002,12 +7019,13 @@ function saveGarageColor(zone, hex) {
   savedGarageFinishes[modelId] = finishes;
   try {
     localStorage.setItem(GARAGE_FINISH_KEY, JSON.stringify(savedGarageFinishes));
-    if (zone === 'body' && modelId === BUILTIN_MODEL_ID) {
+    if (zone === 'body' && modelId === DEFAULT_MODEL_ID) {
       if (hex) localStorage.setItem(PAINT_STORAGE_KEY, hex.toLowerCase());
       else localStorage.removeItem(PAINT_STORAGE_KEY);
     }
   } catch {}
   applySavedGarageColors(modelId);
+  queueWidgetArtwork();
   renderGarageColors();
 }
 
@@ -6242,7 +7260,7 @@ function buildPlateCanvasTexture(cfg) {
   }
 
   const tex = new THREE.CanvasTexture(plateImage);
-  tex.flipY = originalPlateMap?.flipY ?? (activeRig.source === 'builtin-obj');
+  tex.flipY = originalPlateMap?.flipY ?? false;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   tex.needsUpdate = true;
@@ -6311,12 +7329,54 @@ function openGarageModal() {
 }
 function closeGarageModal() {
   if (!garageModal || garageModal.hidden) return;
+  resetGaragePull();
   showGaragePicker();
   garageModal.hidden = true;
   if (garageEntryView && state.activeView !== garageEntryView) flyCameraTo(garageEntryView, 360);
   garageEntryView = null;
   resize();
 }
+
+let garagePull = null;
+
+function resetGaragePull() {
+  garagePull = null;
+  garageModal?.style.removeProperty('--garage-pull');
+  garageModal?.classList.remove('is-pulling');
+}
+
+garageModal?.addEventListener('touchstart', event => {
+  resetGaragePull();
+  if (event.touches.length !== 1 || (garageColorEditor && !garageColorEditor.hidden)) return;
+  const target = event.target;
+  if (target.closest('input, select, textarea, #closeGarageBtn')) return;
+  const inHeader = garageDialogHeader?.contains(target);
+  if (!inHeader && (!garagePickerPage?.contains(target) || garagePickerPage.scrollTop > 0)) return;
+  const { clientX, clientY } = event.touches[0];
+  garagePull = { clientX, clientY, distance: 0 };
+}, { passive: true });
+
+garageModal?.addEventListener('touchmove', event => {
+  if (!garagePull) return;
+  const touch = event.touches[0];
+  const dy = touch.clientY - garagePull.clientY;
+  const dx = Math.abs(touch.clientX - garagePull.clientX);
+  if (!garagePull.distance && Math.max(Math.abs(dy), dx) < 8) return;
+  if (dy <= 0 || (!garagePull.distance && dx >= dy) || !event.cancelable) {
+    resetGaragePull();
+    return;
+  }
+  event.preventDefault();
+  garagePull.distance = dy;
+  garageModal.classList.add('is-pulling');
+  garageModal.style.setProperty('--garage-pull', `${dy}px`);
+}, { passive: false });
+
+garageModal?.addEventListener('touchend', () => {
+  if (garagePull?.distance >= 80) closeGarageModal();
+  else resetGaragePull();
+}, { passive: true });
+garageModal?.addEventListener('touchcancel', resetGaragePull, { passive: true });
 
 function openPlateModal() {
   closeGarageModal();
@@ -6585,11 +7645,15 @@ document.querySelectorAll('[data-demo-speed]').forEach(btn => {
 gpsDemoCloseBtn?.addEventListener('click', stopGpsDemoSpeed);
 // [TEMP_GPS_DEMO_END]
 
-// Theme switch: Dark Showroom (Video) <-> Light Sky (iOS OnStar / iBuick)
-function toggleTheme() {
-  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+const themeToggle = document.querySelector('#themeToggle');
+function applyShowroomTheme() {
   const isLight = state.theme === 'light';
-  document.documentElement.setAttribute('data-theme', state.theme);
+  document.documentElement.dataset.theme = state.theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isLight ? '#f4f6fa' : '#090c12');
+  if (themeToggle) {
+    themeToggle.setAttribute('aria-pressed', String(isLight));
+    themeToggle.title = isLight ? '切换到黑色主题' : '切换到白色主题';
+  }
   scene.environment = envTextures[state.theme];
   scene.environmentIntensity = isLight ? 1.05 : 1.0;
   renderer.toneMappingExposure = isLight ? 1.0 : 0.96;
@@ -6601,12 +7665,20 @@ function toggleTheme() {
   aeroUniforms.uColorCore.value.set(isLight ? 0x64748b : 0xffffff);
   aeroUniforms.uColorGlow.value.set(isLight ? 0x94a3b8 : 0xcbd5e1);
   syncWorldEnvPalette();
-  if (mapView.carLat != null) renderAmapView();
-  showToast(isLight ? '已切换：爱别克浅色天幕棚' : '已切换：暗黑光影展厅');
+  if (mapView.camera) renderAmapView();
 }
-document.querySelector('#themeToggle')?.addEventListener('click', toggleTheme);
-document.querySelector('#themeToggle2')?.addEventListener('click', toggleTheme);
-document.querySelector('#meHeaderThemeBtn')?.addEventListener('click', toggleTheme);
+applyShowroomTheme();
+themeToggle?.addEventListener('click', () => {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  applyShowroomTheme();
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, state.theme);
+  } catch {
+    showToast('主题已切换，暂时无法保存');
+    return;
+  }
+  showToast(state.theme === 'light' ? '已切换为白色主题' : '已切换为黑色主题');
+});
 
 // Sound toggle
 const soundToggle = document.querySelector('#soundToggle');
@@ -6627,7 +7699,12 @@ async function refreshTelemetry(live = false) {
   btn?.classList.add('spinning');
   setBanner(live ? '正在唤醒车机上报最新实时车况…' : '正在同步安吉星车况快照…', 'busy');
   try {
-    await syncGatewayTelemetry(live);
+    await syncGatewayTelemetry(live, ({ elapsedSec }) => {
+      const message = elapsedSec > 0
+        ? `正在等待车机上报最新实时车况… 已等待 ${elapsedSec}s`
+        : '唤醒指令已下发，正在等待车机上报…';
+      setBanner(message, 'busy');
+    });
     const msg = live ? '车机已上报最新实时车况' : '已同步安吉星最新车况与行程';
     setBanner(msg);
     showToast(msg);
@@ -6860,13 +7937,103 @@ cabinExitBtn?.addEventListener('click', toggleCabinView);
 cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
 
 // Tab Navigation (Per-Tab Flagship Layout Matching ui_redesign_preview.md 1:1)
-function switchTab(tabName) {
+// HYPERCAR_INTEGRATION
+if (mobileRelease.androidInterconnect) mountAndroidInterconnect(showToast, () => showConfirmCommandModal({
+  title: '安卓互联 · 内测中',
+  desc: '当前不建议日常使用。可能出现卡顿、闪退、连接不上或连接过慢。',
+  okText: '继续体验',
+  cancelText: '暂不使用',
+}));
+const appleMapsButton = document.querySelector('#openAppleMapLink');
+if (appleMapsButton) appleMapsButton.hidden = !mobileRelease.appleMaps;
+
+// DIGITAL_KEY_INTEGRATION: 蓝牙数字钥匙（本地拦截 + 钥匙保存/恢复）
+mountDigitalKey({ showToast });
+
+function syncNativeHeaderInset() {
+  const plugin = window.Capacitor?.getPlatform?.() === 'ios' && window.Capacitor?.Plugins?.MapNavigation;
+  plugin?.getSafeTop?.().then(({ top }) => {
+    if (Number.isFinite(top) && top >= 0) {
+      document.documentElement.style.setProperty('--native-safe-top', top + 'px');
+    }
+  }).catch(() => {});
+}
+
+syncNativeHeaderInset();
+window.visualViewport?.addEventListener('resize', syncNativeHeaderInset);
+window.addEventListener('pageshow', syncNativeHeaderInset);
+
+const appShell = document.querySelector('.app-shell');
+const locationBackBtn = document.querySelector('#locationBackBtn');
+const tabNames = new Set([...document.querySelectorAll('[data-panel]')].map(panel => panel.dataset.panel));
+const readTabHistory = entry => {
+  const page = entry?.buickPage;
+  return tabNames.has(page?.tab) && Number.isInteger(page.index) && page.index >= 0 ? page : null;
+};
+let tabHistory = readTabHistory(history.state) || { tab: 'home', index: 0 };
+history.replaceState({ ...history.state, buickPage: tabHistory }, '');
+const backStageFrames = new Map();
+const reduceBackMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let backSlide = null;
+let preparedBackPage = null;
+
+function paintTab(shell, tabName, from) {
+  shell.dataset.page = tabName;
+  const locationParent = from === 'health' ? 'health' : 'home';
+  const navTab = ['location', 'trip', 'fuel-report', 'behavior-report'].includes(tabName) ? locationParent : tabName;
+  if (tabName === 'location') {
+    shell.querySelector('#locationBackBtn').textContent = locationParent === 'health' ? '‹ 车况' : '‹ 爱车';
+  }
+  shell.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === navTab));
+  shell.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tabName; });
+}
+
+function saveBackStageFrame(tabName) {
+  if (reduceBackMotion.matches || !appShell.contains(stage) || !stage.clientWidth || !stage.clientHeight) return;
+  const frame = document.createElement('canvas');
+  frame.width = Math.min(renderer.domElement.width, 640);
+  frame.height = Math.max(1, Math.round(frame.width * renderer.domElement.height / renderer.domElement.width));
+  // Read the frame before the WebGL drawing buffer is cleared.
+  renderer.render(scene, camera);
+  frame.getContext('2d')?.drawImage(renderer.domElement, 0, 0, frame.width, frame.height);
+  backStageFrames.set(tabName, frame);
+}
+
+function switchTab(tabName, recordHistory = true) {
+  const previousTab = document.documentElement.dataset.activeTab;
+  if (previousTab !== tabName && !mapSheet.hidden) toggleMapSheet(false, true);
+  if (tabName === 'trip' && !mapView.trip) {
+    setTripDetails(null);
+  }
+  if (recordHistory && previousTab !== tabName) {
+    clearBackSlide();
+    saveBackStageFrame(previousTab);
+    if (previousTab === 'location' && (tabName === 'trip' || tabName === 'fuel-report' || tabName === 'behavior-report')) {
+      tabHistory.scrollTop = appShell.querySelector('.app-page').scrollTop;
+      history.replaceState({ ...history.state, buickPage: tabHistory }, '');
+    }
+    tabHistory = { tab: tabName, index: tabHistory.index + 1, from: previousTab, fromParent: tabHistory.from };
+    history.pushState({ buickPage: tabHistory }, '');
+  }
   document.documentElement.setAttribute('data-active-tab', tabName);
-  const navTab = tabName === 'location' ? 'home' : tabName;
-  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === navTab));
-  document.querySelectorAll('[data-panel]').forEach(p => {
-    p.hidden = p.dataset.panel !== tabName;
-  });
+  const fromHealth = tabName === 'fuel-report' && tabHistory.from === 'health';
+  document.querySelector('#fuelReportBack').textContent = fromHealth ? '‹ 车况' : '‹ 行车报告';
+  paintTab(appShell, tabName, fromHealth ? 'health' : tabName === 'trip' || tabName === 'fuel-report' || tabName === 'behavior-report' ? tabHistory.fromParent : tabHistory.from);
+  setTripMapActive(tabName === 'trip');
+  if (previousTab !== tabName) {
+    preparedBackPage = null;
+    const entry = tabHistory;
+    if (entry.index > 0 && !reduceBackMotion.matches) {
+      const prepare = () => {
+        if (tabHistory === entry && !backSlide && preparedBackPage == null) preparedBackPage = makeBackPreview();
+      };
+      if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 180 });
+      else setTimeout(prepare, 55);
+    }
+    const returnToReport = tabName === 'location' && (previousTab === 'trip' || previousTab === 'fuel-report' || previousTab === 'behavior-report');
+    appShell.querySelector('.app-page').scrollTop = returnToReport ? (tabHistory.scrollTop || 0) : 0;
+    syncNativeHeaderInset();
+  }
   if (tabName === 'health') {
     state.showTpms = true;
     flyCameraTo('top', 720);
@@ -6876,22 +8043,362 @@ function switchTab(tabName) {
     syncUIState();
   }
   requestAnimationFrame(() => {
+    if (document.documentElement.dataset.activeTab !== tabName) return;
     resize();
+    if (tabName === 'trip') {
+      renderAmapView();
+      resumeMapTrack();
+    }
+    if (tabName === 'fuel-report') {
+      renderFuelReport();
+      if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) loadCloudDrivingReports(true);
+      refreshQuote();
+      queryFuelTripPages();
+    }
     if (tabName === 'location') {
-      if (mapView.carLat != null || (mapView.trackPoints && mapView.trackPoints.length >= 2)) {
-        renderAmapView();
-      }
+      renderAmapView();
       if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
         loadCloudDrivingReports(true);
       }
     }
   });
 }
+
+function clearBackSlide() {
+  if (!backSlide) return;
+  const slide = backSlide;
+  backSlide = null;
+  clearTimeout(slide.historyTimer);
+  cancelAnimationFrame(slide.dragFrame);
+  slide.coverAnimation?.cancel();
+  slide.previewAnimation?.cancel();
+  slide.shadeAnimation?.cancel();
+  slide.preview.remove();
+  appShell.style.removeProperty('transform');
+  appShell.classList.remove('is-swiping-back');
+}
+
+function makeBackPreview() {
+  const previousTab = tabNames.has(tabHistory.from) ? tabHistory.from : 'home';
+  const preview = appShell.cloneNode(true);
+  paintTab(preview, previousTab, tabHistory.fromParent);
+  const previewMapHost = preview.querySelector('#locationMapHost');
+  if (previousTab === 'location' && !previewMapHost.firstElementChild && locationMapPreview) {
+    previewMapHost.append(locationMapPreview.cloneNode(true));
+  }
+  preview.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+  preview.querySelectorAll('[hidden], canvas').forEach(el => el.remove());
+  const frame = backStageFrames.get(previousTab);
+  if (frame && preview.querySelector('.vehicle-stage')) {
+    const canvas = frame.cloneNode();
+    canvas.getContext('2d')?.drawImage(frame, 0, 0);
+    preview.querySelector('.vehicle-stage').append(canvas);
+  }
+  preview.classList.add('back-page-preview');
+  preview.setAttribute('aria-hidden', 'true');
+  preview.inert = true;
+  const shade = document.createElement('div');
+  shade.className = 'back-page-shade';
+  preview.append(shade);
+  return { preview, shade };
+}
+
+function startBackSlide(direction) {
+  const { preview, shade } = preparedBackPage || makeBackPreview();
+  appShell.after(preview);
+  appShell.classList.add('is-swiping-back');
+  backSlide = { preview, shade, direction, width: appShell.clientWidth, offset: 0, dragFrame: 0 };
+  positionBackSlide(0);
+}
+
+function backSlideTransforms(slide, offset) {
+  const reveal = Math.abs(offset) / slide.width;
+  return {
+    cover: { transform: 'translate3d(' + offset + 'px, 0, 0)' },
+    preview: {
+      transform: 'translate3d(' + (-slide.direction * 34 * (1 - reveal)) + 'px, 0, 0)',
+    },
+    shade: { opacity: 0.19 * (1 - reveal) },
+  };
+}
+
+function positionBackSlide(travel) {
+  const slide = backSlide;
+  slide.offset = Math.min(slide.width, Math.max(0, travel)) * slide.direction;
+  if (slide.dragFrame) return;
+  slide.dragFrame = requestAnimationFrame(() => {
+    slide.dragFrame = 0;
+    const transform = backSlideTransforms(slide, slide.offset);
+    appShell.style.transform = transform.cover.transform;
+    slide.preview.style.transform = transform.preview.transform;
+    slide.shade.style.opacity = transform.shade.opacity;
+  });
+}
+
+function settleBackSlide(complete) {
+  const slide = backSlide;
+  if (!slide || slide.coverAnimation) return;
+  cancelAnimationFrame(slide.dragFrame);
+  const from = backSlideTransforms(slide, slide.offset);
+  const to = backSlideTransforms(slide, complete ? slide.width * slide.direction : 0);
+  const timing = {
+    duration: complete ? Math.round(235 + 100 * (1 - Math.abs(slide.offset) / slide.width)) : 235,
+    easing: 'cubic-bezier(0.22, 0.72, 0.25, 1)',
+    fill: 'forwards',
+  };
+  slide.coverAnimation = appShell.animate([from.cover, to.cover], timing);
+  slide.previewAnimation = slide.preview.animate([from.preview, to.preview], timing);
+  slide.shadeAnimation = slide.shade.animate([from.shade, to.shade], timing);
+  slide.coverAnimation.onfinish = () => {
+    if (backSlide !== slide) return;
+    if (!complete) {
+      clearBackSlide();
+      return;
+    }
+    slide.historyTimer = setTimeout(clearBackSlide, 700);
+    history.back();
+  };
+}
+
+function returnToPreviousTab(direction = 1) {
+  if (tabHistory.index === 0) return false;
+  if (reduceBackMotion.matches || !appShell.animate || !appShell.clientWidth) {
+    clearBackSlide();
+    history.back();
+  } else {
+    if (!backSlide) startBackSlide(direction);
+    settleBackSlide(true);
+  }
+  return true;
+}
+
+window.addEventListener('popstate', event => {
+  clearBackSlide();
+  const page = readTabHistory(event.state);
+  if (!page) return;
+  tabHistory = page;
+  switchTab(page.tab, false);
+});
+if (tabHistory.tab !== document.documentElement.dataset.activeTab) switchTab(tabHistory.tab, false);
+
+locationBackBtn.addEventListener('click', () => {
+  if (!returnToPreviousTab()) switchTab('home');
+});
+document.querySelector('#tripBackBtn').addEventListener('click', () => {
+  if (!returnToPreviousTab()) switchTab('location');
+});
+document.querySelector('#behaviorBack').addEventListener('click', () => { if (!returnToPreviousTab()) switchTab('location'); });
+document.querySelector('#fuelReportBack').addEventListener('click', () => {
+  if (!returnToPreviousTab()) switchTab('location');
+});
+
+// Android's system gesture can be reserved by the OS before the WebView receives touches.
+let androidBackPending = false;
+window.addEventListener('popstate', () => { androidBackPending = false; });
+window.addEventListener('buick:android-back', event => {
+  const visible = el => el && !el.hidden && el.getClientRects().length > 0;
+  const modal = [...document.querySelectorAll('.wizard-backdrop:not([hidden])')].filter(visible).pop();
+  if (modal) {
+    event.preventDefault();
+    const cancel = ['closeLicenseGateBtn', 'confirmCmdCancelBtn', 'cancelHomeNameBtn', 'cancelBoundVehicleBtn',
+      'garageColorClose', 'garageBackToModels', 'closeGarageBtn', 'closePlateBtn', 'backFromEditBtn',
+      'backShareListBtn', 'closeShareKeyBtn', 'closeCaptchaBtn', 'otaModalLaterBtn']
+      .map(id => modal.querySelector('#' + id)).find(visible);
+    cancel?.click();
+    return;
+  }
+  if (!mapSheet.hidden) {
+    event.preventDefault();
+    toggleMapSheet(false);
+    return;
+  }
+  const active = document.documentElement.dataset.activeTab;
+  const fold = [...appShell.querySelectorAll('details[open]')].filter(visible).pop();
+  if (fold) {
+    event.preventDefault();
+    fold.open = false;
+    return;
+  }
+  if (androidBackPending || backSlide) { event.preventDefault(); return; }
+  if (tabHistory.index > 0) {
+    event.preventDefault();
+    androidBackPending = true;
+    history.back();
+    setTimeout(() => { androidBackPending = false; }, 800);
+    return;
+  }
+  if (active !== 'home') {
+    event.preventDefault();
+    tabHistory = { tab: 'home', index: 0 };
+    history.replaceState({ ...history.state, buickPage: tabHistory }, '');
+    switchTab('home', false);
+    return;
+  }
+  if (event.detail) event.detail.root = true;
+});
+
+let edgeSwipe = null;
+appShell.addEventListener('touchstart', event => {
+  edgeSwipe = null;
+  if (backSlide) {
+    settleBackSlide(false);
+    return;
+  }
+  if (event.touches.length !== 1 || tabHistory.index === 0) return;
+  if (event.target.closest('#stage, #realMapBox, .view-pills, .demo-pill-row, input, textarea, select, [contenteditable]')) return;
+  const touch = event.touches[0];
+  const bounds = appShell.getBoundingClientRect();
+  const direction = bounds.right - touch.clientX <= 32 ? -1 : touch.clientX - bounds.left <= 32 ? 1 : 0;
+  if (direction) edgeSwipe = { x: touch.clientX, y: touch.clientY, direction };
+}, { passive: true });
+
+appShell.addEventListener('touchmove', event => {
+  if (!edgeSwipe) return;
+  const touch = event.touches[0];
+  const drift = Math.abs(touch.clientY - edgeSwipe.y);
+  if (event.touches.length !== 1 || drift > 45) {
+    edgeSwipe = null;
+    settleBackSlide(false);
+    return;
+  }
+  const travel = (touch.clientX - edgeSwipe.x) * edgeSwipe.direction;
+  if (!backSlide && travel >= 12 && travel >= drift * 1.8 &&
+      !reduceBackMotion.matches && appShell.animate && appShell.clientWidth) {
+    startBackSlide(edgeSwipe.direction);
+  }
+  if (backSlide) {
+    if (event.cancelable) event.preventDefault();
+    positionBackSlide(travel);
+  }
+}, { passive: false });
+
+appShell.addEventListener('touchcancel', () => {
+  edgeSwipe = null;
+  settleBackSlide(false);
+}, { passive: true });
+appShell.addEventListener('touchend', event => {
+  const start = edgeSwipe;
+  edgeSwipe = null;
+  if (!start || event.touches.length) return;
+  const touch = event.changedTouches[0];
+  const travel = (touch.clientX - start.x) * start.direction;
+  const drift = Math.abs(touch.clientY - start.y);
+  const commitDistance = Math.max(90, appShell.clientWidth * 0.27);
+  if (travel >= commitDistance && drift <= 45 && travel >= drift * 1.8 && returnToPreviousTab(start.direction)) {
+    event.preventDefault();
+  } else if (backSlide) {
+    event.preventDefault();
+    settleBackSlide(false);
+  }
+}, { passive: false });
+
 document.querySelectorAll('.nav-btn').forEach(b => {
   b.addEventListener('click', () => switchTab(b.dataset.tab));
 });
 document.querySelectorAll('[data-jump]').forEach(el => {
-  el.addEventListener('click', () => switchTab(el.dataset.jump));
+  el.addEventListener('click', () => {
+    if (el.hasAttribute('data-open-recent-trips')) {
+      cloudReportState.tab = 'trips';
+      renderCloudReportTabs();
+    }
+    switchTab(el.dataset.jump);
+    if (el.hasAttribute('data-open-recent-trips')) document.querySelector('#recentTripsCard').scrollIntoView({ block: 'start' });
+  });
+});
+
+
+let widgetArtworkFrame = 0;
+function queueWidgetArtwork() {
+  const plugin = nativeVehicleWidget();
+  if (!plugin?.setArtwork) return;
+  cancelAnimationFrame(widgetArtworkFrame);
+  widgetArtworkFrame = requestAnimationFrame(() => {
+    try {
+      const png = renderWidgetVehicle(renderer, root, scene.environment, plateHitMeshes, plateMaterials);
+      if (png) plugin.setArtwork({ png, plateFree: true }).catch(() => {});
+    } catch {
+      // The car view remains usable if the GPU cannot render the widget artwork.
+    }
+  });
+}
+
+const widgetPlugin = nativeVehicleWidget();
+// Read once by the native host as it leaves the foreground. Never persist in widget storage.
+window.buickDesktopSession = () => {
+  const c = rawNativeOnStarClient;
+  if (!isBound() || !useNativeChinaDirect() || commandBusy || vehicleSwitching || passwordLoginBusy ||
+      !c.accessToken || !c.pin || c.username !== gatewayConfig.username || c.vin !== gatewayConfig.vin ||
+      !/^[A-Z0-9]{17}$/.test(c.vin)) return null;
+  const ttl = Math.min(appLicense.desktopLease(c.vin), c.expiresAt * 1000 - 15000) - Date.now();
+  if (!(ttl > 0)) return null;
+  return { vin: c.vin, pin: c.pin, ttl, headers: c.desktopHeaders(), commands: {
+    lock: 'lockDoor', windows: state.windowsOpen ? 'closeWindows' : 'openWindows',
+    trunk: state.trunkOpen ? 'lockTrunk' : 'unlockTrunk', start: 'start', find: 'alert'
+  }};
+};
+let widgetStatusRequest = 0;
+async function refreshWidgetStatus() {
+  const card = document.querySelector('#widgetPairCard');
+  if (!card || !widgetPlugin?.widgetMode) return false;
+  const request = ++widgetStatusRequest;
+  try {
+    const { pairing, paired, installed } = await widgetPlugin.widgetMode();
+    if (request !== widgetStatusRequest) return false;
+    const android = typeof installed === 'boolean';
+    const button = card.querySelector('#widgetPairBtn');
+    const status = card.querySelector('#widgetPairStatus');
+    button.disabled = android || !!paired || !pairing;
+    status.classList.toggle('badge-ok', android ? installed : !!paired);
+    status.textContent = android ? (installed ? '已添加' : '未添加') : paired ? '已配对' : '未配对';
+    card.hidden = false;
+    return !button.disabled;
+  } catch { return false; }
+}
+if (widgetPlugin?.widgetMode) {
+  refreshWidgetStatus();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      refreshWidgetStatus();
+      if (window.Capacitor?.getPlatform?.() === 'ios' && isBound() &&
+          !vehicleSwitching && !commandBusy && !passwordLoginBusy) {
+        syncGatewayTelemetry(false).catch(() => {});
+      }
+    }
+  });
+  document.querySelector('[data-jump="me"]')?.addEventListener('click', refreshWidgetStatus);
+  document.querySelector('[data-tab="me"]')?.addEventListener('click', refreshWidgetStatus);
+  document.querySelector('#widgetPairBtn').addEventListener('click', async () => {
+    try {
+      if (!await refreshWidgetStatus()) return;
+      const { status } = await widgetPlugin.pairWidget();
+      if (status === 'cancel') return;
+      if (status === 'copied') return showToast('配对码已复制，60 秒后清除');
+      if (status !== 'paired') {
+        await refreshWidgetStatus();
+        if (status === 'invalid') showToast('配对码不匹配或已过期，请重新生成');
+        return;
+      }
+      if (vehicleWidgetSnapshot && isBound()) publishWidgetSnapshot(vehicleWidgetSnapshot);
+      queueWidgetArtwork();
+      await refreshWidgetStatus();
+      showToast('小组件配对成功');
+    } catch { showToast('小组件配对失败，请检查安装版本'); }
+  });
+}
+widgetPlugin?.setAppearance?.({ theme: 'navy' }).catch(() => {});
+widgetPlugin?.addListener?.('widgetAction', async ({ action }) => {
+  const vehicleAction = widgetVehicleAction(action);
+  if (!vehicleAction) return;
+  switchTab('home');
+  if (!appLicense.getStoredCode()) {
+    openLicenseGateModal('请先激活应用，再使用车控。', { mandatory: true });
+    return;
+  }
+  const vehicle = { vin: gatewayConfig.vin, username: gatewayConfig.username };
+  const confirmed = await dispatchRealVehicleAction(vehicleAction, true).catch(() => false);
+  if (isBound() && vehicle.vin === gatewayConfig.vin && vehicle.username === gatewayConfig.username) {
+    await widgetPlugin.setReceipt?.({ action, confirmed }).catch(() => {});
+  }
 });
 
 // ---------- Responsive Resize (Telephoto Lens + High-FPS 2x Retina Cap) ----------
@@ -6927,7 +8434,6 @@ if (typeof IntersectionObserver !== 'undefined') {
 // ---------- Main Animation Loop ----------
 const hotspotTmpVec = new THREE.Vector3();
 const hotspotTmpDir = new THREE.Vector3();
-let renderedLights = false;
 let prevAnimTime = 0;
 let lastHudSpeedDisplayed = -1;
 let wasDrivingLoop = false;
@@ -7586,6 +9092,7 @@ async function handleActivateSerial(rawCode, fromModal = false) {
     renderLicenseUI(summary);
     licenseGateMandatory = false;
     closeLicenseGateModal(true);
+    void loadShowroomModelIfNeeded();
     const okTxt = `应用授权激活成功！有效期至 ${formatLicenseDate(summary.expiresAt)}（剩 ${summary.remainingDays} 天）`;
     showToast(okTxt);
     addActionLog(okTxt, 'ok');
@@ -7649,6 +9156,7 @@ async function enforceStartupLicenseGate() {
   try {
     const snap = await appLicense.verify(true);
     renderLicenseUI(snap);
+    void loadShowroomModelIfNeeded();
   } catch (err) {
     renderLicenseUI();
     openLicenseGateModal(err?.message || '授权已失效或被吊销，请重新输入有效序列码', { mandatory: true });
@@ -7684,11 +9192,12 @@ const otaModalApplyBtn = document.querySelector('#otaModalApplyBtn');
 
 function renderOtaVersionUI() {
   const ver = getActiveVersion();
-  const ota = isRunningOta();
   if (otaVersionText) {
-    otaVersionText.textContent = ota ? `v${ver}（在线热更新版）` : `v${ver}（内置基础版）`;
+    const source = window.__BUICK_OTA_VERSION__ ? 'OTA' : '内置';
+    otaVersionText.textContent = '应用版本 v' + ver + ' · ' + source;
+    const badge = document.querySelector('#otaSourceBadge');
+    if (badge) badge.textContent = source + ' v' + ver;
   }
-  if (otaResetBtn) otaResetBtn.hidden = !ota;
 }
 
 function showOtaReadyModal(version, notes) {
@@ -7699,41 +9208,40 @@ function showOtaReadyModal(version, notes) {
   if (otaModalVerBadge) otaModalVerBadge.textContent = `v${version}`;
   if (otaModalNotes) {
     otaModalNotes.textContent = (notes && notes.trim())
-      ? `${notes.trim()}\n\n（已通过 Ed25519 签名与 SHA-256 校验，无需重新安装 IPA）`
-      : '新版本已通过 Ed25519 签名与 SHA-256 校验并下载完成，无需重新安装 IPA。';
+      ? `${notes.trim()}\n\n（已通过 Ed25519 签名与 SHA-256 校验）`
+      : '新版本已通过 Ed25519 签名与 SHA-256 校验并下载完成。';
   }
   if (otaUpdateModal) otaUpdateModal.hidden = false;
 }
 
-async function runOtaCheck(manual = false) {
-  if (manual && otaCheckBtn) {
+async function runOtaCheck() {
+  if (state.ready) queueWidgetArtwork();
+  if (otaCheckBtn) {
     otaCheckBtn.disabled = true;
     otaCheckBtn.textContent = '检查中…';
   }
   try {
     const res = await otaUpdater.checkAndDownload();
     if (res.status === 'ready') {
-      addActionLog(`已静默下载热更新 v${res.version}（已验签）`, 'ok');
+      addActionLog(`已下载更新 v${res.version}（已验签）`, 'ok');
       showOtaReadyModal(res.version, res.notes);
     } else if (res.status === 'rolled_back') {
-      showToast('管理员已撤回热更新，正在恢复内置版本…');
+      showToast('管理员已撤回更新，正在恢复内置版本…');
       setTimeout(() => location.reload(), 900);
-    } else if (manual && res.status === 'up_to_date') {
+    } else if (res.status === 'up_to_date') {
       showToast(`当前已是最新版本 v${res.currentVersion}`);
     }
   } catch (err) {
-    if (manual) {
-      showToast(`检查更新失败：${err?.message || '网络异常'}`);
-    }
+    showToast('检查更新失败：' + (err?.message || '网络异常'));
   } finally {
-    if (manual && otaCheckBtn) {
+    if (otaCheckBtn) {
       otaCheckBtn.disabled = false;
       otaCheckBtn.textContent = '检查更新';
     }
   }
 }
 
-otaCheckBtn?.addEventListener('click', () => runOtaCheck(true));
+otaCheckBtn?.addEventListener('click', () => runOtaCheck());
 otaApplyNowBtn?.addEventListener('click', () => location.reload());
 otaModalApplyBtn?.addEventListener('click', () => location.reload());
 otaModalLaterBtn?.addEventListener('click', () => {
@@ -7742,15 +9250,10 @@ otaModalLaterBtn?.addEventListener('click', () => {
 });
 otaResetBtn?.addEventListener('click', async () => {
   await otaUpdater.clearBundle();
-  showToast('已清除热更新缓存，正在恢复内置版本…');
+  showToast('已清除更新缓存，正在恢复内置版本…');
   setTimeout(() => location.reload(), 600);
 });
 
 renderOtaVersionUI();
 syncUIState();
 markOtaBootSuccess();
-
-// 启动 2.5 秒后静默检查一次服务器热更新（不阻塞 3D 迎宾动画）
-setTimeout(() => {
-  runOtaCheck(false);
-}, 2500);

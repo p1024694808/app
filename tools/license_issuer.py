@@ -16,8 +16,10 @@ import urllib.request
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-DEFAULT_SERVER_URL = "http://47.97.90.134:65535"
+DEFAULT_SERVER_URL = "https://buick-api.sunywonders.com"
 VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
+REPO_ROOT = Path(__file__).resolve().parent.parent
+OTA_RELEASE_DIR = REPO_ROOT / "dist" / "web"
 
 
 def encode_segment(data: bytes) -> str:
@@ -190,8 +192,7 @@ class IssuerApp:
         self.server_url = tk.StringVar(value=DEFAULT_SERVER_URL)
         self.admin_secret = tk.StringVar(value="")
         self.admin_status = tk.StringVar(value="填写服务器地址与管理密钥后，点击「刷新列表」管理所有已激活授权")
-        default_www = Path.home() / "Desktop" / "buick-3d-ios" / "www"
-        self.ota_www_dir = tk.StringVar(value=str(default_www) if default_www.exists() else "")
+        self.ota_www_dir = tk.StringVar(value=str(OTA_RELEASE_DIR))
         self.ota_version = tk.StringVar(value="1.0.1")
         self.ota_notes = tk.StringVar(value="功能优化与体验升级（免重装自动生效）")
         self.ota_status = tk.StringVar(value="选择 www 目录并填写新版本号，点击「一键打包并发布热更新」，用户手机下次打开 App 自动升级！")
@@ -306,7 +307,7 @@ class IssuerApp:
         ttk.Label(ota_cfg, text="管理密钥").grid(row=0, column=2, sticky="w", padx=(0, 6))
         ttk.Entry(ota_cfg, textvariable=self.admin_secret, show="*").grid(row=0, column=3, sticky="ew")
 
-        ttk.Label(tab_ota, text="前端 www 目录").grid(row=1, column=0, sticky="w", pady=6)
+        ttk.Label(tab_ota, text="前端发布目录").grid(row=1, column=0, sticky="w", pady=6)
         ttk.Entry(tab_ota, textvariable=self.ota_www_dir).grid(row=1, column=1, sticky="ew", pady=6, padx=(0, 8))
         ttk.Button(tab_ota, text="浏览…", command=self.browse_ota_www).grid(row=1, column=2, pady=6)
 
@@ -330,7 +331,7 @@ class IssuerApp:
         )
         ttk.Label(
             tab_ota,
-            text="说明：热更新只传 index.html + app.bundle.js（约 1.6MB，gzip 约 400KB），不重下 44MB 3D 车模；服务端自动做 Ed25519 签名，手机端验签后静默安装且带防变砖自动回滚保护。",
+            text="发布前运行 npm run build:ios 生成 dist/web。热更新只传 index.html 中的更新内容和 app.bundle.js，服务端签名，手机端验签后安装并支持自动回滚。",
             wraplength=720,
             foreground="#64748b",
         ).grid(row=6, column=0, columnspan=3, sticky="w", pady=(10, 0))
@@ -341,8 +342,10 @@ class IssuerApp:
                 cfg = json.loads(self.cfg_path.read_text("utf-8"))
                 if cfg.get("server_url"):
                     self.server_url.set(cfg["server_url"])
-                if cfg.get("ota_www_dir") and Path(cfg["ota_www_dir"]).exists():
-                    self.ota_www_dir.set(cfg["ota_www_dir"])
+                if cfg.get("ota_www_dir"):
+                    saved_dir = Path(cfg["ota_www_dir"]).resolve()
+                    if saved_dir.is_dir() and saved_dir != (REPO_ROOT / "www").resolve():
+                        self.ota_www_dir.set(cfg["ota_www_dir"])
         except Exception:
             pass
 
@@ -623,7 +626,7 @@ class IssuerApp:
             messagebox.showerror("解绑失败", str(err), parent=self.root)
 
     def browse_ota_www(self):
-        picked = filedialog.askdirectory(title="选择包含 index.html 和 app.bundle.js 的 www 文件夹", parent=self.root)
+        picked = filedialog.askdirectory(title="选择包含 index.html 和 app.bundle.js 的发布目录", parent=self.root)
         if picked:
             self.ota_www_dir.set(picked)
             self._save_admin_cfg()

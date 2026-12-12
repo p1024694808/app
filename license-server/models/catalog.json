@@ -1,0 +1,109 @@
+{
+  "models": {
+    "buick-electra-e7-2026": {
+      "brand": "别克",
+      "series": "至境E7",
+      "year": 2026,
+      "trim": "艾维亚",
+      "published": true,
+      "materials": {
+        "body": ["carpaint"],
+        "interior": ["seat", "interior"],
+        "wheels": ["rim2"],
+        "lights": {
+          "front": [{"name": "light", "nodes": ["mesh_10_7_nr"]}],
+          "rear": [{"name": "light", "nodes": ["mesh_16_53_nr", "mesh_16_54_nr"]}]
+        }
+      }
+    },
+    "buick-envision-20251": {
+      "brand": "别克",
+      "series": "2023-2026昂科威Plus",
+      "year": 2026,
+      "trim": "艾维亚",
+      "published": true,
+      "materials": {"body": [], "interior": [], "wheels": [], "lights": {"front": [], "rear": []}}
+    },
+    "buick-lacrosse-2025": {
+      "brand": "别克",
+      "series": "2023-2026君越",
+      "year": 2025,
+      "trim": "艾维亚",
+      "published": true,
+      "materials": {
+        "body": ["mesh_8_57_nr.0"],
+        "interior": ["mesh_9_81_nr.0", "mesh_11_116_nr.0", "mesh_11_119_nr.0", "mesh_11_126_nr.0", "mesh_11_138_nr.0"],
+        "wheels": [{
+          "name": "mesh_7_21_nr.0",
+          "nodes": [
+            "mesh_7_22_nr_mesh_7_21_nr.0",
+            "mesh_7_22_nr.001_mesh_7_21_nr.0",
+            "mesh_7_22_nr.002_mesh_7_21_nr.0",
+            "mesh_7_22_nr.003_mesh_7_21_nr.0"
+          ]
+        }],
+        "lights": {
+          "front": [{"name": "mesh_6_11_nr.1", "nodes": ["mesh_6_11_nr_mesh_6_11_nr.1"]}],
+          "rear": ["mesh_6_11_nr.1"]
+        }
+      }
+    },
+    "buick-lacrosse-2022": {
+      "brand": "别克",
+      "series": "2018-2022君越",
+      "year": 2025,
+      "trim": "普通",
+      "published": true
+    },
+    "buick-regal-2024": {
+      "brand": "别克",
+      "series": "君威",
+      "year": 2024,
+      "trim": "GS / 纵享版",
+      "published": true,
+      "materials": {
+        "body": ["mesh_7_31_nr.0"],
+        "interior": ["mesh_10_97_nr.0", "mesh_11_108_nr.0"],
+        "wheels": ["wheel.6", {
+          "name": "mesh_8_57_nr.0",
+          "nodes": ["wheel_mesh_8_57_nr.0", "wheel.001_mesh_8_57_nr.0", "wheel.002_mesh_8_57_nr.0", "wheel.003_mesh_8_57_nr.0"]
+        }],
+        "lights": {
+          "front": [{"name": "mesh_6_10_nr.1", "nodes": ["mesh_6_10_nr_mesh_6_10_nr.1"]}],
+          "rear": ["mesh_6_10_nr.1"]
+        }
+      }
+    },
+    "buick-verano-pro-2022": {
+      "brand": "别克",
+      "series": "威朗 Pro",
+      "year": 2022,
+      "trim": "533T 乐趣版",
+      "published": true,
+      "materials": {
+        "body": ["mat_2"],
+        "interior": [
+          {"name": "mat_10", "nodes": ["mesh_12_96_nr", "mesh_12_97_nr", "mesh_12_98_nr", "mesh_12_100_nr"]},
+          {"name": "mat_11", "nodes": ["mesh_13_102_nr", "mesh_13_104_nr", "mesh_13_105_nr", "mesh_13_107_nr"]}
+        ],
+        "wheels": ["mat_9"],
+        "lights": {
+          "front": ["mat_14"],
+          "rear": ["mat_14", "rear_lens_reconstructed"]
+        }
+      }
+    },
+    "buick-lacrosse-platinum-2025": {
+      "brand": "别克",
+      "series": "2023-2026君越",
+      "year": 2025,
+      "trim": "白金款",
+      "published": false,
+      "materials": {
+        "body": [],
+        "interior": [],
+        "wheels": []
+      }
+    }
+  }
+}

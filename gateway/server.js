@@ -28,6 +28,61 @@ const drivers = {
 };
 const sessions = new Map();
 
+/* -------------------- 数字钥匙保险箱（重装后恢复用） -------------------- */
+const VAULT_DIR = path.join(__dirname, 'data');
+const VAULT_FILE = path.join(VAULT_DIR, 'digital-keys.json');
+const VAULT_KEY_FILE = path.join(VAULT_DIR, 'vault.key');
+
+function vaultMasterKey() {
+  if (process.env.DIGITAL_KEY_VAULT_SECRET) {
+    return crypto.createHash('sha256').update(process.env.DIGITAL_KEY_VAULT_SECRET).digest();
+  }
+  fs.mkdirSync(VAULT_DIR, { recursive: true });
+  if (fs.existsSync(VAULT_KEY_FILE)) {
+    return Buffer.from(fs.readFileSync(VAULT_KEY_FILE, 'utf8').trim(), 'hex');
+  }
+  const key = crypto.randomBytes(32);
+  fs.writeFileSync(VAULT_KEY_FILE, key.toString('hex'), { mode: 0o600 });
+  return key;
+}
+
+function encryptVault(plain) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', vaultMasterKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  return {
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: encrypted.toString('base64'),
+    savedAt: new Date().toISOString(),
+  };
+}
+
+function decryptVault(record) {
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', vaultMasterKey(), Buffer.from(record.iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(record.tag, 'base64'));
+    const plain = Buffer.concat([decipher.update(Buffer.from(record.data, 'base64')), decipher.final()]);
+    return JSON.parse(plain.toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function readVault() {
+  try {
+    return JSON.parse(fs.readFileSync(VAULT_FILE, 'utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+
+function writeVault(vault) {
+  fs.mkdirSync(VAULT_DIR, { recursive: true });
+  fs.writeFileSync(VAULT_FILE, JSON.stringify(vault, null, 2), { mode: 0o600 });
+}
+
+
 function sendJson(res, status, body) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -169,6 +224,34 @@ const server = http.createServer(async (req, res) => {
         upstreamToken: session && session.upstreamToken,
       });
       return sendJson(res, result.status === 'pending' ? 202 : 200, result);
+    }
+
+    if (pathname === '/api/digital-key/vault') {
+      const session = getSession(req);
+      if (!session) {
+        return sendJson(res, 401, { ok: false, message: '请先登录中转网关后再同步钥匙' });
+      }
+      const vaultKey = `${session.username || 'anon'}::${session.vin || ''}`;
+      if (req.method === 'GET') {
+        const record = readVault()[vaultKey];
+        return sendJson(res, 200, { ok: true, bundle: record ? decryptVault(record) : null });
+      }
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        if (!body || !body.bundle || typeof body.bundle !== 'object') {
+          return sendJson(res, 400, { ok: false, message: '缺少 bundle' });
+        }
+        const vault = readVault();
+        vault[vaultKey] = encryptVault(JSON.stringify(body.bundle));
+        writeVault(vault);
+        return sendJson(res, 200, { ok: true, saved: true, key: vaultKey });
+      }
+      if (req.method === 'DELETE') {
+        const vault = readVault();
+        delete vault[vaultKey];
+        writeVault(vault);
+        return sendJson(res, 200, { ok: true, removed: true });
+      }
     }
 
     if (pathname.startsWith('/api/')) {

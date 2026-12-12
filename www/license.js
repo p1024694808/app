@@ -85,7 +85,7 @@ function getNativeHttpPlugin() {
   }
 }
 
-async function defaultHttpPostJson(url, headers, body, timeoutMs = HTTP_TIMEOUT_MS) {
+export async function defaultHttpPostJson(url, headers, body, timeoutMs = HTTP_TIMEOUT_MS) {
   const nativeHttp = getNativeHttpPlugin();
   if (nativeHttp) {
     let res;
@@ -370,7 +370,7 @@ export function createAppLicense(options = {}) {
     return getSummary();
   }
 
-  async function verify(force = false) {
+  async function verify(force = false, requestedVin) {
     if (!storedCode) {
       clearLease();
       lastState = 'unactivated';
@@ -386,7 +386,8 @@ export function createAppLicense(options = {}) {
       throw makeLicenseError(lastErrorMsg, 'LICENSE_INVALID');
     }
 
-    const vin = String(getVin() || '').trim().toUpperCase();
+    const checkingSelection = requestedVin !== undefined;
+    const vin = String((checkingSelection ? requestedVin : getVin()) || '').trim().toUpperCase();
     const now = nowFn();
 
     // 仅当内存租约未过期、剩余有效期未归零、且未更换 VIN 时，允许命中短期内存租约
@@ -396,11 +397,11 @@ export function createAppLicense(options = {}) {
       return getSummary();
     }
 
-    if (inflightPromise && !force) {
+    if (inflightPromise && !force && !checkingSelection) {
       return inflightPromise;
     }
 
-    inflightPromise = (async () => {
+    const request = (async () => {
       try {
         const nonce = generateNonce();
         const { status, data } = await httpPost(
@@ -421,6 +422,9 @@ export function createAppLicense(options = {}) {
         );
 
         if (status < 200 || status >= 300 || !data || data.ok !== true) {
+          if (checkingSelection && data?.code === 'LICENSE_VIN_MISMATCH') {
+            throw makeLicenseError(data.message || '当前授权与所选车辆不匹配', data.code, { httpStatus: status });
+          }
           handleServerFailure(status, data);
         }
 
@@ -444,11 +448,12 @@ export function createAppLicense(options = {}) {
         }
         throw err;
       } finally {
-        inflightPromise = null;
+        if (!checkingSelection) inflightPromise = null;
       }
     })();
 
-    return inflightPromise;
+    if (!checkingSelection) inflightPromise = request;
+    return request;
   }
 
   function clear() {
@@ -526,6 +531,7 @@ export function createAppLicense(options = {}) {
     clear,
     getSummary,
     onChange,
+    desktopLease: vin => storedCode && vin === leaseVin ? Math.min(leaseUntil, leaseExpiresAtLocal) : 0,
     getStoredCode: () => storedCode,
   };
 }

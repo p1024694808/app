@@ -608,7 +608,7 @@ class OnStarChinaClient {
     const loc = body.location || {};
     const lat = toNum(loc.lat);
     const lon = toNum(loc.long);
-    if (lat == null || lon == null) return null;
+    if (lat == null || lon == null || (lat === 0 && lon === 0)) return null;
     if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
     const wgs = gcj02ToWgs84(lat, lon);
     return {

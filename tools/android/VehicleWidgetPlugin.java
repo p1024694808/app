@@ -1,0 +1,85 @@
+package com.buick.lacrosse3d;
+
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.util.Arrays;
+
+@CapacitorPlugin(name = "VehicleWidget")
+public class VehicleWidgetPlugin extends Plugin {
+    @Override protected void handleOnPause() { WidgetConfirmActivity.capture(getBridge().getWebView()); }
+    @Override protected void handleOnResume() { WidgetConfirmActivity.clear(); }
+    private SharedPreferences prefs() { return VehicleWidgetProvider.prefs(getContext()); }
+    private File carFile() { return new File(getContext().getNoBackupFilesDir(), "widget-car.png"); }
+
+    @Override protected void handleOnNewIntent(Intent intent) {
+        if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        String nonce = prefs().getString("nonce", null);
+        String action = intent.getStringExtra("widgetAction");
+        if (nonce == null || !nonce.equals(intent.getStringExtra("widgetNonce"))
+                || !Arrays.asList(VehicleWidgetProvider.ACTIONS).contains(action)) return;
+        intent.removeExtra("widgetAction");
+        intent.removeExtra("widgetNonce");
+        JSObject event = new JSObject();
+        event.put("action", action);
+        notifyListeners("widgetAction", event, true);
+    }
+
+    @PluginMethod public void widgetMode(PluginCall call) {
+        android.appwidget.AppWidgetManager manager = android.appwidget.AppWidgetManager.getInstance(getContext());
+        int[] widgets = manager.getAppWidgetIds(new android.content.ComponentName(getContext(), VehicleWidgetProvider.class));
+        JSObject status = new JSObject();
+        status.put("installed", widgets.length > 0);
+        call.resolve(status);
+    }
+
+    @PluginMethod public void setSnapshot(PluginCall call) {
+        long time = call.getData().optLong("updatedAt", 0);
+        if (time <= 0 || time < prefs().getLong("updated", 0)) { call.resolve(); return; }
+        Boolean locked = call.getBoolean("locked");
+        prefs().edit().putLong("updated", time).putString("name", call.getString("name", "别克 Control"))
+            .putString("range", call.getData().optString("rangeKm", "—"))
+            .putString("fuel", call.getData().optString("fuelPercent", "—"))
+            .putString("lock", locked == null ? "" : locked ? "已上锁" : "未上锁").apply();
+        VehicleWidgetProvider.refresh(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod public void clearSnapshot(PluginCall call) {
+        prefs().edit().clear().apply();
+        carFile().delete();
+        VehicleWidgetProvider.refresh(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod public void setArtwork(PluginCall call) {
+        String png = call.getString("png", "");
+        if (png.length() > 850000) { call.reject("Artwork too large"); return; }
+        try {
+            byte[] bytes = Base64.decode(png, Base64.DEFAULT);
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+            if (opts.outWidth != 720 || opts.outHeight != 390) { call.reject("Invalid artwork"); return; }
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = 2;
+            Bitmap car = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+            if (car == null) { call.reject("Invalid image"); return; }
+            try (FileOutputStream out = new FileOutputStream(carFile())) {
+                car.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            VehicleWidgetProvider.refresh(getContext());
+            call.resolve();
+        } catch (IOException | IllegalArgumentException e) { call.reject("Cannot save widget car"); }
+    }
+}

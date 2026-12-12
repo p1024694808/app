@@ -1,0 +1,29 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+test('widget shares only display data and keeps zero and unlocked values', async () => {
+  const { mergeWidgetSnapshot } = await import('../www/vehicle-widget.mjs');
+  const timestamp = Date.parse('2026-12-11T09:30:00Z');
+  const snapshot = mergeWidgetSnapshot(null, {
+    fuelRangeKm: 0, fuelPct: 0, odometer: 18342.5, locked: false, dataTime: '2026-12-11T09:30:00Z',
+    vin: 'TEST-SENSITIVE', token: 'test-token', location: { lat: 1, lon: 2 },
+  }, '别克君越', timestamp);
+  assert.deepEqual(snapshot, {
+    name: '别克君越', rangeKm: 0, fuelPercent: 0, odometerKm: 18343, locked: false, updatedAt: timestamp,
+  });
+});
+
+test('partial and stale updates neither erase existing metrics nor claim a fresh sync', async () => {
+  const { mergeWidgetSnapshot } = await import('../www/vehicle-widget.mjs');
+  const now = Date.parse('2026-12-11T10:30:00Z');
+  const first = mergeWidgetSnapshot(null, { fuelRangeKm: 288, locked: true }, '别克君越', now);
+  assert.equal(mergeWidgetSnapshot(first, { updatedAt: now + 1000 }, '别克君越', now + 1000), first);
+  assert.equal(mergeWidgetSnapshot(first, { fuelRangeKm: 1, updatedAt: now - 1000 }, '别克君越', now), first);
+  const second = mergeWidgetSnapshot(first, { fuelPct: 62, locked: false }, '别克君越', now + 1000);
+  assert.equal(second.rangeKm, 288);
+  assert.equal(second.fuelPercent, 62);
+  assert.equal(second.locked, false);
+  assert.equal(mergeWidgetSnapshot(null, { fuelRangeKm: 30 }, 'VIN 尾号 123456', now).name, '别克车辆');
+  assert.equal(mergeWidgetSnapshot(null, { fuelRangeKm: 30 }, '别克君越', null), null);
+});
+

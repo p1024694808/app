@@ -343,7 +343,7 @@ test('4. Live HTTP server + www/license.js signed Ed25519 receipt, anti-MITM spo
 
     // Import bundled ESM www/license.js (includes ed25519Verify.js)
     const licMod = await importEsmBundle('www/license.js');
-    assert.equal(licMod.LICENSE_SERVER_URL, 'http://47.97.90.134:65535', 'Production URL must be hardcoded to CentOS server');
+    assert.equal(licMod.LICENSE_SERVER_URL, 'https://buick-api.sunywonders.com', 'Production URL must use the HTTPS authorization endpoint');
     assert.match(licMod.RECEIPT_PUBLIC_KEY_HEX, /^[0-9a-f]{64}$/);
 
     // Test MITM / Stream Mock Rejection:
@@ -503,6 +503,150 @@ test('4. Live HTTP server + www/license.js signed Ed25519 receipt, anti-MITM spo
   }
 });
 
+test('Cloud models require a fresh ticket for the requested model and activated device', async t => {
+  const issued = issueFromPython([{ days: 30, maxDevices: 2, lockedVin: '' }]);
+  const [serial] = issued.serials;
+  const root = makeTempDir('buick-model-test-');
+  const models = path.join(root, 'models');
+  fs.mkdirSync(models);
+  const glb = Buffer.alloc(1024);
+  glb.write('glTF');
+  for (const id of ['fixture-model', 'another-model']) fs.writeFileSync(path.join(models, `${id}.glb`), glb);
+  const staleGzip = path.join(models, 'fixture-model.glb.gz');
+  fs.writeFileSync(staleGzip, require('node:zlib').gzipSync(Buffer.alloc(1024, 1)));
+  fs.utimesSync(staleGzip, new Date(0), new Date(0));
+  const lights = { front: [{ name: 'lamp', nodes: ['headlight'] }], rear: ['tail-lamp'] };
+  fs.writeFileSync(path.join(models, 'catalog.json'), JSON.stringify({
+    models: {
+      'fixture-model': { brand: 'Buick', series: 'LaCrosse', year: 2025, trim: 'Avenir', materials: { lights } },
+      'another-model': { published: false },
+      'missing-model': { published: true },
+    },
+  }));
+  const port = 30400 + Math.floor(Math.random() * 400);
+  const base = `http://127.0.0.1:${port}`;
+  const env = {
+    ...process.env, HOST: '127.0.0.1', PORT: String(port),
+    LICENSE_PUBLIC_KEY: issued.publicKey, LICENSE_DATA_DIR: path.join(root, 'data'),
+    MODELS_DATA_DIR: models, MODEL_DOWNLOAD_AUTH_REQUIRED: '1',
+    LICENSE_ADMIN_SECRET: 'test-model-admin-key',
+    ONSTAR_RECOVERY_KEY: crypto.randomBytes(32).toString('base64'),
+  };
+  const server = spawn(process.execPath, [path.join(REPO_ROOT, 'license-server', 'server.js')], {
+    env,
+    stdio: 'ignore',
+  });
+  t.after(() => server.kill());
+  let ready = false;
+  for (let i = 0; i < 40 && !ready; i++) {
+    try { ready = (await httpJson(`${base}/api/health`)).status === 200; } catch {}
+    if (!ready) await new Promise(resolve => setTimeout(resolve, 75));
+  }
+  assert.ok(ready);
+  const catalog = await httpJson(`${base}/api/models/catalog`);
+  assert.equal(catalog.status, 200);
+  assert.deepEqual(catalog.data.models.map(({ id, year, trim }) => ({ id, year, trim })), [
+    { id: 'fixture-model', year: 2025, trim: 'Avenir' },
+  ]);
+  assert.deepEqual(catalog.data.models[0].materials.lights, lights);
+  const httpsHeaders = { 'X-Forwarded-Proto': 'https' };
+  const auth = {
+    ...httpsHeaders, 'X-App-License': serial.code, 'X-Device-Id': 'model-test-device',
+    'X-Vehicle-Vin': 'LSGZJ53L0PH123456',
+  };
+  const issue = headers => httpJson(`${base}/api/models/access`, 'POST', headers, { modelId: 'fixture-model' });
+  const download = (name, headers = httpsHeaders) => fetch(`${base}/api/models/${name}.glb`, { headers });
+  assert.equal((await download('fixture-model')).status, 401);
+  assert.equal((await issue(httpsHeaders)).status, 401);
+  assert.equal((await issue(auth)).status, 403, 'unactivated serial');
+  assert.equal((await httpJson(`${base}/api/license/activate`, 'POST', auth, {})).status, 200);
+  assert.equal((await httpJson(`${base}/api/models/access`, 'POST', auth, { modelId: 'another-model' })).status, 404);
+  assert.equal((await issue({ ...auth, 'X-Device-Id': 'unregistered-device' })).status, 403);
+  assert.equal((await issue({ ...auth, 'X-Vehicle-Vin': '' })).status, 403);
+  assert.equal((await issue({ ...auth, 'X-Forwarded-Proto': 'http' })).status, 426);
+
+  const granted = await issue(auth);
+  assert.equal(granted.status, 200);
+  const ticket = { ...httpsHeaders, Authorization: `Bearer ${granted.data.ticket}` };
+  assert.equal((await download('another-model', ticket)).status, 401);
+  const accepted = await download('fixture-model', ticket);
+  assert.equal(accepted.status, 200);
+  assert.match(accepted.headers.get('cache-control'), /no-store/);
+  assert.equal(accepted.headers.get('content-encoding'), null, 'stale gzip must not hide a replacement GLB');
+  assert.deepEqual(Buffer.from(await accepted.arrayBuffer()), glb);
+  assert.equal((await download('fixture-model', ticket)).status, 401, 'ticket cannot be replayed');
+
+  const { createAppLicense } = await importEsmBundle('www/license.js');
+  const { fetchOrLoadCloudModelGlb } = await importEsmBundle('www/modelStore.js');
+  const storage = new Map([
+    ['buick_activation_code_v2', serial.code], ['buick_license_device_id_v1', auth['X-Device-Id']],
+  ]);
+  const appLicense = createAppLicense({
+    _testServerUrl: base,
+    getVin: () => auth['X-Vehicle-Vin'],
+    storage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    httpPost: (url, headers, body) => httpJson(url, 'POST', { ...httpsHeaders, ...headers }, body),
+  });
+  const originalFetch = global.fetch;
+  try {
+    global.fetch = (url, options) => {
+      const route = new URL(url).pathname;
+      if (route === '/api/models/catalog') return originalFetch(`${base}${route}`, options);
+      assert.equal(route, '/api/models/fixture-model.glb');
+      assert.equal(options.headers['X-App-License'], undefined, 'serial stays off the file request');
+      return originalFetch(`${base}${route}`, { ...options, headers: { ...httpsHeaders, ...options.headers } });
+    };
+    assert.deepEqual(Buffer.from(await fetchOrLoadCloudModelGlb('fixture-model', appLicense.requestModelTicket)), glb);
+  } finally {
+    global.fetch = originalFetch;
+  }
+
+  const fresh = await issue(auth);
+  const { createOnStarRecoveryClient } = await importEsmBundle('www/onstar-recovery.js');
+  const vault = createOnStarRecoveryClient({
+    license: { ...appLicense, serverUrl: 'https://local-test.invalid' },
+    storage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
+    post: (url, headers, body) => httpJson(base + new URL(url).pathname, 'POST', { ...httpsHeaders, ...headers }, body),
+  });
+  const credentials = { phone: '13900000098', passwordProof: 'A'.repeat(64) };
+  const vin = auth['X-Vehicle-Vin'];
+  assert.ok(await vault.remember({ account: 'test-owner', vin, ...credentials }, () => true));
+  assert.deepEqual(await vault.get('test-owner', vin), credentials);
+  const recoveryDir = path.join(root, 'onstar-recovery');
+  const [encryptedFile] = fs.readdirSync(recoveryDir);
+  const encrypted = fs.readFileSync(path.join(recoveryDir, encryptedFile), 'utf8');
+  const { handle } = JSON.parse(storage.get('buick_onstar_recovery_v1'));
+  for (const value of [handle, credentials.phone, credentials.passwordProof]) assert.ok(!encrypted.includes(value));
+  const accessRecovery = (headers, account = 'test-owner') =>
+    httpJson(`${base}/api/onstar/recovery/recover`, 'POST', headers, { account, handle });
+  assert.equal((await accessRecovery({ ...auth, 'X-Forwarded-Proto': 'http' })).status, 426);
+  assert.equal((await accessRecovery({ ...auth, 'X-Device-Id': 'unregistered-device' })).status, 403);
+  assert.equal((await accessRecovery(auth, 'different-account')).status, 404);
+  assert.equal((await httpJson(`${base}/api/admin/revoke`, 'POST', { 'X-Admin-Secret': 'test-model-admin-key' }, { code: serial.code })).status, 200);
+  assert.equal((await download('fixture-model', { ...httpsHeaders, Authorization: `Bearer ${fresh.data.ticket}` })).status, 403);
+  assert.equal((await accessRecovery(auth)).status, 403);
+  await vault.forget('test-owner');
+  assert.equal(vault.has('test-owner'), false);
+  assert.deepEqual(fs.readdirSync(recoveryDir), []);
+
+  const migrationPort = port + 500;
+  const migrationBase = `http://127.0.0.1:${migrationPort}`;
+  const migration = spawn(process.execPath, [path.join(REPO_ROOT, 'license-server', 'server.js')], {
+    env: { ...env, PORT: String(migrationPort), MODEL_DOWNLOAD_AUTH_REQUIRED: '0' },
+    stdio: 'ignore',
+  });
+  t.after(() => migration.kill());
+  let health;
+  for (let i = 0; i < 40 && !health; i++) {
+    try { health = (await httpJson(`${migrationBase}/api/health`)).data; } catch {}
+    if (!health) await new Promise(resolve => setTimeout(resolve, 75));
+  }
+  assert.equal(health?.modelDownloadAuthRequired, false);
+  const legacyDownload = await fetch(`${migrationBase}/api/models/fixture-model.glb`);
+  assert.equal(legacyDownload.status, 200);
+  assert.deepEqual(Buffer.from(await legacyDownload.arrayBuffer()), glb);
+});
+
 test('5. Signed Delta OTA Hot-Update E2E: Python www extractor -> Server Ed25519 publish -> Client verify & anti-tamper -> Rollback', async () => {
   const issued = issueFromPython([{ days: 30, maxDevices: 1, lockedVin: '' }]);
   const dataDir = makeTempDir();
@@ -616,7 +760,7 @@ test('5. Signed Delta OTA Hot-Update E2E: Python www extractor -> Server Ed25519
         const r = await httpGetText(u);
         if (u.endsWith('/api/ota/latest')) {
           const obj = JSON.parse(r.text);
-          obj.sig = obj.sig.slice(0, -1) + (obj.sig.endsWith('A') ? 'B' : 'A');
+          obj.sig = (obj.sig.startsWith('A') ? 'B' : 'A') + obj.sig.slice(1);
           return { status: 200, text: JSON.stringify(obj) };
         }
         return r;

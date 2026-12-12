@@ -192,7 +192,7 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
     }
   }
 
-  function resolve(code, { activate = false, deviceId = '', vin = '', deviceName = '' } = {}) {
+  function resolve(code, { activate = false, deviceId = '', vin = '', deviceName = '', requireExistingBinding = false } = {}) {
     const parsed = validateSerial(code);
     const cleanDev = normalizeDeviceId(deviceId);
     if (!cleanDev) {
@@ -253,7 +253,7 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
       const devices = Array.isArray(rec.devices) ? rec.devices : [];
       if (!devices.includes(cleanDev)) {
         const cap = Number(rec.maxDevices || parsed.maxDevices || 1);
-        if (devices.length >= cap) {
+        if (requireExistingBinding || devices.length >= cap) {
           throw licenseError('DEVICE_LIMIT', 403, `该序列码已在其他设备激活（上限 ${cap} 台），无法重复使用`);
         }
         devices.push(cleanDev);
@@ -271,6 +271,9 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
 
       // Enforce strict single-vehicle VIN lock
       const effectiveLockedVin = rec.lockedVin || parsed.lockedVin || rec.boundVin || '';
+      if (requireExistingBinding && effectiveLockedVin && !cleanVin) {
+        throw licenseError('VIN_MISMATCH', 403, '下载车型时需提供已绑定车辆的 VIN');
+      }
       if (cleanVin) {
         if (effectiveLockedVin && cleanVin !== effectiveLockedVin) {
           throw licenseError('VIN_MISMATCH', 403, `该序列码已绑定车辆 ${maskVin(effectiveLockedVin)}，无法用于其他车辆`);
@@ -396,7 +399,7 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
     return rec;
   }
 
-  function setNote(idOrCode, note = '') {
+  function setNote(idOrCode, note = '', { onlyIfMissing = false } = {}) {
     const raw = String(idOrCode || '').trim();
     const cleanNote = String(note || '').trim().slice(0, 120);
     let parsed = null;
@@ -411,6 +414,7 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
     }
     const now = clock();
     let rec = readRecord(id);
+    if (rec && onlyIfMissing) return rec;
     if (!rec) {
       if (!parsed) throw licenseError('NOT_FOUND', 404, '未找到该序列码记录（预登记备注请传入完整 B3D2 序列码）');
       rec = {

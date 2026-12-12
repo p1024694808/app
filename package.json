@@ -7,7 +7,12 @@
     "build:web": "esbuild www/app.js --bundle --format=iife --target=safari15 --outfile=www/app.bundle.js",
     "build:ios": "node tools/build-ios-web.js",
     "build:android": "npm run build:ios && node tools/prepare-android.js",
-    "cap:sync": "npm run build:ios && npx cap sync ios",
+    "build:android:hypercar": "npm run build:android && node tools/android/hypercar/prepare.js",
+    "cap:sync": "npm run build:ios && npx cap sync ios && node tools/prepare-ios-map.js && node tools/prepare-ios-capture.js && node tools/prepare-ios-widget.js",
+    "capture:proxy": "node tools/capture/proxy.js",
+    "test:capture": "node tools/capture/selftest.js",
+    "mock:ibuick": "node tools/capture/mock-ibuick.js",
+    "reverse:apk": "node tools/reverse/apk-scan.js",
     "gateway": "node gateway/server.js"
   },
   "dependencies": {

@@ -1,0 +1,4 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+ android:minWidth="270dp" android:minHeight="130dp" android:targetCellWidth="4" android:targetCellHeight="2"
+ android:resizeMode="horizontal|vertical" android:minResizeWidth="270dp" android:minResizeHeight="130dp"
+ android:updatePeriodMillis="0" android:widgetCategory="home_screen" android:initialLayout="@layout/buick_widget" />

@@ -1,0 +1,8 @@
+{
+  "enabled": false,
+  "days": 30,
+  "maxDevices": 1,
+  "dailyLimit": 50,
+  "privateKeyFile": "/etc/buick-license/issuer-key.pem",
+  "passphraseFile": "/etc/buick-license/issuer-key.pass"
+}

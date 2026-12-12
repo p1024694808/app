@@ -4,12 +4,19 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Window;
 import android.view.WindowManager;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // HYPERCAR_INTEGRATION
+        registerPlugin(AndroidInterconnectPlugin.class);
+        registerPlugin(MapNavigationPlugin.class);
+        registerPlugin(VehicleWidgetPlugin.class);
+        // DIGITAL_KEY_INTEGRATION
+        registerPlugin(DigitalKeyPlugin.class);
         super.onCreate(savedInstanceState);
         Window window = getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, true);
@@ -17,5 +24,34 @@ public class MainActivity extends BridgeActivity {
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         window.setStatusBarColor(Color.rgb(11, 13, 18));
         WindowCompat.getInsetsController(window, window.getDecorView()).setAppearanceLightStatusBars(false);
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            private boolean awaitingPage;
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() == null || getBridge().getWebView() == null) {
+                    return;
+                }
+                if (awaitingPage) return;
+                awaitingPage = true;
+                getBridge().getWebView().evaluateJavascript(
+                    "(() => {const e=new CustomEvent('buick:android-back',{cancelable:true,detail:{root:false}});" +
+                    "return window.dispatchEvent(e) && e.detail.root===true && document.documentElement.dataset.activeTab==='home';})()",
+                    root -> {
+                        awaitingPage = false;
+                        if ("true".equals(root) && !isFinishing() && !isDestroyed()) delegateSystemBack();
+                    }
+                );
+            }
+
+            private void delegateSystemBack() {
+                setEnabled(false);
+                try {
+                    getOnBackPressedDispatcher().onBackPressed();
+                } finally {
+                    setEnabled(true);
+                }
+            }
+        });
     }
 }

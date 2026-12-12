@@ -1,0 +1,74 @@
+:root {
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: #172838;
+  background: #eef3f8;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+
+.site-header {
+  padding: 22px clamp(20px, 6vw, 84px);
+  border-bottom: 1px solid #dce5ee;
+  background: #f9fbfd;
+}
+
+.brand { font-size: 17px; font-weight: 600; }
+.brand strong { padding-left: 3px; color: #1456a0; }
+
+main {
+  display: grid;
+  justify-items: center;
+  padding: clamp(42px, 13vh, 132px) 18px 48px;
+}
+
+.panel {
+  width: min(100%, 520px);
+  border: 1px solid #dce5ee;
+  border-radius: 22px;
+  padding: clamp(25px, 7vw, 45px);
+  background: #fff;
+  box-shadow: 0 18px 50px #21496a12;
+}
+
+h1 { font-size: clamp(29px, 6vw, 40px); margin: 0; letter-spacing: -0.02em; }
+.intro { margin: 12px 0 27px; color: #476078; line-height: 1.65; }
+
+.primary {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  background: #1557a0;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.primary:hover { background: #104780; }
+.primary:disabled { background: #516a83; cursor: wait; }
+:focus-visible { outline: 3px solid #327bcc; outline-offset: 4px; }
+
+#status { margin: 14px 0 0; line-height: 1.55; }
+#status:empty { display: none; }
+#status.error { color: #a32626; }
+
+label { display: block; margin-bottom: 8px; font-weight: 650; }
+textarea {
+  width: 100%;
+  min-height: 100px;
+  padding: 12px;
+  border: 1px solid #c4d5e6;
+  border-radius: 10px;
+  background: #f6f9fc;
+  color: #172838;
+  font: 14px/1.45 ui-monospace, Consolas, monospace;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+#terms { color: #476078; font-size: 14px; margin: 9px 0 20px; }

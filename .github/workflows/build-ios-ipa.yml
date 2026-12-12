@@ -1,8 +1,12 @@
 name: Build Unsigned iOS IPA (For WanNengQian / Sideload)
 
+env:
+  IOS_VERSION: '1.6.1'
+  IOS_BUILD: '11'
+
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, 'codex/buick-widget-release' ]
   workflow_dispatch:
 
 jobs:
@@ -28,6 +32,8 @@ jobs:
         run: |
           npx cap add ios
           npx cap sync ios
+          node tools/prepare-ios-map.js
+          node tools/prepare-ios-capture.js
           if [ -f ios/App/Podfile ] && [ ! -d ios/App/App.xcworkspace ]; then
             cd ios/App && pod install
           fi
@@ -37,16 +43,25 @@ jobs:
           PLIST="ios/App/App/Info.plist"
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsLocalNetworking true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 用于连接局域网内的抓包代理与车辆蓝牙数字钥匙" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 别克control" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 别克control" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.2.3" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 4" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $IOS_VERSION" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $IOS_BUILD" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool false" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :UIViewControllerBasedStatusBarAppearance false" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 用于读取手机实时GPS车速以驱动3D车模滚动与风阻流线动效" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSLocationWhenInUseUsageDescription 用于读取手机实时GPS车速以驱动3D车模滚动与风阻流线动效" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 用于定位所在城市查询参考油价，以及读取GPS车速驱动3D车模动效" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSLocationWhenInUseUsageDescription 用于定位所在城市查询参考油价，以及读取GPS车速驱动3D车模动效" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes array" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:0 string weixin" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:1 string wechat" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:2 string iosamap" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:3 string ibuick" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string 用于连接车辆蓝牙数字钥匙完成验证" "$PLIST" || true
+
+      - name: Add WidgetKit extension and shared App Group
+        env:
+          BUICK_WIDGET_APP_GROUP: ${{ vars.BUICK_WIDGET_APP_GROUP }}
+        run: node tools/prepare-ios-widget.js
 
       - name: Install the 1024x1024 iOS app icon
         run: |
@@ -92,15 +107,23 @@ jobs:
             echo "ERROR: Release .app bundle not found!"
             exit 1
           fi
+          if [ ! -d "$APP_PATH/PlugIns/VehicleWidget.appex" ]; then
+            echo "ERROR: WidgetKit extension was not embedded"
+            exit 1
+          fi
           mkdir -p dist/Payload
           cp -R "$APP_PATH" dist/Payload/
+          cp ios/App/App/BuickWidget.entitlements ios/App/VehicleWidget/VehicleWidget.entitlements dist/
           cd dist
-          zip -qry BuickControl-1.2.3-unsigned.ipa Payload
-          ls -lh BuickControl-1.2.3-unsigned.ipa
+          zip -qry "BuickControl-${IOS_VERSION}-unsigned.ipa" Payload
+          ls -lh "BuickControl-${IOS_VERSION}-unsigned.ipa"
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BuickControl-1.2.3-unsigned-ipa
-          path: dist/BuickControl-1.2.3-unsigned.ipa
+          name: BuickControl-${{ env.IOS_VERSION }}-unsigned-ipa
+          path: |
+            dist/BuickControl-${{ env.IOS_VERSION }}-unsigned.ipa
+            dist/BuickWidget.entitlements
+            dist/VehicleWidget.entitlements
           retention-days: 30

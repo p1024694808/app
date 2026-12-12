@@ -7,7 +7,7 @@ const source = path.join(root, 'www');
 const dist = path.join(root, 'dist');
 const output = path.join(dist, 'web');
 const staticFiles = ['index.html', 'icon.svg', 'icon.png', 'manifest.webmanifest'];
-const assetExtensions = new Set(['.glb', '.jpg', '.mtl', '.obj', '.png']);
+const assetExtensions = new Set(['.glb', '.jpg', '.png']);
 
 function isRuntimeAsset(file) {
   const entry = fs.lstatSync(file);
@@ -24,7 +24,7 @@ try {
   for (const file of staticFiles) {
     fs.copyFileSync(path.join(source, file), path.join(staged, file));
   }
-  fs.cpSync(path.join(source, 'assets'), path.join(staged, 'assets'), {
+  fs.cpSync(path.join(source, 'assets', 'scenes'), path.join(staged, 'assets', 'scenes'), {
     recursive: true,
     filter: isRuntimeAsset,
   });
@@ -36,6 +36,7 @@ try {
     format: 'iife',
     target: 'safari15',
     minify: true,
+    define: { __BUICK_HIDE_ANDROID_INTERCONNECT__: JSON.stringify(process.env.BUICK_HIDE_ANDROID_INTERCONNECT === '1') },
     sourcemap: false,
   });
 

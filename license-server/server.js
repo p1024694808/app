@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { createLicenseService } = require('./licenseCore');
+const { createPublicClaim, serveClaimAsset } = require('./licenseClaim');
+const { createOnStarRecovery } = require('./onstarRecovery');
 
 const PORT = Number(process.env.PORT || 65535);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -11,6 +13,9 @@ const PUBLIC_KEY = (process.env.LICENSE_PUBLIC_KEY || '').trim();
 const DATA_DIR = process.env.LICENSE_DATA_DIR || path.resolve(__dirname, 'data');
 const OTA_DIR = process.env.OTA_DATA_DIR || path.join(path.dirname(DATA_DIR), 'ota');
 const MODELS_DIR = process.env.MODELS_DATA_DIR || path.join(path.dirname(DATA_DIR), 'models');
+const MODEL_DOWNLOAD_AUTH_REQUIRED = process.env.MODEL_DOWNLOAD_AUTH_REQUIRED !== '0';
+const MODEL_ID = /^[a-z0-9-]{2,64}$/i;
+const modelTickets = new Map();
 const ADMIN_SECRET = (process.env.LICENSE_ADMIN_SECRET || '').trim();
 const RECEIPT_PRIVATE_KEY_RAW = (process.env.RECEIPT_PRIVATE_KEY || '').trim();
 
@@ -57,21 +62,40 @@ const licenses = createLicenseService({
   publicKey: PUBLIC_KEY,
   directory: DATA_DIR,
 });
+const publicClaim = createPublicClaim({
+  publicKey: PUBLIC_KEY,
+  directory: DATA_DIR,
+  settingsPath: process.env.LICENSE_CLAIM_SETTINGS || path.join(__dirname, 'claim-settings.json'),
+  licenses,
+  writeFileAtomic,
+});
+const onStarRecovery = createOnStarRecovery({
+  directory: path.join(path.dirname(DATA_DIR), 'onstar-recovery'),
+  secret: process.env.ONSTAR_RECOVERY_KEY,
+  writeFileAtomic,
+});
 
-// Lightweight IP sliding-window rate limiter (90 req/min per IP)
-const ipHits = new Map();
-function isRateLimited(ip) {
+// Sliding-window rate limits for request IPs and model ticket issuance per license.
+const requestHits = new Map();
+function isRateLimited(key, limit = 90) {
   const now = Date.now();
   const winStart = now - 60_000;
-  const list = (ipHits.get(ip) || []).filter(t => t > winStart);
+  const list = (requestHits.get(key) || []).filter(t => t > winStart);
   list.push(now);
-  ipHits.set(ip, list);
-  if (ipHits.size > 5000) {
-    for (const [k, v] of ipHits.entries()) {
-      if (!v.length || v[v.length - 1] <= winStart) ipHits.delete(k);
+  requestHits.set(key, list);
+  if (requestHits.size > 5000) {
+    for (const [k, v] of requestHits.entries()) {
+      if (!v.length || v[v.length - 1] <= winStart) requestHits.delete(k);
     }
   }
-  return list.length > 90;
+  return list.length > limit;
+}
+
+function isSecureModelRequest(req) {
+  const remote = req.socket.remoteAddress;
+  return req.socket.encrypted ||
+    ((remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1') &&
+      req.headers['x-forwarded-proto'] === 'https');
 }
 
 function safeEqual(a, b) {
@@ -97,7 +121,7 @@ function requireAdmin(req) {
   }
 }
 
-const CORS_HEADERS = 'Content-Type,X-App-License,X-Device-Id,X-Vehicle-Vin,X-License-Nonce,X-Admin-Secret';
+const CORS_HEADERS = 'Authorization,Content-Type,X-App-License,X-Device-Id,X-Vehicle-Vin,X-License-Nonce,X-Admin-Secret';
 
 function sendJson(res, status, body) {
   res.writeHead(status, {
@@ -181,8 +205,18 @@ function publishOtaRelease({ version, notes = '', styleCss = '', bodyHtml = '', 
   return manifest;
 }
 
+function readModelCatalog() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(MODELS_DIR, 'catalog.json'), 'utf8'))?.models || {};
+  } catch (err) {
+    if (err.code === 'ENOENT') return {};
+    throw Object.assign(new Error('车型目录配置无法读取'), { code: 'MODEL_CATALOG_INVALID', httpStatus: 503 });
+  }
+}
+
 function listCloudModels() {
   if (!fs.existsSync(MODELS_DIR)) return [];
+  const catalog = readModelCatalog();
   const out = [];
   for (const fname of fs.readdirSync(MODELS_DIR)) {
     if (!/^[a-z0-9-]{2,64}\.glb$/i.test(fname)) continue;
@@ -191,12 +225,18 @@ function listCloudModels() {
       const st = fs.statSync(full);
       if (!st.isFile()) continue;
       const id = fname.slice(0, -4).toLowerCase();
+      const meta = catalog[id];
+      if (meta?.published === false) continue;
       out.push({
         id,
         file: fname,
         size: st.size,
         updatedAt: Math.round(st.mtimeMs),
         url: `/api/models/${fname}`,
+        ...(meta && {
+          brand: meta.brand, series: meta.series, year: meta.year, trim: meta.trim,
+          materials: meta.materials,
+        }),
       });
     } catch {}
   }
@@ -273,7 +313,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
-  if (isRateLimited(clientIp)) {
+  if (isRateLimited(`ip:${clientIp}`)) {
     return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', message: '请求过于频繁，请稍后重试' });
   }
 
@@ -281,6 +321,9 @@ const server = http.createServer(async (req, res) => {
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
 
   try {
+    if (pathname === '/api/license/claim') return await publicClaim(req, res, readJsonBody);
+    if (req.method === 'GET' && serveClaimAsset(pathname, res)) return;
+
     if (req.method === 'GET' && pathname === '/api/health') {
       const ota = readOtaLatest();
       return sendJson(res, 200, {
@@ -289,6 +332,7 @@ const server = http.createServer(async (req, res) => {
         protocol: 'B3D2-Ed25519',
         ready: licenses.ready,
         receiptSigned: Boolean(receiptPrivateKey),
+        modelDownloadAuthRequired: MODEL_DOWNLOAD_AUTH_REQUIRED,
         otaVersion: ota ? ota.version : null,
         serverNow: Date.now(),
       });
@@ -299,34 +343,82 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, models: listCloudModels() });
     }
 
+    if (req.method === 'POST' && pathname === '/api/models/access') {
+      if (!isSecureModelRequest(req)) {
+        return sendJson(res, 426, { ok: false, code: 'HTTPS_REQUIRED', message: '请通过 HTTPS 申请模型下载凭证' });
+      }
+      const serial = String(req.headers['x-app-license'] || '').trim();
+      if (!serial) return sendJson(res, 401, { ok: false, code: 'LICENSE_REQUIRED', message: '请先激活应用授权' });
+      const { modelId } = await readJsonBody(req, 2048);
+      if (typeof modelId !== 'string' || !MODEL_ID.test(modelId)) {
+        return sendJson(res, 400, { ok: false, code: 'INVALID_MODEL_NAME', message: '无效模型文件名' });
+      }
+      const binding = {
+        deviceId: String(req.headers['x-device-id'] || '').trim(),
+        vin: String(req.headers['x-vehicle-vin'] || '').trim(),
+        requireExistingBinding: true,
+      };
+      const info = licenses.check(serial, binding);
+      if (isRateLimited(`models:${info.id}`, 12)) {
+        return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', message: '车型下载太频繁，请稍后重试' });
+      }
+      if (readModelCatalog()[modelId.toLowerCase()]?.published === false || !fs.existsSync(path.join(MODELS_DIR, `${modelId}.glb`))) {
+        return sendJson(res, 404, { ok: false, code: 'MODEL_NOT_FOUND', message: '服务器尚未上传该 3D 车型文件' });
+      }
+      const now = Date.now();
+      for (const [key, entry] of modelTickets) {
+        if (entry.expiresAt <= now) modelTickets.delete(key);
+      }
+      if (modelTickets.size >= 2000) {
+        return sendJson(res, 503, { ok: false, code: 'MODEL_ACCESS_BUSY', message: '车型下载服务繁忙，请稍后重试' });
+      }
+      const ticket = crypto.randomBytes(32).toString('base64url');
+      const expiresAt = Math.min(info.expiresAt, now + 90_000);
+      modelTickets.set(ticket, { modelId, expiresAt, serial, binding });
+      return sendJson(res, 200, { ok: true, ticket, expiresAt });
+    }
+
     if (req.method === 'GET' && pathname.startsWith('/api/models/')) {
       const fname = pathname.slice('/api/models/'.length);
       if (!/^[a-z0-9-]{2,64}\.glb$/i.test(fname)) {
         return sendJson(res, 400, { ok: false, code: 'INVALID_MODEL_NAME', message: '无效模型文件名' });
       }
+      const authorization = req.headers.authorization;
+      if (MODEL_DOWNLOAD_AUTH_REQUIRED || authorization) {
+        const ticket = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(authorization || '')?.[1];
+        const grant = modelTickets.get(ticket);
+        if (!grant || grant.modelId !== fname.slice(0, -4) || grant.expiresAt <= Date.now()) {
+          return sendJson(res, 401, { ok: false, code: 'MODEL_ACCESS_REQUIRED', message: '请在已授权 App 中重新请求下载' });
+        }
+        if (!isSecureModelRequest(req)) {
+          return sendJson(res, 426, { ok: false, code: 'HTTPS_REQUIRED', message: '请通过 HTTPS 下载车型' });
+        }
+        modelTickets.delete(ticket);
+        licenses.check(grant.serial, grant.binding);
+      }
       const full = path.join(MODELS_DIR, fname);
-      if (!fs.existsSync(full)) {
+      if (readModelCatalog()[fname.slice(0, -4).toLowerCase()]?.published === false || !fs.existsSync(full)) {
         return sendJson(res, 404, { ok: false, code: 'MODEL_NOT_FOUND', message: '服务器尚未上传该 3D 车型文件' });
       }
       const gzFull = `${full}.gz`;
       const acceptGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
-      if (acceptGzip && fs.existsSync(gzFull)) {
-        const st = fs.statSync(gzFull);
+      const st = fs.statSync(full);
+      const gzipStat = acceptGzip ? fs.statSync(gzFull, { throwIfNoEntry: false }) : null;
+      if (gzipStat?.isFile() && gzipStat.mtimeMs >= st.mtimeMs) {
         res.writeHead(200, {
           'Content-Type': 'model/gltf-binary',
           'Content-Encoding': 'gzip',
-          'Content-Length': st.size,
+          'Content-Length': gzipStat.size,
           'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'public, max-age=86400',
+          'Cache-Control': 'private, no-store',
         });
         return fs.createReadStream(gzFull).pipe(res);
       }
-      const st = fs.statSync(full);
       res.writeHead(200, {
         'Content-Type': 'model/gltf-binary',
         'Content-Length': st.size,
         'Access-Control-Allow-Origin': '*',
-        'Cache-Control': 'public, max-age=86400',
+        'Cache-Control': 'private, no-store',
       });
       return fs.createReadStream(full).pipe(res);
     }
@@ -389,6 +481,37 @@ const server = http.createServer(async (req, res) => {
       const nonce = String(body.nonce || req.headers['x-license-nonce'] || url.searchParams.get('nonce') || '').trim();
       const info = licenses.check(serial, { deviceId, vin, deviceName });
       return sendJson(res, 200, { ok: true, ...info, ...buildSignedReceipt(info, deviceId, nonce) });
+    }
+
+    const recoveryAction = pathname.match(/^\/api\/onstar\/recovery\/(save|recover|remove)$/)?.[1];
+    if (req.method === 'POST' && recoveryAction) {
+      if (!isSecureModelRequest(req)) return sendJson(res, 426, { ok: false, code: 'HTTPS_REQUIRED' });
+      const body = await readJsonBody(req, 2048);
+      const { handle, account } = body || {};
+      if (recoveryAction === 'remove') {
+        onStarRecovery.remove(handle);
+        return sendJson(res, 200, { ok: true });
+      }
+      if (!onStarRecovery.ready) return sendJson(res, 503, { ok: false, code: 'RECOVERY_DISABLED' });
+      const serial = String(req.headers['x-app-license'] || '').trim();
+      const deviceId = String(req.headers['x-device-id'] || '').trim();
+      const vin = String(req.headers['x-vehicle-vin'] || '').trim();
+      if (!serial || !deviceId || !/^[A-HJ-NPR-Z0-9]{17}$/i.test(vin)
+          || typeof account !== 'string' || account.length < 1 || account.length > 128) {
+        return sendJson(res, 400, { ok: false, code: 'RECOVERY_INVALID_BINDING' });
+      }
+      const info = licenses.check(serial, { deviceId, vin, requireExistingBinding: true });
+      if (isRateLimited(`onstar-recovery:${info.id}:${deviceId}`, 8)) {
+        return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED' });
+      }
+      const owner = JSON.stringify([info.id, deviceId, account]);
+      if (recoveryAction === 'save') {
+        if (!onStarRecovery.save({ ...body, owner })) return sendJson(res, 400, { ok: false, code: 'RECOVERY_INVALID_DATA' });
+        return sendJson(res, 200, { ok: true });
+      }
+      const credential = onStarRecovery.recover(handle, owner);
+      if (!credential) return sendJson(res, 404, { ok: false, code: 'RECOVERY_NOT_FOUND' });
+      return sendJson(res, 200, { ok: true, credential });
     }
 
     // ---- Remote Admin Endpoints (Protected by X-Admin-Secret) ----

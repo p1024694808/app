@@ -63,3 +63,26 @@ node gateway/server.js
 1. 切到底部 **「我的」** → 点 **「切至：安吉星中转」**；
 2. 选 `中转闭环测试`，输入任意演示账号密码点 **「登录并连接中转服务」**；
 3. 回到 **「爱车」或「安吉星」** 点击任意车控按钮，即可体验真实「下发指令 → 等待安吉星回执 → 收到成功后再驱动 3D 车模」的完整联动！
+
+---
+
+## 四、蓝牙数字钥匙：本地拦截 → 抓取 → 保存 → 重装恢复
+
+「我的」页新增 **蓝牙数字钥匙** 卡片，三步接入（详细说明见 [docs/digital-key.md](docs/digital-key.md)）：
+
+1. **获取官方授权**：开启本地拦截（Android VpnService 把系统 HTTP(S) 代理指到电脑上的抓包代理）、安装并信任根证书、打开 iBuick 登录「爱车」；
+2. **生成并激活密钥**：在 iBuick 里生成钥匙后返回，向导从抓到的报文里挑出 `bleKey / keyMaterial / token` 等候选，确认后加密存进 AndroidKeyStore / iOS Keychain；
+3. **连接并完成**：关掉 iBuick 蓝牙权限，扫描车辆、GATT 连接，实时记录服务/特征与握手帧，完成验证。
+
+```powershell
+npm run capture:proxy     # 电脑端抓包代理（0.0.0.0:8899，自签 CA + 钥匙识别 + REST 接口）
+npm run gateway           # 账号保险箱：登录后钥匙加密同步，重装重登即可恢复
+npm run reverse:apk -- iBuick.apk   # APK 静态逆向：接口域名/钥匙符号/钉扎/BLE UUID
+```
+
+抓到的流量不会只存着：`/__capture/analysis` 会把报文还原成「登录取 token → 拉车辆 → 数字钥匙签发」的调用链、接口地图、JWT claims、protobuf 字段号与加密信封位置，App 第 2 步面板直接渲染。
+
+- 证书钉扎绕不过时：`tools/capture/frida/ssl-pinning-bypass.js`
+- 钥匙只在内存/本地库生成时：`tools/capture/frida/dump-digital-key.js`
+- 换机或没有网关账号：向导内「导出备份 / 导入备份」一个 JSON 文件
+- iOS（自签 IPA 没有 Network Extension）：用电脑 Wi-Fi 代理，或用 Shadowrocket/Thor 导出 HAR 在第 2 步「导入抓包文件」离线解析

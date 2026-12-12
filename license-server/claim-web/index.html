@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>领取授权码 · 别克 Control</title>
+  <link rel="stylesheet" href="/claim/style.css">
+  <script src="/claim/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <span class="brand">别克 <strong>Control</strong></span>
+  </header>
+  <main>
+    <section class="panel" aria-labelledby="title">
+      <h1 id="title">领取授权码</h1>
+      <p class="intro">领取后，复制授权码到别克 Control App 激活。</p>
+      <noscript><p>请启用 JavaScript 后领取授权码。</p></noscript>
+      <button class="primary" id="claim" type="button">领取授权码</button>
+      <p id="status" role="status" aria-live="polite"></p>
+      <div id="result" hidden>
+        <label for="code">你的授权码</label>
+        <textarea id="code" rows="4" readonly spellcheck="false"></textarea>
+        <p id="terms"></p>
+        <button class="primary" id="copy" type="button">复制授权码</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
