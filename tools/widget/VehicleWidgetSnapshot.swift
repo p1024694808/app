@@ -99,12 +99,17 @@ enum VehicleWidgetStorage {
     private static func reply(_ folder: URL, _ bytes: Data) -> URL {
         folder.appendingPathComponent("buick-link-" + SHA256.hash(data: bytes).prefix(16).map { String(format: "%02x", $0) }.joined())
     }
-    static func acceptLink(_ peer: Data) throws {
-        guard direct == nil, let folder = container, let target = keyURL, peer.count == 32 else { throw Failure.unavailable }
+    static func pendingRequest(for peer: Data) -> URL? {
+        guard direct == nil, let folder = container, peer.count == 32 else { return nil }
         let request = folder.appendingPathComponent("buick-widget-request-v3")
-        guard let details = try? request.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-              details.isRegularFile == true, details.isSymbolicLink == false, details.fileSize == 32,
-              (try? Data(contentsOf: request)) == Data(SHA256.hash(data: peer)) else { throw Failure.invalid }
+        guard let info = try? request.resourceValues(forKeys: [.fileResourceTypeKey, .fileSizeKey]),
+              info.fileResourceType == .regular, info.fileSize == 32,
+              (try? Data(contentsOf: request)) == Data(SHA256.hash(data: peer)) else { return nil }
+        return request
+    }
+    static func acceptLink(_ peer: Data) throws {
+        guard let request = pendingRequest(for: peer), let folder = container,
+              let target = keyURL else { throw Failure.invalid }
         let own = PrivateKey()
         let secret = try derive(own, peer: peer)
         try own.publicKey.rawRepresentation.write(to: reply(folder, peer), options: .atomic)

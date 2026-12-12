@@ -107,7 +107,7 @@ private struct VehicleWidgetView: View {
         }
         .padding(legacyPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .widgetURL(URL(string: "buickcontrol://widget"))
+        .widgetURL((medium ? nil : pairingURL) ?? URL(string: "buickcontrol://widget"))
         .privacySensitive()
 
         if #available(iOSApplicationExtension 17.0, *) {
@@ -266,20 +266,27 @@ private struct VehicleWidgetView: View {
         .accessibilityHidden(true)
     }
 
+    private var pairingURL: URL? {
+        guard let pub = entry.linkKey,
+              let encoded = pub.base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+        return URL(string: "buickcontrol://widget/pair?key=" + encoded)
+    }
+
     private var header: some View {
         HStack(spacing: 5) {
             if medium && !night {
                 Text("BUICK").tracking(1.8).font(.system(size: 10, weight: .heavy)).foregroundStyle(accent)
                 Rectangle().fill(ink.opacity(0.3)).frame(width: 1, height: 9)
             }
-            Text(entry.snapshot?.name ?? "别克 Control")
-                .font(.system(size: medium ? 12 : 13, weight: .medium))
-                .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
+            if medium || entry.linkKey == nil {
+                Text(entry.snapshot?.name ?? "别克 Control")
+                    .font(.system(size: medium ? 12 : 13, weight: .medium))
+                    .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
+            }
             Spacer(minLength: 0)
-            if medium, let pub = entry.linkKey,
-               let url = URL(string: "buickcontrol://widget/pair?key=" + pub.base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics)!) {
+            if let pub = entry.linkKey, let url = pairingURL {
                 Link(destination: url) {
-                    Text("配对 " + VehicleWidgetStorage.fingerprint(pub))
+                    Text((medium ? "复制并配对 · " : "配对 ") + VehicleWidgetStorage.fingerprint(pub))
                         .font(.system(size: 11, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(accent).padding(.horizontal, 7).padding(.vertical, 5)
                         .background(Capsule().fill(accent.opacity(0.12)))

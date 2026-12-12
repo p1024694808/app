@@ -1,4 +1,5 @@
 import Capacitor
+import UIKit
 import WidgetKit
 
 @objc(VehicleWidgetPlugin)
@@ -21,14 +22,17 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc public func pairWidget(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard let peer = Self.pendingPeer, let presenter = self.bridge?.viewController,
+            guard let peer = Self.pendingPeer, VehicleWidgetStorage.pendingRequest(for: peer) != nil,
+                  let presenter = self.bridge?.viewController,
                   presenter.presentedViewController == nil else {
                 call.resolve(["status": "unavailable"]); return
             }
             Self.pendingPeer = nil
             let code = VehicleWidgetStorage.fingerprint(peer)
-            let alert = UIAlertController(title: "配对小组件 · " + code,
-                message: "请核对桌面小组件右上角的 8 位字符。仅在你刚刚点击配对且字符完全一致时确认。确认后会同步车模、里程和车锁状态。",
+            UIPasteboard.general.setItems([["public.utf8-plain-text": code]],
+                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)])
+            let alert = UIAlertController(title: "已复制校验码 · " + code,
+                message: "配对信息已自动导入，无需粘贴。请核对小组件上的 8 位字符。仅在你刚刚点击配对且字符完全一致时确认。确认后会同步车模、里程和车锁状态。",
                 preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in call.resolve(["status": "cancel"]) })
             alert.addAction(UIAlertAction(title: "一致，确认配对", style: .default) { _ in
