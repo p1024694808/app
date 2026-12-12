@@ -6,39 +6,12 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "VehicleWidgetPlugin"
     public let jsName = "VehicleWidget"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "pairWidget", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "setReceipt", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "setSnapshot", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "clearSnapshot", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "setArtwork", returnType: CAPPluginReturnPromise)!,
         CAPPluginMethod(name: "setAppearance", returnType: CAPPluginReturnPromise)!,
     ]
-
-    @objc public func pairWidget(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            guard VehicleWidgetStorage.fileURL != nil, let presenter = self.bridge?.viewController else {
-                call.resolve(["status": "unavailable"]); return
-            }
-            let alert = UIAlertController(title: "配对桌面小组件", message: "在桌面小组件点「生成配对码」，输入 24 位字符。10 分钟内有效，请勿分享。", preferredStyle: .alert)
-            alert.addTextField { field in
-                field.isSecureTextEntry = true
-                field.keyboardType = .asciiCapable
-                field.autocorrectionType = .no
-                field.placeholder = "无需输入空格"
-            }
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in call.resolve(["status":"cancel"]) })
-            alert.addAction(UIAlertAction(title: "配对", style: .default) { [weak alert] _ in
-                do {
-                    try VehicleWidgetStorage.accept(alert?.textFields?.first?.text ?? "")
-                    self.reloadWidget()
-                    call.resolve(["status":"paired"])
-                } catch {
-                    call.resolve(["status":"invalid"])
-                }
-            })
-            presenter.present(alert, animated: true)
-        }
-    }
 
     @objc public func setSnapshot(_ call: CAPPluginCall) {
         guard let name = call.getString("name"), let updatedAt = call.getDouble("updatedAt"),
@@ -56,6 +29,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             do {
+                try VehicleWidgetStorage.prepareHost()
                 let previous = VehicleWidgetStorage.load()
                 if previous != snapshot && (previous?.updatedAt ?? 0) <= snapshot.updatedAt {
                     try VehicleWidgetStorage.write(JSONEncoder().encode(snapshot), to: file)
@@ -94,6 +68,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     public override func load() {
         DispatchQueue.main.async {
             Self.activePlugin = self
+            if (try? VehicleWidgetStorage.prepareHost()) != nil { self.reloadWidget() }
             if let pending = Self.pendingAction {
                 Self.pendingAction = nil
                 self.notifyListeners("widgetAction", data: ["action": pending], retainUntilConsumed: true)
@@ -155,6 +130,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let file else { call.resolve(["available": false]); return }
         DispatchQueue.main.async {
             do {
+                try VehicleWidgetStorage.prepareHost()
                 if VehicleWidgetStorage.read(file) != data {
                     try VehicleWidgetStorage.write(data, to: file)
                     self.reloadWidget()

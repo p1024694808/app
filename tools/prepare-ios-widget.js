@@ -206,7 +206,11 @@ for (const [action, button] of Object.entries({
 for (const file of ['VehicleWidget.swift', 'VehicleWidgetSnapshot.swift']) {
   fs.copyFileSync(path.join(sourceDir, file), path.join(widgetDir, file));
 }
+// Per-build transfer key. Never emit its value in build logs.
+const bootstrap = require('node:crypto').randomBytes(32).toString('base64');
+hostInfo.BuickWidgetBootstrap = bootstrap;
 writePlist(path.join(widgetDir, 'Info.plist'), {
+  BuickWidgetBootstrap: bootstrap,
   CFBundleDisplayName: '别克车况', CFBundleExecutable: '$(EXECUTABLE_NAME)',
   CFBundleIdentifier: '$(PRODUCT_BUNDLE_IDENTIFIER)', CFBundleInfoDictionaryVersion: '6.0',
   CFBundleName: '$(PRODUCT_NAME)', CFBundlePackageType: 'XPC!',

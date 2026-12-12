@@ -28,26 +28,22 @@ enum VehicleWidgetStorage {
     }
     static var metricURL: URL? { local?.appendingPathComponent("vehicle-mileage.flag") }
     private static var keyURL: URL? { local?.appendingPathComponent("buick-widget-v2.key") }
-    private static var pendingURL: URL? { local?.appendingPathComponent("buick-widget-pending") }
-    private static var proofURL: URL? { container?.appendingPathComponent("buick-control-v2-proof.bin") }
+    private static var envelopeURL: URL? { container?.appendingPathComponent("buick-control-v3-transfer.bin") }
+    private static var ackURL: URL? { container?.appendingPathComponent("buick-control-v3-ready.bin") }
+    private static var bootstrap: SymmetricKey? {
+        guard let string = Bundle.main.object(forInfoDictionaryKey: "BuickWidgetBootstrap") as? String,
+              let bytes = Data(base64Encoded: string), bytes.count == 32 else { return nil }
+        return SymmetricKey(data: bytes)
+    }
     static var receiptURL: URL? { container?.appendingPathComponent("buick-control-v2-receipt.bin") }
     static var fileURL: URL? { container?.appendingPathComponent("buick-control-v2-status.bin") }
     static var artworkURL: URL? { container?.appendingPathComponent("buick-control-v2-car.bin") }
     static var appearanceURL: URL? { container?.appendingPathComponent("buick-control-v2-style.bin") }
 
-    private struct Pending: Codable {
-        let code: String
-        let expiry: Date
-    }
     enum Failure: Error { case unavailable, invalid }
     private static var key: SymmetricKey? {
         guard let url = keyURL, let bytes = try? Data(contentsOf: url), bytes.count == 32 else { return nil }
         return SymmetricKey(data: bytes)
-    }
-    @available(iOS 14.0, *)
-    private static func derive(_ code: String) -> SymmetricKey {
-        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(code.utf8)),
-            salt: Data("BuickControl.Widget.2".utf8), info: Data("pairing".utf8), outputByteCount: 32)
     }
     private static func persist(_ value: SymmetricKey) throws {
         guard var url = keyURL else { throw Failure.unavailable }
@@ -74,45 +70,42 @@ enum VehicleWidgetStorage {
         guard let secret = key else { throw Failure.unavailable }
         try seal(data, to: url, using: secret)
     }
-    @available(iOS 14.0, *)
-    static func startPairing() throws {
-        guard var pending = pendingURL, let proof = proofURL else { throw Failure.unavailable }
-        let code = SymmetricKey(size: .bits128).withUnsafeBytes { bytes in
-            bytes.prefix(12).map { String(format: "%02X", $0) }.joined()
+    // The host can publish before the extension is first launched. Only a sealed
+    // envelope is exchanged. Once imported, both targets use their own private copy.
+    static func prepareHost() throws {
+        guard let transfer = envelopeURL, let ack = ackURL, let wrappingKey = bootstrap else {
+            throw Failure.unavailable
         }
-        let request = Pending(code: code, expiry: Date().addingTimeInterval(600))
-        try JSONEncoder().encode(request).write(to: pending, options: [.atomic, .completeFileProtection])
-        var flags = URLResourceValues()
-        flags.isExcludedFromBackup = true
-        try pending.setResourceValues(flags)
-        try seal(JSONEncoder().encode(request.expiry), to: proof, using: derive(code))
-    }
-    static func accept(_ input: String) throws {
-        guard #available(iOS 14.0, *) else { throw Failure.unavailable }
-        let code = input.uppercased().filter { !$0.isWhitespace && $0 != "-" }
-        guard let proof = proofURL else { throw Failure.unavailable }
-        let secret = derive(code)
-        guard code.count == 24, code.allSatisfy({ $0.isHexDigit }),
-              let bytes = open(proof, using: secret),
-              let expiry = try? JSONDecoder().decode(Date.self, from: bytes),
-              expiry > Date(), expiry.timeIntervalSinceNow <= 601 else { throw Failure.invalid }
-        try persist(secret)
-        try seal(Data("paired".utf8), to: proof, using: secret)
-    }
-    @available(iOS 14.0, *)
-    static func pairingDisplay() -> (String, Date)? {
-        guard let pending = pendingURL, let bytes = try? Data(contentsOf: pending),
-              let request = try? JSONDecoder().decode(Pending.self, from: bytes), let proof = proofURL else { return nil }
-        let secret = derive(request.code)
-        if open(proof, using: secret) == Data("paired".utf8) {
-            do { try persist(secret) } catch { return nil }
-        } else if request.expiry > Date() {
-            let chars = Array(request.code)
-            let display = stride(from: 0, to: 24, by: 4).map { String(chars[$0..<($0+4)]) }.joined(separator: " ")
-            return (display, request.expiry)
+        let secret: SymmetricKey
+        if let existing = key {
+            secret = existing
+        } else {
+            guard let url = keyURL, !FileManager.default.fileExists(atPath: url.path) else { throw Failure.unavailable }
+            secret = SymmetricKey(size: .bits256)
+            try persist(secret)
         }
-        try? FileManager.default.removeItem(at: pending)
-        return nil
+        if open(ack, using: secret) == Data("ready".utf8) { return }
+        let bytes = secret.withUnsafeBytes { Data($0) }
+        if open(transfer, using: wrappingKey) != bytes {
+            try seal(bytes, to: transfer, using: wrappingKey)
+        }
+    }
+
+    static func prepareExtension() {
+        guard let transfer = envelopeURL, let ack = ackURL, let wrappingKey = bootstrap else { return }
+        do {
+            if let bytes = open(transfer, using: wrappingKey), bytes.count == 32 {
+                let imported = SymmetricKey(data: bytes)
+                try persist(imported)
+                try seal(Data("ready".utf8), to: ack, using: imported)
+                try? FileManager.default.removeItem(at: transfer)
+            } else if let existing = key, open(ack, using: existing) != Data("ready".utf8) {
+                try seal(Data("ready".utf8), to: ack, using: existing)
+            } else if key == nil, let url = keyURL, !FileManager.default.fileExists(atPath: url.path) {
+                // A removed extension may have lost its private copy.
+                try? FileManager.default.removeItem(at: ack)
+            }
+        } catch { return }
     }
 
     static func loadAppearance() -> VehicleWidgetAppearance {

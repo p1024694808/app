@@ -29988,7 +29988,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "1.6.3";
+  var APP_BASE_VERSION = "1.6.4";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -38291,24 +38291,6 @@ void main() {
     });
   }
   var widgetPlugin = iosVehicleWidget();
-  if (widgetPlugin?.pairWidget) {
-    document.querySelector("#widgetPairCard").hidden = false;
-    document.querySelector("#widgetPairBtn").addEventListener("click", async () => {
-      try {
-        const { status } = await widgetPlugin.pairWidget();
-        if (status === "cancel") return;
-        if (status !== "paired") {
-          showToast(status === "unavailable" ? "\u5171\u4EAB\u7EC4\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u91CD\u7B7E\u6743\u9650" : "\u914D\u5BF9\u7801\u4E0D\u5339\u914D\u6216\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210");
-          return;
-        }
-        if (vehicleWidgetSnapshot && isBound()) publishWidgetSnapshot(vehicleWidgetSnapshot);
-        queueWidgetArtwork();
-        showToast("\u5DF2\u914D\u5BF9\uFF0C\u8BF7\u56DE\u5230\u7231\u8F66\u5237\u65B0\u8F66\u51B5");
-      } catch {
-        showToast("\u5C0F\u7EC4\u4EF6\u914D\u5BF9\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u5B89\u88C5\u7248\u672C");
-      }
-    });
-  }
   widgetPlugin?.setAppearance?.({ theme: "navy" }).catch(() => {
   });
   widgetPlugin?.addListener?.("widgetAction", async ({ action }) => {
