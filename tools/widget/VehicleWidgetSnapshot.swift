@@ -264,6 +264,7 @@ struct VehicleReceipt: Codable {
     var status: String? = nil
     var pending: Bool { status == "执行中" }
     var expiry: Date { date.addingTimeInterval(pending ? 45 : 120) }
+    @available(iOS 17.0, *)
     func publish() {
         guard VehicleWidgetStorage.paired, let url = VehicleWidgetStorage.receiptURL,
               let data = try? JSONEncoder().encode(self) else { return }
