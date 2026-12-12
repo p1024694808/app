@@ -403,6 +403,7 @@ private struct VehicleWidgetView: View {
             Button(intent: BuickDesktopCommand(path)) {
                 desktopLabel(path, title)
             }
+            .buttonStyle(.plain)
             .accessibilityLabel(title)
         } else {
             Link(destination: URL(string: "buickcontrol://widget/" + path)!) { desktopLabel(path, title) }.accessibilityLabel(title)
