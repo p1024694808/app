@@ -343,7 +343,7 @@ test('4. Live HTTP server + www/license.js signed Ed25519 receipt, anti-MITM spo
 
     // Import bundled ESM www/license.js (includes ed25519Verify.js)
     const licMod = await importEsmBundle('www/license.js');
-    assert.equal(licMod.LICENSE_SERVER_URL, 'http://47.97.90.134:65535', 'Production URL must be hardcoded to CentOS server');
+    assert.equal(licMod.LICENSE_SERVER_URL, 'https://buick-api.sunywonders.com', 'Production URL must use the HTTPS authorization endpoint');
     assert.match(licMod.RECEIPT_PUBLIC_KEY_HEX, /^[0-9a-f]{64}$/);
 
     // Test MITM / Stream Mock Rejection:
@@ -616,7 +616,7 @@ test('5. Signed Delta OTA Hot-Update E2E: Python www extractor -> Server Ed25519
         const r = await httpGetText(u);
         if (u.endsWith('/api/ota/latest')) {
           const obj = JSON.parse(r.text);
-          obj.sig = obj.sig.slice(0, -1) + (obj.sig.endsWith('A') ? 'B' : 'A');
+          obj.sig = (obj.sig.startsWith('A') ? 'B' : 'A') + obj.sig.slice(1);
           return { status: 200, text: JSON.stringify(obj) };
         }
         return r;
