@@ -92,8 +92,8 @@ private struct VehicleProvider: TimelineProvider {
         if let snapshot = entry.snapshot, snapshot.staleDate > now {
             entries.append(entry.dated(snapshot.staleDate))
         }
-        if let receipt = entry.receipt, !receipt.pending {
-            let highlightEnd = receipt.date.addingTimeInterval(5)
+        if let receipt = entry.receipt, receipt.pending {
+            let highlightEnd = receipt.date.addingTimeInterval(2)
             if highlightEnd > now { entries.append(entry.dated(highlightEnd)) }
         }
         let receiptExpiry = entry.receipt?.expiry
@@ -328,7 +328,7 @@ private struct VehicleWidgetView: View {
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if let snapshot = entry.snapshot {
-                if medium, let result = entry.receipt, entry.date < result.expiry {
+                if medium, let result = entry.receipt, !result.pending, entry.date < result.expiry {
                     Text(result.action + " · " + (result.status ?? (result.confirmed ? "已确认" : "未确认")))
                         .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(result.pending ? accent : (result.confirmed ? .green : .orange))
@@ -412,7 +412,7 @@ private struct VehicleWidgetView: View {
 
     private func desktopLabel(_ path: String, _ title: String) -> some View {
         let highlighted = entry.receipt.map {
-            $0.path == path && entry.date < ($0.pending ? $0.expiry : $0.date.addingTimeInterval(5))
+            $0.path == path && $0.pending && entry.date < $0.date.addingTimeInterval(2)
         } ?? false
         let shape = RoundedRectangle(cornerRadius: 12)
         return Group {
