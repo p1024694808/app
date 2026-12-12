@@ -92,10 +92,6 @@ private struct VehicleProvider: TimelineProvider {
         if let snapshot = entry.snapshot, snapshot.staleDate > now {
             entries.append(entry.dated(snapshot.staleDate))
         }
-        if let receipt = entry.receipt, receipt.pending {
-            let highlightEnd = receipt.date.addingTimeInterval(2)
-            if highlightEnd > now { entries.append(entry.dated(highlightEnd)) }
-        }
         let receiptExpiry = entry.receipt?.expiry
         if let expiry = receiptExpiry, expiry > now {
             entries.append(entry.dated(expiry))
@@ -404,7 +400,10 @@ private struct VehicleWidgetView: View {
 
     @ViewBuilder private func control(_ path: String, _ title: String) -> some View {
         if #available(iOSApplicationExtension 17.0, *), entry.snapshot != nil, VehicleWidgetStorage.paired {
-            Button(intent: BuickDesktopCommand(path)) { desktopLabel(path, title) }.buttonStyle(.plain).accessibilityLabel(title)
+            Button(intent: BuickDesktopCommand(path)) {
+                desktopLabel(path, title)
+            }
+            .accessibilityLabel(title)
         } else {
             Link(destination: URL(string: "buickcontrol://widget/" + path)!) { desktopLabel(path, title) }.accessibilityLabel(title)
         }
@@ -412,7 +411,7 @@ private struct VehicleWidgetView: View {
 
     private func desktopLabel(_ path: String, _ title: String) -> some View {
         let highlighted = entry.receipt.map {
-            $0.path == path && $0.pending && entry.date < $0.date.addingTimeInterval(2)
+            $0.path == path && $0.pending && entry.date < $0.expiry
         } ?? false
         let shape = RoundedRectangle(cornerRadius: 12)
         return Group {
