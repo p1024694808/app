@@ -159,8 +159,43 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func captureState(_ call: CAPPluginCall) {
-        let files = captureFiles()
-        call.resolve(["count": files.count, "files": files.prefix(10).map { $0.lastPathComponent }])
+        DispatchQueue.global(qos: .userInitiated).async {
+            let files = self.captureFiles()
+            let diagText = self.httpGetSync("http://127.0.0.1:8899/diag").flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            let remote = self.remoteCaptureList()
+            let names = files.isEmpty ? remote : files.map { $0.lastPathComponent }
+            call.resolve([
+                "count": names.count,
+                "files": Array(names.prefix(10)),
+                "remoteCount": remote.count,
+                "diag": String(diagText.suffix(4000)),
+            ])
+        }
+    }
+
+    private func httpGetSync(_ urlString: String, timeout: TimeInterval = 5) -> Data? {
+        guard let url = URL(string: urlString) else { return nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
+        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        let session = URLSession(configuration: config)
+        let sem = DispatchSemaphore(value: 0)
+        var result: Data?
+        let task = session.dataTask(with: url) { data, _, _ in
+            result = data
+            sem.signal()
+        }
+        task.resume()
+        _ = sem.wait(timeout: .now() + timeout + 1)
+        session.invalidateAndCancel()
+        return result
+    }
+
+    private func remoteCaptureList() -> [String] {
+        guard let data = httpGetSync("http://127.0.0.1:8899/captures/list", timeout: 3),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
+        return arr.sorted().reversed()
     }
 
     private func gunzipData(_ data: Data) -> Data? {
@@ -245,37 +280,56 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         return nil
     }
 
-    @objc func captureImportKey(_ call: CAPPluginCall) {
-        let files = captureFiles()
-        guard !files.isEmpty else {
-            call.reject("还没有抓到上传日志，请先在 iBuick 里提交一次日志")
-            return
+    private func parseUploadBody(_ data: Data) -> ([String: Any]?, String) {
+        guard let gzStart = data.range(of: Data([0x1f, 0x8b, 0x08]))?.lowerBound else {
+            return (nil, "抓到的文件不是 gzip 数据")
         }
-        var lastError = "抓到的文件里没有找到钥匙物料"
-        for file in files.prefix(5) {
-            guard let data = try? Data(contentsOf: file) else { continue }
-            guard let gzStart = data.range(of: Data([0x1f, 0x8b, 0x08]))?.lowerBound else {
-                lastError = "抓到的文件不是 gzip 数据"
-                continue
+        let gz = data.subdata(in: gzStart..<data.count)
+        guard let raw = gunzipData(gz) else { return (nil, "解压失败") }
+        guard let text = String(data: raw, encoding: .utf8) ?? String(data: raw, encoding: .isoLatin1) else {
+            return (nil, "日志解码失败")
+        }
+        if let material = extractMaterial(fromLogText: text) { return (material, "") }
+        return (nil, "日志里没有找到钥匙物料（日志大小 \(raw.count) 字节）")
+    }
+
+    @objc func captureImportKey(_ call: CAPPluginCall) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var sources: [(name: String, data: Data)] = []
+            for file in self.captureFiles().prefix(4) {
+                if let d = try? Data(contentsOf: file) { sources.append((file.lastPathComponent, d)) }
             }
-            let gz = data.subdata(in: gzStart..<data.count)
-            guard let raw = gunzipData(gz) else {
-                lastError = "解压失败"
-                continue
-            }
-            guard let text = String(data: raw, encoding: .utf8) ?? String(data: raw, encoding: .isoLatin1) else { continue }
-            if let material = extractMaterial(fromLogText: text) {
-                if let dir = captureDir() {
-                    let jsonURL = dir.appendingPathComponent("imported-material.json")
-                    if let json = try? JSONSerialization.data(withJSONObject: material, options: [.prettyPrinted]) {
-                        try? json.write(to: jsonURL, options: .atomic)
+            if sources.isEmpty {
+                for name in self.remoteCaptureList().prefix(4) {
+                    let safe = (name as NSString).lastPathComponent
+                    if let d = self.httpGetSync("http://127.0.0.1:8899/captures/\(safe)", timeout: 15) {
+                        sources.append((safe, d))
                     }
                 }
-                call.resolve(["material": material, "file": file.lastPathComponent])
+            }
+            if sources.isEmpty {
+                let diagText = self.httpGetSync("http://127.0.0.1:8899/diag", timeout: 3).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                let tail = String(diagText.suffix(300))
+                call.reject("还没有抓到上传日志（VPN 抓包联调信息：" + (tail.isEmpty ? "本机 8899 无响应，VPN 可能未在运行" : tail) + "）")
                 return
             }
+            var lastError = "抓到的文件里没有找到钥匙物料"
+            for src in sources {
+                let (material, err) = self.parseUploadBody(src.data)
+                if let material = material {
+                    if let dir = self.captureDir() {
+                        let jsonURL = dir.appendingPathComponent("imported-material.json")
+                        if let json = try? JSONSerialization.data(withJSONObject: material, options: [.prettyPrinted]) {
+                            try? json.write(to: jsonURL, options: .atomic)
+                        }
+                    }
+                    call.resolve(["material": material, "file": src.name])
+                    return
+                }
+                if !err.isEmpty { lastError = err }
+            }
+            call.reject(lastError)
         }
-        call.reject(lastError)
     }
 
     @objc func environment(_ call: CAPPluginCall) {

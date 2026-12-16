@@ -13,10 +13,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let proxyPort: UInt16 = 8899
     private var listenFD: Int32 = -1
     private var groupDir: URL?
+    private var storeDir: URL?
+    private let diagLock = NSLock()
     private let workerQueue = DispatchQueue(label: "buick.capturevpn.accept", attributes: .concurrent)
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
-        logger.info("startTunnel called")
+        setupSharedDir()
+        diag("startTunnel called")
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
 
         let ipv4 = NEIPv4Settings(addresses: ["10.66.66.1"], subnetMasks: ["255.255.255.252"])
@@ -35,12 +38,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         """
         settings.proxySettings = proxy
 
-        setupSharedDir()
         startLocalProxy()
 
         setTunnelNetworkSettings(settings) { error in
             if let error = error {
                 self.logger.error("setTunnelNetworkSettings failed: \(error.localizedDescription)")
+                self.diag("setTunnelNetworkSettings failed: \(error.localizedDescription)")
+            } else {
+                self.diag("tunnel network settings applied, listener=\(self.listenFD)")
             }
             completionHandler(error)
         }
@@ -58,11 +63,52 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     // MARK: - Setup
 
     private func setupSharedDir() {
+        let fm = FileManager.default
+        if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            let dir = caches.appendingPathComponent("captures", isDirectory: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            storeDir = dir
+        }
         let group = (Bundle.main.object(forInfoDictionaryKey: "BuickWidgetAppGroup") as? String)
             ?? "group.com.buick.lacrosse3d.widget"
-        if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
-            groupDir = url.appendingPathComponent("captures", isDirectory: true)
-            try? FileManager.default.createDirectory(at: groupDir!, withIntermediateDirectories: true)
+        if let url = fm.containerURL(forSecurityApplicationGroupIdentifier: group) {
+            let dir = url.appendingPathComponent("captures", isDirectory: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            groupDir = dir
+            diag("app group dir ok: \(dir.path)")
+        } else {
+            diag("app group container unavailable: \(group)")
+        }
+    }
+
+    private func diag(_ message: String) {
+        guard let dir = storeDir else { return }
+        let line = "[\(ISO8601DateFormatter().string(from: Date()))] \(message)\n"
+        diagLock.lock()
+        defer { diagLock.unlock() }
+        let url = dir.appendingPathComponent("vpn.log")
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(Data(line.utf8))
+            handle.closeFile()
+            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+            if size > 300_000 { try? Data().write(to: url) }
+        } else {
+            try? Data(line.utf8).write(to: url)
+        }
+    }
+
+    private func sendAll(_ fd: Int32, _ data: Data) {
+        guard !data.isEmpty else { return }
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            guard let base = raw.baseAddress else { return }
+            var offset = 0
+            while offset < data.count {
+                let n = send(fd, base + offset, data.count - offset, 0)
+                if n > 0 { offset += n; continue }
+                if errno == EAGAIN || errno == EWOULDBLOCK { usleep(2000); continue }
+                break
+            }
         }
     }
 
@@ -96,6 +142,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 let client = accept(fd, nil, nil)
                 if client < 0 { break }
                 self.configureSocket(client)
+                self.diag("accepted local connection")
                 self.workerQueue.async { self.handleClient(client) }
             }
         }
@@ -264,13 +311,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let firstLine = headText.components(separatedBy: "\r\n").first ?? ""
 
         if firstLine.hasPrefix("CONNECT ") {
+            diag("CONNECT \(firstLine)")
             let resp = Data("HTTP/1.1 200 Connection Established\r\nProxy-Agent: BuickCapture\r\n\r\n".utf8)
-            _ = resp.withUnsafeBytes { send(fd, $0.baseAddress, resp.count, 0) }
+            sendAll(fd, resp)
 
-            guard let serverSSL = makeSSL(fd: fd, server: true) else { return }
+            guard let serverSSL = makeSSL(fd: fd, server: true) else { diag("makeSSL server failed"); return }
             let hs = handshake(serverSSL, isClient: false)
             guard hs == errSecSuccess else {
                 logger.error("server handshake failed status=\(hs)")
+                diag("client TLS handshake failed status=\(hs)")
                 SSLClose(serverSSL)
                 return
             }
@@ -279,12 +328,44 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
 
-        let der = loadCaDer() ?? Data()
-        var header = "HTTP/1.1 200 OK\r\nContent-Type: application/x-x509-ca-cert\r\n"
-        header += "Content-Length: \(der.count)\r\nContent-Disposition: attachment; filename=\"buick-ca.crt\"\r\nConnection: close\r\n\r\n"
+        let reqParts = firstLine.components(separatedBy: " ")
+        let reqPath = reqParts.count >= 2 ? reqParts[1] : "/"
+        var contentType = "application/x-x509-ca-cert"
+        var filename = "buick-ca.crt"
+        var payload = loadCaDer() ?? Data()
+        var extraHeaders = "Content-Disposition: attachment; filename=\"buick-ca.crt\"\r\n"
+
+        if reqPath.hasPrefix("/diag") {
+            diag("HTTP GET \(reqPath)")
+            let logURL = (storeDir ?? groupDir)?.appendingPathComponent("vpn.log")
+            payload = (try? Data(contentsOf: logURL ?? URL(fileURLWithPath: "/nonexistent"))) ?? Data("no log".utf8)
+            contentType = "text/plain; charset=utf-8"
+            extraHeaders = ""
+        } else if reqPath.hasPrefix("/captures/list") {
+            diag("HTTP GET \(reqPath)")
+            let dir = storeDir ?? groupDir
+            let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir?.path ?? "")) ?? [])
+                .filter { $0.hasPrefix("upload-") && $0.hasSuffix(".bin") }
+            payload = (try? JSONSerialization.data(withJSONObject: names, options: [])) ?? Data("[]".utf8)
+            contentType = "application/json"
+            extraHeaders = ""
+        } else if reqPath.hasPrefix("/captures/") {
+            diag("HTTP GET \(reqPath)")
+            let name = String(reqPath.dropFirst("/captures/".count)).components(separatedBy: "?")[0]
+            let safeName = (name as NSString).lastPathComponent
+            let dir = storeDir ?? groupDir
+            let fileURL = (dir ?? URL(fileURLWithPath: "/nonexistent")).appendingPathComponent(safeName)
+            payload = (try? Data(contentsOf: fileURL)) ?? Data()
+            contentType = "application/octet-stream"
+            extraHeaders = ""
+        }
+
+        var header = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\n"
+        header += extraHeaders
+        header += "Content-Length: \(payload.count)\r\nConnection: close\r\n\r\n"
         var out = Data(header.utf8)
-        out.append(der)
-        _ = out.withUnsafeBytes { send(fd, $0.baseAddress, out.count, 0) }
+        out.append(payload)
+        sendAll(fd, out)
     }
 
     private final class Upstream {
@@ -318,10 +399,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
         }
         let contentLength = Int(headers["content-length"] ?? "0") ?? 0
+        diag("HTTP \(method) \(path) len=\(contentLength) cl=\(headers["content-length"] ?? "-") te=\(headers["transfer-encoding"] ?? "-")")
 
         var savedURL: URL?
         var bodyFile: FileHandle?
-        if path.contains("/file/part/upload") && contentLength > 0, let dir = groupDir {
+        if path.contains("/file/part/upload") && contentLength > 0, let dir = storeDir ?? groupDir {
             let url = dir.appendingPathComponent("upload-\(Int(Date().timeIntervalSince1970 * 1000))-\(UInt32.random(in: 0..<65536)).bin")
             FileManager.default.createFile(atPath: url.path, contents: nil)
             bodyFile = FileHandle(forWritingAtPath: url.path)
@@ -329,17 +411,34 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         defer { bodyFile?.closeFile() }
 
+        if (headers["expect"] ?? "").lowercased().contains("100-continue") {
+            _ = sslWriteAll(serverSSL, Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))
+        }
+
         var body = Data()
         if contentLength > 0 {
-            guard let read = readExact(serverSSL, buffer: &clientBuf, count: contentLength, to: bodyFile) else { return }
+            guard let read = readExact(serverSSL, buffer: &clientBuf, count: contentLength, to: bodyFile) else {
+                diag("read client body failed after \(contentLength) bytes requested")
+                return
+            }
             body = read
         }
         if let url = savedURL {
+            bodyFile?.closeFile()
+            bodyFile = nil
             logger.info("saved upload body \(body.count) bytes -> \(url.lastPathComponent)")
+            diag("saved upload \(body.count) bytes \(url.lastPathComponent)")
+            if let g = groupDir, g.path != url.deletingLastPathComponent().path {
+                let dest = g.appendingPathComponent(url.lastPathComponent)
+                try? FileManager.default.removeItem(at: dest)
+                try? FileManager.default.copyItem(at: url, to: dest)
+                diag("copied upload to group dir")
+            }
         }
 
         guard let up = openUpstream(host: "fileservice.apps.sgmlink.com", port: 443) else {
             logger.error("open upstream failed")
+            diag("open upstream failed")
             return
         }
         defer { up.close() }
@@ -347,7 +446,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         var forwardHead = "\(method) \(path) HTTP/1.1\r\n"
         for line in lines.dropFirst() {
             let lower = line.lowercased()
-            if lower.hasPrefix("connection:") || lower.hasPrefix("proxy-connection:") { continue }
+            if lower.hasPrefix("connection:") || lower.hasPrefix("proxy-connection:") || lower.hasPrefix("expect:") { continue }
             forwardHead += line + "\r\n"
         }
         if headers["host"] == nil { forwardHead += "Host: fileservice.apps.sgmlink.com\r\n" }
@@ -359,11 +458,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         guard let upstreamHead = readUpstreamHead(up.ssl) else {
             logger.error("read upstream head failed")
+            diag("read upstream head failed")
             return
         }
         let rawHead = upstreamHead.0
         let leftover = upstreamHead.1
-        guard let parsed = parseResponseHead(rawHead) else { return }
+        guard let parsed = parseResponseHead(rawHead) else { diag("parse upstream head failed"); return }
+        diag("upstream response \(parsed.statusLine) len=\(parsed.contentLength)")
         guard sslWriteAll(serverSSL, parsed.head) else { return }
 
         if parsed.contentLength >= 0 {

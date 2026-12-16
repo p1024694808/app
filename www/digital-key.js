@@ -1350,9 +1350,33 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     paintAll();
   }
 
+  let shizukuImporting = false;
+
+  function formatNoKeyMeta(msg) {
+    const raw = String(msg || '');
+    const mFiles = /files=(\d+)/.exec(raw);
+    const mZips = /zips=(\d+)/.exec(raw);
+    const mMatched = /matched=(\d+)/.exec(raw);
+    if (mFiles || mZips || mMatched) {
+      const files = Number(mFiles?.[1] || 0);
+      const zips = Number(mZips?.[1] || 0);
+      const matched = Number(mMatched?.[1] || 0);
+      return `已扫描 ${files} 个日志、${zips} 个压缩包，命中 ${matched} 条相关片段`;
+    }
+    const mLegacy = /no-key\|(\d+)/.exec(raw);
+    if (mLegacy) return `命中 ${mLegacy[1]} 条相关片段`;
+    return '';
+  }
+
   async function importKeyViaShizuku(manual) {
     if (!plugin || typeof plugin.dkImportIbuickLogShizuku !== 'function') return false;
+    if (shizukuImporting) return false;
+    shizukuImporting = true;
+    const line = $('dkShizukuState');
     const status = $('dkImportStatus');
+    const keyWrap = $('dkShizukuWrap');
+    const getBtn = $('dkShizukuBtn');
+    const retryBtn = $('dkRetryShizukuBtn');
     const setStatus = (text) => { if (status) { status.textContent = text || ''; status.hidden = !text; } };
     if (manual) setStatus('正在读取 iBuick 钥匙…');
     try {
@@ -1360,7 +1384,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       const mat = res && res.material;
       if (!mat || !mat.csk) throw new Error('no-key');
       applyImportedMaterial(mat);
-      if (manual) setStatus('钥匙获取成功');
+      if (line) line.textContent = 'Shizuku 已启动，钥匙读取成功';
+      setStatus(manual ? '钥匙获取成功' : '');
       authLog('已通过 Shizuku 自动读取 iBuick 钥匙');
       report('钥匙获取成功', 'ok');
       if (manual) showToast('钥匙已就绪，打开右上角开关即可自动连车');
@@ -1377,16 +1402,24 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         const noKey = /no-key/.test(msg);
         const ibuickStep = $('dkStepIbuick');
         if (ibuickStep) ibuickStep.hidden = !noKey;
-        const keyWrap = $('dkShizukuWrap');
-        if (keyWrap) keyWrap.hidden = noKey;
-        if (manual) {
-          setStatus(noKey
-            ? 'iBuick 日志里还没有钥匙：点下方「打开 iBuick」进入 iKey Care 完成检测后切回本 App'
-            : `读取失败：${msg}`);
+        // 无论是否找到钥匙都保留手动重新读取按钮，避免切回本 App 后无入口重试
+        if (keyWrap) keyWrap.hidden = false;
+        if (getBtn) getBtn.textContent = noKey ? '重新读取钥匙' : '获取钥匙';
+        if (retryBtn) retryBtn.hidden = noKey;
+        if (line) {
+          line.textContent = noKey
+            ? 'Shizuku 已就绪，暂未在 iBuick 日志里找到钥匙'
+            : 'Shizuku 已就绪，读取日志失败';
         }
+        const metaText = formatNoKeyMeta(msg);
+        setStatus(noKey
+          ? `iBuick 日志里暂未发现钥匙${metaText ? `（${metaText}）` : ''}。请先在下方打开 iBuick 完成 iKey Care 检测，完成后切回本 App 或点「重新读取钥匙」。`
+          : `读取失败：${msg}`);
         authLog(`Shizuku 读取钥匙失败：${msg}`);
       }
       return false;
+    } finally {
+      shizukuImporting = false;
     }
   }
 
@@ -1508,7 +1541,17 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         return true;
       } catch (err) {
         const msg = String(err?.message || err);
-        if (!silent && statusEl) { statusEl.hidden = false; statusEl.textContent = msg; }
+        if (!silent && statusEl) {
+          statusEl.hidden = false;
+          statusEl.textContent = msg;
+          try {
+            const st = await plugin.captureState?.();
+            if (st && st.diag) {
+              const tail = String(st.diag).slice(-600);
+              statusEl.textContent = `${msg}｜抓包文件 ${st.count} 个｜${tail}`;
+            }
+          } catch { /* ignore */ }
+        }
         return false;
       } finally {
         captureImporting = false;
