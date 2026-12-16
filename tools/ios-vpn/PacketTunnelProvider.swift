@@ -32,7 +32,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         proxy.autoProxyConfigurationEnabled = true
         proxy.proxyAutoConfigurationJavaScript = """
         function FindProxyForURL(url, host) {
-            if (host === "fileservice.apps.sgmlink.com") return "PROXY 127.0.0.1:\(proxyPort)";
+            var h = host.toLowerCase();
+            if (h === "fileservice.apps.sgmlink.com") return "PROXY 127.0.0.1:\(proxyPort)";
+            if (/(^|\\.)sgmlink\\.com$/.test(h)) return "PROXY 127.0.0.1:\(proxyPort)";
+            if (/(^|\\.)sgmsonline\\.com(\\.cn)?$/.test(h)) return "PROXY 127.0.0.1:\(proxyPort)";
             return "DIRECT";
         }
         """
@@ -98,18 +101,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    private func sendAll(_ fd: Int32, _ data: Data) {
-        guard !data.isEmpty else { return }
+    private func sendAll(_ fd: Int32, _ data: Data) -> Bool {
+        guard !data.isEmpty else { return true }
+        var ok = true
         data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            guard let base = raw.baseAddress else { return }
+            guard let base = raw.baseAddress else { ok = false; return }
             var offset = 0
             while offset < data.count {
                 let n = send(fd, base + offset, data.count - offset, 0)
                 if n > 0 { offset += n; continue }
                 if errno == EAGAIN || errno == EWOULDBLOCK { usleep(2000); continue }
+                ok = false
                 break
             }
         }
+        return ok
     }
 
     private func startLocalProxy() {
@@ -310,7 +316,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let firstLine = headText.components(separatedBy: "\r\n").first ?? ""
 
         if firstLine.hasPrefix("CONNECT ") {
-            diag("CONNECT \(firstLine)")
+            let target = firstLine.replacingOccurrences(of: "CONNECT ", with: "")
+                .components(separatedBy: " ").first ?? ""
+            let hostPort = target.split(separator: ":").map(String.init)
+            let host = hostPort.first?.lowercased() ?? ""
+            let port = UInt16(hostPort.count > 1 ? hostPort[1] : "443") ?? 443
+            diag("CONNECT \(host):\(port)")
+            if host != "fileservice.apps.sgmlink.com" {
+                blindTunnel(fd, host: host, port: port)
+                return
+            }
             let resp = Data("HTTP/1.1 200 Connection Established\r\nProxy-Agent: BuickCapture\r\n\r\n".utf8)
             sendAll(fd, resp)
 
@@ -318,12 +333,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let hs = handshake(serverSSL, isClient: false)
             guard hs == errSecSuccess else {
                 logger.error("server handshake failed status=\(hs)")
-                diag("client TLS handshake failed status=\(hs)")
+                diag("client TLS handshake failed status=\(hs)（证书可能未安装/未信任）")
                 SSLClose(serverSSL)
                 return
             }
             relayHTTP(serverSSL: serverSSL)
             SSLClose(serverSSL)
+            return
+        }
+
+        if firstLine.contains("http://"), let urlRange = firstLine.range(of: "http://") {
+            forwardPlainHTTP(fd, request: plain, firstLine: firstLine, urlStart: urlRange.lowerBound)
             return
         }
 
@@ -362,6 +382,88 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         var out = Data(header.utf8)
         out.append(payload)
         sendAll(fd, out)
+    }
+
+    private func tcpConnect(host: String, port: UInt16) -> Int32? {
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        hints.ai_socktype = SOCK_STREAM
+        var res: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, String(port), &hints, &res) == 0, let first = res else { return nil }
+        defer { freeaddrinfo(res) }
+        var current: UnsafeMutablePointer<addrinfo>? = first
+        while let ai = current {
+            let fd = socket(ai.pointee.ai_family, ai.pointee.ai_socktype, ai.pointee.ai_protocol)
+            if fd >= 0 {
+                configureSocket(fd)
+                if connect(fd, ai.pointee.ai_addr, ai.pointee.ai_addrlen) == 0 { return fd }
+                Darwin.close(fd)
+            }
+            current = ai.pointee.ai_next
+        }
+        return nil
+    }
+
+    private func blindTunnel(_ clientFD: Int32, host: String, port: UInt16) {
+        guard let up = tcpConnect(host: host, port: port) else {
+            diag("tunnel \(host):\(port) connect failed")
+            sendAll(clientFD, Data("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n".utf8))
+            return
+        }
+        defer { Darwin.close(up) }
+        sendAll(clientFD, Data("HTTP/1.1 200 Connection Established\r\n\r\n".utf8))
+        let group = DispatchGroup()
+        let q = DispatchQueue.global(qos: .utility)
+        q.async { group.enter(); pipeBytes(from: clientFD, to: up); group.leave() }
+        q.async { group.enter(); pipeBytes(from: up, to: clientFD); group.leave() }
+        group.wait()
+    }
+
+    private func pipeBytes(from: Int32, to: Int32) {
+        var buf = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let n = recv(from, &buf, buf.count, 0)
+            if n <= 0 { break }
+            if !sendAll(to, Data(buf[0..<n])) { break }
+        }
+        shutdown(to, Int32(SHUT_WR))
+    }
+
+    private func forwardPlainHTTP(_ fd: Int32, request: Data, firstLine: String, urlStart: String.Index) {
+        let afterScheme = firstLine[urlStart...].dropFirst("http://".count)
+        let hostPart = String(afterScheme.split(separator: "/").first ?? "")
+        let path = "/" + afterScheme.dropFirst(hostPart.count).dropFirst()
+        let hostPort = hostPart.split(separator: ":").map(String.init)
+        let host = hostPort.first?.lowercased() ?? ""
+        let port = UInt16(hostPort.count > 1 ? hostPort[1] : "80") ?? 80
+        diag("HTTP-PLAIN \(host):\(port)\(path.prefix(120))")
+        guard let up = tcpConnect(host: host, port: port) else { return }
+        defer { Darwin.close(up) }
+
+        let marker = Data("\r\n\r\n".utf8)
+        let headEnd = request.range(of: marker)?.upperBound ?? request.count
+        var head = String(data: request.subdata(in: 0..<headEnd), encoding: .utf8) ?? ""
+        let lines = head.components(separatedBy: "\r\n")
+        var rebuilt = "GET \(path) HTTP/1.1\r\n"
+        for line in lines.dropFirst() where !line.isEmpty {
+            let lower = line.lowercased()
+            if lower.hasPrefix("connection:") || lower.hasPrefix("proxy-connection:") { continue }
+            rebuilt += line + "\r\n"
+        }
+        rebuilt += "Connection: close\r\n\r\n"
+        guard sendAll(up, Data(rebuilt.utf8)) else { return }
+        let body = request.subdata(in: headEnd..<request.count)
+        if !body.isEmpty { sendAll(up, body) }
+
+        var response = Data()
+        var buf = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let n = recv(up, &buf, buf.count, 0)
+            if n <= 0 { break }
+            response.append(buf, count: n)
+            if response.count > (4 << 20) { break }
+        }
+        sendAll(fd, response)
     }
 
     private final class Upstream {
@@ -526,27 +628,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     // MARK: - Upstream connection
 
     private func openUpstream(host: String, port: UInt16) -> Upstream? {
-        var hints = addrinfo()
-        hints.ai_family = AF_INET
-        hints.ai_socktype = SOCK_STREAM
-        var res: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, String(port), &hints, &res) == 0, let first = res else { return nil }
-        defer { freeaddrinfo(res) }
-        var chosen: Int32 = -1
-        var current: UnsafeMutablePointer<addrinfo>? = first
-        while let ai = current {
-            let fd = socket(ai.pointee.ai_family, ai.pointee.ai_socktype, ai.pointee.ai_protocol)
-            if fd >= 0 {
-                configureSocket(fd)
-                if connect(fd, ai.pointee.ai_addr, ai.pointee.ai_addrlen) == 0 {
-                    chosen = fd
-                    break
-                }
-                Darwin.close(fd)
-            }
-            current = ai.pointee.ai_next
-        }
-        guard chosen >= 0, let ssl = makeSSL(fd: chosen, server: false, host: host) else { return nil }
+        guard let chosen = tcpConnect(host: host, port: port),
+              let ssl = makeSSL(fd: chosen, server: false, host: host) else { return nil }
         let hs = handshake(ssl, isClient: true)
         guard hs == errSecSuccess else {
             SSLClose(ssl)
