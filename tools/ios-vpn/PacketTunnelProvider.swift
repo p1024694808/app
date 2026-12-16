@@ -24,21 +24,20 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         let ipv4 = NEIPv4Settings(addresses: ["10.66.66.1"], subnetMasks: ["255.255.255.252"])
         ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "10.66.66.0", subnetMask: "255.255.255.252")]
-        ipv4.excludedRoutes = [NEIPv4Route.default()]
         settings.ipv4Settings = ipv4
-        settings.dnsSettings = NEDNSSettings(servers: ["223.5.5.5"])
 
         let proxy = NEProxySettings()
-        proxy.autoProxyConfigurationEnabled = true
-        proxy.proxyAutoConfigurationJavaScript = """
-        function FindProxyForURL(url, host) {
-            var h = host.toLowerCase();
-            if (h === "fileservice.apps.sgmlink.com") return "PROXY 127.0.0.1:\(proxyPort)";
-            if (/(^|\\.)sgmlink\\.com$/.test(h)) return "PROXY 127.0.0.1:\(proxyPort)";
-            if (/(^|\\.)sgmsonline\\.com(\\.cn)?$/.test(h)) return "PROXY 127.0.0.1:\(proxyPort)";
-            return "DIRECT";
-        }
-        """
+        proxy.httpEnabled = true
+        proxy.httpServer = NEProxyServer(address: "127.0.0.1", port: Int(proxyPort))
+        proxy.httpsEnabled = true
+        proxy.httpsServer = NEProxyServer(address: "127.0.0.1", port: Int(proxyPort))
+        proxy.excludeSimpleHostnames = true
+        proxy.matchDomains = [
+            "fileservice.apps.sgmlink.com",
+            "sgmlink.com",
+            "sgmsonline.com",
+            "sgmsonline.com.cn",
+        ]
         settings.proxySettings = proxy
 
         startLocalProxy()
@@ -168,6 +167,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard let url = Bundle.main.url(forResource: "leaf", withExtension: "p12"),
               let data = try? Data(contentsOf: url) else {
             logger.error("leaf.p12 missing from extension bundle")
+            diag("leaf.p12 missing from extension bundle")
             return nil
         }
         let options: [String: Any] = [kSecImportExportPassphrase as String: "buick"]
@@ -178,6 +178,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
               let first = array.first,
               let identity = first[kSecImportItemIdentity as String] else {
             logger.error("SecPKCS12Import failed status=\(status)")
+            diag("SecPKCS12Import failed status=\(status)")
             return nil
         }
         return (identity as! SecIdentity)
@@ -270,6 +271,85 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let chunk = sslReadSome(ssl, max: 32768)
             if chunk.isEmpty { return nil }
             buffer.append(chunk)
+        }
+    }
+
+    private func readExactToFile(_ ssl: SSLContext, buffer: inout Data, count: Int, file: FileHandle) -> Int? {
+        var total = 0
+        while total < count {
+            let stepOk: Bool = autoreleasepool {
+                if !buffer.isEmpty {
+                    let take = min(buffer.count, count - total)
+                    let piece = buffer.subdata(in: 0..<take)
+                    buffer.removeSubrange(0..<take)
+                    file.write(piece)
+                    total += piece.count
+                    return true
+                }
+                let want = min(32768, count - total)
+                let chunk = sslReadSome(ssl, max: want)
+                if chunk.isEmpty { return false }
+                let take = min(chunk.count, count - total)
+                let piece = take == chunk.count ? chunk : chunk.subdata(in: 0..<take)
+                file.write(piece)
+                total += piece.count
+                if chunk.count > take {
+                    buffer.append(chunk.subdata(in: take..<chunk.count))
+                }
+                return true
+            }
+            if !stepOk { return nil }
+        }
+        return total
+    }
+
+    private func readChunkedToFile(_ ssl: SSLContext, buffer: inout Data, file: FileHandle) -> Int? {
+        let crlf = Data("\r\n".utf8)
+        var total = 0
+        while true {
+            guard let lineData = readUntil(ssl, buffer: &buffer, marker: crlf, max: 4096),
+                  let lineStr = String(data: lineData, encoding: .utf8) else {
+                return nil
+            }
+            let hexPart = lineStr.trimmingCharacters(in: .whitespacesAndNewlines)
+                .components(separatedBy: ";").first ?? ""
+            guard let chunkSize = Int(hexPart, radix: 16), chunkSize >= 0 else { return nil }
+            if chunkSize == 0 {
+                _ = readUntil(ssl, buffer: &buffer, marker: crlf, max: 4096)
+                return total
+            }
+            guard let wrote = readExactToFile(ssl, buffer: &buffer, count: chunkSize, file: file) else {
+                return nil
+            }
+            total += wrote
+            guard readUntil(ssl, buffer: &buffer, marker: crlf, max: 64) != nil else { return nil }
+        }
+    }
+
+    private func streamFileToSSL(_ ssl: SSLContext, url: URL) -> Bool {
+        guard let fh = FileHandle(forReadingAtPath: url.path) else { return false }
+        defer { fh.closeFile() }
+        while true {
+            let chunk: Data = autoreleasepool { fh.readData(ofLength: 32768) }
+            if chunk.isEmpty { return true }
+            if !sslWriteAll(ssl, chunk) { return false }
+        }
+    }
+
+    private func streamFileToFD(_ fd: Int32, url: URL, contentType: String) {
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        guard size > 0, let fh = FileHandle(forReadingAtPath: url.path) else {
+            let empty = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            _ = sendAll(fd, Data(empty.utf8))
+            return
+        }
+        defer { fh.closeFile() }
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(size)\r\nConnection: close\r\n\r\n"
+        guard sendAll(fd, Data(header.utf8)) else { return }
+        while true {
+            let chunk: Data = autoreleasepool { fh.readData(ofLength: 32768) }
+            if chunk.isEmpty { break }
+            if !sendAll(fd, chunk) { break }
         }
     }
 
@@ -371,9 +451,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let safeName = (name as NSString).lastPathComponent
             let dir = storeDir ?? groupDir
             let fileURL = (dir ?? URL(fileURLWithPath: "/nonexistent")).appendingPathComponent(safeName)
-            payload = (try? Data(contentsOf: fileURL)) ?? Data()
-            contentType = "application/octet-stream"
-            extraHeaders = ""
+            streamFileToFD(fd, url: fileURL, contentType: "application/octet-stream")
+            return
         }
 
         var header = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\n"
@@ -386,7 +465,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func tcpConnect(host: String, port: UInt16) -> Int32? {
         var hints = addrinfo()
-        hints.ai_family = AF_INET
+        hints.ai_family = AF_UNSPEC
         hints.ai_socktype = SOCK_STREAM
         var res: UnsafeMutablePointer<addrinfo>?
         guard getaddrinfo(host, String(port), &hints, &res) == 0, let first = res else { return nil }
@@ -407,15 +486,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func blindTunnel(_ clientFD: Int32, host: String, port: UInt16) {
         guard let up = tcpConnect(host: host, port: port) else {
             diag("tunnel \(host):\(port) connect failed")
-            sendAll(clientFD, Data("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n".utf8))
+            _ = sendAll(clientFD, Data("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n".utf8))
             return
         }
         defer { Darwin.close(up) }
-        sendAll(clientFD, Data("HTTP/1.1 200 Connection Established\r\n\r\n".utf8))
+        _ = sendAll(clientFD, Data("HTTP/1.1 200 Connection Established\r\n\r\n".utf8))
         let group = DispatchGroup()
         let q = DispatchQueue.global(qos: .utility)
-        q.async { group.enter(); pipeBytes(from: clientFD, to: up); group.leave() }
-        q.async { group.enter(); pipeBytes(from: up, to: clientFD); group.leave() }
+        group.enter()
+        q.async { self.pipeBytes(from: clientFD, to: up); group.leave() }
+        group.enter()
+        q.async { self.pipeBytes(from: up, to: clientFD); group.leave() }
         group.wait()
     }
 
@@ -430,21 +511,24 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func forwardPlainHTTP(_ fd: Int32, request: Data, firstLine: String, urlStart: String.Index) {
+        let methodPart = firstLine.components(separatedBy: " ").first ?? "GET"
         let afterScheme = firstLine[urlStart...].dropFirst("http://".count)
-        let hostPart = String(afterScheme.split(separator: "/").first ?? "")
-        let path = "/" + afterScheme.dropFirst(hostPart.count).dropFirst()
+        let urlNoVer = afterScheme.split(separator: " ").first ?? ""
+        let hostPart = String(urlNoVer.split(separator: "/").first ?? "")
+        let pathTail = urlNoVer.dropFirst(hostPart.count)
+        let path = pathTail.isEmpty ? "/" : String(pathTail)
         let hostPort = hostPart.split(separator: ":").map(String.init)
         let host = hostPort.first?.lowercased() ?? ""
         let port = UInt16(hostPort.count > 1 ? hostPort[1] : "80") ?? 80
-        diag("HTTP-PLAIN \(host):\(port)\(path.prefix(120))")
+        diag("HTTP-PLAIN \(methodPart) \(host):\(port)\(path.prefix(120))")
         guard let up = tcpConnect(host: host, port: port) else { return }
         defer { Darwin.close(up) }
 
         let marker = Data("\r\n\r\n".utf8)
         let headEnd = request.range(of: marker)?.upperBound ?? request.count
-        var head = String(data: request.subdata(in: 0..<headEnd), encoding: .utf8) ?? ""
+        let head = String(data: request.subdata(in: 0..<headEnd), encoding: .utf8) ?? ""
         let lines = head.components(separatedBy: "\r\n")
-        var rebuilt = "GET \(path) HTTP/1.1\r\n"
+        var rebuilt = "\(methodPart) \(path) HTTP/1.1\r\n"
         for line in lines.dropFirst() where !line.isEmpty {
             let lower = line.lowercased()
             if lower.hasPrefix("connection:") || lower.hasPrefix("proxy-connection:") { continue }
@@ -497,41 +581,62 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
         }
         let contentLength = Int(headers["content-length"] ?? "0") ?? 0
+        let isChunked = (headers["transfer-encoding"] ?? "").lowercased().contains("chunked")
+        let isUpload = path.contains("/file/part/upload")
         diag("HTTP \(method) \(path) len=\(contentLength) cl=\(headers["content-length"] ?? "-") te=\(headers["transfer-encoding"] ?? "-")")
-
-        var savedURL: URL?
-        var bodyFile: FileHandle?
-        if path.contains("/file/part/upload") && contentLength > 0, let dir = storeDir ?? groupDir {
-            let url = dir.appendingPathComponent("upload-\(Int(Date().timeIntervalSince1970 * 1000))-\(UInt32.random(in: 0..<65536)).bin")
-            FileManager.default.createFile(atPath: url.path, contents: nil)
-            bodyFile = FileHandle(forWritingAtPath: url.path)
-            savedURL = url
-        }
-        defer { bodyFile?.closeFile() }
 
         if (headers["expect"] ?? "").lowercased().contains("100-continue") {
             _ = sslWriteAll(serverSSL, Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))
         }
 
         var body = Data()
-        if contentLength > 0 {
-            guard let read = readExact(serverSSL, buffer: &clientBuf, count: contentLength, to: bodyFile) else {
+        var savedURL: URL?
+        var forwardedLength = contentLength
+
+        if isUpload && (contentLength > 0 || isChunked), let dir = storeDir ?? groupDir {
+            let stamp = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UInt32.random(in: 0..<65536))"
+            let tmpURL = dir.appendingPathComponent("upload-\(stamp).tmp")
+            let finalURL = dir.appendingPathComponent("upload-\(stamp).bin")
+            FileManager.default.createFile(atPath: tmpURL.path, contents: nil)
+            guard let bodyFile = FileHandle(forWritingAtPath: tmpURL.path) else {
+                diag("open upload tmp file failed")
+                return
+            }
+            let written: Int?
+            if isChunked {
+                written = readChunkedToFile(serverSSL, buffer: &clientBuf, file: bodyFile)
+            } else {
+                written = readExactToFile(serverSSL, buffer: &clientBuf, count: contentLength, file: bodyFile)
+            }
+            bodyFile.closeFile()
+            guard let savedBytes = written, savedBytes > 0 else {
+                try? FileManager.default.removeItem(at: tmpURL)
+                diag("read client upload body failed (requested=\(contentLength), chunked=\(isChunked))")
+                return
+            }
+            try? FileManager.default.removeItem(at: finalURL)
+            do {
+                try FileManager.default.moveItem(at: tmpURL, to: finalURL)
+            } catch {
+                diag("move upload file failed: \(error.localizedDescription)")
+                return
+            }
+            savedURL = finalURL
+            forwardedLength = savedBytes
+            logger.info("saved upload body \(savedBytes) bytes -> \(finalURL.lastPathComponent)")
+            diag("saved upload \(savedBytes) bytes \(finalURL.lastPathComponent)")
+            if let g = groupDir, g.path != dir.path {
+                let dest = g.appendingPathComponent(finalURL.lastPathComponent)
+                try? FileManager.default.removeItem(at: dest)
+                try? FileManager.default.copyItem(at: finalURL, to: dest)
+                diag("copied upload to group dir")
+            }
+        } else if contentLength > 0 {
+            guard let read = readExact(serverSSL, buffer: &clientBuf, count: contentLength) else {
                 diag("read client body failed after \(contentLength) bytes requested")
                 return
             }
             body = read
-        }
-        if let url = savedURL {
-            bodyFile?.closeFile()
-            bodyFile = nil
-            logger.info("saved upload body \(body.count) bytes -> \(url.lastPathComponent)")
-            diag("saved upload \(body.count) bytes \(url.lastPathComponent)")
-            if let g = groupDir, g.path != url.deletingLastPathComponent().path {
-                let dest = g.appendingPathComponent(url.lastPathComponent)
-                try? FileManager.default.removeItem(at: dest)
-                try? FileManager.default.copyItem(at: url, to: dest)
-                diag("copied upload to group dir")
-            }
         }
 
         guard let up = openUpstream(host: "fileservice.apps.sgmlink.com", port: 443) else {
@@ -545,12 +650,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         for line in lines.dropFirst() {
             let lower = line.lowercased()
             if lower.hasPrefix("connection:") || lower.hasPrefix("proxy-connection:") || lower.hasPrefix("expect:") { continue }
+            if savedURL != nil && (lower.hasPrefix("transfer-encoding:") || lower.hasPrefix("content-length:")) { continue }
             forwardHead += line + "\r\n"
         }
         if headers["host"] == nil { forwardHead += "Host: fileservice.apps.sgmlink.com\r\n" }
+        if savedURL != nil { forwardHead += "Content-Length: \(forwardedLength)\r\n" }
         forwardHead += "Connection: close\r\n\r\n"
         guard sslWriteAll(up.ssl, Data(forwardHead.utf8)) else { return }
-        if contentLength > 0 {
+        if let fileURL = savedURL {
+            guard streamFileToSSL(up.ssl, url: fileURL) else {
+                diag("stream upload to upstream failed")
+                return
+            }
+        } else if !body.isEmpty {
             guard sslWriteAll(up.ssl, body) else { return }
         }
 
@@ -628,10 +740,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     // MARK: - Upstream connection
 
     private func openUpstream(host: String, port: UInt16) -> Upstream? {
-        guard let chosen = tcpConnect(host: host, port: port),
-              let ssl = makeSSL(fd: chosen, server: false, host: host) else { return nil }
+        guard let chosen = tcpConnect(host: host, port: port) else {
+            diag("openUpstream tcpConnect \(host):\(port) failed")
+            return nil
+        }
+        guard let ssl = makeSSL(fd: chosen, server: false, host: host) else {
+            Darwin.close(chosen)
+            diag("openUpstream makeSSL failed")
+            return nil
+        }
         let hs = handshake(ssl, isClient: true)
         guard hs == errSecSuccess else {
+            diag("openUpstream TLS handshake failed status=\(hs)")
             SSLClose(ssl)
             Darwin.close(chosen)
             return nil
