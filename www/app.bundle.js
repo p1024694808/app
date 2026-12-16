@@ -32225,12 +32225,38 @@ void main() {
         vpnStateEl.textContent = text || "";
         vpnStateEl.hidden = !text;
       };
+      const renderVpnDebug = (trace, count) => {
+        if (IS_IOS || !el.iosNotice) return;
+        let wrap = $("dkVpnDebugWrap");
+        if (!wrap) {
+          wrap = document.createElement("div");
+          wrap.id = "dkVpnDebugWrap";
+          wrap.style.cssText = "margin-top:4px;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,0.42);border:1px solid rgba(255,255,255,0.1);";
+          wrap.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;font-size:11px;color:#93c5fd;"><span id="dkVpnDebugHead">\u4E34\u65F6\u6293\u5305\u65E5\u5FD7</span><button id="dkVpnDebugCopy" type="button" style="font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid rgba(147,197,253,0.4);background:rgba(59,130,246,0.2);color:#dbeafe;">\u590D\u5236\u65E5\u5FD7</button></div><pre id="dkVpnDebugPre" style="margin:0;max-height:170px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:10.5px;line-height:1.45;color:#e2e8f0;font-family:monospace;"></pre>';
+          el.iosNotice.appendChild(wrap);
+          $("dkVpnDebugCopy")?.addEventListener("click", () => {
+            const text = $("dkVpnDebugPre")?.textContent || "";
+            navigator.clipboard?.writeText?.(text).then(
+              () => showToast2("\u5DF2\u590D\u5236\u6293\u5305\u65E5\u5FD7"),
+              () => showToast2("\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u76F4\u63A5\u622A\u56FE")
+            );
+          });
+        }
+        const head = $("dkVpnDebugHead");
+        if (head) head.textContent = `\u4E34\u65F6\u6293\u5305\u65E5\u5FD7\uFF08\u5DF2\u6355\u83B7\u4E0A\u4F20\u5305 ${Number(count || 0)} \u4E2A\uFF09`;
+        const pre = $("dkVpnDebugPre");
+        if (pre) {
+          pre.textContent = trace || "\u7B49\u5F85\u6293\u5305 VPN \u542F\u52A8\u6216 iBuick \u53D1\u8D77\u8BF7\u6C42\u2026";
+          pre.scrollTop = pre.scrollHeight;
+        }
+      };
       const refreshVpnUi = async () => {
         if (!vpnBtn || !plugin?.vpnStatus) return;
         try {
           const st = await plugin.vpnStatus();
           vpnBtn.textContent = st?.active ? "\u5173\u95ED VPN" : "\u5F00\u542F VPN";
-          setVpnStatus(st?.active ? "\u6293\u5305 VPN \u5DF2\u5F00\u542F\uFF08\u672C\u673A 127.0.0.1:8899 \u8FD0\u884C\u4E2D\uFF09" : "");
+          setVpnStatus("");
+          renderVpnDebug(st?.trace || "", st?.captureCount || 0);
         } catch {
         }
       };
@@ -32368,6 +32394,7 @@ void main() {
         if (loadMaterial() || document.visibilityState !== "visible") return;
         try {
           const st = await plugin?.vpnStatus?.();
+          renderVpnDebug(st?.trace || "", st?.captureCount || 0);
           if (st?.active) void importFromCapture(true);
         } catch {
         }

@@ -1372,12 +1372,44 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       vpnStateEl.textContent = text || '';
       vpnStateEl.hidden = !text;
     };
+    // [TEMP_VPN_DEBUG] 临时抓包日志面板（排查完整体删除）
+    const renderVpnDebug = (trace, count) => {
+      if (IS_IOS || !el.iosNotice) return;
+      let wrap = $('dkVpnDebugWrap');
+      if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.id = 'dkVpnDebugWrap';
+        wrap.style.cssText = 'margin-top:4px;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,0.42);border:1px solid rgba(255,255,255,0.1);';
+        wrap.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;font-size:11px;color:#93c5fd;">'
+          + '<span id="dkVpnDebugHead">临时抓包日志</span>'
+          + '<button id="dkVpnDebugCopy" type="button" style="font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid rgba(147,197,253,0.4);background:rgba(59,130,246,0.2);color:#dbeafe;">复制日志</button>'
+          + '</div>'
+          + '<pre id="dkVpnDebugPre" style="margin:0;max-height:170px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:10.5px;line-height:1.45;color:#e2e8f0;font-family:monospace;"></pre>';
+        el.iosNotice.appendChild(wrap);
+        $('dkVpnDebugCopy')?.addEventListener('click', () => {
+          const text = $('dkVpnDebugPre')?.textContent || '';
+          navigator.clipboard?.writeText?.(text).then(
+            () => showToast('已复制抓包日志'),
+            () => showToast('复制失败，请直接截图'),
+          );
+        });
+      }
+      const head = $('dkVpnDebugHead');
+      if (head) head.textContent = `临时抓包日志（已捕获上传包 ${Number(count || 0)} 个）`;
+      const pre = $('dkVpnDebugPre');
+      if (pre) {
+        pre.textContent = trace || '等待抓包 VPN 启动或 iBuick 发起请求…';
+        pre.scrollTop = pre.scrollHeight;
+      }
+    };
+    // [/TEMP_VPN_DEBUG]
     const refreshVpnUi = async () => {
       if (!vpnBtn || !plugin?.vpnStatus) return;
       try {
         const st = await plugin.vpnStatus();
         vpnBtn.textContent = st?.active ? '关闭 VPN' : '开启 VPN';
-        setVpnStatus(st?.active ? '抓包 VPN 已开启（本机 127.0.0.1:8899 运行中）' : '');
+        setVpnStatus('');
+        renderVpnDebug(st?.trace || '', st?.captureCount || 0);
       } catch { /* ignore */ }
     };
     void refreshVpnUi();
@@ -1505,6 +1537,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       if (loadMaterial() || document.visibilityState !== 'visible') return;
       try {
         const st = await plugin?.vpnStatus?.();
+        renderVpnDebug(st?.trace || '', st?.captureCount || 0);
         if (st?.active) void importFromCapture(true);
       } catch { /* ignore */ }
     }, 3000);

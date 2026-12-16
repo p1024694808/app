@@ -1,5 +1,8 @@
 package com.buick.lacrosse3d;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -21,8 +24,13 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -54,6 +62,10 @@ public class CaptureVpnService extends VpnService {
     };
 
     private static volatile boolean running = false;
+    private static final String NOTIF_CHANNEL_ID = "buick_capture_vpn";
+    private static final int NOTIF_ID = 0x6B20;
+    // [TEMP_VPN_DEBUG] 临时抓包排查日志缓冲，确认通了以后整体删除
+    private static final List<String> TRACE = new ArrayList<>();
 
     private ParcelFileDescriptor vpnInterface;
     private ServerSocket serverSocket;
@@ -62,6 +74,27 @@ public class CaptureVpnService extends VpnService {
 
     public static boolean isRunning() {
         return running;
+    }
+
+    public static void addTrace(String msg) {
+        String ts = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+        String line = "[" + ts + "] " + msg;
+        Log.i(TAG, msg);
+        synchronized (TRACE) {
+            TRACE.add(line);
+            while (TRACE.size() > 80) TRACE.remove(0);
+        }
+    }
+
+    public static String getTraceText() {
+        synchronized (TRACE) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < TRACE.size(); i++) {
+                if (i > 0) sb.append('\n');
+                sb.append(TRACE.get(i));
+            }
+            return sb.toString();
+        }
     }
 
     public static File getCaptureDir(Context ctx) {
@@ -94,9 +127,32 @@ public class CaptureVpnService extends VpnService {
         super.onDestroy();
     }
 
+    private void startForegroundNotice() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    NotificationChannel ch = new NotificationChannel(
+                            NOTIF_CHANNEL_ID, "别克抓包 VPN", NotificationManager.IMPORTANCE_LOW);
+                    nm.createNotificationChannel(ch);
+                }
+                Notification n = new Notification.Builder(this, NOTIF_CHANNEL_ID)
+                        .setContentTitle("别克抓包 VPN 运行中")
+                        .setContentText("正在本地监听 iBuick 钥匙日志上传")
+                        .setSmallIcon(android.R.drawable.stat_sys_vp_phone_call)
+                        .setOngoing(true)
+                        .build();
+                startForeground(NOTIF_ID, n);
+            }
+        } catch (Throwable err) {
+            addTrace("startForeground warn: " + err.getMessage());
+        }
+    }
+
     private synchronized void startCapture() {
         if (running) return;
         try {
+            startForegroundNotice();
             mitmSslContext = loadMitmSslContext();
             serverSocket = new ServerSocket(PROXY_PORT, 50, InetAddress.getByName("127.0.0.1"));
             pool = Executors.newCachedThreadPool();
@@ -111,11 +167,14 @@ public class CaptureVpnService extends VpnService {
             }
 
             boolean addedAny = false;
+            StringBuilder allowed = new StringBuilder();
             PackageManager pm = getPackageManager();
             for (String pkg : IBUICK_PACKAGES) {
                 try {
                     pm.getPackageInfo(pkg, 0);
                     builder.addAllowedApplication(pkg);
+                    if (allowed.length() > 0) allowed.append(',');
+                    allowed.append(pkg);
                     addedAny = true;
                 } catch (Exception ignored) {
                 }
@@ -123,6 +182,7 @@ public class CaptureVpnService extends VpnService {
             if (!addedAny) {
                 try {
                     builder.addDisallowedApplication(getPackageName());
+                    allowed.append("ALL_EXCEPT_SELF");
                 } catch (Exception ignored) {
                 }
             }
@@ -132,17 +192,18 @@ public class CaptureVpnService extends VpnService {
                 throw new IOException("VpnService.establish() 返回空，请先授予 VPN 权限");
             }
             running = true;
-            Log.i(TAG, "CaptureVpnService started on 127.0.0.1:" + PROXY_PORT);
+            addTrace("VPN started port=" + PROXY_PORT + " sdk=" + Build.VERSION.SDK_INT + " apps=" + allowed);
 
             pool.execute(this::acceptLoop);
         } catch (Throwable err) {
-            Log.e(TAG, "启动抓包 VPN 失败", err);
+            addTrace("VPN start ERR: " + err.getClass().getSimpleName() + ":" + err.getMessage());
             stopCapture();
         }
     }
 
     private synchronized void stopCapture() {
         running = false;
+        try { stopForeground(true); } catch (Throwable ignored) {}
         if (serverSocket != null) {
             try { serverSocket.close(); } catch (Throwable ignored) {}
             serverSocket = null;
@@ -155,7 +216,7 @@ public class CaptureVpnService extends VpnService {
             try { pool.shutdownNow(); } catch (Throwable ignored) {}
             pool = null;
         }
-        Log.i(TAG, "CaptureVpnService stopped");
+        addTrace("VPN stopped");
     }
 
     private SSLContext loadMitmSslContext() throws Exception {
@@ -225,8 +286,10 @@ public class CaptureVpnService extends VpnService {
                     try { port = Integer.parseInt(target.substring(idx + 1)); } catch (Exception ignored) {}
                 }
                 if (TARGET_HOST.equalsIgnoreCase(host)) {
+                    addTrace("MITM CONNECT " + host + ":" + port);
                     handleMitmFileservice(client, out, host, port);
                 } else {
+                    addTrace("PASS " + host + ":" + port);
                     handleBlindTunnel(client, in, out, host, port);
                 }
                 return;
@@ -295,7 +358,7 @@ public class CaptureVpnService extends VpnService {
             clientTls.setUseClientMode(false);
             clientTls.setSoTimeout(30_000);
             clientTls.startHandshake();
-            Log.i(TAG, "MITM TLS handshake OK for " + host);
+            addTrace("TLS_OK " + host);
 
             Socket rawUp = new Socket(host, port);
             protect(rawUp);
@@ -330,9 +393,9 @@ public class CaptureVpnService extends VpnService {
             }
             try { upstreamTls.shutdownOutput(); } catch (Throwable ignored) {}
             try { respThread.join(10_000); } catch (InterruptedException ignored) {}
-            Log.i(TAG, "MITM captured " + captured + " bytes -> " + captureFile.getName());
+            addTrace("CAPTURED " + captured + "B -> " + captureFile.getName());
         } catch (Throwable err) {
-            Log.w(TAG, "MITM error for " + host + ": " + err.getMessage());
+            addTrace("MITM ERR " + host + ": " + err.getClass().getSimpleName() + ":" + err.getMessage());
         } finally {
             if (capOut != null) {
                 try { capOut.close(); } catch (Throwable ignored) {}
