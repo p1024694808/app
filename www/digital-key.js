@@ -1318,8 +1318,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     // 安卓与 iOS 统一使用紧凑版内置抓包 VPN 向导
     if (el.iosNotice) el.iosNotice.hidden = Boolean(m);
     if (el.readyPanel) el.readyPanel.hidden = !m;
-    const vpnBleFoot = $('dkVpnBleFoot');
-    if (vpnBleFoot) vpnBleFoot.hidden = IS_IOS;
     const caDesc = $('dkCaptureCaDesc');
     if (caDesc) {
       caDesc.textContent = IS_IOS
@@ -1431,37 +1429,37 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         ? [
           {
             h: '第 1 步：开启抓包 VPN',
-            p: '点「开启 VPN」，系统弹出「允许 VPN 配置」时点允许并输入锁屏密码。全程只在本机 127.0.0.1 闭环完成，不经过任何服务器。',
+            p: '点「开启 VPN」，系统弹出「允许 VPN 配置」时点允许并输入锁屏密码。',
           },
           {
             h: '第 2 步：下载并完全信任证书（仅首次）',
             p: '保持 VPN 开启，点「下载证书」→ 允许下载描述文件 → 打开系统「设置 → 已下载描述文件」完成安装 → 再进「设置 → 通用 → 关于本机 → 证书信任设置」，打开「Buick Capture CA」开关。',
           },
           {
-            h: '第 3 步：在 iBuick 重新获取钥匙并提交日志',
-            p: '保持 VPN 开启，点「iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」；完成后在 iBuick「意见反馈 → 提交日志」上传一次。',
+            h: '第 3 步：在 iBuick 获取钥匙',
+            p: '保持 VPN 开启，点「打开 iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」。',
           },
           {
-            h: '第 4 步：切回本 App 自动导入',
-            p: '切回本 App 后会自动提取并加密保存钥匙（也可手动点「导入钥匙」）。导入成功后会自动关闭抓包 VPN，打开右上角蓝牙开关即可无感控车。',
+            h: '第 4 步：切回自动导入并关闭 iBuick 蓝牙防抢连',
+            p: '切回本 App 后会自动导入并加密保存钥匙，随后自动关闭抓包 VPN。建议前往系统「设置 → iBuick」关闭 iBuick 的蓝牙权限，防止后台抢占车机连接。',
           },
         ]
         : [
           {
             h: '第 1 步：开启抓包 VPN',
-            p: '点「开启 VPN」，系统弹出 VPN 授权窗时点确定。仅代理 iBuick，不改 Wi-Fi 代理、不影响微信等其他 App，全程本机完成。',
+            p: '点「开启 VPN」，系统弹出 VPN 授权窗时点确定。',
           },
           {
             h: '第 2 步：安装 CA 证书（仅首次，免 Root）',
             p: '点「安装证书」导出到 Download/buick-capture-ca.crt 并打开安装器 → 选择「CA 证书」→「仍然安装」→ 验证锁屏密码 → 选中 Download 里的 buick-capture-ca.crt。（若未自动跳转，可去系统设置 → 安全 → 加密与凭据 → 安装 CA 证书）',
           },
           {
-            h: '第 3 步：在 iBuick 重新获取钥匙并提交日志',
-            p: '保持 VPN 开启，点「iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」；完成后在 iBuick「意见反馈 → 提交日志」上传一次。',
+            h: '第 3 步：在 iBuick 获取钥匙',
+            p: '保持 VPN 开启，点「打开 iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」。',
           },
           {
-            h: '第 4 步：导入钥匙并关闭 iBuick 蓝牙防抢连',
-            p: '切回本 App 自动导入（或点「导入钥匙」），钥匙加密保存在系统 Keystore 后会自动关闭抓包 VPN。建议点「去关闭」关掉 iBuick 的蓝牙权限，防止后台抢占车机连接。',
+            h: '第 4 步：切回自动导入并关闭 iBuick 蓝牙防抢连',
+            p: '切回本 App 后会自动导入并加密保存钥匙，随后自动关闭抓包 VPN。建议点「去关闭」关掉 iBuick 的蓝牙权限，防止后台抢占车机连接。',
           },
         ];
       tutBody.innerHTML = steps.map((s) => `<div class="dk-tut-item"><div class="dk-tut-item-h">${s.h}</div><div class="dk-tut-item-p">${s.p}</div></div>`).join('');
@@ -1502,7 +1500,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         captureImporting = false;
       }
     };
-    $('dkCaptureImportBtn')?.addEventListener('click', () => { void importFromCapture(false); });
+    // VPN 开启且未导入钥匙时，每 3 秒静默轮询一次自动导入（无需手动点导入按钮）
+    setInterval(async () => {
+      if (loadMaterial() || document.visibilityState !== 'visible') return;
+      try {
+        const st = await plugin?.vpnStatus?.();
+        if (st?.active) void importFromCapture(true);
+      } catch { /* ignore */ }
+    }, 3000);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && !loadMaterial()) {
         void importFromCapture(true);
