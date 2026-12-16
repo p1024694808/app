@@ -32,7 +32,6 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "bleTranscript", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleWrite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleDisconnect", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "bleClearTranscript", returnType: CAPPluginReturnPromise),
     ]
 
     private let vpnProviderBundleId = "com.buick.lacrosse3d.CaptureVPN"
@@ -615,11 +614,6 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         BuickBle.shared.disconnect()
         call.resolve(["connected": false])
     }
-
-    @objc func bleClearTranscript(_ call: CAPPluginCall) {
-        BuickBle.shared.clearTranscript()
-        call.resolve(["cleared": true])
-    }
 }
 
 // MARK: - 车辆 BLE 探查（CoreBluetooth）
@@ -655,7 +649,6 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func transcriptSnapshot() -> [String] { lines }
 
-    func clearTranscript() { lines.removeAll() }
 
     private func stateMessage() -> String {
         guard let cm = central else { return "蓝牙还没初始化" }
