@@ -177,9 +177,14 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         if flags & 0x08 != 0 { offset += 2 }
         guard offset < data.count else { return nil }
         let body = data.subdata(in: offset..<data.count)
-        var stream = compression_stream()
-        guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else { return nil }
-        defer { compression_stream_destroy(&stream) }
+        let dummyBuf = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+        dummyBuf.initialize(to: 0)
+        var stream = compression_stream(dst_ptr: dummyBuf, dst_size: 0, src_ptr: UnsafePointer(dummyBuf), src_size: 0, state: nil)
+        guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+            dummyBuf.deallocate()
+            return nil
+        }
+        defer { compression_stream_destroy(&stream); dummyBuf.deallocate() }
         let dstSize = 1 << 16
         let dst = UnsafeMutablePointer<UInt8>.allocate(capacity: dstSize)
         defer { dst.deallocate() }
