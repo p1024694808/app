@@ -24,7 +24,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         let ipv4 = NEIPv4Settings(addresses: ["10.66.66.1"], subnetMasks: ["255.255.255.252"])
         ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "10.66.66.0", subnetMask: "255.255.255.252")]
+        // 只做代理、不接管流量：必须把默认路由排除在隧道外，否则全部流量会进隧道被丢弃
+        ipv4.excludedRoutes = [NEIPv4Route.default()]
         settings.ipv4Settings = ipv4
+        settings.dnsSettings = NEDNSSettings(servers: ["223.5.5.5"])
 
         let proxy = NEProxySettings()
         proxy.httpEnabled = true
@@ -37,6 +40,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             "sgmlink.com",
             "sgmsonline.com",
             "sgmsonline.com.cn",
+            "shanghaionstar.com",
+            "onstar.com",
+            "onstar.cn",
+            "buick.com",
+            "buick.com.cn",
         ]
         settings.proxySettings = proxy
 
@@ -100,6 +108,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
+    @discardableResult
     private func sendAll(_ fd: Int32, _ data: Data) -> Bool {
         guard !data.isEmpty else { return true }
         var ok = true

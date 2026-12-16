@@ -192,53 +192,78 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         return result
     }
 
+    private func httpDownloadToTempSync(_ urlString: String, timeout: TimeInterval = 25) -> URL? {
+        guard let url = URL(string: urlString) else { return nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
+        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        let session = URLSession(configuration: config)
+        let sem = DispatchSemaphore(value: 0)
+        var savedURL: URL?
+        let task = session.downloadTask(with: url) { location, _, _ in
+            if let loc = location {
+                let dst = FileManager.default.temporaryDirectory.appendingPathComponent("cap-\(UUID().uuidString).bin")
+                try? FileManager.default.removeItem(at: dst)
+                if (try? FileManager.default.moveItem(at: loc, to: dst)) != nil {
+                    savedURL = dst
+                }
+            }
+            sem.signal()
+        }
+        task.resume()
+        _ = sem.wait(timeout: .now() + timeout + 2)
+        session.invalidateAndCancel()
+        return savedURL
+    }
+
     private func remoteCaptureList() -> [String] {
         guard let data = httpGetSync("http://127.0.0.1:8899/captures/list", timeout: 3),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
         return arr.sorted().reversed()
     }
 
-    private func gunzipData(_ data: Data) -> Data? {
-        guard data.count > 18, data[0] == 0x1f, data[1] == 0x8b, data[2] == 0x08 else { return nil }
-        let flags = data[3]
-        var offset = 10
-        if flags & 0x01 != 0 {
+    private func gzipPayloadOffset(in data: Data, gzStart: Int) -> Int? {
+        guard gzStart + 10 <= data.count,
+              data[gzStart] == 0x1f, data[gzStart + 1] == 0x8b, data[gzStart + 2] == 0x08 else { return nil }
+        let flags = data[gzStart + 3]
+        var offset = gzStart + 10
+        if flags & 0x04 != 0 { // FEXTRA
             guard offset + 2 <= data.count else { return nil }
             let xlen = Int(data[offset]) | (Int(data[offset + 1]) << 8)
             offset += 2 + xlen
         }
-        if flags & 0x02 != 0 { while offset < data.count && data[offset] != 0 { offset += 1 }; offset += 1 }
-        if flags & 0x04 != 0 { while offset < data.count && data[offset] != 0 { offset += 1 }; offset += 1 }
-        if flags & 0x08 != 0 { offset += 2 }
-        guard offset < data.count else { return nil }
-        let body = data.subdata(in: offset..<data.count)
-        let dummyBuf = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
-        dummyBuf.initialize(to: 0)
-        var stream = compression_stream(dst_ptr: dummyBuf, dst_size: 0, src_ptr: UnsafePointer(dummyBuf), src_size: 0, state: nil)
-        guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
-            dummyBuf.deallocate()
-            return nil
+        if flags & 0x08 != 0 { // FNAME
+            while offset < data.count && data[offset] != 0 { offset += 1 }
+            offset += 1
         }
-        defer { compression_stream_destroy(&stream); dummyBuf.deallocate() }
-        let dstSize = 1 << 16
-        let dst = UnsafeMutablePointer<UInt8>.allocate(capacity: dstSize)
-        defer { dst.deallocate() }
-        var out = Data()
-        body.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Void in
-            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
-            stream.src_ptr = base
-            stream.src_size = body.count
-            while true {
-                stream.dst_ptr = dst
-                stream.dst_size = dstSize
-                let status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
-                let produced = dstSize - stream.dst_size
-                if produced > 0 { out.append(dst, count: produced) }
-                if status != COMPRESSION_STATUS_OK { break }
-                if stream.src_size == 0 && produced == 0 { break }
-            }
+        if flags & 0x10 != 0 { // FCOMMENT
+            while offset < data.count && data[offset] != 0 { offset += 1 }
+            offset += 1
         }
-        return out.isEmpty ? nil : out
+        if flags & 0x02 != 0 { // FHCRC
+            offset += 2
+        }
+        guard offset <= data.count else { return nil }
+        return offset
+    }
+
+    private func incompleteUtf8SuffixCount(_ data: Data) -> Int {
+        let count = data.count
+        guard count > 0 else { return 0 }
+        let last = data[count - 1]
+        if last < 0x80 { return 0 }
+        var i = count - 1
+        let minIdx = max(0, count - 4)
+        while i > minIdx && (data[i] & 0xC0) == 0x80 { i -= 1 }
+        let lead = data[i]
+        let expected: Int
+        if (lead & 0xE0) == 0xC0 { expected = 2 }
+        else if (lead & 0xF0) == 0xE0 { expected = 3 }
+        else if (lead & 0xF8) == 0xF0 { expected = 4 }
+        else { return 0 }
+        let avail = count - i
+        return avail < expected ? avail : 0
     }
 
     private func regexGroup(_ pattern: String, in text: String) -> String? {
@@ -280,31 +305,129 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         return nil
     }
 
-    private func parseUploadBody(_ data: Data) -> ([String: Any]?, String) {
-        guard let gzStart = data.range(of: Data([0x1f, 0x8b, 0x08]))?.lowerBound else {
+    private func parseUploadFile(_ fileURL: URL) -> ([String: Any]?, String) {
+        guard let fh = FileHandle(forReadingAtPath: fileURL.path) else {
+            return (nil, "无法打开抓包文件")
+        }
+        defer { fh.closeFile() }
+        let headData = fh.readData(ofLength: 65536)
+        guard let gzRange = headData.range(of: Data([0x1f, 0x8b, 0x08])) else {
             return (nil, "抓到的文件不是 gzip 数据")
         }
-        let gz = data.subdata(in: gzStart..<data.count)
-        guard let raw = gunzipData(gz) else { return (nil, "解压失败") }
-        guard let text = String(data: raw, encoding: .utf8) ?? String(data: raw, encoding: .isoLatin1) else {
-            return (nil, "日志解码失败")
+        guard let deflateOffset = gzipPayloadOffset(in: headData, gzStart: gzRange.lowerBound) else {
+            return (nil, "gzip 头解析失败")
         }
-        if let material = extractMaterial(fromLogText: text) { return (material, "") }
-        return (nil, "日志里没有找到钥匙物料（日志大小 \(raw.count) 字节）")
+        fh.seek(toFileOffset: UInt64(deflateOffset))
+
+        let dummyBuf = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+        dummyBuf.initialize(to: 0)
+        var stream = compression_stream(dst_ptr: dummyBuf, dst_size: 0, src_ptr: UnsafePointer(dummyBuf), src_size: 0, state: nil)
+        guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+            dummyBuf.deallocate()
+            return (nil, "解压器初始化失败")
+        }
+        defer { compression_stream_destroy(&stream); dummyBuf.deallocate() }
+
+        let dstSize = 1 << 16
+        let dst = UnsafeMutablePointer<UInt8>.allocate(capacity: dstSize)
+        defer { dst.deallocate() }
+
+        var totalBytes = 0
+        var carry = Data()
+        var window = ""
+        var latestMaterial: [String: Any]?
+        var finished = false
+        var decodeFailed = false
+
+        func handleProduced(_ count: Int) {
+            guard count > 0 else { return }
+            totalBytes += count
+            var buf = Data()
+            if !carry.isEmpty {
+                buf.append(carry)
+                carry.removeAll(keepingCapacity: true)
+            }
+            buf.append(dst, count: count)
+            let suffix = incompleteUtf8SuffixCount(buf)
+            if suffix > 0 {
+                carry = buf.subdata(in: (buf.count - suffix)..<buf.count)
+                buf.removeLast(suffix)
+            }
+            guard !buf.isEmpty else { return }
+            let text = String(decoding: buf, as: UTF8.self)
+            window.append(text)
+            if window.contains("添加钥匙") {
+                if let mat = extractMaterial(fromLogText: window) {
+                    latestMaterial = mat
+                }
+            }
+            if window.count > 40_000 {
+                window = String(window.suffix(14_000))
+            }
+        }
+
+        while !finished {
+            let inChunk: Data = autoreleasepool { fh.readData(ofLength: 65536) }
+            if inChunk.isEmpty {
+                stream.src_ptr = UnsafePointer(dummyBuf)
+                stream.src_size = 0
+                while true {
+                    stream.dst_ptr = dst
+                    stream.dst_size = dstSize
+                    let status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                    let produced = dstSize - stream.dst_size
+                    autoreleasepool { handleProduced(produced) }
+                    if status == COMPRESSION_STATUS_END { finished = true; break }
+                    if status != COMPRESSION_STATUS_OK { decodeFailed = true; finished = true; break }
+                    if produced == 0 { finished = true; break }
+                }
+                break
+            }
+            inChunk.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Void in
+                guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
+                stream.src_ptr = base
+                stream.src_size = inChunk.count
+                while !finished {
+                    stream.dst_ptr = dst
+                    stream.dst_size = dstSize
+                    let status = compression_stream_process(&stream, 0)
+                    let produced = dstSize - stream.dst_size
+                    autoreleasepool { handleProduced(produced) }
+                    if status == COMPRESSION_STATUS_END { finished = true; break }
+                    if status != COMPRESSION_STATUS_OK { decodeFailed = true; finished = true; break }
+                    if stream.src_size == 0 && produced == 0 { break }
+                }
+            }
+        }
+
+        if !carry.isEmpty {
+            window.append(String(decoding: carry, as: UTF8.self))
+        }
+        if window.contains("添加钥匙"), let mat = extractMaterial(fromLogText: window) {
+            latestMaterial = mat
+        }
+        if let mat = latestMaterial { return (mat, "") }
+        if totalBytes == 0 && decodeFailed { return (nil, "解压失败") }
+        return (nil, "日志里没有找到钥匙物料（日志大小 \(totalBytes) 字节）")
     }
 
     @objc func captureImportKey(_ call: CAPPluginCall) {
         DispatchQueue.global(qos: .userInitiated).async {
-            var sources: [(name: String, data: Data)] = []
+            var sources: [(name: String, url: URL, cleanup: Bool)] = []
             for file in self.captureFiles().prefix(4) {
-                if let d = try? Data(contentsOf: file) { sources.append((file.lastPathComponent, d)) }
+                sources.append((file.lastPathComponent, file, false))
             }
             if sources.isEmpty {
                 for name in self.remoteCaptureList().prefix(4) {
                     let safe = (name as NSString).lastPathComponent
-                    if let d = self.httpGetSync("http://127.0.0.1:8899/captures/\(safe)", timeout: 15) {
-                        sources.append((safe, d))
+                    if let tmp = self.httpDownloadToTempSync("http://127.0.0.1:8899/captures/\(safe)", timeout: 25) {
+                        sources.append((safe, tmp, true))
                     }
+                }
+            }
+            defer {
+                for src in sources where src.cleanup {
+                    try? FileManager.default.removeItem(at: src.url)
                 }
             }
             if sources.isEmpty {
@@ -315,7 +438,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             var lastError = "抓到的文件里没有找到钥匙物料"
             for src in sources {
-                let (material, err) = self.parseUploadBody(src.data)
+                let (material, err) = self.parseUploadFile(src.url)
                 if let material = material {
                     if let dir = self.captureDir() {
                         let jsonURL = dir.appendingPathComponent("imported-material.json")
