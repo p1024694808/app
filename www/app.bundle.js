@@ -7894,8 +7894,8 @@
     let isAnimating = false;
     let animationLoop = null;
     let requestId = null;
-    function onAnimationFrame(time, frame) {
-      animationLoop(time, frame);
+    function onAnimationFrame(time, frame2) {
+      animationLoop(time, frame2);
       requestId = context.requestAnimationFrame(onAnimationFrame);
     }
     return {
@@ -10698,30 +10698,30 @@
   function WebGLObjects(gl, geometries, attributes, info) {
     let updateMap = /* @__PURE__ */ new WeakMap();
     function update(object) {
-      const frame = info.render.frame;
+      const frame2 = info.render.frame;
       const geometry = object.geometry;
       const buffergeometry = geometries.get(object, geometry);
-      if (updateMap.get(buffergeometry) !== frame) {
+      if (updateMap.get(buffergeometry) !== frame2) {
         geometries.update(buffergeometry);
-        updateMap.set(buffergeometry, frame);
+        updateMap.set(buffergeometry, frame2);
       }
       if (object.isInstancedMesh) {
         if (object.hasEventListener("dispose", onInstancedMeshDispose) === false) {
           object.addEventListener("dispose", onInstancedMeshDispose);
         }
-        if (updateMap.get(object) !== frame) {
+        if (updateMap.get(object) !== frame2) {
           attributes.update(object.instanceMatrix, gl.ARRAY_BUFFER);
           if (object.instanceColor !== null) {
             attributes.update(object.instanceColor, gl.ARRAY_BUFFER);
           }
-          updateMap.set(object, frame);
+          updateMap.set(object, frame2);
         }
       }
       if (object.isSkinnedMesh) {
         const skeleton = object.skeleton;
-        if (updateMap.get(skeleton) !== frame) {
+        if (updateMap.get(skeleton) !== frame2) {
           skeleton.update();
-          updateMap.set(skeleton, frame);
+          updateMap.set(skeleton, frame2);
         }
       }
       return buffergeometry;
@@ -15352,7 +15352,7 @@
           const textures = renderTarget.textures;
           const width = renderTarget.width;
           const height = renderTarget.height;
-          let mask2 = _gl.COLOR_BUFFER_BIT;
+          let mask = _gl.COLOR_BUFFER_BIT;
           const depthStyle = renderTarget.stencilBuffer ? _gl.DEPTH_STENCIL_ATTACHMENT : _gl.DEPTH_ATTACHMENT;
           const renderTargetProperties = properties.get(renderTarget);
           const isMultipleRenderTargets = textures.length > 1;
@@ -15368,15 +15368,15 @@
           state2.bindFramebuffer(_gl.DRAW_FRAMEBUFFER, renderTargetProperties.__webglFramebuffer);
           for (let i = 0; i < textures.length; i++) {
             if (renderTarget.resolveDepthBuffer) {
-              if (renderTarget.depthBuffer) mask2 |= _gl.DEPTH_BUFFER_BIT;
-              if (renderTarget.stencilBuffer && renderTarget.resolveStencilBuffer) mask2 |= _gl.STENCIL_BUFFER_BIT;
+              if (renderTarget.depthBuffer) mask |= _gl.DEPTH_BUFFER_BIT;
+              if (renderTarget.stencilBuffer && renderTarget.resolveStencilBuffer) mask |= _gl.STENCIL_BUFFER_BIT;
             }
             if (isMultipleRenderTargets) {
               _gl.framebufferRenderbuffer(_gl.READ_FRAMEBUFFER, _gl.COLOR_ATTACHMENT0, _gl.RENDERBUFFER, renderTargetProperties.__webglColorRenderbuffer[i]);
               const webglTexture = properties.get(textures[i]).__webglTexture;
               _gl.framebufferTexture2D(_gl.DRAW_FRAMEBUFFER, _gl.COLOR_ATTACHMENT0, _gl.TEXTURE_2D, webglTexture, 0);
             }
-            _gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, mask2, _gl.NEAREST);
+            _gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, mask, _gl.NEAREST);
             if (supportsInvalidateFramebuffer === true) {
               invalidationArrayRead.length = 0;
               invalidationArrayDraw.length = 0;
@@ -15417,9 +15417,9 @@
       return renderTarget.samples > 0 && extensions.has("WEBGL_multisampled_render_to_texture") === true && renderTargetProperties.__useRenderToTexture !== false;
     }
     function updateVideoTexture(texture) {
-      const frame = info.render.frame;
-      if (_videoTextures.get(texture) !== frame) {
-        _videoTextures.set(texture, frame);
+      const frame2 = info.render.frame;
+      if (_videoTextures.get(texture) !== frame2) {
+        _videoTextures.set(texture, frame2);
         texture.update();
       }
     }
@@ -15675,18 +15675,18 @@
       }
       return this;
     }
-    update(inputSource, frame, referenceSpace) {
+    update(inputSource, frame2, referenceSpace) {
       let inputPose = null;
       let gripPose = null;
       let handPose = null;
       const targetRay = this._targetRay;
       const grip = this._grip;
       const hand = this._hand;
-      if (inputSource && frame.session.visibilityState !== "visible-blurred") {
+      if (inputSource && frame2.session.visibilityState !== "visible-blurred") {
         if (hand && inputSource.hand) {
           handPose = true;
           for (const inputjoint of inputSource.hand.values()) {
-            const jointPose = frame.getJointPose(inputjoint, referenceSpace);
+            const jointPose = frame2.getJointPose(inputjoint, referenceSpace);
             const joint = this._getHandJoint(hand, inputjoint);
             if (jointPose !== null) {
               joint.matrix.fromArray(jointPose.transform.matrix);
@@ -15718,7 +15718,7 @@
           }
         } else {
           if (grip !== null && inputSource.gripSpace) {
-            gripPose = frame.getPose(inputSource.gripSpace, referenceSpace);
+            gripPose = frame2.getPose(inputSource.gripSpace, referenceSpace);
             if (gripPose !== null) {
               grip.matrix.fromArray(gripPose.transform.matrix);
               grip.matrix.decompose(grip.position, grip.rotation, grip.scale);
@@ -15739,7 +15739,7 @@
           }
         }
         if (targetRay !== null) {
-          inputPose = frame.getPose(inputSource.targetRaySpace, referenceSpace);
+          inputPose = frame2.getPose(inputSource.targetRaySpace, referenceSpace);
           if (inputPose === null && gripPose !== null) {
             inputPose = gripPose;
           }
@@ -16229,9 +16229,9 @@ void main() {
         return depthSensing.getMesh(cameraXR);
       };
       let onAnimationFrameCallback = null;
-      function onAnimationFrame(time, frame) {
-        pose = frame.getViewerPose(customReferenceSpace || referenceSpace);
-        xrFrame = frame;
+      function onAnimationFrame(time, frame2) {
+        pose = frame2.getViewerPose(customReferenceSpace || referenceSpace);
+        xrFrame = frame2;
         if (pose !== null) {
           const views = pose.views;
           if (glBaseLayer !== null) {
@@ -16292,12 +16292,12 @@ void main() {
           const inputSource = controllerInputSources[i];
           const controller = controllers[i];
           if (inputSource !== null && controller !== void 0) {
-            controller.update(inputSource, frame, customReferenceSpace || referenceSpace);
+            controller.update(inputSource, frame2, customReferenceSpace || referenceSpace);
           }
         }
-        if (onAnimationFrameCallback) onAnimationFrameCallback(time, frame);
-        if (frame.detectedPlanes) {
-          scope.dispatchEvent({ type: "planesdetected", data: frame });
+        if (onAnimationFrameCallback) onAnimationFrameCallback(time, frame2);
+        if (frame2.detectedPlanes) {
+          scope.dispatchEvent({ type: "planesdetected", data: frame2 });
         }
         xrFrame = null;
       }
@@ -16640,10 +16640,10 @@ void main() {
       }
       const webglProgram = program.program;
       state2.updateUBOMapping(uniformsGroup, webglProgram);
-      const frame = info.render.frame;
-      if (updateList[uniformsGroup.id] !== frame) {
+      const frame2 = info.render.frame;
+      if (updateList[uniformsGroup.id] !== frame2) {
         updateBufferData(uniformsGroup);
-        updateList[uniformsGroup.id] = frame;
+        updateList[uniformsGroup.id] = frame2;
       }
     }
     function createBuffer(uniformsGroup) {
@@ -25525,14 +25525,14 @@ void main() {
         return this.sourceCache[sourceIndex].then((texture) => texture.clone());
       }
       const sourceDef = json.images[sourceIndex];
-      const URL2 = self.URL || self.webkitURL;
+      const URL = self.URL || self.webkitURL;
       let sourceURI = sourceDef.uri || "";
       let isObjectURL = false;
       if (sourceDef.bufferView !== void 0) {
         sourceURI = parser.getDependency("bufferView", sourceDef.bufferView).then(function(bufferView) {
           isObjectURL = true;
           const blob = new Blob([bufferView], { type: sourceDef.mimeType });
-          sourceURI = URL2.createObjectURL(blob);
+          sourceURI = URL.createObjectURL(blob);
           return sourceURI;
         });
       } else if (sourceDef.uri === void 0) {
@@ -25552,7 +25552,7 @@ void main() {
         });
       }).then(function(texture) {
         if (isObjectURL === true) {
-          URL2.revokeObjectURL(sourceURI);
+          URL.revokeObjectURL(sourceURI);
         }
         assignExtrasToUserData(texture, sourceDef);
         texture.userData.mimeType = sourceDef.mimeType || getImageURIMimeType(sourceDef.uri);
@@ -27211,10 +27211,10 @@ void main() {
       const parts = String(item).split(/,(?=\s*[^;,\s]+=)/);
       for (const part of parts) {
         const firstSeg = part.trim().split(";")[0];
-        const eq = firstSeg.indexOf("=");
-        if (eq > 0) {
-          const k = firstSeg.slice(0, eq).trim();
-          const v = firstSeg.slice(eq + 1).trim();
+        const eq2 = firstSeg.indexOf("=");
+        if (eq2 > 0) {
+          const k = firstSeg.slice(0, eq2).trim();
+          const v = firstSeg.slice(eq2 + 1).trim();
           if (k && !/^(expires|max-age|domain|path|samesite|secure|httponly)$/i.test(k)) {
             entries.push([k, v]);
           }
@@ -29957,9 +29957,9 @@ void main() {
         }
       }
     }
-    const frame = projected.getSize(new Vector3());
+    const frame2 = projected.getSize(new Vector3());
     const aspect2 = width / height;
-    const halfHeight = Math.max(frame.y, frame.x / aspect2) * 0.55;
+    const halfHeight = Math.max(frame2.y, frame2.x / aspect2) * 0.55;
     view.left = -halfHeight * aspect2;
     view.right = halfHeight * aspect2;
     view.top = halfHeight;
@@ -30028,7 +30028,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "2.0.13";
+  var APP_BASE_VERSION = "2.1.2";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30493,1218 +30493,2101 @@ void main() {
   }
 
   // www/android-interconnect.js
-  function mountAndroidInterconnect(showError, confirmOpen) {
-    const plugin = window.Capacitor?.Plugins?.AndroidInterconnect;
+  var STORAGE_KEY = "buick_android_interconnect_cfg_v1";
+  function mapHeadUnitTouchToPhone({ x, y, headUnitWidth, headUnitHeight, phoneWidth, phoneHeight, normalized = false }) {
+    const nx = Math.max(0, Math.min(1, normalized ? x : headUnitWidth > 0 ? x / headUnitWidth : 0));
+    const ny = Math.max(0, Math.min(1, normalized ? y : headUnitHeight > 0 ? y / headUnitHeight : 0));
+    return {
+      phoneX: Math.round(nx * phoneWidth * 100) / 100,
+      phoneY: Math.round(ny * phoneHeight * 100) / 100
+    };
+  }
+  function loadSavedConfig() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {};
+    } catch {
+      return {};
+    }
+  }
+  function saveConfig(cfg) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+    } catch {
+    }
+  }
+  var STAGE_LABELS = {
+    IDLE: "\u672A\u542F\u52A8",
+    BLE_ADVERTISING: "BLE \u5E7F\u64AD\u4E2D",
+    BT_CONNECTED: "\u84DD\u7259\u5DF2\u8FDE",
+    IAP2_HANDSHAKE: "iAP2 \u63E1\u624B\u4E2D",
+    WIFI_P2P_READY: "Wi-Fi P2P \u5C31\u7EEA",
+    CARPLAY_SESSION: "CarPlay \u4F1A\u8BDD\u4E2D",
+    STREAMING: "\u63A8\u6D41\u4EA4\u4E92\u4E2D",
+    RECONNECTING: "\u65AD\u7EBF\u91CD\u8FDE\u4E2D",
+    ERROR: "\u5F02\u5E38"
+  };
+  function mountAndroidInterconnect(showToast2) {
     const card = document.getElementById("androidInterconnectCard");
-    const button = document.getElementById("androidInterconnectBtn");
-    if (window.Capacitor?.getPlatform?.() !== "android" || !plugin || !card || !button) return;
-    plugin.availability().then(({ available }) => {
-      card.hidden = !available;
-    }).catch(() => {
-    });
-    button.addEventListener("click", async () => {
-      button.disabled = true;
+    if (!card) return;
+    const isAndroid = window.Capacitor?.getPlatform?.() === "android";
+    const plugin = window.Capacitor?.Plugins?.AndroidInterconnect;
+    if (window.Capacitor?.getPlatform?.() === "ios") {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    const el = {
+      stageBadge: document.getElementById("aiStageBadge"),
+      stepBle: document.getElementById("aiStepBle"),
+      stepIap2: document.getElementById("aiStepIap2"),
+      stepWifi: document.getElementById("aiStepWifi"),
+      stepServer: document.getElementById("aiStepServer"),
+      stepMedia: document.getElementById("aiStepMedia"),
+      stepMetrics: document.getElementById("aiStepMetrics"),
+      toggleBtn: document.getElementById("aiToggleBtn"),
+      projectionBtn: document.getElementById("aiProjectionBtn"),
+      permBtn: document.getElementById("aiPermBtn"),
+      captureSelect: document.getElementById("aiCaptureSourceSelect"),
+      resSelect: document.getElementById("aiResolutionSelect"),
+      bleEirInput: document.getElementById("aiBleEirInput"),
+      mfiSelect: document.getElementById("aiMfiModeSelect"),
+      autoReconnectChk: document.getElementById("aiAutoReconnectChk"),
+      keepAliveChk: document.getElementById("aiKeepAliveChk"),
+      testTouchBtn: document.getElementById("aiTestTouchBtn"),
+      clearLogBtn: document.getElementById("aiClearLogBtn"),
+      touchEcho: document.getElementById("aiTouchEcho"),
+      logBox: document.getElementById("aiLogBox")
+    };
+    let isRunning = false;
+    let carSources;
+    const saved = loadSavedConfig();
+    if (saved.captureSource && el.captureSelect) el.captureSelect.value = saved.captureSource;
+    if (saved.resPreset && el.resSelect) el.resSelect.value = saved.resPreset;
+    if (saved.bleEirHex && el.bleEirInput) el.bleEirInput.value = saved.bleEirHex;
+    if (saved.mfiAuthMode && el.mfiSelect) el.mfiSelect.value = saved.mfiAuthMode;
+    if (typeof saved.autoReconnect === "boolean" && el.autoReconnectChk) el.autoReconnectChk.checked = saved.autoReconnect;
+    if (typeof saved.keepAliveForeground === "boolean" && el.keepAliveChk) el.keepAliveChk.checked = saved.keepAliveForeground;
+    function readUiConfig() {
+      const [w, h, fps] = String(el.resSelect?.value || "1920x720x30").split("x").map(Number);
+      const cfg = {
+        deviceName: "iPhone",
+        bleEirHex: (el.bleEirInput?.value || "1005011C6A9B02").trim(),
+        headUnitWidth: w || 1920,
+        headUnitHeight: h || 720,
+        videoFps: fps || 30,
+        captureSource: el.captureSelect?.value || "AUTO_CAR_SOURCE",
+        mfiAuthMode: el.mfiSelect?.value || "MOCK_DEV",
+        autoReconnect: !!el.autoReconnectChk?.checked,
+        keepAliveForeground: !!el.keepAliveChk?.checked,
+        resPreset: el.resSelect?.value || "1920x720x30"
+      };
+      saveConfig(cfg);
+      return cfg;
+    }
+    function renderCarSource() {
+      const isAutomatic = !el.captureSelect || el.captureSelect.value === "AUTO_CAR_SOURCE";
+      if (el.projectionBtn) el.projectionBtn.hidden = isAutomatic;
+      if (!isAutomatic || !el.stepMedia) return;
+      const candidates = [carSources?.carWith && "CarWith", carSources?.carLife && "CarLife+"].filter(Boolean);
+      el.stepMedia.textContent = candidates.length ? `${candidates.join(" \u2192 ")} \xB7 \u539F\u7248\u753B\u9762\u672A\u63A5\u5165` : carSources ? "\u672A\u68C0\u6D4B\u5230 CarWith \u6216 CarLife+" : "\u5F85\u68C0\u6D4B\u8F66\u673A\u5E94\u7528";
+    }
+    function renderState(s) {
+      if (!s) return;
+      isRunning = !!s.running;
+      const label = STAGE_LABELS[s.stage] || s.stage || "\u672A\u542F\u52A8";
+      if (el.stageBadge) el.stageBadge.textContent = label;
+      if (el.stepBle) el.stepBle.textContent = s.bleActive ? "\u5E7F\u64AD\u4E2D (0x004C)" : s.bleError || "\u5F85\u542F\u52A8";
+      if (el.stepIap2) el.stepIap2.textContent = s.iap2Active ? `\u76D1\u542C\u4E2D (PSM=${s.l2capPsm ?? -1})` : "\u5F85\u8FDE\u63A5";
+      if (el.stepWifi) el.stepWifi.textContent = s.wifiP2pActive ? `${s.p2pSsid || "P2P-GO"} (${s.p2pIp || "192.168.49.1"})` : "\u672A\u5EFA\u7EC4";
+      if (el.stepServer) el.stepServer.textContent = s.carPlayServerActive ? "RTSP :7000 \u5C31\u7EEA" : "\u672A\u76D1\u542C";
+      if (el.stepMedia) el.stepMedia.textContent = s.mediaActive ? "\u63A8\u6D41\u4E2D" : s.hasProjectionConsent ? "\u5DF2\u6388\u6743\u5F85\u63A8\u6D41" : "\u5F85\u6388\u6743";
+      renderCarSource();
+      if (el.stepMetrics) el.stepMetrics.textContent = `${s.fps || 0} fps \xB7 ${s.kbps || 0} kbps \xB7 \u504F\u79FB ${s.avDriftMs || 0} ms`;
+      if (el.touchEcho && s.lastTouch) el.touchEcho.textContent = `\u6700\u8FD1\u89E6\u6478\u6620\u5C04\uFF1A${s.lastTouch}\uFF08\u7D2F\u8BA1 ${s.touchCount || 0} \u6B21\uFF09`;
+      if (el.toggleBtn) {
+        el.toggleBtn.textContent = isRunning ? "\u505C\u6B62\u65E0\u7EBF CarPlay \u6865\u63A5" : "\u542F\u52A8\u65E0\u7EBF CarPlay \u6865\u63A5";
+        el.toggleBtn.style.background = isRunning ? "linear-gradient(135deg,#dc2626,#ef4444)" : "linear-gradient(135deg,#2563eb,#0ea5e9)";
+      }
+      if (Array.isArray(s.logs) && el.logBox) {
+        el.logBox.textContent = s.logs.length ? s.logs.map((l) => `[${l.ts}] [${l.tag}] ${l.msg}`).join("\n") : "\u6682\u65E0\u534F\u8BAE\u65E5\u5FD7";
+        el.logBox.scrollTop = el.logBox.scrollHeight;
+      }
+    }
+    function appendLocalLog(tag, msg) {
+      if (!el.logBox) return;
+      const ts = (/* @__PURE__ */ new Date()).toTimeString().slice(0, 8);
+      const line = `[${ts}] [${tag}] ${msg}`;
+      el.logBox.textContent = (el.logBox.textContent && !el.logBox.textContent.startsWith("\u7B49\u5F85\u542F\u52A8") ? el.logBox.textContent + "\n" : "") + line;
+      el.logBox.scrollTop = el.logBox.scrollHeight;
+    }
+    el.toggleBtn?.addEventListener("click", async () => {
+      const cfg = readUiConfig();
+      if (!isAndroid || !plugin) {
+        showToast2("\u8BF7\u5728 Android \u7AEF\u8FD0\u884C\u539F\u751F\u65E0\u7EBF CarPlay \u6865\u63A5\u670D\u52A1");
+        appendLocalLog("WEB", `\u5DF2\u4FDD\u5B58\u914D\u7F6E: EIR=${cfg.bleEirHex}, ${cfg.headUnitWidth}x${cfg.headUnitHeight}@${cfg.videoFps}fps, \u91C7\u96C6=${cfg.captureSource}`);
+        return;
+      }
       try {
-        if (await confirmOpen()) await plugin.open();
-      } catch {
-        showError("\u672A\u80FD\u6253\u5F00\u5B89\u5353\u4E92\u8054\uFF0C\u8BF7\u91CD\u8BD5");
-      } finally {
-        button.disabled = false;
+        if (isRunning) {
+          await plugin.stopBridge();
+          showToast2("\u5DF2\u505C\u6B62\u65E0\u7EBF CarPlay \u6865\u63A5");
+        } else {
+          await plugin.startBridge({ config: cfg });
+          showToast2("\u65E0\u7EBF CarPlay \u6865\u63A5\u5DF2\u542F\u52A8");
+        }
+        const latest = await plugin.getState();
+        renderState(latest);
+      } catch (e) {
+        showToast2("\u64CD\u4F5C\u5931\u8D25\uFF1A" + (e?.message || e));
       }
     });
+    el.projectionBtn?.addEventListener("click", async () => {
+      if (!isAndroid || !plugin) {
+        showToast2("MediaProjection \u5F55\u5C4F\u91C7\u96C6\u4EC5\u5728 Android \u771F\u673A\u53EF\u7528");
+        return;
+      }
+      try {
+        await plugin.requestMediaProjection();
+        showToast2("\u624B\u673A\u955C\u50CF\u6388\u6743\u6210\u529F");
+        renderState(await plugin.getState());
+      } catch (e) {
+        showToast2("\u5F55\u5C4F\u6388\u6743\u672A\u5B8C\u6210\uFF1A" + (e?.message || e));
+      }
+    });
+    el.permBtn?.addEventListener("click", async () => {
+      if (!isAndroid || !plugin) {
+        showToast2("\u8BF7\u5728 Android \u771F\u673A\u68C0\u67E5\u84DD\u7259 / Wi-Fi / \u97F3\u9891\u6743\u9650");
+        return;
+      }
+      try {
+        const res = await plugin.requestBridgePermissions();
+        showToast2(`\u6743\u9650\u72B6\u6001\uFF1A\u84DD\u7259=${res.bluetoothReady ? "OK" : "\u7F3A"} \xB7 Wi-Fi=${res.wifiReady ? "OK" : "\u7F3A"} \xB7 \u97F3\u9891=${res.audioReady ? "OK" : "\u7F3A"}`);
+      } catch (e) {
+        showToast2("\u6743\u9650\u7533\u8BF7\u5931\u8D25\uFF1A" + (e?.message || e));
+      }
+    });
+    el.captureSelect?.addEventListener("change", async () => {
+      const cfg = readUiConfig();
+      renderCarSource();
+      if (isAndroid && plugin) {
+        try {
+          await plugin.setCaptureSource({ source: cfg.captureSource });
+        } catch {
+        }
+      }
+    });
+    el.testTouchBtn?.addEventListener("click", async () => {
+      const cfg = readUiConfig();
+      if (isAndroid && plugin && isRunning) {
+        try {
+          const res = await plugin.sendTestTouch({ action: "tap", x: 0.5, y: 0.5, normalized: true });
+          showToast2(`\u89E6\u6478\u6362\u7B97\u6210\u529F -> \u624B\u673A(${Math.round(res.phoneX)}, ${Math.round(res.phoneY)})`);
+        } catch (e) {
+          showToast2("\u89E6\u6478\u6D4B\u8BD5\u5931\u8D25\uFF1A" + (e?.message || e));
+        }
+      } else {
+        const mapped = mapHeadUnitTouchToPhone({
+          x: cfg.headUnitWidth / 2,
+          y: cfg.headUnitHeight / 2,
+          headUnitWidth: cfg.headUnitWidth,
+          headUnitHeight: cfg.headUnitHeight,
+          phoneWidth: 1080,
+          phoneHeight: 2400
+        });
+        if (el.touchEcho) el.touchEcho.textContent = `\u6700\u8FD1\u89E6\u6478\u6620\u5C04\uFF1Atap \u8F66\u673A(${cfg.headUnitWidth / 2},${cfg.headUnitHeight / 2}) -> \u624B\u673A(${mapped.phoneX},${mapped.phoneY})`;
+        showToast2("\u672C\u5730\u89E6\u6478\u5750\u6807\u6362\u7B97\u6821\u9A8C\u901A\u8FC7");
+      }
+    });
+    el.clearLogBtn?.addEventListener("click", async () => {
+      if (isAndroid && plugin) {
+        try {
+          await plugin.clearLogs();
+        } catch {
+        }
+      }
+      if (el.logBox) el.logBox.textContent = "\u65E5\u5FD7\u5DF2\u6E05\u7A7A";
+    });
+    renderCarSource();
+    if (isAndroid && plugin) {
+      async function detectCarSources() {
+        try {
+          carSources = await plugin.detectCarSources();
+          renderCarSource();
+        } catch {
+        }
+      }
+      detectCarSources();
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") detectCarSources();
+      });
+      plugin.addListener?.("bridgeState", (snap) => renderState(snap));
+      plugin.addListener?.("bridgeLog", (entry) => appendLocalLog(entry.tag, entry.msg));
+      plugin.getState?.().then(renderState).catch(() => {
+      });
+    }
   }
 
-  // www/capture-analyze.mjs
-  var STAGE_RULES = [
-    ["auth", /(login|logout|oauth|authorize|token|refresh|sso|sms|captcha|password|credential|session)/i],
-    ["key", /(digital[-_]?key|ble|bluetooth|nfc|pair|keym|key[-_]?material|vehiclekey|smartkey|virtualkey)/i],
-    ["vehicle", /(vehicle|vin|garage|car[-_]?list|bind|owner|profile|subscription)/i],
-    ["command", /(command|control|lock|unlock|start|horn|flash|window|trunk|sunroof)/i],
-    ["telemetry", /(telemetry|status|snapshot|location|trip|fuel|mileage|diagnos)/i]
-  ];
-  var FIELD_HINTS = [
-    /ble[_-]?(key|token|secret|pin|code|credential)/i,
-    /bluetooth[_-]?(key|token|secret|pin|credential)/i,
-    /(digital|virtual|smart|vehicle|car|remote)[_-]?key/i,
-    /key[_-]?(material|data|value|bytes|content|blob)/i,
-    /(secret|private)[_-]?key/i,
-    /(aes|rsa|ec|sm2|sm4)[_-]?key/i,
-    /(session|access|refresh|perm|device|pair|pairing)[_-]?(key|token|secret)/i,
-    /(key|token|secret|credential|pin|sign|signature)$/i
-  ];
-  var BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
-  function stageOf(url) {
-    for (const [stage2, re] of STAGE_RULES) if (re.test(url)) return stage2;
-    return "other";
+  // www/icce-codec.mjs
+  var SOP = 90;
+  function crc16ccitt(bytes) {
+    let crc = 65535;
+    for (let i = 0; i < bytes.length; i += 1) {
+      crc ^= (bytes[i] & 255) << 8;
+      for (let b = 0; b < 8; b += 1) {
+        crc = crc & 32768 ? (crc << 1 ^ 4129) & 65535 : crc << 1 & 65535;
+      }
+    }
+    return crc;
   }
-  function decodeBase64(text) {
-    try {
-      const binary = atob(text);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-      return bytes;
-    } catch {
-      return null;
+  function toHex(bytes, sep = "") {
+    return bytes.map((b) => b.toString(16).toUpperCase().padStart(2, "0")).join(sep);
+  }
+  function fromHex(hex) {
+    const clean = String(hex || "").replace(/0x/gi, "").replace(/[^0-9a-fA-F]/g, "");
+    const out = [];
+    for (let i = 0; i + 1 < clean.length; i += 2) out.push(parseInt(clean.slice(i, i + 2), 16));
+    return out;
+  }
+
+  // www/icce-auth.mjs
+  var cat = (...parts) => parts.flatMap((p) => Array.isArray(p) || p instanceof Uint8Array ? Array.from(p) : fromHex(p));
+  var u8 = (b) => Uint8Array.from(b);
+  var xor = (a, b) => a.map((v, i) => v ^ b[i]);
+  var eq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  var utf8 = (s) => Array.from(new TextEncoder().encode(s));
+  function padM2(data) {
+    const out = cat(data, [128]);
+    while (out.length % 16) out.push(0);
+    return out;
+  }
+  function unpadM2(data) {
+    let i = data.length - 1;
+    while (i >= 0 && data[i] === 0) i -= 1;
+    if (i < 0 || data[i] !== 128) throw new Error("M2 \u586B\u5145\u65E0\u6548\uFF08\u5BC6\u94A5\u6216 IV \u4E0D\u5BF9\uFF09");
+    return data.slice(0, i);
+  }
+  var SBOX = new Uint8Array(256);
+  var INV_SBOX = new Uint8Array(256);
+  (() => {
+    const exp = new Uint8Array(256);
+    const log = new Uint8Array(256);
+    let v = 1;
+    for (let i = 0; i < 255; i += 1) {
+      exp[i] = v;
+      log[v] = i;
+      v = (v ^ v << 1 ^ (v & 128 ? 283 : 0)) & 255;
+    }
+    const rotl = (x, n) => (x << n | x >>> 8 - n) & 255;
+    for (let b = 0; b < 256; b += 1) {
+      const inv = b === 0 ? 0 : exp[(255 - log[b]) % 255];
+      const s = (inv ^ rotl(inv, 1) ^ rotl(inv, 2) ^ rotl(inv, 3) ^ rotl(inv, 4) ^ 99) & 255;
+      SBOX[b] = s;
+      INV_SBOX[s] = b;
+    }
+  })();
+  var xtime = (a) => (a << 1 ^ (a & 128 ? 27 : 0)) & 255;
+  var mul = (a, b) => {
+    let r = 0;
+    for (let i = 0; i < 8; i += 1) {
+      if (b & 1) r ^= a;
+      a = xtime(a);
+      b >>= 1;
+    }
+    return r;
+  };
+  function expandKey(key) {
+    const w = [];
+    for (let i = 0; i < 4; i += 1) w.push([key[4 * i], key[4 * i + 1], key[4 * i + 2], key[4 * i + 3]]);
+    let rcon = 1;
+    for (let i = 4; i < 44; i += 1) {
+      let t = w[i - 1].slice();
+      if (i % 4 === 0) {
+        t = [SBOX[t[1]] ^ rcon, SBOX[t[2]], SBOX[t[3]], SBOX[t[0]]];
+        rcon = xtime(rcon);
+      }
+      w.push([w[i - 4][0] ^ t[0], w[i - 4][1] ^ t[1], w[i - 4][2] ^ t[2], w[i - 4][3] ^ t[3]]);
+    }
+    return w;
+  }
+  var schedules = /* @__PURE__ */ new Map();
+  var keySchedule = (key) => {
+    const id = toHex(key);
+    if (!schedules.has(id)) schedules.set(id, expandKey(key));
+    return schedules.get(id);
+  };
+  function addRoundKey(s, w, r) {
+    for (let c = 0; c < 4; c += 1) for (let i = 0; i < 4; i += 1) s[4 * c + i] ^= w[4 * r + c][i];
+  }
+  function shiftRows(s) {
+    const t = s.slice();
+    for (let c = 0; c < 4; c += 1) for (let r = 0; r < 4; r += 1) s[4 * c + r] = t[4 * ((c + r) % 4) + r];
+  }
+  function invShiftRows(s) {
+    const t = s.slice();
+    for (let c = 0; c < 4; c += 1) for (let r = 0; r < 4; r += 1) s[4 * ((c + r) % 4) + r] = t[4 * c + r];
+  }
+  function mixColumns(s, inv) {
+    for (let c = 0; c < 4; c += 1) {
+      const a = [s[4 * c], s[4 * c + 1], s[4 * c + 2], s[4 * c + 3]];
+      const m = inv ? [[14, 11, 13, 9], [9, 14, 11, 13], [13, 9, 14, 11], [11, 13, 9, 14]] : [[2, 3, 1, 1], [1, 2, 3, 1], [1, 1, 2, 3], [3, 1, 1, 2]];
+      for (let r = 0; r < 4; r += 1) s[4 * c + r] = mul(m[r][0], a[0]) ^ mul(m[r][1], a[1]) ^ mul(m[r][2], a[2]) ^ mul(m[r][3], a[3]);
     }
   }
-  function base64ToText(text) {
-    const bytes = decodeBase64(text);
-    if (!bytes) return null;
-    try {
-      return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-    } catch {
-      return null;
+  function aesEncryptBlock(key, block) {
+    const w = keySchedule(key);
+    const s = Array.from(block);
+    addRoundKey(s, w, 0);
+    for (let r = 1; r <= 9; r += 1) {
+      for (let i = 0; i < 16; i += 1) s[i] = SBOX[s[i]];
+      shiftRows(s);
+      mixColumns(s, false);
+      addRoundKey(s, w, r);
     }
+    for (let i = 0; i < 16; i += 1) s[i] = SBOX[s[i]];
+    shiftRows(s);
+    addRoundKey(s, w, 10);
+    return s;
   }
-  function looksBase64(value) {
-    if (value.length < 16 || value.length % 4 !== 0 || !BASE64_RE.test(value)) return false;
-    const bytes = decodeBase64(value);
-    return Boolean(bytes && bytes.length >= 8);
+  function aesDecryptBlock(key, block) {
+    const w = keySchedule(key);
+    const s = Array.from(block);
+    addRoundKey(s, w, 10);
+    for (let r = 9; r >= 1; r -= 1) {
+      invShiftRows(s);
+      for (let i = 0; i < 16; i += 1) s[i] = INV_SBOX[s[i]];
+      addRoundKey(s, w, r);
+      mixColumns(s, true);
+    }
+    invShiftRows(s);
+    for (let i = 0; i < 16; i += 1) s[i] = INV_SBOX[s[i]];
+    addRoundKey(s, w, 0);
+    return s;
   }
-  function classify(value) {
-    if (/-----BEGIN .*PRIVATE KEY-----/.test(value)) return "private-key-pem";
-    if (/-----BEGIN CERTIFICATE-----/.test(value)) return "certificate-pem";
-    if (/^eyJ[A-Za-z0-9_-]{8,}\./.test(value)) return "jwt";
-    if (/^[0-9a-fA-F]{32,128}$/.test(value)) return "hex-key";
-    if (looksBase64(value)) return "base64-blob";
-    return "string";
+  function aesCbcEncrypt(key, iv, data) {
+    const k = cat(key);
+    let prev = cat(iv);
+    const out = [];
+    for (let i = 0; i < data.length; i += 16) {
+      prev = aesEncryptBlock(k, xor(data.slice(i, i + 16), prev));
+      out.push(...prev);
+    }
+    return out;
   }
-  function readVarint(bytes, offset) {
-    let result = 0;
-    let shift = 0;
-    let index = offset;
-    while (index < bytes.length && shift < 64) {
-      const byte = bytes[index];
-      result += (byte & 127) * 2 ** shift;
-      index += 1;
-      if ((byte & 128) === 0) return { value: result, offset: index };
-      shift += 7;
+  function aesCbcDecrypt(key, iv, data) {
+    const k = cat(key);
+    let prev = cat(iv);
+    const out = [];
+    for (let i = 0; i < data.length; i += 16) {
+      const blk = data.slice(i, i + 16);
+      out.push(...xor(aesDecryptBlock(k, blk), prev));
+      prev = blk;
+    }
+    return out;
+  }
+  var SHA256_K3 = new Uint32Array([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+  var rotr32 = (x, n) => (x >>> n | x << 32 - n) >>> 0;
+  function sha256Pure(input) {
+    const m = u8(cat(input));
+    const len = m.length;
+    const total = Math.ceil((len + 9) / 64) * 64;
+    const buf = new Uint8Array(total);
+    buf.set(m);
+    buf[len] = 128;
+    const bitLen = len * 8;
+    const hi = Math.floor(bitLen / 4294967296);
+    const lo = bitLen >>> 0;
+    buf[total - 8] = hi >>> 24 & 255;
+    buf[total - 7] = hi >>> 16 & 255;
+    buf[total - 6] = hi >>> 8 & 255;
+    buf[total - 5] = hi & 255;
+    buf[total - 4] = lo >>> 24 & 255;
+    buf[total - 3] = lo >>> 16 & 255;
+    buf[total - 2] = lo >>> 8 & 255;
+    buf[total - 1] = lo & 255;
+    const H = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225];
+    const w = new Uint32Array(64);
+    for (let off = 0; off < total; off += 64) {
+      for (let i = 0; i < 16; i += 1) {
+        w[i] = (buf[off + 4 * i] << 24 | buf[off + 4 * i + 1] << 16 | buf[off + 4 * i + 2] << 8 | buf[off + 4 * i + 3]) >>> 0;
+      }
+      for (let i = 16; i < 64; i += 1) {
+        const s0 = (rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ w[i - 15] >>> 3) >>> 0;
+        const s1 = (rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ w[i - 2] >>> 10) >>> 0;
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (let i = 0; i < 64; i += 1) {
+        const S1 = (rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)) >>> 0;
+        const ch = (e & f ^ ~e & g) >>> 0;
+        const t1 = h + S1 + ch + SHA256_K3[i] + w[i] >>> 0;
+        const S0 = (rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)) >>> 0;
+        const maj = (a & b ^ a & c ^ b & c) >>> 0;
+        const t2 = S0 + maj >>> 0;
+        h = g;
+        g = f;
+        f = e;
+        e = d + t1 >>> 0;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + t2 >>> 0;
+      }
+      H[0] = H[0] + a >>> 0;
+      H[1] = H[1] + b >>> 0;
+      H[2] = H[2] + c >>> 0;
+      H[3] = H[3] + d >>> 0;
+      H[4] = H[4] + e >>> 0;
+      H[5] = H[5] + f >>> 0;
+      H[6] = H[6] + g >>> 0;
+      H[7] = H[7] + h >>> 0;
+    }
+    const out = [];
+    for (const h of H) {
+      out.push(h >>> 24 & 255, h >>> 16 & 255, h >>> 8 & 255, h & 255);
+    }
+    return out;
+  }
+  async function sha256(data) {
+    const bytes = u8(cat(data));
+    const subtle = globalThis.crypto && globalThis.crypto.subtle;
+    if (subtle && typeof subtle.digest === "function") {
+      try {
+        const buf = await subtle.digest("SHA-256", bytes);
+        return Array.from(new Uint8Array(buf));
+      } catch {
+      }
+    }
+    return sha256Pure(bytes);
+  }
+  function tlv(tag, value) {
+    const v = cat(value);
+    return cat(tag, [v.length], v);
+  }
+  function findTlv(bytes, tag) {
+    const t = cat(tag);
+    for (let i = 0; i + t.length + 1 < bytes.length; i += 1) {
+      if (!eq(bytes.slice(i, i + t.length), t)) continue;
+      const len = bytes[i + t.length];
+      if (i + t.length + 1 + len <= bytes.length) return bytes.slice(i + t.length + 1, i + t.length + 1 + len);
     }
     return null;
   }
-  function tryProtobuf(bytes, depth = 0) {
-    if (!bytes || bytes.length < 2 || depth > 3) return null;
-    const fields = [];
-    let offset = 0;
-    let guard = 0;
-    while (offset < bytes.length && guard < 64) {
-      guard += 1;
-      const tag = readVarint(bytes, offset);
-      if (!tag) return null;
-      offset = tag.offset;
-      const fieldNo = Math.floor(tag.value / 8);
-      const wire = tag.value % 8;
-      if (fieldNo <= 0 || fieldNo > 1e3) return null;
-      if (wire === 0) {
-        const value = readVarint(bytes, offset);
-        if (!value) return null;
-        fields.push({ field: fieldNo, wire: "varint", value: value.value });
-        offset = value.offset;
-      } else if (wire === 2) {
-        const len = readVarint(bytes, offset);
-        if (!len) return null;
-        offset = len.offset;
-        const end = offset + len.value;
-        if (end > bytes.length) return null;
-        const chunk = bytes.subarray(offset, end);
-        offset = end;
-        let text = "";
-        try {
-          text = new TextDecoder("utf-8", { fatal: true }).decode(chunk);
-        } catch {
-          text = "";
-        }
-        if (text && /^[\x20-\x7e\u4e00-\u9fa5\s]+$/.test(text)) {
-          fields.push({ field: fieldNo, wire: "bytes", value: text.slice(0, 120) });
-        } else {
-          const nested = tryProtobuf(chunk, depth + 1);
-          fields.push({ field: fieldNo, wire: "bytes", nested: nested || void 0, length: chunk.length });
-        }
-      } else if (wire === 1) {
-        if (offset + 8 > bytes.length) return null;
-        fields.push({ field: fieldNo, wire: "fixed64", value: Array.from(bytes.subarray(offset, offset + 8)).map((b) => b.toString(16).padStart(2, "0")).join("") });
-        offset += 8;
-      } else if (wire === 5) {
-        if (offset + 4 > bytes.length) return null;
-        fields.push({ field: fieldNo, wire: "fixed32", value: Array.from(bytes.subarray(offset, offset + 4)).map((b) => b.toString(16).padStart(2, "0")).join("") });
-        offset += 4;
-      } else {
-        return null;
-      }
-    }
-    return fields.length ? fields : null;
+  var deriveKs = (csk) => {
+    const c = cat(csk);
+    return c.slice(0, 8).concat(c.slice(24, 32));
+  };
+  var deriveSessionKey = (ks, readerRnd, cardRnd) => aesCbcEncrypt(ks, new Array(16).fill(0), padM2(cat(readerRnd, cardRnd))).slice(-16);
+  function encryptBody(k2, iv, body) {
+    return aesCbcEncrypt(k2, iv, padM2(body));
   }
-  function headersToObject(headers) {
-    const out = {};
-    if (Array.isArray(headers)) {
-      for (const item of headers) {
-        if (item && item.name) out[String(item.name).toLowerCase()] = item.value;
-      }
-    } else if (headers && typeof headers === "object") {
-      for (const [key, value] of Object.entries(headers)) out[key.toLowerCase()] = value;
-    }
+  function decryptBody(k2, iv, cipher) {
+    return unpadM2(aesCbcDecrypt(k2, iv, cipher));
+  }
+  function buildIcceFrame(flags, body, k2, iv) {
+    return frame(flags, k2 && iv ? encryptBody(k2, iv, body) : cat(body), Boolean(k2 && iv));
+  }
+  function frame(flags, payload, enc) {
+    const len = payload.length + 2;
+    const out = [SOP, len >> 8 & 255, len & 255, (flags | (enc ? 8 : 0)) & 255, 0, ...payload];
+    const crc = crc16ccitt(out);
+    out.push(crc >> 8 & 255, crc & 255);
     return out;
   }
-  function parseHar(raw) {
-    let data;
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      throw new Error("\u6587\u4EF6\u4E0D\u662F\u5408\u6CD5 JSON");
-    }
-    const entries = data && data.log && Array.isArray(data.log.entries) ? data.log.entries : Array.isArray(data) ? data : Array.isArray(data.entries) ? data.entries : null;
-    if (!entries) throw new Error("\u4E0D\u662F HAR\uFF1A\u627E\u4E0D\u5230 log.entries");
-    return entries.map((item, index) => {
-      const request = item.request || {};
-      const response = item.response || {};
-      const responseHeaders = headersToObject(response.headers);
-      const requestHeaders = headersToObject(request.headers);
-      const content = response.content || {};
-      let body = "";
-      if (content.text) {
-        body = content.encoding === "base64" ? base64ToText(content.text) || "" : content.text;
-      }
-      return {
-        id: index + 1,
-        time: item.startedDateTime || (/* @__PURE__ */ new Date()).toISOString(),
-        method: String(request.method || "GET").toUpperCase(),
-        url: String(request.url || ""),
-        status: Number(response.status) || 0,
-        requestHeaders,
-        responseHeaders,
-        contentType: responseHeaders["content-type"] || response.content && response.content.mimeType || "",
-        size: Number(response.content && response.content.size || response.bodySize || 0),
-        requestBody: request.postData && request.postData.text || "",
-        responseBody: body,
-        durationMs: Number(item.time) || 0
-      };
-    }).filter((entry) => entry.url);
+  function parseIcceFrame(bytes) {
+    if (bytes.length < 7 || bytes[0] !== SOP) throw new Error("\u4E0D\u662F ICCE \u5E27");
+    const len = bytes[1] << 8 | bytes[2];
+    const total = len + 5;
+    if (bytes.length < total) throw new Error(`\u5E27\u4E0D\u5B8C\u6574\uFF08\u671F\u671B ${total}\uFF0C\u5B9E\u9645 ${bytes.length}\uFF09`);
+    const flags = bytes[3];
+    const body = bytes.slice(5, total - 2);
+    const crc = bytes[total - 2] << 8 | bytes[total - 1];
+    return { flags, body, encrypted: Boolean(flags & 8), crcOk: crc16ccitt(bytes.slice(0, total - 2)) === crc, total };
   }
-  function walkJson(node, path, out, depth = 0) {
-    if (out.length > 120 || depth > 9 || node === null || typeof node !== "object") return;
-    const entries = Array.isArray(node) ? node.map((value, index) => [String(index), value]) : Object.entries(node);
-    for (const [key, value] of entries) {
-      const next = path ? `${path}.${key}` : key;
-      if (value && typeof value === "object") {
-        walkJson(value, next, out, depth + 1);
+  function consumeFramesFromStream(stream) {
+    const frames = [];
+    let i = 0;
+    while (i + 7 <= stream.length) {
+      if (stream[i] !== SOP) {
+        i += 1;
         continue;
       }
-      const text = typeof value === "string" ? value : "";
-      if (!text || text.length < 8 || text.length > 4096) continue;
-      const hinted = FIELD_HINTS.some((re) => re.test(key));
-      const strong = /ble[_-]?key|digital|key[_-]?material|vehicle[_-]?key|smart[_-]?key/i.test(key);
-      if (hinted || classify(text) !== "string") {
-        const kind = classify(text);
-        out.push({
-          path: next,
-          field: key,
-          value: text,
-          kind,
-          score: (hinted ? 2 : 0) + (strong ? 3 : 0) + (kind === "hex-key" ? 2 : kind === "jwt" ? 2 : 1)
-        });
-      }
-    }
-  }
-  function inspectEnvelope(text, path, findings) {
-    const trimmed = String(text || "").trim();
-    if (!/^[[{]/.test(trimmed)) return;
-    let parsed;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      return;
-    }
-    const out = [];
-    walkJson(parsed, path, out);
-    for (const item of out) {
-      const bytes = item.kind === "base64-blob" || item.kind === "hex-key" ? decodeBase64(item.value) : null;
-      if (bytes) {
-        const fields = tryProtobuf(bytes);
-        if (fields) {
-          item.fields = fields;
-          findings.push({ path: item.path, hint: "base64 \u8F7D\u8377\u662F protobuf", fields });
-        }
-      }
-    }
-    return out;
-  }
-  function analyzeEntries(entries) {
-    const list = entries.slice().sort((a, b) => a.id - b.id);
-    const stages = [];
-    const keys = [];
-    const jwtList = [];
-    const protoList = [];
-    const envelope = [];
-    for (const entry of list) {
-      const stage2 = stageOf(entry.url);
-      const found = inspectEnvelope(entry.responseBody, "res", envelope) || [];
-      for (const item of found) {
-        keys.push({ id: entry.id, stage: stage2, url: entry.url, path: item.path, field: item.field, kind: item.kind, score: item.score, value: item.value });
-        if (item.fields) {
-          protoList.push({ id: entry.id, url: entry.url, embedded: item.path, fields: item.fields });
-        }
-      }
-      const jwtMatch = String(entry.responseBody || "").match(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/);
-      if (jwtMatch) {
-        const payload = base64ToText(jwtMatch[0].split(".")[1].replace(/-/g, "+").replace(/_/g, "/"));
-        let claims = [];
-        try {
-          claims = Object.keys(JSON.parse(payload || "{}"));
-        } catch {
-          claims = [];
-        }
-        jwtList.push({ id: entry.id, url: entry.url, claims });
-      }
-      const b64Body = entry.responseBodyBase64 || (entry.responseBody && looksBase64(entry.responseBody.trim()) ? entry.responseBody.trim() : "");
-      if (b64Body) {
-        const fields = tryProtobuf(decodeBase64(b64Body) || new Uint8Array());
-        if (fields) protoList.push({ id: entry.id, url: entry.url, fields });
-      }
-      stages.push({
-        id: entry.id,
-        time: entry.time,
-        stage: stage2,
-        method: entry.method,
-        url: entry.url,
-        status: entry.status,
-        durationMs: entry.durationMs,
-        keyCount: found.length,
-        notes: found.length ? [`\u547D\u4E2D ${found.length} \u4E2A\u94A5\u5319\u5019\u9009`] : [],
-        headers: []
-      });
-    }
-    const endpointMap = /* @__PURE__ */ new Map();
-    for (const entry of list) {
-      let url;
-      try {
-        url = new URL(entry.url);
-      } catch {
+      const len = stream[i + 1] << 8 | stream[i + 2];
+      if (len < 2 || len > 1024) {
+        i += 1;
         continue;
       }
-      const template = url.pathname.replace(/\/\d{2,}(?=\/|$)/g, "/:id").replace(/\/[0-9a-f]{8}-[0-9a-f-]{20,}(?=\/|$)/gi, "/:uuid");
-      const key = `${url.host}${template}`;
-      if (!endpointMap.has(key)) {
-        endpointMap.set(key, { host: url.host, path: template, kind: stageOf(entry.url), count: 0, methods: /* @__PURE__ */ new Set(), keyCount: 0 });
-      }
-      const item = endpointMap.get(key);
-      item.count += 1;
-      item.methods.add(entry.method);
-      item.keyCount += keys.filter((k) => k.id === entry.id).length;
-    }
-    const endpoints = [...endpointMap.values()].map((item) => Object.assign(item, { methods: [...item.methods] })).sort((a, b) => b.count - a.count);
-    const byStage = (stage2) => stages.filter((s) => s.stage === stage2);
-    keys.sort((a, b) => b.score - a.score);
-    const keyFlow = [
-      { name: "\u767B\u5F55 / \u53D6 token", stage: "auth", calls: byStage("auth").map(pick) },
-      { name: "\u62C9\u8F66\u8F86\u4FE1\u606F", stage: "vehicle", calls: byStage("vehicle").map(pick) },
-      { name: "\u6570\u5B57\u94A5\u5319\u7B7E\u53D1", stage: "key", calls: byStage("key").map(pick) }
-    ].map((group) => Object.assign(group, { keyCandidates: keys.filter((k) => k.stage === group.stage).length }));
-    const hints = [];
-    if (!keys.length) hints.push("\u6CA1\u5728\u5BFC\u5165\u7684\u6570\u636E\u91CC\u627E\u5230\u94A5\u5319\u5019\u9009\uFF1A\u786E\u8BA4\u5BFC\u51FA\u7684\u662F\u300C\u751F\u6210\u5E76\u6FC0\u6D3B\u5BC6\u94A5\u300D\u671F\u95F4\u7684\u90A3\u6BB5\u6D41\u91CF");
-    else {
-      const top = keys.slice().sort((a, b) => b.score - a.score)[0];
-      hints.push(`\u6700\u53EF\u80FD\u7684\u94A5\u5319\u5B57\u6BB5\uFF1A${top.path}\uFF08${top.kind}\uFF0C\u8BC4\u5206 ${top.score}\uFF09`);
-    }
-    if (protoList.length) hints.push(`\u68C0\u6D4B\u5230 ${protoList.length} \u6761 protobuf\uFF0C\u5B57\u6BB5\u53F7\u5DF2\u5C55\u5F00\uFF0C\u53EF\u7528\u4E8E\u5BF9\u9F50\u5B57\u6BB5`);
-    if (!byStage("key").length) hints.push("\u6CA1\u6709 key \u76F8\u5173\u8BF7\u6C42\uFF1A\u53EF\u80FD\u53EA\u5BFC\u51FA\u4E86\u5217\u8868\u9875\u6D41\u91CF\uFF0C\u6216\u94A5\u5319\u8D70 BLE \u672C\u5730\u901A\u9053");
-    return {
-      source: "har",
-      summary: {
-        totalRequests: stages.length,
-        stages: stages.reduce((acc, s) => {
-          acc[s.stage] = (acc[s.stage] || 0) + 1;
-          return acc;
-        }, {}),
-        endpoints: endpoints.length,
-        keyCandidates: keys.length,
-        jwt: jwtList.length,
-        protobuf: protoList.length
-      },
-      stages,
-      endpoints,
-      keyFlow,
-      keys,
-      crypto: { jwt: jwtList, protobuf: protoList, findings: envelope },
-      hints
-    };
-  }
-  function pick(stage2) {
-    return { id: stage2.id, method: stage2.method, url: stage2.url, status: stage2.status, time: stage2.time };
-  }
-  function analyzeFile(name, text) {
-    const lower = String(name || "").toLowerCase();
-    let entries;
-    if (lower.endsWith(".har") || /"log"\s*:\s*\{\s*"entries"/.test(text.slice(0, 2e3))) {
-      entries = parseHar(text);
-    } else {
-      let data;
+      const total = len + 5;
+      if (i + total > stream.length) break;
+      const slice = stream.slice(i, i + total);
       try {
-        data = JSON.parse(text);
+        const parsed = parseIcceFrame(slice);
+        if (parsed.crcOk) {
+          frames.push({ ...parsed, raw: slice });
+          i += total;
+          continue;
+        }
       } catch {
-        throw new Error("\u6587\u4EF6\u4E0D\u662F\u5408\u6CD5 JSON/HAR");
       }
-      const list = Array.isArray(data) ? data : data.entries || data.requests || [];
-      if (!Array.isArray(list)) throw new Error("\u65E0\u6CD5\u8BC6\u522B\u8BE5\u5BFC\u51FA\u683C\u5F0F");
-      entries = list.map((item, index) => ({
-        id: index + 1,
-        time: item.time || item.startedDateTime || "",
-        method: String(item.method || "GET").toUpperCase(),
-        url: String(item.url || item.requestUrl || ""),
-        status: Number(item.status || item.statusCode || 0),
-        requestHeaders: {},
-        responseHeaders: {},
-        requestBody: item.requestBody || "",
-        responseBody: typeof item.responseBody === "string" ? item.responseBody : JSON.stringify(item.response || item.body || ""),
-        durationMs: 0
-      })).filter((entry) => entry.url);
+      i += 1;
     }
-    if (!entries.length) throw new Error("HAR \u91CC\u6CA1\u6709\u8BF7\u6C42\u8BB0\u5F55");
-    return { entries, analysis: analyzeEntries(entries) };
+    return { frames, remaining: stream.slice(i) };
   }
+  var PHONE_HDR = [1, 1, 0, 1, 0, 1];
+  function parseCarGetData(body) {
+    const b = cat(body);
+    const readerRnd = findTlv(b, [159, 55]);
+    if (!readerRnd) throw new Error("\u8F66\u7AEF GET DATA \u91CC\u6CA1\u6709 9F37");
+    return { readerId: findTlv(b, [159, 30]), readerRnd, readerKeyParam: findTlv(b, [159, 12]) };
+  }
+  function buildCardGetDataResponse({ vkId, cardRnd, vk, atc, readerRnd, k2, iv }) {
+    const s1 = encryptBody(k2, iv, tlv([159, 54], cat(atc).slice(0, 4)).concat(tlv([159, 55], readerRnd)));
+    const content = [
+      ...tlv([90], new Array(8).fill(0)),
+      ...tlv([159, 59], vkId),
+      ...tlv([159, 62], cardRnd),
+      ...tlv([159, 5], cat(vk).slice(0, 80)),
+      ...tlv([115], s1)
+    ];
+    return PHONE_HDR.concat([129, content.length + 5, 119, 129, content.length], content, [144, 0]);
+  }
+  function parseCarChallenge2(body, { k2, iv, atc, cardRnd }) {
+    const s2 = findTlv(body, [119]);
+    if (!s2) throw new Error("\u8F66\u7AEF 80 80 \u54CD\u5E94\u91CC\u6CA1\u6709 77");
+    const plain = decryptBody(k2, iv, s2);
+    const carAtc = findTlv(plain, [159, 54]);
+    const atcOk = eq(carAtc, cat(atc).slice(0, 4));
+    const rndOk = eq(findTlv(plain, [159, 62]), cat(cardRnd));
+    if (!atcOk || !rndOk) {
+      const err = new Error(`\u8F66\u7AEF s2 \u6821\u9A8C\u5931\u8D25 atc=${atcOk} rnd=${rndOk} plain=${toHex(plain)}`);
+      if (!atcOk && rndOk && carAtc && carAtc.length === 4) err.carAtc = toHex(carAtc).toUpperCase();
+      throw err;
+    }
+    return true;
+  }
+  function buildAuthResponse({ cardAuthParam, readerRnd, k2, iv }) {
+    const digest = sha256(tlv([159, 49], cardAuthParam).concat(tlv([159, 55], readerRnd)));
+    return digest.then((d) => {
+      const ar = encryptBody(k2, iv, d);
+      return PHONE_HDR.concat([52, 119, 48], ar, [144, 0]);
+    });
+  }
+  function buildPrivateKeyTail(vk) {
+    const tail = cat(vk).slice(80, 256);
+    return PHONE_HDR.concat([129, tail.length + 2], tail, [144, 0]);
+  }
+  function parseCarStatus(body) {
+    const b = cat(body);
+    return b[3] === 5 && b[b.length - 1] === 0 && b[b.length - 2] === 0;
+  }
+  var buildCardAuthParam = (guid, duid) => cat([255, 255, 255, 255], utf8(guid), utf8(String(duid).slice(1)));
 
   // www/digital-key.js
   var UI_KEY = "buick_digital_key_ui_v1";
-  var LOCAL_KEY = "buick_digital_key_local_v1";
-  var GATEWAY_KEY = "buick_onstar_gateway_cfg_v2";
+  var ENABLED_KEY = "buick.dk.enabled";
+  var LEGACY_AUTO_KEY = "buick.dk.auto";
+  var FREQ_KEY = "buick.dk.freq";
+  var RANGE_KEY = "buick.dk.range";
+  var COLLAPSED_KEY = "buick.dk.collapsed";
+  var DKLOG_KEY = "buick.dk.logbuf";
   var DEFAULTS = {
-    proxyHost: "",
-    proxyPort: 8899,
-    apiToken: "",
-    step1Done: false,
-    step2Done: false,
     step3Done: false,
-    ibuickOpened: false,
     savedAt: "",
-    savedKeyId: "",
-    selectedDigest: ""
+    bleDevice: ""
+  };
+  var RANGE_MIN = 40;
+  var RANGE_MAX = 110;
+  var RANGE_SPAN = RANGE_MAX - RANGE_MIN;
+  var RANGE_DEFAULTS = { connect: 90, unlock: 70, lock: 100 };
+  var FREQ_MODES = {
+    smart: {
+      label: "\u667A\u80FD",
+      desc: "\u81EA\u9002\u5E94\u8C03\u9891\uFF1A\u9760\u8FD1\u9AD8\u9891\u79D2\u8FDE\uFF0C\u8FDC\u79BB\u81EA\u52A8\u964D\u9891\u7701\u7535"
+    },
+    fast: {
+      label: "\u6781\u901F",
+      desc: "\u4F4E\u5EF6\u8FDF\u957F\u7A97\u53E3\u6301\u7EED\u76D1\u542C\uFF0C\u54CD\u5E94\u6700\u5FEB\uFF0C\u9002\u5408\u9891\u7E41\u4E0A\u4E0B\u8F66"
+    },
+    eco: {
+      label: "\u7701\u7535",
+      desc: "\u5747\u8861\u4F4E\u9891\u5DE1\u68C0\uFF0C\u5927\u5E45\u964D\u4F4E\u7535\u91CF\u6D88\u8017\uFF0C\u9760\u8FD1\u8F66\u9700\u7A0D\u7B49\u51E0\u79D2"
+    }
   };
   function safeParse(raw, fallback) {
     try {
-      const value = JSON.parse(raw);
-      return value && typeof value === "object" ? value : fallback;
+      return JSON.parse(raw) ?? fallback;
     } catch {
       return fallback;
     }
   }
-  function readGateway() {
-    try {
-      return safeParse(localStorage.getItem(GATEWAY_KEY), null);
-    } catch {
-      return null;
-    }
+  function clampRange(v, dflt) {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return dflt;
+    return Math.min(RANGE_MAX, Math.max(RANGE_MIN, Math.round(n)));
   }
-  function defaultProxyHost() {
-    const host = location.hostname;
-    return host && host !== "localhost" && host !== "127.0.0.1" ? host : "";
+  function describeRangeDistance(absDbm) {
+    if (absDbm <= 55) return "\u8D34\u8FD1";
+    if (absDbm <= 72) return "\u8F83\u8FD1";
+    if (absDbm <= 88) return "\u9002\u4E2D";
+    if (absDbm <= 104) return "\u8F83\u8FDC";
+    return "\u6781\u8FDC";
   }
-  function fmtTime(iso) {
-    if (!iso) return "--";
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    const pad = (n) => String(n).padStart(2, "0");
-    return `${d.getMonth() + 1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  }
-  function mask(secret) {
-    const text = String(secret || "");
-    if (text.length <= 12) return "\u2022".repeat(Math.max(4, text.length));
-    return `${text.slice(0, 6)}\u2026${text.slice(-4)}`;
-  }
-  function esc(value) {
-    return String(value === void 0 || value === null ? "" : value).replace(/[&<>"]/g, (c) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;"
-    })[c]);
-  }
-  function shortUrl(url) {
-    const text = String(url || "");
-    const match = /^https?:\/\/([^/]+)(\/[^?#]*)?/.exec(text);
-    if (!match) return text;
-    return `${match[1]}${match[2] || "/"}`;
-  }
-  function digestOf(value) {
-    const text = String(value || "");
-    let hash = 5381;
-    for (let i = 0; i < text.length; i += 1) {
-      hash = (hash << 5) + hash + text.charCodeAt(i) >>> 0;
-    }
-    return `h${hash.toString(16)}`;
+  function signalLevelFromRssi(rssi) {
+    if (typeof rssi !== "number" || rssi >= 0 || rssi === 127) return 0;
+    if (rssi >= -65) return 4;
+    if (rssi >= -78) return 3;
+    if (rssi >= -92) return 2;
+    return 1;
   }
   function mountDigitalKey({ showToast: showToast2 = () => {
-  }, openUrl = (url) => window.open(url, "_blank") } = {}) {
+  }, addActionLog: addActionLog2 = () => {
+  } } = {}) {
     const card = document.querySelector("#digitalKeyCard");
     if (!card) return null;
     const plugin = window.Capacitor?.Plugins?.DigitalKey || null;
-    const platform = window.Capacitor?.getPlatform?.() || "web";
-    const native = Boolean(window.Capacitor?.isNativePlatform?.());
+    const IS_IOS = ["ios", "macos"].includes(String(window.Capacitor?.getPlatform?.() || "").toLowerCase());
     const $ = (id) => document.getElementById(id);
     const el = {
       badge: $("dkBadge"),
-      step1Btn: $("dkStep1Btn"),
-      step1Status: $("dkStep1Status"),
-      vpnPanel: $("dkVpnPanel"),
-      proxyHost: $("dkProxyHost"),
-      proxyPort: $("dkProxyPort"),
-      apiToken: $("dkApiToken"),
-      vpnStartBtn: $("dkVpnStartBtn"),
-      vpnStopBtn: $("dkVpnStopBtn"),
-      caBtn: $("dkCaBtn"),
-      checkBtn: $("dkCheckBtn"),
-      openIbuickBtn: $("dkOpenIbuickBtn"),
-      step2Btn: $("dkStep2Btn"),
-      step2Status: $("dkStep2Status"),
-      keysPanel: $("dkKeysPanel"),
-      openIbuick2Btn: $("dkOpenIbuick2Btn"),
-      keyList: $("dkKeyList"),
-      keyEmpty: $("dkKeyEmpty"),
-      saveKeyBtn: $("dkSaveKeyBtn"),
-      pollBtn: $("dkPollBtn"),
-      analyzeBtn: $("dkAnalyzeBtn"),
-      hints: $("dkHints"),
-      flow: $("dkFlow"),
-      endpoints: $("dkEndpoints"),
-      crypto: $("dkCrypto"),
-      staticBox: $("dkStatic"),
-      step3Btn: $("dkStep3Btn"),
+      iosNotice: $("dkIosNotice"),
+      guidePanel: $("dkGuidePanel"),
+      readyPanel: $("dkReadyPanel"),
+      hero: $("dkReadyPanel"),
+      headToggle: $("dkHeadToggle"),
+      statusTap: $("dkStatusTap"),
+      keyMeta: $("dkKeyMeta"),
       step3Status: $("dkStep3Status"),
-      blePanel: $("dkBlePanel"),
-      bleScanBtn: $("dkBleScanBtn"),
-      bleList: $("dkBleList"),
-      bleLog: $("dkBleLog"),
-      bleDisconnectBtn: $("dkBleDisconnectBtn"),
+      signalPill: $("dkSignalPill"),
+      signalBars: $("dkSignalBars"),
+      signalText: $("dkSignalText"),
+      masterSwitch: $("dkMasterSwitch"),
+      retryBtn: $("dkRetryBtn"),
+      settingsPanel: $("dkSettingsPanel"),
+      freqGroup: $("dkFreqGroup"),
+      freqDesc: $("dkFreqDesc"),
+      connectRangeRow: $("dkConnectRangeRow"),
+      connectRangeVal: $("dkConnectRangeVal"),
+      connectRangeHint: $("dkConnectRangeHint"),
+      connectRange: $("dkConnectRange"),
+      carSignalMarker: $("dkCarSignalMarker"),
+      connectLiveNote: $("dkConnectLiveNote"),
+      autoCtrlGroup: $("dkAutoCtrlGroup"),
+      autoUnlockSwitch: $("dkAutoUnlockSwitch"),
+      unlockRangeRow: $("dkUnlockRangeRow"),
+      unlockRangeVal: $("dkUnlockRangeVal"),
+      unlockRangeHint: $("dkUnlockRangeHint"),
+      unlockRange: $("dkUnlockRange"),
+      autoLockSwitch: $("dkAutoLockSwitch"),
+      lockRangeRow: $("dkLockRangeRow"),
+      lockRangeVal: $("dkLockRangeVal"),
+      lockRangeHint: $("dkLockRangeHint"),
+      lockRange: $("dkLockRange"),
+      lockLiveNote: $("dkLockLiveNote"),
+      openIbuickBtn3: $("dkOpenIbuickBtn3"),
       openBleSettingsBtn: $("dkOpenBleSettingsBtn"),
-      syncBtn: $("dkSyncBtn"),
-      exportBtn: $("dkExportBtn"),
-      importInput: $("dkImportInput"),
-      summary: $("dkSummary"),
-      summaryBody: $("dkSummaryBody"),
-      clearBtn: $("dkClearKeyBtn"),
-      proxyState: $("dkProxyState"),
-      iosGuide: $("dkIosGuide"),
-      harInput: $("dkHarInput"),
-      step1Desc: $("dkStep1Desc")
+      openBleSettingsBtnReady: $("dkOpenBleSettingsBtnReady")
     };
     const state2 = Object.assign({}, DEFAULTS, safeParse(localStorage.getItem(UI_KEY), {}));
-    state2.capturedKeys = Array.isArray(state2.capturedKeys) ? state2.capturedKeys : [];
-    state2.bleDevices = [];
-    let pollTimer = null;
-    let pollDeadline = 0;
-    let pollCount = 0;
-    let savedKey = null;
     function persist() {
       try {
         localStorage.setItem(UI_KEY, JSON.stringify(state2));
       } catch {
       }
     }
-    function proxyBase() {
-      const host = (state2.proxyHost || "").trim();
-      if (!host) return "";
-      const port = Number(state2.proxyPort) || 8899;
-      return `http://${host}:${port}`;
-    }
-    function captureHeaders() {
-      return state2.apiToken ? { "X-Capture-Token": state2.apiToken } : {};
-    }
     async function bridge(method, params = {}) {
       if (!plugin || typeof plugin[method] !== "function") throw new Error("\u5F53\u524D\u5E73\u53F0\u4E0D\u652F\u6301\u8BE5\u80FD\u529B");
       return plugin[method](params);
     }
-    function setBadge() {
-      const done = [state2.step1Done, state2.step2Done, state2.step3Done].filter(Boolean).length;
-      if (savedKey && done >= 2) {
-        el.badge.textContent = "\u5DF2\u4FDD\u5B58";
-        el.badge.style.color = "#34c759";
-      } else if (done) {
-        el.badge.textContent = `${done}/3 \u6B65`;
-      } else {
-        el.badge.textContent = "\u672A\u914D\u7F6E";
+    let cardCollapsed = localStorage.getItem(COLLAPSED_KEY) !== "0";
+    function paintCollapse() {
+      if (el.readyPanel) el.readyPanel.classList.toggle("is-collapsed", cardCollapsed);
+      if (el.statusTap) el.statusTap.setAttribute("aria-expanded", cardCollapsed ? "false" : "true");
+    }
+    const initialEnabledRaw = localStorage.getItem(ENABLED_KEY);
+    let keyEnabled = initialEnabledRaw !== null ? initialEnabledRaw === "1" : localStorage.getItem(LEGACY_AUTO_KEY) === "1";
+    const rawFreq = localStorage.getItem(FREQ_KEY) || "smart";
+    let freqMode = FREQ_MODES[rawFreq] ? rawFreq : "smart";
+    let autoUnlock = localStorage.getItem("buick.dk.autounlock") === "1";
+    let autoLockAway = localStorage.getItem("buick.dk.autolock") === "1";
+    const savedRange = safeParse(localStorage.getItem(RANGE_KEY), {});
+    const rangeCfg = {
+      connect: clampRange(savedRange.connect, RANGE_DEFAULTS.connect),
+      unlock: clampRange(savedRange.unlock, RANGE_DEFAULTS.unlock),
+      lock: clampRange(savedRange.lock, RANGE_DEFAULTS.lock)
+    };
+    const nearDbm = () => -clampRange(rangeCfg.connect, RANGE_DEFAULTS.connect);
+    const unlockDbm = () => -clampRange(rangeCfg.unlock, RANGE_DEFAULTS.unlock);
+    const walkAwayDbm = () => -clampRange(rangeCfg.lock, RANGE_DEFAULTS.lock);
+    const saveRanges = () => {
+      try {
+        localStorage.setItem(RANGE_KEY, JSON.stringify(rangeCfg));
+      } catch {
+      }
+    };
+    let liveSession = null;
+    let uiPhase = "off";
+    let uiStatusDetail = "";
+    let lastRssi = null;
+    let lastSeenCar = null;
+    let unlockedThisLink = false;
+    let weakTicks = 0;
+    let missStreak = 0;
+    const KNOWN_CAR_ADDRESS = "50:98:93:8D:A2:73";
+    const DK_WRITE_CHAR = "0000fffd-0000-1000-8000-00805f9b34fb";
+    const CAPABILITY_8002 = "8002010101020101030101040101050f000000000000000000000000000000060101071c03ffffffffffffffffffffffffffffffffffffffffffffffffffffff080100";
+    const RESP_0206 = "0206000100011004000000006464fefa64641b00000000";
+    const UUID_RE_SRC = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+    const ANY_UUID_SRC = `(?:${UUID_RE_SRC}|[0-9a-f]{4})`;
+    const resp0206Hex = () => {
+      const cal = String(loadMaterial()?.calibration || "").replace(/[^0-9a-fA-F]/g, "");
+      return cal.length === 32 ? "02060001000110" + cal : RESP_0206;
+    };
+    const sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+    let sleepCancel = null;
+    function sleepInterruptible(ms) {
+      return new Promise((resolve) => {
+        const done = () => {
+          if (sleepCancel === abort) sleepCancel = null;
+          clearTimeout(tid);
+          resolve();
+        };
+        const abort = () => done();
+        sleepCancel = abort;
+        const tid = setTimeout(done, Math.max(0, ms));
+      });
+    }
+    function interruptSleep() {
+      if (typeof sleepCancel === "function") {
+        const fn = sleepCancel;
+        sleepCancel = null;
+        fn();
       }
     }
-    function paintSteps() {
-      el.step1Status.textContent = state2.step1Done ? "\u2705 VPN \u4E0E\u8BC1\u4E66\u5DF2\u5C31\u7EEA" : "\u672A\u5F00\u59CB";
-      el.step2Status.textContent = savedKey ? "\u2705 \u94A5\u5319\u5DF2\u4FDD\u5B58\u5230\u672C\u673A" : state2.capturedKeys.length ? `\u6293\u5230 ${state2.capturedKeys.length} \u4E2A\u5019\u9009\u7269\u6599` : "\u672A\u5F00\u59CB";
-      el.step3Status.textContent = state2.step3Done ? "\u2705 \u8FDE\u63A5\u9A8C\u8BC1\u5B8C\u6210" : "\u672A\u5F00\u59CB";
-      el.step1Btn.textContent = state2.step1Done ? "\u5DF2\u5B8C\u6210" : "\u5F00\u59CB";
-      el.step2Btn.textContent = savedKey ? "\u5DF2\u4FDD\u5B58" : "\u5F00\u59CB";
-      el.step3Btn.textContent = state2.step3Done ? "\u5DF2\u5B8C\u6210" : "\u5F00\u59CB";
-      [el.step1Btn, el.step2Btn, el.step3Btn].forEach((btn, i) => {
-        const done = [state2.step1Done, Boolean(savedKey), state2.step3Done][i];
-        btn.classList.toggle("active", done);
-      });
-      setBadge();
+    const MATERIAL_KEY = "dk_icce_material";
+    const STORE_KEY = "materials";
+    let atcBumps = 0;
+    let materialCache = null;
+    function rememberAtc(m) {
+      try {
+        localStorage.setItem("buick.dk.atc." + m.vkId, String(m.atc).toUpperCase());
+      } catch {
+      }
     }
-    function renderSummary() {
-      if (!savedKey) {
-        el.summary.hidden = true;
+    function persistMaterials() {
+      try {
+        localStorage.removeItem(MATERIAL_KEY);
+      } catch {
+      }
+      const list = materialCache && Array.isArray(materialCache.list) ? materialCache.list : [];
+      if (!list.length) {
+        try {
+          plugin?.dkSecureRemove?.({ key: STORE_KEY }).catch(() => {
+          });
+        } catch {
+        }
+        try {
+          plugin?.dkSecureRemove?.({ key: "material" }).catch(() => {
+          });
+        } catch {
+        }
         return;
       }
-      el.summary.hidden = false;
-      const rows = [
-        ["\u94A5\u5319\u6765\u6E90", savedKey.source || "--"],
-        ["\u8F66\u67B6\u53F7", savedKey.vin || "--"],
-        ["\u4FDD\u5B58\u65F6\u95F4", fmtTime(savedKey.savedAt)],
-        ["\u540C\u6B65\u72B6\u6001", savedKey.synced ? "\u5DF2\u540C\u6B65\u81F3\u8D26\u53F7\uFF08\u91CD\u88C5\u53EF\u6062\u590D\uFF09" : "\u4EC5\u672C\u673A\u5B58\u50A8"],
-        ["\u7269\u6599\u6570\u91CF", String((savedKey.keys || []).length)]
+      try {
+        plugin?.dkSecureSet?.({ key: STORE_KEY, value: JSON.stringify(materialCache) }).catch((e) => authLog(`\u94A5\u5319\u4FDD\u5B58\u5931\u8D25\uFF1A${e?.message || e}`));
+      } catch {
+      }
+      const cur = loadMaterial();
+      if (cur) rememberAtc(cur);
+    }
+    function saveMaterial(m) {
+      if (!materialCache || !Array.isArray(materialCache.list)) materialCache = { list: [], activeId: "" };
+      if (m && m.vkId) {
+        materialCache.list = [JSON.parse(JSON.stringify(m))];
+        materialCache.activeId = String(m.vkId);
+      }
+      persistMaterials();
+    }
+    async function loadMaterialFromSecureStore() {
+      try {
+        if (!plugin || typeof plugin.dkSecureGet !== "function") {
+          const legacy = safeParse(localStorage.getItem(MATERIAL_KEY), null);
+          if (legacy) saveMaterial(legacy);
+          return;
+        }
+        const res = await plugin.dkSecureGet({ key: STORE_KEY });
+        const stored = res && res.value ? safeParse(res.value, null) : null;
+        if (stored && Array.isArray(stored.list) && stored.list.length) {
+          materialCache = stored;
+        } else {
+          const old = await plugin.dkSecureGet({ key: "material" }).catch(() => null);
+          const one = old && old.value ? safeParse(old.value, null) : null;
+          const legacy = one || safeParse(localStorage.getItem(MATERIAL_KEY), null);
+          if (legacy) saveMaterial(Array.isArray(legacy) ? legacy[0] : legacy);
+        }
+      } catch {
+      }
+    }
+    function loadMaterial() {
+      const list = materialCache && Array.isArray(materialCache.list) ? materialCache.list : [];
+      const src = list.find((x) => String(x.vkId) === String(materialCache.activeId)) || null;
+      if (!src) return null;
+      const norm = {
+        csk: String(src.csk || "").replace(/[^0-9a-fA-F]/g, ""),
+        vk: String(src.vk || "").replace(/[^0-9a-fA-F]/g, ""),
+        vkId: String(src.vkId || "").replace(/[^0-9a-fA-F]/g, ""),
+        guid: String(src.guid || ""),
+        cardAuthParam: String(src.cardAuthParam || "").replace(/[^0-9a-fA-F]/g, ""),
+        atc: String(src.cardATC || src.atc || "00000000").replace(/[^0-9a-fA-F]/g, "").padStart(8, "0"),
+        calibration: String(src.calibration || "").replace(/[^0-9a-fA-F]/g, ""),
+        vin: String(src.vin || "")
+      };
+      if (!norm.cardAuthParam && norm.guid && src.duid) {
+        norm.cardAuthParam = toHex(buildCardAuthParam(norm.guid, src.duid));
+      }
+      if (norm.csk.length !== 64 || norm.vk.length !== 512 || norm.vkId.length !== 16 || norm.cardAuthParam.length !== 60) return null;
+      const mem = String(localStorage.getItem("buick.dk.atc." + norm.vkId) || "");
+      if (/^[0-9a-fA-F]{8}$/.test(mem) && parseInt(mem, 16) > parseInt(norm.atc, 16)) norm.atc = mem.toUpperCase();
+      return norm;
+    }
+    function expectedCarName() {
+      const vin = String(loadMaterial()?.vin || "").replace(/[^0-9A-Za-z]/g, "");
+      return vin.length >= 6 ? `SGM${vin.slice(-6).toUpperCase()}` : "";
+    }
+    let dkLogBuf = safeParse(localStorage.getItem(DKLOG_KEY), []);
+    if (!Array.isArray(dkLogBuf)) dkLogBuf = [];
+    function authLog(line) {
+      dkLogBuf.push(`${(/* @__PURE__ */ new Date()).toISOString()} ${line}`);
+      if (dkLogBuf.length > 400) dkLogBuf = dkLogBuf.slice(-300);
+      try {
+        localStorage.setItem(DKLOG_KEY, JSON.stringify(dkLogBuf));
+      } catch {
+      }
+      try {
+        plugin?.bleLog?.({ line }).catch(() => {
+        });
+      } catch {
+      }
+    }
+    function report(text, level) {
+      try {
+        addActionLog2(`\u6570\u5B57\u94A5\u5319 \xB7 ${text}`, level);
+      } catch {
+      }
+      authLog(text);
+    }
+    function friendlyErr(err) {
+      const msg = String(err?.message || err || "");
+      const map = [
+        [/USER_CANCELLED/, "\u5DF2\u6682\u505C\u8FDE\u63A5", "STOP"],
+        [/PERMISSION_DENIED|蓝牙权限/, "\u8BF7\u6388\u4E88\u84DD\u7259\u6743\u9650\u540E\u91CD\u8BD5", "PERM"],
+        [/蓝牙未开启/, "\u8BF7\u5148\u6253\u5F00\u624B\u673A\u84DD\u7259", "BT"],
+        [/STALE_SESSION/, "\u8F66\u8F86\u84DD\u7259\u4F1A\u8BDD\u672A\u590D\u4F4D\uFF0C\u7A0D\u540E\u81EA\u52A8\u91CD\u8BD5", "STALE"],
+        [/M2 填充无效/, "\u84DD\u7259\u5339\u914D\u6821\u9A8C\u5931\u8D25", "M2/IV"],
+        [/计数器/, "\u94A5\u5319\u8BA1\u6570\u5668\u5BF9\u9F50\u4E2D", "ATC"],
+        [/车端暂时拒绝连接|建链超时/, "\u8F66\u8F86\u6682\u65F6\u672A\u54CD\u5E94\uFF0C\u7A0D\u540E\u91CD\u8BD5", "LINK"],
+        [/车端断开连接/, "\u8F66\u8F86\u84DD\u7259\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u591A\u4E3A\u4FE1\u53F7\u504F\u5F31", "LINK"],
+        [/蓝牙写入失败/, "\u84DD\u7259\u5199\u5165\u4E2D\u65AD", "WRITE"],
+        [/等待「车端 (02 08 前导|GET DATA|80 80 挑战|状态|会话帧)」|认证结果/, "\u84DD\u7259\u5339\u914D\u672A\u5B8C\u6210", "WAIT"]
       ];
-      el.summaryBody.innerHTML = rows.map(([k, v]) => `<div class="diag-row"><span>${k}</span><strong>${String(v).replace(/</g, "&lt;")}</strong></div>`).join("");
+      for (const [re, text, code] of map) if (re.test(msg)) return `${text}\uFF08${code}\uFF09`;
+      return `\u8FDE\u63A5\u5931\u8D25\uFF08${msg.slice(0, 40)}\uFF09`;
     }
-    function renderKeys() {
-      const list = state2.capturedKeys.slice(0, 20);
-      el.keyEmpty.hidden = list.length > 0;
-      el.keyList.hidden = list.length === 0;
-      el.keyList.innerHTML = list.map((item) => {
-        const active = state2.selectedDigest === item.digest;
-        return `<button type="button" class="dk-key${active ? " active" : ""}" data-dk-digest="${item.digest}">
-        <span class="dk-key-head"><b>${item.field || item.kind}</b><em>${item.kind}</em></span>
-        <code>${mask(item.value)}</code>
-        <small>${item.path} \xB7 \u8BC4\u5206 ${item.score}</small>
-      </button>`;
-      }).join("");
-      el.saveKeyBtn.disabled = !state2.selectedDigest;
+    let linkConnected = false;
+    let linkConnecting = false;
+    let btEnabled = true;
+    let serviceUuidCache = null;
+    let transcriptSeq = 0;
+    let legacyMark = 0;
+    let stream = [];
+    let frameQueue = [];
+    function isFffeUuid(uuid) {
+      const low = String(uuid || "").toLowerCase();
+      return low === "fffe" || low.startsWith("0000fffe-");
     }
-    function renderAnalysis(data) {
-      if (!data) return;
-      const hints = Array.isArray(data.hints) ? data.hints : [];
-      el.hints.innerHTML = hints.length ? hints.map((hint) => `<div class="dk-hint">${esc(hint)}</div>`).join("") : '<div class="dk-hint">\u6682\u65E0\u89E3\u6790\u7ED3\u679C</div>';
-      const flow = Array.isArray(data.keyFlow) ? data.keyFlow : [];
-      el.flow.innerHTML = flow.map((group) => {
-        const calls = (group.calls || []).slice(0, 8).map((call) => `<div class="dk-flow-call"><em>${esc(call.method)}</em><span>${esc(shortUrl(call.url))}</span></div>`).join("");
-        return `<div class="dk-flow-group"><b>${esc(group.name)}</b> <small>${group.calls.length} \u6B21 \xB7 \u94A5\u5319\u5019\u9009 ${group.keyCandidates}</small>${calls}</div>`;
-      }).join("");
-      const endpoints = Array.isArray(data.endpoints) ? data.endpoints.slice(0, 12) : [];
-      el.endpoints.innerHTML = endpoints.map((item) => `<div class="dk-ep"><b>${esc(item.kind)}</b><span>${esc(item.host + item.path)}</span><small>x${item.count}</small><small>keys ${item.keyCount}</small></div>`).join("");
-      const crypto2 = data.crypto || {};
-      const lines = [];
-      for (const jwt of crypto2.jwt || []) {
-        lines.push(`<div class="dk-cr">JWT <code>${esc(jwt.alg)}</code> \xB7 claims: ${esc((jwt.claims || []).join(", "))}</div>`);
+    function parseNotifications(lines) {
+      const out = [];
+      const re = new RegExp(`(${ANY_UUID_SRC})\\s*<-\\s*([0-9A-Fa-f ]+)$`, "i");
+      for (const line of lines || []) {
+        const m = re.exec(String(line));
+        if (!m) continue;
+        out.push({ uuid: m[1].toLowerCase(), hex: m[2].replace(/\s+/g, "").toUpperCase() });
       }
-      for (const proto of crypto2.protobuf || []) {
-        const fields = (proto.fields || []).map((f) => `#${f.field} ${f.wire}`).join(" \xB7 ");
-        lines.push(`<div class="dk-cr">protobuf ${esc(shortUrl(proto.url))}${proto.embedded ? `\uFF08${esc(proto.embedded)}\uFF09` : ""}: ${esc(fields)}</div>`);
-      }
-      for (const finding of (crypto2.findings || []).slice(0, 6)) {
-        const detail = (finding.findings || []).map((f) => `${f.path} \u2192 ${f.hint}`).join("\uFF1B");
-        lines.push(`<div class="dk-cr">${esc(shortUrl(finding.url))}: ${esc(detail)}</div>`);
-      }
-      el.crypto.innerHTML = lines.join("") || '<div class="dk-cr">\u672A\u8BC6\u522B\u5230\u52A0\u5BC6\u4FE1\u5C01 / JWT / protobuf</div>';
-      state2.analysis = {
-        at: Date.now(),
-        endpoints: (data.endpoints || []).length,
-        stages: data.summary ? data.summary.stages : null
-      };
-      persist();
+      return out;
     }
-    async function analyzeCaptures() {
-      const base = proxyBase();
-      if (!base) return null;
-      try {
-        const res = await fetch(`${base}/__capture/analysis`, { cache: "no-store", headers: captureHeaders() });
-        const data = await res.json();
-        renderAnalysis(data);
-        void loadStaticReport(base);
-        return data;
-      } catch {
-        return null;
+    async function pullTranscriptDelta() {
+      const live = await bridge("bleTranscript", { since: transcriptSeq });
+      linkConnected = Boolean(live && live.connected);
+      linkConnecting = Boolean(live && live.connecting);
+      if (live && typeof live.btEnabled === "boolean") btEnabled = live.btEnabled;
+      if (live && live.serviceUuid) serviceUuidCache = String(live.serviceUuid);
+      if (live && typeof live.seq === "number") {
+        const lines = Array.isArray(live.lines) ? live.lines : Array.isArray(live.transcript) ? live.transcript : [];
+        transcriptSeq = live.seq;
+        return lines;
       }
+      const all = live && Array.isArray(live.transcript) ? live.transcript : [];
+      const fresh = all.slice(legacyMark);
+      legacyMark = all.length;
+      return fresh;
     }
-    function mergeImportedKeys(imported) {
-      const merged = new Map(state2.capturedKeys.map((item) => [item.digest, item]));
-      for (const key of imported) {
-        const digest = digestOf(key.value);
-        merged.set(digest, Object.assign({}, key, { digest }));
+    async function ingest() {
+      const lines = await pullTranscriptDelta();
+      const fresh = parseNotifications(lines).filter((n) => isFffeUuid(n.uuid));
+      if (fresh.length) {
+        for (const n of fresh) stream = stream.concat(fromHex(n.hex));
+        const { frames, remaining } = consumeFramesFromStream(stream);
+        stream = remaining;
+        for (const f of frames) frameQueue.push(f);
+        if (frameQueue.length > 120) frameQueue = frameQueue.slice(-80);
       }
-      state2.capturedKeys = [...merged.values()].sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 40);
-      if (!state2.selectedDigest && state2.capturedKeys.length) {
-        state2.selectedDigest = state2.capturedKeys[0].digest;
-      }
-      persist();
-      renderKeys();
-      paintSteps();
+      return lines;
     }
-    function adaptPlatform() {
-      if (platform !== "ios") return;
-      if (el.iosGuide) el.iosGuide.hidden = false;
-      if (el.step1Desc) {
-        el.step1Desc.textContent = "\u81EA\u7B7E IPA \u62FF\u4E0D\u5230 Network Extension\uFF0CApp \u5185\u5F00\u4E0D\u4E86 VPN\uFF1A\u7528\u7535\u8111\u6293\u5305\u4EE3\u7406\uFF08Wi-Fi \u4EE3\u7406\uFF09\u6216\u672C\u673A\u6293\u5305 App \u5BFC\u51FA HAR \u5BFC\u5165\uFF0C\u4E24\u6761\u8DEF\u90FD\u5728\u4E0B\u9762\u3002";
+    async function findServiceUuid() {
+      if (serviceUuidCache) return serviceUuidCache;
+      const live = await bridge("bleTranscript", { since: 0 });
+      if (live && live.serviceUuid) {
+        serviceUuidCache = String(live.serviceUuid);
+        return serviceUuidCache;
       }
-      if (el.vpnStartBtn) el.vpnStartBtn.textContent = "\u67E5\u770B\u914D\u7F6E\u6B65\u9AA4";
-      if (el.vpnStopBtn) el.vpnStopBtn.hidden = true;
-      if (plugin && typeof plugin.environment === "function") {
-        plugin.environment().then((env) => {
-          if (!env || !el.iosGuide) return;
-          const line = document.createElement("div");
-          line.className = "section-sub";
-          line.style.marginTop = "6px";
-          line.textContent = `\u8BBE\u5907\u72B6\u6001\uFF1A${env.jailbroken ? "\u5DF2\u8D8A\u72F1\uFF08\u53EF\u7528 Frida \u7ED5\u9489\u624E\uFF09" : "\u672A\u8D8A\u72F1"}${env.trollStore ? " \xB7 TrollStore" : ""}${env.note ? ` \xB7 ${env.note}` : ""}`;
-          el.iosGuide.appendChild(line);
-        }).catch(() => {
-        });
-      }
-    }
-    async function loadStaticReport(base) {
-      if (!el.staticBox) return;
-      try {
-        const res = await fetch(`${base}/__capture/static`, { cache: "no-store", headers: captureHeaders() });
-        const data = await res.json();
-        if (!data || !data.available || !data.report) return;
-        const report = data.report;
-        const hosts = (report.hosts || []).slice(0, 4).join("\u3001") || "\u672A\u8BC6\u522B";
-        const pinning = report.risk && report.risk.pinning ? "\u6709\u9489\u624E\uFF08\u9700 Frida / \u6539\u5305\uFF09" : "\u672A\u89C1\u660E\u663E\u9489\u624E";
-        el.staticBox.innerHTML = `<b>APK \u9759\u6001\u89E3\u6790</b> \xB7 ${esc(report.packageGuess || "\u5305\u540D\u672A\u77E5")}<br>\u57DF\u540D\uFF1A${esc(hosts)}<br>\u8BC1\u4E66\u9489\u624E\uFF1A${esc(pinning)}<br>\u94A5\u5319\u7B26\u53F7 ${(report.digitalKey || []).length} \u4E2A \xB7 BLE UUID ${(report.bleUuids || []).length} \u4E2A`;
-      } catch {
-      }
-    }
-    async function refreshProxyState() {
-      const base = proxyBase();
-      if (!base) {
-        el.proxyState.textContent = "\u672A\u586B\u5199\u4EE3\u7406\u5730\u5740";
-        el.proxyState.style.color = "var(--text-muted)";
-        return false;
-      }
-      try {
-        const res = await fetch(`${base}/__capture/ping`, { cache: "no-store", headers: captureHeaders() });
-        if (res.status === 407) {
-          el.proxyState.textContent = "\u4EE3\u7406\u8981\u8D26\u53F7\u5BC6\u7801\uFF1A\u91CD\u542F\u4EE3\u7406\u65F6\u53BB\u6389 --auth";
-          el.proxyState.style.color = "#ff453a";
-          return false;
-        }
-        if (res.status === 401) {
-          el.proxyState.textContent = "\u9700\u8981\u8BBF\u95EE\u4EE4\u724C\uFF1A\u586B --api-token \u7684\u503C";
-          el.proxyState.style.color = "#ff453a";
-          return false;
-        }
-        if (!res.ok) {
-          el.proxyState.textContent = `\u4EE3\u7406\u8FD4\u56DE HTTP ${res.status}`;
-          el.proxyState.style.color = "#ff453a";
-          return false;
-        }
-        let data = null;
-        try {
-          data = await res.json();
-        } catch {
-          el.proxyState.textContent = "\u4EE3\u7406\u5730\u5740\u901A\u4E86\uFF0C\u4F46\u8FD4\u56DE\u7684\u4E0D\u662F\u6293\u5305\u63A5\u53E3\uFF08\u7AEF\u53E3\u586B\u9519\u4E86\uFF1F\uFF09";
-          el.proxyState.style.color = "#ff453a";
-          return false;
-        }
-        el.proxyState.textContent = `\u4EE3\u7406\u5728\u7EBF \xB7 v${data.version || "?"}`;
-        el.proxyState.style.color = "#34c759";
-        return true;
-      } catch (err) {
-        el.proxyState.textContent = `\u8FDE\u4E0D\u4E0A ${base}${err && err.message ? `\uFF08${err.message}\uFF09` : ""}`;
-        el.proxyState.style.color = "#ff453a";
-        return false;
-      }
-    }
-    async function probeTrust() {
-      const url = `https://www.baidu.com/favicon.ico?_=${Date.now()}`;
-      try {
-        await fetch(url, { mode: "no-cors", cache: "no-store" });
-        return true;
-      } catch {
-        return false;
-      }
-    }
-    async function seenInCapture(marker) {
-      const base = proxyBase();
-      if (!base) return false;
-      try {
-        const res = await fetch(`${base}/__capture/list?limit=30`, { cache: "no-store", headers: captureHeaders() });
-        const data = await res.json();
-        const since = Date.now() - 3e4;
-        return (data.entries || []).some((e) => String(e.host || "").includes(marker) && new Date(e.time).getTime() > since);
-      } catch {
-        return false;
-      }
-    }
-    async function refreshVpnStatus() {
-      if (!native) return;
-      try {
-        const { active } = await bridge("vpnStatus");
-        if (active) {
-          state2.step1Done = state2.step1Done || false;
-          el.step1Status.textContent = "\u2705 \u672C\u5730\u62E6\u622A\u5DF2\u5F00\u542F";
-        }
-      } catch {
-      }
-    }
-    async function loadSavedKey() {
-      if (plugin && typeof plugin.loadKey === "function") {
-        try {
-          const res = await plugin.loadKey();
-          if (res && res.payload) {
-            savedKey = safeParse(res.payload, null);
-          }
-        } catch {
+      const re = new RegExp(`(?:service|\u670D\u52A1)\\s+(${UUID_RE_SRC})`, "i");
+      for (const line of live && live.transcript || []) {
+        const m = re.exec(String(line));
+        if (m && /^0236fff0/i.test(m[1])) {
+          serviceUuidCache = m[1];
+          return m[1];
         }
       }
-      if (!savedKey) {
-        savedKey = safeParse(localStorage.getItem(LOCAL_KEY), null);
-      }
-      if (savedKey && savedKey.savedAt) state2.step2Done = true;
-      paintSteps();
-      renderSummary();
+      return null;
     }
-    async function saveKeyLocally(bundle) {
-      const payload = JSON.stringify(bundle);
-      if (plugin && typeof plugin.saveKey === "function") {
-        await plugin.saveKey({ payload });
-      } else {
-        localStorage.setItem(LOCAL_KEY, payload);
-      }
-      savedKey = bundle;
-      state2.step2Done = true;
-      state2.savedAt = bundle.savedAt;
-      persist();
-      paintSteps();
-      renderSummary();
-    }
-    async function syncToAccount(bundle) {
-      const gateway = readGateway();
-      if (!gateway || !gateway.url || !gateway.token || gateway.token === "native-direct") {
-        return false;
-      }
-      const base = String(gateway.url).replace(/\/+$/, "");
-      const res = await fetch(`${base}/api/digital-key/vault`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${gateway.token}` },
-        body: JSON.stringify({ vin: gateway.vin || bundle.vin || "", bundle })
-      });
-      if (!res.ok) throw new Error(`\u540C\u6B65\u5931\u8D25 (${res.status})`);
-      return true;
-    }
-    async function restoreFromAccount() {
-      const gateway = readGateway();
-      if (!gateway || !gateway.url || !gateway.token || gateway.token === "native-direct") return false;
-      const base = String(gateway.url).replace(/\/+$/, "");
-      try {
-        const res = await fetch(`${base}/api/digital-key/vault`, {
-          headers: { Authorization: `Bearer ${gateway.token}` }
-        });
-        if (!res.ok) return false;
-        const data = await res.json();
-        if (!data || !data.bundle) return false;
-        if (savedKey && savedKey.savedAt) return false;
-        const bundle = Object.assign({}, data.bundle, { synced: true });
-        await saveKeyLocally(bundle);
-        showToast2("\u5DF2\u4ECE\u8D26\u53F7\u6062\u590D\u84DD\u7259\u6570\u5B57\u94A5\u5319");
-        return true;
-      } catch {
-        return false;
-      }
-    }
-    function startPolling(minutes = 5) {
-      stopPolling();
-      pollDeadline = Date.now() + minutes * 60 * 1e3;
-      pollTimer = setInterval(pollCaptures, 2500);
-      pollCaptures();
-    }
-    function stopPolling() {
-      if (pollTimer) clearInterval(pollTimer);
-      pollTimer = null;
-    }
-    async function pollCaptures() {
-      const base = proxyBase();
-      if (!base) return;
-      try {
-        const res = await fetch(`${base}/__capture/keys`, { cache: "no-store", headers: captureHeaders() });
-        const data = await res.json();
-        const keys = Array.isArray(data.keys) ? data.keys : [];
-        const merged = new Map(state2.capturedKeys.map((k) => [k.digest, k]));
-        for (const key of keys) merged.set(key.digest, key);
-        state2.capturedKeys = [...merged.values()].sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 40);
-        if (!state2.selectedDigest && state2.capturedKeys.length) {
-          state2.selectedDigest = state2.capturedKeys[0].digest;
-        }
-        persist();
-        renderKeys();
-        paintSteps();
-        if (state2.capturedKeys.length && !savedKey) {
-          el.step2Status.textContent = `\u6293\u5230 ${state2.capturedKeys.length} \u4E2A\u5019\u9009\u7269\u6599\uFF0C\u9009\u4E00\u4E2A\u4FDD\u5B58`;
-        }
-      } catch {
-      }
-      pollCount += 1;
-      if (pollCount % 3 === 1) void analyzeCaptures();
-      if (Date.now() > pollDeadline) stopPolling();
-    }
-    async function openIbuick() {
-      state2.ibuickOpened = true;
-      persist();
-      try {
-        if (plugin && typeof plugin.openIbuick === "function") {
-          const res = await plugin.openIbuick();
-          if (!res || res.launched === false) throw new Error("\u672A\u627E\u5230 iBuick");
-        } else {
-          openUrl("ibuick://");
-        }
-        showToast2("\u5DF2\u6253\u5F00 iBuick\uFF0C\u767B\u5F55\u540E\u8FDB\u5165\u300C\u7231\u8F66\u300D\u518D\u8FD4\u56DE");
-      } catch (err) {
-        showToast2("\u672A\u80FD\u6253\u5F00 iBuick\uFF1A" + (err?.message || "\u8BF7\u624B\u52A8\u6253\u5F00"));
-      }
-    }
-    function buildBundle() {
-      const key = state2.capturedKeys.find((k) => k.digest === state2.selectedDigest) || state2.capturedKeys[0];
-      if (!key) throw new Error("\u8FD8\u6CA1\u6709\u6293\u5230\u94A5\u5319\u7269\u6599\uFF0C\u5148\u5B8C\u6210\u7B2C 2 \u6B65");
-      const gateway = readGateway() || {};
-      return {
-        version: 1,
-        platform,
-        vin: gateway.vin || "",
-        username: gateway.username || "",
-        source: key.url || "",
-        savedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        keys: [{
-          path: key.path,
-          field: key.field,
-          kind: key.kind,
-          score: key.score,
-          value: key.value
-        }],
-        meta: {
-          captured: state2.capturedKeys.length,
-          bleDevice: state2.bleDevice || ""
-        }
-      };
-    }
-    function bindStep1() {
-      el.proxyHost.value = state2.proxyHost || defaultProxyHost();
-      el.proxyPort.value = String(state2.proxyPort || 8899);
-      if (el.apiToken) el.apiToken.value = state2.apiToken || "";
-      if (!state2.proxyHost && el.proxyHost.value) {
-        state2.proxyHost = el.proxyHost.value;
-        persist();
-      }
-      const saveProxy = () => {
-        state2.proxyHost = el.proxyHost.value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-        state2.proxyPort = Number(el.proxyPort.value) || 8899;
-        state2.apiToken = el.apiToken ? el.apiToken.value.trim() : "";
-        persist();
-        refreshProxyState();
-      };
-      el.proxyHost.addEventListener("change", saveProxy);
-      el.proxyPort.addEventListener("change", saveProxy);
-      el.apiToken?.addEventListener("change", saveProxy);
-      el.step1Btn.addEventListener("click", () => {
-        el.vpnPanel.hidden = !el.vpnPanel.hidden;
-        if (!el.vpnPanel.hidden) refreshProxyState();
-      });
-      el.vpnStartBtn.addEventListener("click", async () => {
-        saveProxy();
-        if (platform === "ios") {
-          if (el.iosGuide) el.iosGuide.hidden = false;
-          showToast2("iOS\uFF1AWi-Fi \u4EE3\u7406\u6307\u5411\u7535\u8111 8899\uFF0C\u88C5\u5B8C\u8BC1\u4E66\u518D\u70B9\u300C\u68C0\u67E5\u6388\u6743\u72B6\u6001\u300D");
-          return;
-        }
-        if (!state2.proxyHost) {
-          showToast2("\u5148\u586B\u7535\u8111\u5C40\u57DF\u7F51 IP\uFF08\u8FD0\u884C npm run capture:proxy \u7684\u90A3\u53F0\uFF09");
-          return;
-        }
-        try {
-          if (native && plugin) {
-            const res = await bridge("startVpn", { host: state2.proxyHost, port: state2.proxyPort });
-            if (res && res.supported === false) {
-              showToast2(res.message || "\u8BE5\u673A\u578B\u4E0D\u652F\u6301\u5E94\u7528\u5185 VPN\uFF0C\u8BF7\u7528\u7CFB\u7EDF Wi-Fi \u4EE3\u7406");
-              return;
-            }
-            showToast2("\u672C\u5730\u62E6\u622A\u5DF2\u5F00\u542F\uFF0C\u63A5\u7740\u5B89\u88C5\u6839\u8BC1\u4E66");
-          } else {
-            showToast2("\u684C\u9762\u7AEF\u8BF7\u7ED9\u6D4F\u89C8\u5668/\u7CFB\u7EDF\u8BBE\u7F6E\u4EE3\u7406\uFF1A" + proxyBase());
-          }
-        } catch (err) {
-          showToast2("\u5F00\u542F\u5931\u8D25\uFF1A" + (err?.message || "\u8BF7\u68C0\u67E5 VPN \u6743\u9650"));
-        }
-      });
-      el.vpnStopBtn.addEventListener("click", async () => {
-        try {
-          if (native) await bridge("stopVpn");
-          showToast2("\u5DF2\u505C\u6B62\u672C\u5730\u62E6\u622A");
-        } catch {
-        }
-      });
-      el.caBtn.addEventListener("click", () => {
-        const url = `${proxyBase()}/__capture/ca.crt`;
-        if (!proxyBase()) {
-          showToast2("\u5148\u586B\u5199\u4EE3\u7406\u5730\u5740");
-          return;
-        }
-        if (native && plugin && typeof plugin.installCa === "function") {
-          bridge("installCa", { url }).then((r) => {
-            showToast2(r && r.opened ? "\u5DF2\u8C03\u8D77\u8BC1\u4E66\u5B89\u88C5\uFF0C\u8BF7\u6309\u7CFB\u7EDF\u63D0\u793A\u547D\u540D\u5E76\u5B89\u88C5" : "\u5DF2\u4E0B\u8F7D\u8BC1\u4E66\uFF0C\u8BF7\u5230 \u8BBE\u7F6E \u2192 \u5B89\u5168 \u2192 \u52A0\u5BC6\u4E0E\u51ED\u636E \u5B89\u88C5");
-          }).catch(() => showToast2("\u8BC1\u4E66\u4E0B\u8F7D\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u4EE3\u7406\u5730\u5740"));
-        } else {
-          openUrl(url);
-          showToast2("\u5DF2\u6253\u5F00\u8BC1\u4E66\u4E0B\u8F7D\uFF0C\u5B89\u88C5\u540E\u5728\u7CFB\u7EDF\u91CC\u8BBE\u4E3A\u4FE1\u4EFB");
-        }
-      });
-      el.checkBtn.addEventListener("click", async () => {
-        saveProxy();
-        el.proxyState.textContent = "\u68C0\u6D4B\u4E2D\u2026";
-        const proxyOk = await refreshProxyState();
-        if (!proxyOk) {
-          showToast2("\u4EE3\u7406\u6CA1\u901A\uFF0C\u770B\u4E0B\u9762\u7684\u7EA2\u5B57\u539F\u56E0");
-          return;
-        }
-        const trustOk = await probeTrust();
-        const throughProxy = await seenInCapture("baidu.com");
-        if (trustOk && throughProxy) {
-          state2.step1Done = true;
-          persist();
-          paintSteps();
-          showToast2("\u6388\u6743\u68C0\u67E5\u901A\u8FC7\uFF1A\u6D41\u91CF\u5DF2\u8D70\u672C\u5730\u4EE3\u7406\u3001\u8BC1\u4E66\u5DF2\u53D7\u4FE1\u4EFB");
-        } else if (!trustOk) {
-          showToast2("\u8BC1\u4E66\u8FD8\u6CA1\u88AB\u4FE1\u4EFB\uFF1A\u88C5\u5B8C ca.crt \u540E\u5230\u7CFB\u7EDF\u300C\u53D7\u4FE1\u4EFB\u51ED\u636E\u300D\u91CC\u6253\u5F00\u5B8C\u5168\u4FE1\u4EFB");
-        } else {
-          showToast2("\u8BF7\u6C42\u80FD\u901A\u4F46\u6CA1\u7ECF\u8FC7\u4EE3\u7406\uFF1AVPN \u6CA1\u751F\u6548\uFF0C\u6216\u4EE3\u7406\u5730\u5740\u586B\u7684\u4E0D\u662F\u8FD9\u53F0\u7535\u8111");
-        }
-      });
-      el.openIbuickBtn.addEventListener("click", openIbuick);
-    }
-    function bindStep2() {
-      el.step2Btn.addEventListener("click", () => {
-        el.keysPanel.hidden = !el.keysPanel.hidden;
-        if (!el.keysPanel.hidden) {
-          startPolling(5);
-          refreshProxyState();
-          void analyzeCaptures();
-        }
-      });
-      el.analyzeBtn?.addEventListener("click", async () => {
-        const data = await analyzeCaptures();
-        showToast2(data ? `\u89E3\u6790\u5B8C\u6210\uFF1A${(data.endpoints || []).length} \u4E2A\u63A5\u53E3\uFF0C${(data.keys || []).length} \u4E2A\u94A5\u5319\u5019\u9009` : "\u89E3\u6790\u5931\u8D25\uFF1A\u4EE3\u7406\u6CA1\u8FDE\u4E0A");
-      });
-      el.pollBtn.addEventListener("click", () => {
-        startPolling(5);
-        showToast2("\u5F00\u59CB\u8F6E\u8BE2\u6293\u5305\u7ED3\u679C\uFF085 \u5206\u949F\uFF09");
-      });
-      el.openIbuick2Btn?.addEventListener("click", async () => {
-        await openIbuick();
-        startPolling(10);
-        showToast2("\u5DF2\u5F00\u59CB\u6293\u53D6\uFF0C\u5B8C\u6210\u5BC6\u94A5\u751F\u6210\u540E\u8FD4\u56DE\u672C\u9875");
-      });
-      el.harInput?.addEventListener("change", async () => {
-        const file = el.harInput.files && el.harInput.files[0];
-        if (!file) return;
-        try {
-          const text = await file.text();
-          const { entries, analysis } = analyzeFile(file.name, text);
-          renderAnalysis(analysis);
-          mergeImportedKeys(analysis.keys || []);
-          state2.lastImport = {
-            file: file.name,
-            requests: entries.length,
-            keys: (analysis.keys || []).length,
-            at: Date.now()
-          };
-          persist();
-          showToast2(`\u5DF2\u5BFC\u5165 ${entries.length} \u6761\u8BF7\u6C42\uFF0C\u547D\u4E2D ${(analysis.keys || []).length} \u4E2A\u5019\u9009`);
-        } catch (err) {
-          showToast2("\u89E3\u6790\u5931\u8D25\uFF1A" + (err?.message || "\u683C\u5F0F\u4E0D\u652F\u6301"));
-        } finally {
-          el.harInput.value = "";
-        }
-      });
-      el.keyList.addEventListener("click", (event) => {
-        const btn = event.target.closest("[data-dk-digest]");
-        if (!btn) return;
-        state2.selectedDigest = btn.dataset.dkDigest;
-        persist();
-        renderKeys();
-      });
-      el.saveKeyBtn.addEventListener("click", async () => {
-        try {
-          const bundle = buildBundle();
-          await saveKeyLocally(bundle);
-          let synced = false;
-          try {
-            synced = await syncToAccount(bundle);
-          } catch (err) {
-            showToast2("\u8D26\u53F7\u540C\u6B65\u5931\u8D25\uFF1A" + err.message);
-          }
-          bundle.synced = synced;
-          if (synced) await saveKeyLocally(bundle);
-          showToast2(synced ? "\u5DF2\u4FDD\u5B58\u5E76\u540C\u6B65\u5230\u8D26\u53F7\uFF0C\u91CD\u88C5\u540E\u53EF\u6062\u590D" : "\u5DF2\u4FDD\u5B58\u5230\u672C\u673A\u5B89\u5168\u5B58\u50A8");
-          renderSummary();
-        } catch (err) {
-          showToast2(err.message || "\u4FDD\u5B58\u5931\u8D25");
-        }
-      });
-    }
-    function renderBle() {
-      el.bleList.innerHTML = state2.bleDevices.map((d) => `<button type="button" class="dk-ble" data-ble-address="${d.address}">
-      <b>${d.name || "\u672A\u547D\u540D\u8BBE\u5907"}</b><span>${d.address}</span><em>${d.rssi ?? "--"} dBm</em>
-    </button>`).join("");
-    }
-    function bindStep3() {
-      el.step3Btn.addEventListener("click", () => {
-        el.blePanel.hidden = !el.blePanel.hidden;
-      });
-      el.bleScanBtn.addEventListener("click", async () => {
-        try {
-          if (!native || !plugin) {
-            showToast2("\u84DD\u7259\u626B\u63CF\u53EA\u5728\u624B\u673A App \u5185\u53EF\u7528");
-            return;
-          }
-          el.bleList.innerHTML = '<div class="section-sub">\u626B\u63CF\u4E2D\u2026</div>';
-          const res = await bridge("bleScan", { durationMs: 8e3 });
-          state2.bleDevices = res && res.devices || [];
-          renderBle();
-        } catch (err) {
-          showToast2("\u626B\u63CF\u5931\u8D25\uFF1A" + (err?.message || "\u8BF7\u6388\u4E88\u84DD\u7259\u6743\u9650"));
-        }
-      });
-      el.bleList.addEventListener("click", async (event) => {
-        const btn = event.target.closest("[data-ble-address]");
-        if (!btn) return;
-        const address = btn.dataset.bleAddress;
-        state2.bleDevice = address;
-        persist();
-        el.bleLog.textContent = "\u8FDE\u63A5\u4E2D\u2026";
-        try {
-          const res = await bridge("bleConnect", { address });
-          if (res && res.connected === false && res.transcript && res.transcript.length) {
-            el.bleLog.textContent = res.transcript.join("\n");
-          }
-          state2.step3Done = Boolean(res && res.connected);
-          persist();
-          paintSteps();
-          for (let i = 0; i < 6; i += 1) {
-            await new Promise((r) => setTimeout(r, 1200));
+    const session = { k2: null, iv: null };
+    async function waitFrame(match, timeoutMs, label, abortMatch) {
+      const deadline = Date.now() + timeoutMs;
+      let stale = 0;
+      while (Date.now() < deadline) {
+        if (!keyEnabled) throw new Error("USER_CANCELLED");
+        await ingest();
+        if (!linkConnected) throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
+        for (let i = 0; i < frameQueue.length; i += 1) {
+          const f = frameQueue[i];
+          let body = f.body;
+          let plain = body;
+          if (f.encrypted && session.k2) {
             try {
-              const live = await bridge("bleTranscript");
-              if (live && Array.isArray(live.transcript) && live.transcript.length) {
-                el.bleLog.textContent = live.transcript.join("\n");
-              }
-              if (live && live.connected) {
-                state2.step3Done = true;
-                persist();
-                paintSteps();
-              }
+              plain = decryptBody(session.k2, session.iv, body);
+            } catch {
+              continue;
+            }
+          }
+          if (match({ flags: f.flags, body, plain, encrypted: f.encrypted })) {
+            frameQueue.splice(i, 1);
+            return { ...f, plain };
+          }
+          if (abortMatch && abortMatch({ flags: f.flags, body, plain, encrypted: f.encrypted })) {
+            frameQueue.splice(i, 1);
+            i -= 1;
+            stale += 1;
+            if (stale >= 5) throw new Error("STALE_SESSION");
+          }
+        }
+        await sleep2(100);
+      }
+      throw new Error(`\u7B49\u5F85\u300C${label}\u300D\u8D85\u65F6`);
+    }
+    async function writeFrame(flags, body, encrypted) {
+      const service = await findServiceUuid();
+      if (!service) throw new Error("\u6CA1\u627E\u5230\u8F66\u7AEF\u670D\u52A1 UUID\uFF0C\u5148\u626B\u63CF\u5E76\u8FDE\u63A5\u8F66\u8F86");
+      const frame2 = buildIcceFrame(flags, body, encrypted ? session.k2 : null, encrypted ? session.iv : null);
+      const hex = toHex(frame2);
+      const chunkChars = 480;
+      for (let i = 0; i < hex.length; i += chunkChars) {
+        const chunk = hex.slice(i, i + chunkChars);
+        const res = await bridge("bleWrite", { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk });
+        if (res && res.ok === false) throw new Error("\u84DD\u7259\u5199\u5165\u5931\u8D25\uFF1A" + (res.message || ""));
+        await sleep2(25);
+      }
+      return hex;
+    }
+    const randomHex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n))).map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    const atcNext = (m) => {
+      const v = parseInt(m.atc, 16) + 1 & 4294967295;
+      return v.toString(16).padStart(8, "0").toUpperCase();
+    };
+    async function waitForGattConnected(timeoutMs = 7e3) {
+      const deadline = Date.now() + timeoutMs;
+      let sawDrop = false;
+      while (Date.now() < deadline) {
+        if (!keyEnabled) throw new Error("USER_CANCELLED");
+        const lines = await ingest();
+        for (const line of lines) {
+          const s = String(line);
+          if (/连接状态 state=2 status=0/.test(s) || /服务发现 status=0/.test(s)) {
+            return "connected";
+          }
+          if (/连接断开/.test(s) || /连接状态 state=0/.test(s)) {
+            sawDrop = true;
+          }
+        }
+        if (linkConnected) return "connected";
+        if (sawDrop && !linkConnecting) return "rejected";
+        await sleep2(120);
+      }
+      return linkConnected ? "connected" : "timeout";
+    }
+    let connLock = false;
+    async function connectAndAuth(targetAddress) {
+      if (connLock) throw new Error("\u6B63\u5728\u8FDE\u63A5\uFF0C\u8BF7\u7A0D\u5019");
+      connLock = true;
+      try {
+        const m = loadMaterial();
+        if (!m) throw new Error("\u94A5\u5319\u7269\u6599\u4E0D\u5B8C\u6574\uFF1A\u9700\u8981 csk / vk / vkId / cardAuthParam");
+        const addr = targetAddress || state2.bleDevice || KNOWN_CAR_ADDRESS;
+        if (!addr) throw new Error("\u672A\u627E\u5230\u8F66\u8F86\u84DD\u7259\u5730\u5740");
+        session.k2 = null;
+        session.iv = null;
+        serviceUuidCache = null;
+        stream = [];
+        frameQueue = [];
+        let gd = null;
+        const lastErr = [];
+        for (let attempt = 1; attempt <= 4 && !gd; attempt += 1) {
+          if (!keyEnabled) throw new Error("USER_CANCELLED");
+          try {
+            await bridge("bleDisconnect");
+          } catch {
+          }
+          await sleepInterruptible(attempt === 1 ? 500 : 3500);
+          if (!keyEnabled) throw new Error("USER_CANCELLED");
+          serviceUuidCache = null;
+          stream = [];
+          frameQueue = [];
+          legacyMark = 0;
+          const conn = await bridge("bleConnect", { address: addr });
+          transcriptSeq = typeof conn?.startSeq === "number" ? conn.startSeq : 0;
+          authLog(attempt === 1 ? `\u8FDE\u63A5 ${addr}` : `\u7B2C ${attempt} \u6B21\u91CD\u8FDE ${addr}`);
+          const gattState = await waitForGattConnected(7e3);
+          if (gattState !== "connected") {
+            const reason = gattState === "rejected" ? "\u8F66\u7AEF\u6682\u65F6\u62D2\u7EDD\u8FDE\u63A5" : "\u5EFA\u94FE\u8D85\u65F6";
+            lastErr.push(reason);
+            authLog(`\u7B2C ${attempt} \u8F6E\uFF1A${reason}\uFF0C\u7A0D\u540E\u91CD\u8BD5`);
+            try {
+              await bridge("bleDisconnect");
+            } catch {
+            }
+            await sleepInterruptible(2500);
+            continue;
+          }
+          try {
+            await waitFrame(
+              (f) => !f.encrypted && f.body[0] === 2 && f.body[1] === 8,
+              12e3,
+              "\u8F66\u7AEF 02 08 \u524D\u5BFC",
+              (f) => f.encrypted
+            );
+            authLog("\u6536\u5230\u8F66\u7AEF 02 08 \u524D\u5BFC");
+            if (attempt === 1) report("\u84DD\u7259\u5339\u914D\u4E2D", "info");
+            await writeFrame(0, [2, 8, 0, 1, 0, 1, 2, 1, 0], false);
+            gd = await waitFrame((f) => {
+              const b = f.encrypted ? f.plain : f.body;
+              return b[0] === 1 && b[1] === 1 && b[2] === 1 && b[3] === 32;
+            }, 1e4, "\u8F66\u7AEF GET DATA");
+            authLog("\u6536\u5230\u8F66\u7AEF GET DATA");
+          } catch (err) {
+            if (/USER_CANCELLED/.test(err?.message || "")) throw err;
+            lastErr.push(err?.message || String(err));
+            authLog(`\u7B2C ${attempt} \u8F6E\uFF1A${err?.message === "STALE_SESSION" ? "\u8F66\u7AEF\u65E7\u4F1A\u8BDD\u672A\u590D\u4F4D\uFF0C\u65AD\u5F00\u91CD\u8BD5" : err?.message || err}`);
+            try {
+              await bridge("bleDisconnect");
             } catch {
             }
           }
-        } catch (err) {
-          el.bleLog.textContent = "\u8FDE\u63A5\u5931\u8D25\uFF1A" + (err?.message || "");
         }
-      });
-      el.bleDisconnectBtn.addEventListener("click", async () => {
+        if (!gd) {
+          try {
+            await bridge("bleDisconnect");
+          } catch {
+          }
+          throw new Error(lastErr.join("\uFF1B") || "\u7B49\u5F85\u300C\u8F66\u7AEF GET DATA\u300D\u8D85\u65F6");
+        }
+        const ks = deriveKs(m.csk);
+        let atc = atcNext(m);
+        const cardRnd = randomHex(8);
+        const { readerRnd } = parseCarGetData(gd.encrypted ? gd.plain : gd.body);
+        session.k2 = deriveSessionKey(ks, readerRnd, cardRnd);
+        session.iv = fromHex(toHex(readerRnd) + cardRnd);
+        authLog(`\u8F66\u968F\u673A ${toHex(readerRnd)}  \u624B\u673A\u968F\u673A ${cardRnd}  ATC ${atc}`);
+        await writeFrame(0, buildCardGetDataResponse({
+          vkId: m.vkId,
+          cardRnd,
+          vk: m.vk,
+          atc,
+          readerRnd,
+          k2: session.k2,
+          iv: session.iv
+        }), false);
+        let c2 = null;
+        let c2CarAtc = null;
+        const c2Deadline = Date.now() + 1e4;
+        while (Date.now() < c2Deadline && !c2) {
+          if (!keyEnabled) throw new Error("USER_CANCELLED");
+          await ingest();
+          if (!linkConnected) throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
+          for (let i = 0; i < frameQueue.length; i += 1) {
+            const f = frameQueue[i];
+            const b = f.encrypted ? f.plain : f.body;
+            if (!(b[0] === 1 && b[1] === 1 && b[3] !== 5 && b[3] !== 32)) continue;
+            frameQueue.splice(i, 1);
+            i -= 1;
+            try {
+              parseCarChallenge2(b, { k2: session.k2, iv: session.iv, atc, cardRnd });
+              c2 = { ...f, plain: b };
+            } catch (err) {
+              if (err && err.carAtc) {
+                c2 = { ...f, plain: b };
+                c2CarAtc = err.carAtc;
+              } else {
+                authLog("\u8DF3\u8FC7\u4E00\u5E27\u5BF9\u4E0D\u4E0A\u672C\u8F6E\u7684\u6311\u6218");
+              }
+            }
+            if (c2) break;
+          }
+          if (!c2) await sleep2(100);
+        }
+        if (!c2) {
+          const err = new Error("\u7B49\u5F85\u300C\u8F66\u7AEF 80 80 \u6311\u6218\u300D\u8D85\u65F6");
+          if (atcBumps >= 3) throw new Error(`\u8F66\u7AEF\u672A\u56DE\u5E94\u6311\u6218\uFF08\u8BA1\u6570\u5668\u5DF2\u8BD5\u8FC7 ${atc}\uFF09\uFF0C\u8BF7\u9760\u8FD1\u8F66\u91CD\u8BD5`);
+          atcBumps += 1;
+          m.atc = atc;
+          saveMaterial(m);
+          throw new Error(`\u8F66\u7AEF\u672A\u56DE\u5E94\u6311\u6218\uFF0C\u8BA1\u6570\u5668\u5DF2\u81EA\u52A8\u5BF9\u9F50\u5230 ${atc}\uFF0C\u6B63\u5728\u91CD\u8FDE\uFF08${err.message}\uFF09`);
+        }
+        if (c2CarAtc) {
+          atc = c2CarAtc;
+          m.atc = atc;
+          saveMaterial(m);
+          authLog(`\u8BA1\u6570\u5668\u5DF2\u81EA\u52A8\u5BF9\u9F50\u5230\u8F66\u7AEF ${atc}`);
+          report("\u8BA1\u6570\u5668\u5DF2\u81EA\u52A8\u5BF9\u9F50", "info");
+        }
+        authLog("\u8F66\u7AEF s2 \u6821\u9A8C\u901A\u8FC7");
+        await writeFrame(0, await buildAuthResponse({
+          cardAuthParam: m.cardAuthParam,
+          readerRnd,
+          k2: session.k2,
+          iv: session.iv
+        }), false);
+        const st = await waitFrame((f) => (f.encrypted ? f.plain : f.body)[3] === 5, 12e3, "\u8F66\u7AEF\u72B6\u6001");
+        if (!parseCarStatus(st.encrypted ? st.plain : st.body)) {
+          throw new Error("\u8F66\u7AEF\u62D2\u7EDD\u8BA4\u8BC1\uFF1A" + toHex(st.body));
+        }
+        await writeFrame(0, buildPrivateKeyTail(m.vk), false);
+        await waitFrame((f) => f.encrypted && f.plain[0] === 3 && f.plain[1] === 2, 1e4, "\u8BA4\u8BC1\u7ED3\u679C");
+        atcBumps = 0;
+        m.atc = atc;
+        saveMaterial(m);
+        if (state2.bleDevice !== addr) {
+          state2.bleDevice = addr;
+          persist();
+        }
+        authLog("\u2605 \u84DD\u7259\u8BA4\u8BC1\u6210\u529F");
+        report("\u84DD\u7259\u5339\u914D\u5B8C\u6210", "info");
+        await writeFrame(0, [3, 2, 0, 1, 0, 2, 1, 0], true);
+        await writeFrame(16, fromHex(CAPABILITY_8002), false);
+        await writeFrame(0, [3, 2, 0, 1, 0, 3, 1, 0], true);
+        let saw0206 = false;
+        let saw0201 = false;
+        const sessionDeadline = Date.now() + 6e3;
+        while (Date.now() < sessionDeadline && !(saw0206 && saw0201) && keyEnabled) {
+          const f = await waitFrame(isSessionFrame, 1200, "\u8F66\u7AEF\u4F1A\u8BDD\u5E27").catch(() => null);
+          if (!f) {
+            if (!linkConnected) throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
+            continue;
+          }
+          const p = f.encrypted ? f.plain : f.body;
+          if (p[0] === 2 && p[1] === 6) saw0206 = true;
+          if (p[0] === 2 && p[1] === 1) saw0201 = true;
+          await answerSessionFrame(f);
+        }
+        authLog(`\u4F1A\u8BDD\u5EFA\u7ACB\uFF1A0206=${saw0206} 0201=${saw0201}`);
+        return { atc, m, address: addr };
+      } catch (err) {
         try {
           await bridge("bleDisconnect");
         } catch {
         }
-        el.bleLog.textContent = "\u5DF2\u65AD\u5F00";
-      });
-      el.openBleSettingsBtn.addEventListener("click", async () => {
+        throw err;
+      } finally {
+        connLock = false;
+      }
+    }
+    let rkeBusy = false;
+    async function rke(action, atc, m) {
+      rkeBusy = true;
+      try {
+        const cmd = action === "lock" ? 1 : 3;
+        await writeFrame(16, [2, 4, 1, 1, cmd], true);
+        const ch = await waitFrame((f) => f.encrypted && f.plain[0] === 2 && f.plain[1] === 4 && f.plain[2] === 0, 6e3, "RKE \u6311\u6218");
+        const token = ch.plain.slice(7, 11);
+        authLog(`RKE token ${toHex(token)}`);
+        await writeFrame(20, [2, 3, 2, 5, cmd, ...token], true);
+        const done = await waitFrame((f) => f.encrypted && f.plain[0] === 3 && f.plain[1] === 3, 8e3, "\u6267\u884C\u7ED3\u679C");
+        const want = cmd === 1 ? [1, 1, 1, 1] : [2, 2, 2, 2];
+        const ok = want.every((v, i) => done.plain[14 + i] === v);
+        authLog(ok ? `\u2605\u2605 ${action === "lock" ? "\u4E0A\u9501" : "\u89E3\u9501"}\u6210\u529F` : `\u8F66\u7AEF\u8FD4\u56DE\uFF1A${toHex(done.plain)}`);
+        await writeFrame(0, [3, 3, 0, 1, 0, 1, 3, 1, 1, 0], true).catch(() => {
+        });
+        await writeFrame(0, [3, 2, 0, 1, 0, 3, 1, 0], true).catch(() => {
+        });
+        if (ok) {
+          m.atc = atc;
+          saveMaterial(m);
+        }
+        return ok;
+      } finally {
+        rkeBusy = false;
+      }
+    }
+    const isSessionFrame = (x) => {
+      const p = x.encrypted ? x.plain : x.body;
+      return p[0] === 2 && (p[1] === 6 || p[1] === 1) || p[0] === 128 && p[1] === 1;
+    };
+    async function answerSessionFrame(f) {
+      const p = f.encrypted ? f.plain : f.body;
+      if (p[0] === 2 && p[1] === 6) await writeFrame(0, fromHex(resp0206Hex()), true);
+      else if (p[0] === 2 && p[1] === 1) await writeFrame(0, [2, 1, 0, 1, 0], true);
+      else await writeFrame(0, [128, 1, 0, 1, 0, 1, 1, 0], true);
+    }
+    async function linkUp() {
+      if (!liveSession) return false;
+      try {
+        await ingest();
+        return linkConnected;
+      } catch {
+        return false;
+      }
+    }
+    let loopRunning = false;
+    let loopTimer = null;
+    let scanningNow = false;
+    let lockAutoNudged = false;
+    function scheduleNextTick(delayMs) {
+      if (loopTimer) {
+        clearTimeout(loopTimer);
+        loopTimer = null;
+      }
+      if (!keyEnabled || IS_IOS || !loadMaterial()) return;
+      loopTimer = setTimeout(() => {
+        loopTimer = null;
+        void engineTick();
+      }, Math.max(0, delayMs));
+    }
+    function wakeEngine(reason = "") {
+      if (!keyEnabled || IS_IOS || !loadMaterial()) return;
+      missStreak = 0;
+      if (loopTimer) {
+        clearTimeout(loopTimer);
+        loopTimer = null;
+      }
+      interruptSleep();
+      if (!loopRunning) {
+        void engineTick();
+      } else if (scanningNow && reason === "retry") {
+        plugin?.bleStopScan?.().catch(() => {
+        });
+      }
+    }
+    function computeScanPlan() {
+      if (freqMode === "fast") {
+        return { scanMode: "low_latency", durationMs: 18e3, gapMs: 2e3 };
+      }
+      if (freqMode === "eco") {
+        return {
+          scanMode: "balanced",
+          durationMs: 9e3,
+          gapMs: missStreak === 0 ? 9e3 : 22e3
+        };
+      }
+      if (missStreak === 0) {
+        return { scanMode: "low_latency", durationMs: 14e3, gapMs: 2200 };
+      }
+      if (missStreak <= 2) {
+        return { scanMode: "balanced", durationMs: 12e3, gapMs: 6500 };
+      }
+      return {
+        scanMode: "balanced",
+        durationMs: 1e4,
+        gapMs: Math.min(26e3, 1e4 + (missStreak - 2) * 5e3)
+      };
+    }
+    function pickTargetCar(cars) {
+      if (!Array.isArray(cars) || !cars.length) return null;
+      const wantName = expectedCarName();
+      if (wantName) {
+        const byName = cars.find((d) => String(d.name || "").toUpperCase() === wantName);
+        if (byName) return byName;
+      }
+      if (state2.bleDevice) {
+        const byAddr = cars.find((d) => String(d.address || "").toUpperCase() === String(state2.bleDevice).toUpperCase());
+        if (byAddr) return byAddr;
+      }
+      if (!wantName) {
+        const byKnown = cars.find((d) => String(d.address || "").toUpperCase() === KNOWN_CAR_ADDRESS);
+        if (byKnown) return byKnown;
+      }
+      if (!wantName && !state2.bleDevice) {
+        return cars.slice().sort((a, b) => (Number(b.rssi) || -127) - (Number(a.rssi) || -127))[0];
+      }
+      return null;
+    }
+    async function engineTick() {
+      if (loopRunning) return;
+      if (!keyEnabled || IS_IOS || !loadMaterial()) {
+        uiPhase = "off";
+        uiStatusDetail = "";
+        paintAll();
+        return;
+      }
+      if (!plugin || typeof plugin.bleWrite !== "function") {
+        uiPhase = "error";
+        uiStatusDetail = "\u5F53\u524D\u5B89\u88C5\u5305\u672A\u5305\u542B\u84DD\u7259\u6865\u63A5\u63D2\u4EF6";
+        paintAll();
+        return;
+      }
+      loopRunning = true;
+      let nextDelay = 1800;
+      try {
+        if (await linkUp()) {
+          uiPhase = "connected";
+          uiStatusDetail = "";
+          missStreak = 0;
+          try {
+            const r = await bridge("bleRssi");
+            const rssi = r && typeof r.rssi === "number" ? r.rssi : 127;
+            if (rssi !== 127 && rssi < 0) {
+              lastRssi = rssi;
+              paintAll();
+              if (autoLockAway) {
+                weakTicks = rssi <= walkAwayDbm() ? weakTicks + 1 : 0;
+                if (weakTicks >= 3) {
+                  weakTicks = 0;
+                  authLog(`\u79BB\u5F00\u8F66\u8F86\uFF1A\u4FE1\u53F7 ${rssi} dBm \u2264 \u843D\u9501\u9608\u503C ${walkAwayDbm()} dBm`);
+                  try {
+                    await rke("lock", liveSession.atc, liveSession.m);
+                    report(`\u5DF2\u79BB\u5F00\u8F66\u8F86\uFF0C\u81EA\u52A8\u843D\u9501\uFF08${rssi} dBm\uFF09`, "ok");
+                  } catch (e) {
+                    authLog(`\u81EA\u52A8\u843D\u9501\u672A\u6210\u529F\uFF1A${e?.message || e}`);
+                    report(`\u81EA\u52A8\u843D\u9501\u5931\u8D25\uFF1A${friendlyErr(e)}`, "error");
+                  }
+                  try {
+                    await bridge("bleDisconnect");
+                  } catch {
+                  }
+                  liveSession = null;
+                  unlockedThisLink = false;
+                  uiPhase = "scanning";
+                  uiStatusDetail = "\u5DF2\u79BB\u5F00\u5E76\u65AD\u5F00\uFF0C\u7B49\u5F85\u91CD\u65B0\u9760\u8FD1";
+                  paintAll();
+                  nextDelay = 3e3;
+                  return;
+                }
+              } else {
+                weakTicks = 0;
+              }
+              if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm()) {
+                try {
+                  await rke("unlock", liveSession.atc, liveSession.m);
+                  unlockedThisLink = true;
+                  report(`\u5DF2\u9760\u8FD1\u8F66\u8F86\uFF0C\u81EA\u52A8\u89E3\u9501\uFF08${rssi} dBm\uFF09`, "ok");
+                } catch (e) {
+                  report(`\u81EA\u52A8\u89E3\u9501\u5931\u8D25\uFF1A${friendlyErr(e)}`, "error");
+                }
+              }
+            }
+          } catch {
+          }
+          if (!rkeBusy && keyEnabled) {
+            const f = await waitFrame(isSessionFrame, 1800, "\u7A7A\u95F2").catch(() => null);
+            if (f && keyEnabled) {
+              await answerSessionFrame(f).catch(() => {
+              });
+            }
+          }
+          paintAll();
+          nextDelay = 1200;
+          return;
+        }
+        if (liveSession) {
+          authLog("\u84DD\u7259\u94FE\u8DEF\u5DF2\u65AD\u5F00\uFF0C\u8F6C\u5165\u81EA\u52A8\u91CD\u8FDE\u641C\u7D22");
+        }
+        liveSession = null;
+        unlockedThisLink = false;
+        weakTicks = 0;
+        let targetCar = null;
+        if (lastSeenCar && Date.now() - lastSeenCar.seenAt < 1e4 && typeof lastSeenCar.rssi === "number" && lastSeenCar.rssi >= nearDbm()) {
+          targetCar = lastSeenCar;
+          authLog(`\u8303\u56F4\u5237\u65B0\u547D\u4E2D\u7F13\u5B58\u8F66\u8F86 ${targetCar.address}\uFF08${targetCar.rssi} dBm \u2265 ${nearDbm()} dBm\uFF09\uFF0C\u7ACB\u5373\u8FDE\u63A5`);
+        }
+        if (!targetCar) {
+          const plan = computeScanPlan();
+          uiPhase = "scanning";
+          uiStatusDetail = "";
+          paintAll();
+          scanningNow = true;
+          let res = null;
+          try {
+            res = await bridge("bleScan", {
+              durationMs: plan.durationMs,
+              stopOnRssi: nearDbm(),
+              scanMode: plan.scanMode,
+              targetAddress: state2.bleDevice || "",
+              targetName: expectedCarName()
+            });
+          } finally {
+            scanningNow = false;
+          }
+          if (!keyEnabled) return;
+          const cars = res && Array.isArray(res.devices) ? res.devices : [];
+          const picked = pickTargetCar(cars);
+          if (picked && typeof picked.rssi === "number") {
+            lastSeenCar = {
+              address: picked.address,
+              name: picked.name || "",
+              rssi: picked.rssi,
+              seenAt: Date.now()
+            };
+            lastRssi = picked.rssi;
+            if (picked.rssi >= nearDbm()) {
+              targetCar = lastSeenCar;
+            } else {
+              missStreak = Math.min(missStreak + 1, 2);
+              uiPhase = "scanning";
+              uiStatusDetail = `\u5DF2\u53D1\u73B0\u8F66\u8F86 ${picked.rssi} dBm\uFF0C\u8D85\u51FA\u8FDE\u63A5\u8303\u56F4\uFF08${nearDbm()} dBm\uFF09`;
+              paintAll();
+              nextDelay = Math.min(plan.gapMs, 6500);
+              return;
+            }
+          } else {
+            if (lastSeenCar && Date.now() - lastSeenCar.seenAt > 25e3) {
+              lastSeenCar = null;
+              lastRssi = null;
+            }
+            missStreak += 1;
+            uiPhase = "scanning";
+            uiStatusDetail = "\u9644\u8FD1\u6682\u672A\u53D1\u73B0\u8F66\u8F86\u4FE1\u53F7\uFF0C\u6301\u7EED\u5F85\u547D\u4E2D";
+            paintAll();
+            nextDelay = plan.gapMs;
+            return;
+          }
+        }
+        if (!keyEnabled || !targetCar) return;
+        uiPhase = "connecting";
+        uiStatusDetail = `\u6B63\u5728\u5339\u914D\u8F66\u8F86\uFF08${targetCar.rssi} dBm\uFF09\u2026`;
+        paintAll();
+        state2.bleDevice = targetCar.address;
+        persist();
+        authLog(`\u53D1\u73B0\u8F66\u8F86 ${targetCar.name || targetCar.address}\uFF08${targetCar.rssi} dBm\uFF09\uFF0C\u53D1\u8D77\u8FDE\u63A5\u8BA4\u8BC1`);
+        liveSession = await connectAndAuth(targetCar.address).catch((err) => {
+          if (!/M2 填充无效/.test(err?.message || "")) throw err;
+          authLog("M2 \u6821\u9A8C\u5076\u53D1\u5931\u8D25\uFF0C\u91CD\u8FDE\u91CD\u8BD5\u4E00\u6B21");
+          return connectAndAuth(targetCar.address);
+        });
+        if (!keyEnabled) {
+          try {
+            await bridge("bleDisconnect");
+          } catch {
+          }
+          liveSession = null;
+          return;
+        }
+        missStreak = 0;
+        unlockedThisLink = false;
+        weakTicks = 0;
+        uiPhase = "connected";
+        uiStatusDetail = "";
+        report(`\u84DD\u7259\u5DF2\u8FDE\u63A5\uFF08${targetCar.rssi} dBm\uFF09`, "ok");
+        if (autoUnlock && targetCar.rssi >= unlockDbm()) {
+          try {
+            await rke("unlock", liveSession.atc, liveSession.m);
+            unlockedThisLink = true;
+            report(`\u5DF2\u9760\u8FD1\u8F66\u8F86\uFF0C\u81EA\u52A8\u89E3\u9501\uFF08${targetCar.rssi} dBm\uFF09`, "ok");
+          } catch (e) {
+            report(`\u81EA\u52A8\u89E3\u9501\u5931\u8D25\uFF1A${friendlyErr(e)}`, "error");
+          }
+        }
+        paintAll();
+        nextDelay = 1200;
+      } catch (err) {
+        const msg = String(err?.message || err || "");
+        if (/USER_CANCELLED/.test(msg)) {
+          uiPhase = "off";
+          uiStatusDetail = "";
+          return;
+        }
+        liveSession = null;
+        if (/蓝牙未开启/.test(msg)) {
+          btEnabled = false;
+          uiPhase = "bt-off";
+          uiStatusDetail = "\u8BF7\u5148\u6253\u5F00\u624B\u673A\u7CFB\u7EDF\u84DD\u7259\uFF0C\u6253\u5F00\u540E\u81EA\u52A8\u6062\u590D\u8FDE\u63A5";
+          nextDelay = 4e3;
+        } else if (/PERMISSION_DENIED|蓝牙权限/.test(msg)) {
+          uiPhase = "error";
+          uiStatusDetail = "\u8BF7\u6388\u4E88\u84DD\u7259\u6743\u9650\uFF0C\u5B8C\u6210\u540E\u70B9\u6B64\u91CD\u8BD5";
+          showToast2("\u8BF7\u5728\u7CFB\u7EDF\u5F39\u7A97\u4E2D\u6388\u4E88\u84DD\u7259\u6743\u9650");
+          nextDelay = 8e3;
+        } else {
+          const text = friendlyErr(err);
+          uiPhase = "error";
+          uiStatusDetail = `${text}\uFF0C\u5373\u5C06\u81EA\u52A8\u91CD\u8BD5`;
+          authLog(`\u8FDE\u63A5\u5468\u671F\u5F02\u5E38\uFF1A${msg}`);
+          report(text, "error");
+          nextDelay = 3500;
+        }
+        paintAll();
+      } finally {
+        loopRunning = false;
+        paintAll();
+        if (keyEnabled) scheduleNextTick(nextDelay);
+      }
+    }
+    async function setKeyEnabled(on, silent = false) {
+      keyEnabled = Boolean(on);
+      try {
+        localStorage.setItem(ENABLED_KEY, keyEnabled ? "1" : "0");
+        localStorage.setItem(LEGACY_AUTO_KEY, keyEnabled ? "1" : "0");
+      } catch {
+      }
+      if (keyEnabled) {
+        uiPhase = "scanning";
+        uiStatusDetail = "\u6B63\u5728\u641C\u7D22\u9644\u8FD1\u8F66\u8F86\u2026";
+        if (!silent) report("\u84DD\u7259\u94A5\u5319\u5DF2\u5F00\u542F", "info");
+        paintAll();
+        wakeEngine("enable");
+        return;
+      }
+      if (loopTimer) {
+        clearTimeout(loopTimer);
+        loopTimer = null;
+      }
+      interruptSleep();
+      liveSession = null;
+      unlockedThisLink = false;
+      weakTicks = 0;
+      uiPhase = "off";
+      uiStatusDetail = "";
+      try {
+        await bridge("bleStopScan");
+      } catch {
+      }
+      try {
+        await bridge("bleDisconnect");
+      } catch {
+      }
+      if (!silent) report("\u84DD\u7259\u94A5\u5319\u5DF2\u5173\u95ED\uFF08\u8BBE\u7F6E\u5DF2\u4FDD\u7559\uFF09", "info");
+      paintAll();
+    }
+    let thresholdTimer = null;
+    function onConnectRangeChanged(immediate = false) {
+      lockAutoNudged = false;
+      if (autoLockAway && rangeCfg.lock < rangeCfg.connect + 5) {
+        rangeCfg.lock = Math.min(RANGE_MAX, rangeCfg.connect + 5);
+        lockAutoNudged = true;
+      }
+      saveRanges();
+      paintRanges();
+      paintStatus();
+      const syncNative = () => {
+        thresholdTimer = null;
+        if (!keyEnabled) return;
+        const newDbm = nearDbm();
+        authLog(`\u52A8\u6001\u5237\u65B0\u84DD\u7259\u8FDE\u63A5\u8303\u56F4\uFF1A${newDbm} dBm`);
+        if (plugin && typeof plugin.bleUpdateScanThreshold === "function") {
+          plugin.bleUpdateScanThreshold({ stopOnRssi: newDbm }).catch(() => {
+          });
+        }
+        if (!liveSession) {
+          wakeEngine("range-changed");
+        }
+      };
+      if (thresholdTimer) clearTimeout(thresholdTimer);
+      if (immediate) syncNative();
+      else thresholdTimer = setTimeout(syncNative, 90);
+    }
+    function setFreqMode(mode) {
+      if (!FREQ_MODES[mode]) return;
+      freqMode = mode;
+      try {
+        localStorage.setItem(FREQ_KEY, mode);
+      } catch {
+      }
+      paintFreq();
+      if (keyEnabled && !liveSession) {
+        plugin?.bleStopScan?.().catch(() => {
+        });
+        wakeEngine("freq-changed");
+      }
+    }
+    function setBadge() {
+      if (!el.badge) return;
+      if (!loadMaterial()) {
+        el.badge.textContent = "\u672A\u914D\u7F6E";
+        el.badge.style.color = "";
+        return;
+      }
+      if (liveSession && linkConnected) {
+        el.badge.textContent = "\u5DF2\u8FDE\u63A5";
+        el.badge.style.color = "var(--success)";
+      } else if (!keyEnabled) {
+        el.badge.textContent = "\u5DF2\u5173\u95ED";
+        el.badge.style.color = "var(--text-muted)";
+      } else if (uiPhase === "bt-off") {
+        el.badge.textContent = "\u84DD\u7259\u672A\u5F00";
+        el.badge.style.color = "var(--warning)";
+      } else if (uiPhase === "connecting") {
+        el.badge.textContent = "\u5339\u914D\u4E2D";
+        el.badge.style.color = "var(--warning)";
+      } else {
+        el.badge.textContent = "\u5F85\u547D\u4E2D";
+        el.badge.style.color = "var(--accent)";
+      }
+    }
+    function paintFreq() {
+      if (el.freqGroup) {
+        const btns = el.freqGroup.querySelectorAll("[data-dk-freq]");
+        btns.forEach((btn) => {
+          const active = btn.getAttribute("data-dk-freq") === freqMode;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+      }
+      if (el.freqDesc) {
+        el.freqDesc.textContent = FREQ_MODES[freqMode]?.desc || "";
+      }
+    }
+    function paintOneSlider(input, valEl, value, withDistanceLabel = false) {
+      const v = clampRange(value, 70);
+      if (input) {
+        input.value = String(v);
+        input.style.setProperty("--fill", `${(v - RANGE_MIN) / RANGE_SPAN * 100}%`);
+      }
+      if (valEl) {
+        valEl.textContent = withDistanceLabel ? `-${v} dBm \xB7 ${describeRangeDistance(v)}` : `-${v} dBm`;
+      }
+    }
+    function paintRanges() {
+      paintOneSlider(el.connectRange, el.connectRangeVal, rangeCfg.connect, true);
+      paintOneSlider(el.unlockRange, el.unlockRangeVal, rangeCfg.unlock, false);
+      paintOneSlider(el.lockRange, el.lockRangeVal, rangeCfg.lock, false);
+      if (el.unlockRangeRow) el.unlockRangeRow.hidden = !autoUnlock;
+      if (el.lockRangeRow) el.lockRangeRow.hidden = !autoLockAway;
+      const validRssi = typeof lastRssi === "number" && lastRssi < 0 && lastRssi !== 127;
+      if (el.carSignalMarker) {
+        if (validRssi && keyEnabled) {
+          const abs = Math.min(RANGE_MAX, Math.max(RANGE_MIN, Math.round(Math.abs(lastRssi))));
+          const pct = (abs - RANGE_MIN) / RANGE_SPAN * 100;
+          const inRange = lastRssi >= nearDbm();
+          el.carSignalMarker.hidden = false;
+          el.carSignalMarker.style.left = `${pct}%`;
+          el.carSignalMarker.classList.toggle("in-range", inRange);
+          el.carSignalMarker.title = `\u5F53\u524D\u8F66\u8F86\u4FE1\u53F7 ${lastRssi} dBm`;
+        } else {
+          el.carSignalMarker.hidden = true;
+        }
+      }
+      if (el.connectLiveNote) {
+        if (validRssi && keyEnabled && lastRssi < nearDbm()) {
+          const abs = Math.round(Math.abs(lastRssi));
+          el.connectLiveNote.hidden = false;
+          el.connectLiveNote.textContent = `\u5F53\u524D\u8F66\u4FE1\u53F7 ${lastRssi} dBm\uFF0C\u5411\u53F3\u6ED1\u8FC7 ${abs} \u5373\u8FDE`;
+          el.connectLiveNote.className = "dk-live-note warn";
+        } else {
+          el.connectLiveNote.hidden = true;
+          el.connectLiveNote.textContent = "";
+        }
+      }
+      if (el.lockLiveNote) {
+        el.lockLiveNote.hidden = !lockAutoNudged;
+        el.lockLiveNote.textContent = lockAutoNudged ? `\u5DF2\u968F\u8FDE\u63A5\u8303\u56F4\u8054\u52A8\u81F3 -${rangeCfg.lock} dBm\uFF0C\u9632\u8FDE\u4E0A\u79D2\u65AD` : "";
+      }
+    }
+    function paintStatus() {
+      const hasKey = Boolean(loadMaterial());
+      if (!hasKey) return;
+      const up = Boolean(liveSession && linkConnected);
+      const phase = up ? "connected" : !keyEnabled ? "off" : uiPhase;
+      if (el.hero) el.hero.dataset.state = phase;
+      if (el.masterSwitch) el.masterSwitch.checked = keyEnabled;
+      if (el.autoUnlockSwitch) el.autoUnlockSwitch.checked = autoUnlock;
+      if (el.autoLockSwitch) el.autoLockSwitch.checked = autoLockAway;
+      if (el.autoCtrlGroup) el.autoCtrlGroup.hidden = !up;
+      if (el.settingsPanel) el.settingsPanel.classList.toggle("is-muted", !keyEnabled);
+      if (el.retryBtn) {
+        el.retryBtn.hidden = !keyEnabled || up || phase === "connecting";
+      }
+      const validRssi = typeof lastRssi === "number" && lastRssi < 0 && lastRssi !== 127;
+      if (el.signalPill) {
+        el.signalPill.hidden = !(validRssi && keyEnabled);
+        if (validRssi && keyEnabled) {
+          if (el.signalText) el.signalText.textContent = `${lastRssi} dBm`;
+          if (el.signalBars) el.signalBars.dataset.level = String(signalLevelFromRssi(lastRssi));
+        }
+      }
+      if (el.keyMeta) {
+        if (up) el.keyMeta.textContent = "\u5DF2\u8FDE\u63A5";
+        else if (!keyEnabled) el.keyMeta.textContent = "\u5DF2\u5173\u95ED";
+        else if (phase === "bt-off") el.keyMeta.textContent = "\u84DD\u7259\u672A\u5F00\u542F";
+        else if (phase === "connecting") el.keyMeta.textContent = "\u5339\u914D\u4E2D\u2026";
+        else if (phase === "error") el.keyMeta.textContent = "\u8FDE\u63A5\u5F02\u5E38";
+        else el.keyMeta.textContent = "\u641C\u7D22\u4E2D";
+      }
+      if (el.step3Status) {
+        const showSub = !up && keyEnabled && Boolean(uiStatusDetail) && (phase === "bt-off" || phase === "error");
+        el.step3Status.hidden = !showSub;
+        el.step3Status.textContent = showSub ? uiStatusDetail : "";
+      }
+      state2.step3Done = up;
+      persist();
+      setBadge();
+    }
+    function paintKeyState() {
+      const m = loadMaterial();
+      if (IS_IOS) {
+        if (el.iosNotice) el.iosNotice.hidden = false;
+        if (el.guidePanel) el.guidePanel.hidden = true;
+        if (el.readyPanel) el.readyPanel.hidden = true;
+        setBadge();
+        return false;
+      }
+      if (el.iosNotice) el.iosNotice.hidden = true;
+      if (el.guidePanel) el.guidePanel.hidden = Boolean(m);
+      if (el.readyPanel) el.readyPanel.hidden = !m;
+      const ibuickStep = $("dkStepIbuick");
+      if (ibuickStep && m) ibuickStep.hidden = true;
+      setBadge();
+      return Boolean(m);
+    }
+    function paintAll() {
+      paintKeyState();
+      paintCollapse();
+      paintFreq();
+      paintRanges();
+      paintStatus();
+    }
+    function applyImportedMaterial(mat) {
+      const same = (materialCache && materialCache.list || []).find((x) => String(x.vkId) === String(mat && mat.vkId));
+      const merged = Object.assign({}, same || {}, mat || {});
+      saveMaterial(merged);
+      if (!loadMaterial()) {
+        throw new Error("\u6CA1\u6709\u8BFB\u5230\u5B8C\u6574\u7684\u94A5\u5319\u4FE1\u606F\uFF08\u9700\u8981 vkId / csk / vk / guid\uFF09");
+      }
+      paintAll();
+    }
+    async function importKeyViaShizuku(manual) {
+      if (!plugin || typeof plugin.dkImportIbuickLogShizuku !== "function") return false;
+      const status = $("dkImportStatus");
+      const setStatus = (text) => {
+        if (status) {
+          status.textContent = text || "";
+          status.hidden = !text;
+        }
+      };
+      if (manual) setStatus("\u6B63\u5728\u8BFB\u53D6 iBuick \u94A5\u5319\u2026");
+      try {
+        const res = await bridge("dkImportIbuickLogShizuku");
+        const mat = res && res.material;
+        if (!mat || !mat.csk) throw new Error("no-key");
+        applyImportedMaterial(mat);
+        if (manual) setStatus("\u94A5\u5319\u83B7\u53D6\u6210\u529F");
+        authLog("\u5DF2\u901A\u8FC7 Shizuku \u81EA\u52A8\u8BFB\u53D6 iBuick \u94A5\u5319");
+        report("\u94A5\u5319\u83B7\u53D6\u6210\u529F", "ok");
+        if (manual) showToast2("\u94A5\u5319\u5DF2\u5C31\u7EEA\uFF0C\u6253\u5F00\u53F3\u4E0A\u89D2\u5F00\u5173\u5373\u53EF\u81EA\u52A8\u8FDE\u8F66");
+        return true;
+      } catch (err) {
+        const msg = err?.message || String(err);
+        if (/no-permission/.test(msg)) {
+          if (manual) setStatus("\u7B49\u5F85 Shizuku \u6388\u6743\uFF1A\u8BF7\u5728\u5F39\u7A97\u91CC\u70B9\u300C\u5141\u8BB8\u300D\uFF0C\u7136\u540E\u518D\u70B9\u4E00\u6B21\u300C\u83B7\u53D6\u94A5\u5319\u300D");
+          authLog("\u7B49\u5F85 Shizuku \u6388\u6743");
+        } else if (/no-shizuku/.test(msg)) {
+          if (manual) setStatus("\u672A\u68C0\u6D4B\u5230 Shizuku\uFF0C\u8BF7\u5148\u5B89\u88C5\u5E76\u542F\u52A8 Shizuku");
+          authLog("Shizuku \u672A\u5C31\u7EEA\uFF0C\u65E0\u6CD5\u81EA\u52A8\u8BFB\u53D6\u94A5\u5319");
+        } else {
+          const noKey = /no-key/.test(msg);
+          const ibuickStep = $("dkStepIbuick");
+          if (ibuickStep) ibuickStep.hidden = !noKey;
+          const keyWrap = $("dkShizukuWrap");
+          if (keyWrap) keyWrap.hidden = noKey;
+          if (manual) {
+            setStatus(noKey ? "iBuick \u65E5\u5FD7\u91CC\u8FD8\u6CA1\u6709\u94A5\u5319\uFF1A\u70B9\u4E0B\u65B9\u300C\u6253\u5F00 iBuick\u300D\u8FDB\u5165 iKey Care \u5B8C\u6210\u68C0\u6D4B\u540E\u5207\u56DE\u672C App" : `\u8BFB\u53D6\u5931\u8D25\uFF1A${msg}`);
+          }
+          authLog(`Shizuku \u8BFB\u53D6\u94A5\u5319\u5931\u8D25\uFF1A${msg}`);
+        }
+        return false;
+      }
+    }
+    async function refreshShizukuState() {
+      const line = $("dkShizukuState");
+      const badge = $("dkShizukuBadge");
+      const setShizukuBadge = (text, on) => {
+        if (badge) {
+          badge.textContent = text;
+          badge.classList.toggle("on", Boolean(on));
+        }
+      };
+      try {
+        const st = await plugin.dkShizukuStatus();
+        const shState = st && st.state;
+        const openBtn = $("dkOpenShizukuBtn");
+        const installBtn = $("dkInstallShizukuBtn");
+        if (st && st.installed === false) {
+          setShizukuBadge("\u672A\u5B89\u88C5", false);
+          if (openBtn) openBtn.hidden = true;
+          if (installBtn) installBtn.hidden = false;
+          if (line) line.textContent = "\u70B9\u300C\u5B89\u88C5 Shizuku\u300D\uFF0C\u88C5\u597D\u540E\u6253\u5F00\u5B83\u70B9\u300C\u542F\u52A8\u300D\uFF0C\u518D\u56DE\u5230\u8FD9\u91CC";
+          return;
+        }
+        if (installBtn) installBtn.hidden = true;
+        if (shState === "ok" || shState === "no-permission") {
+          setShizukuBadge("\u5DF2\u542F\u52A8", true);
+          if (openBtn) openBtn.hidden = true;
+          if (shState === "no-permission") {
+            if (openBtn) {
+              openBtn.hidden = false;
+              openBtn.textContent = "\u53BB Shizuku \u6388\u6743";
+            }
+            if (line) line.textContent = "\u8BF7\u5728\u5F39\u51FA\u7684 Shizuku \u7A97\u53E3\u70B9\u300C\u5141\u8BB8\u300D\uFF1B\u6CA1\u5F39\u7A97\u5C31\u70B9\u53F3\u4FA7\u8FDB\u5165\u300C\u5DF2\u6388\u6743\u5E94\u7528\u300D\u6253\u5F00\u522B\u514BControl";
+            void importKeyViaShizuku(true);
+            return;
+          }
+          if (line) line.textContent = "Shizuku \u5DF2\u542F\u52A8\uFF0C\u6B63\u5728\u81EA\u52A8\u8BFB\u53D6\u94A5\u5319\u2026";
+          void importKeyViaShizuku(false);
+        } else {
+          if (openBtn) {
+            openBtn.hidden = false;
+            openBtn.textContent = "\u6253\u5F00 Shizuku";
+          }
+          setShizukuBadge("\u672A\u542F\u52A8", false);
+          if (line) line.textContent = "\u6253\u5F00 Shizuku \u70B9\u300C\u542F\u52A8\u300D\uFF0C\u542F\u52A8\u540E\u5207\u56DE\u672C App \u81EA\u52A8\u8BC6\u522B";
+        }
+      } catch {
+        setShizukuBadge("\u672A\u542F\u52A8", false);
+        if (line) line.textContent = "\u6253\u5F00 Shizuku \u70B9\u300C\u542F\u52A8\u300D\uFF0C\u542F\u52A8\u540E\u5207\u56DE\u672C App \u81EA\u52A8\u8BC6\u522B";
+      }
+    }
+    async function openIbuickBleSettings() {
+      try {
+        await bridge("openAppSettings", { package: "com.buick" });
+        showToast2("\u5DF2\u6253\u5F00 iBuick \u5E94\u7528\u8BBE\u7F6E\uFF0C\u53EF\u5173\u95ED\u5176\u84DD\u7259\u6743\u9650\u9632\u6B62\u62A2\u8FDE");
+      } catch {
         try {
           await bridge("openAppSettings", { package: "com.shanghaigm.android.ibuick" });
-          showToast2("\u5DF2\u6253\u5F00 iBuick \u7684\u5E94\u7528\u8BBE\u7F6E\uFF0C\u53EF\u5173\u95ED\u5176\u84DD\u7259\u6743\u9650");
+          showToast2("\u5DF2\u6253\u5F00 iBuick \u5E94\u7528\u8BBE\u7F6E\uFF0C\u53EF\u5173\u95ED\u5176\u84DD\u7259\u6743\u9650\u9632\u6B62\u62A2\u8FDE");
         } catch {
           showToast2("\u8BF7\u5230\u7CFB\u7EDF\u8BBE\u7F6E\u91CC\u5173\u95ED iBuick \u7684\u84DD\u7259\u6743\u9650");
         }
-      });
-    }
-    function bindVault() {
-      el.syncBtn.addEventListener("click", async () => {
-        try {
-          const bundle = savedKey || buildBundle();
-          const ok = await syncToAccount(bundle);
-          if (!ok) {
-            showToast2("\u672A\u767B\u5F55\u4E2D\u8F6C\u7F51\u5173\uFF0C\u65E0\u6CD5\u540C\u6B65\uFF1B\u53EF\u7528\u300C\u5BFC\u51FA\u5907\u4EFD\u300D\u624B\u52A8\u8FC1\u79FB");
-            return;
-          }
-          bundle.synced = true;
-          await saveKeyLocally(bundle);
-          showToast2("\u5DF2\u540C\u6B65\u5230\u8D26\u53F7");
-        } catch (err) {
-          showToast2("\u540C\u6B65\u5931\u8D25\uFF1A" + err.message);
-        }
-      });
-      el.exportBtn.addEventListener("click", () => {
-        const bundle = savedKey;
-        if (!bundle) {
-          showToast2("\u8FD8\u6CA1\u6709\u4FDD\u5B58\u7684\u94A5\u5319");
-          return;
-        }
-        const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = `buick-digital-key-${Date.now()}.json`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 4e3);
-      });
-      el.importInput?.addEventListener("change", async () => {
-        const file = el.importInput.files && el.importInput.files[0];
-        if (!file) return;
-        const text = await file.text();
-        const bundle = safeParse(text, null);
-        if (!bundle || !Array.isArray(bundle.keys)) {
-          showToast2("\u5907\u4EFD\u6587\u4EF6\u65E0\u6CD5\u8BC6\u522B");
-          return;
-        }
-        await saveKeyLocally(bundle);
-        showToast2("\u5DF2\u4ECE\u5907\u4EFD\u6062\u590D\u94A5\u5319");
-      });
-      el.clearBtn?.addEventListener("click", async () => {
-        try {
-          if (plugin && typeof plugin.clearKey === "function") await plugin.clearKey();
-          localStorage.removeItem(LOCAL_KEY);
-        } catch {
-        }
-        savedKey = null;
-        state2.step2Done = false;
-        persist();
-        paintSteps();
-        renderSummary();
-        showToast2("\u5DF2\u6E05\u9664\u672C\u673A\u94A5\u5319");
-      });
-    }
-    async function refreshAll() {
-      await refreshProxyState();
-      await refreshVpnStatus();
-      await loadSavedKey();
-      await restoreFromAccount();
-      await pollCaptures();
-      paintSteps();
-      renderSummary();
-    }
-    async function refreshIbuickAvailability() {
-      if (!plugin || typeof plugin.ibuickInstalled !== "function") return;
-      try {
-        const res = await plugin.ibuickInstalled();
-        if (res && res.installed === false) {
-          el.openIbuickBtn.textContent = "\u5B89\u88C5 iBuick";
-        }
-      } catch {
       }
     }
-    bindStep1();
-    bindStep2();
-    bindStep3();
-    bindVault();
-    adaptPlatform();
-    renderKeys();
-    paintSteps();
-    renderSummary();
-    card.addEventListener("toggle", () => {
-      if (card.open) refreshAll();
+    function bindEvents() {
+      el.openIbuickBtn3?.addEventListener("click", () => {
+        plugin?.openIbuick?.().catch(() => {
+        });
+      });
+      $("dkInstallShizukuBtn")?.addEventListener("click", () => {
+        plugin?.dkInstallShizuku?.().catch((err) => showToast2(err?.message || "\u65E0\u6CD5\u5B89\u88C5 Shizuku"));
+      });
+      $("dkShizukuBtn")?.addEventListener("click", () => {
+        void importKeyViaShizuku(true);
+      });
+      $("dkRetryShizukuBtn")?.addEventListener("click", () => {
+        void importKeyViaShizuku(true);
+      });
+      $("dkOpenShizukuBtn")?.addEventListener("click", () => {
+        plugin?.dkOpenShizuku?.().catch((err) => showToast2(err?.message || "\u672A\u5B89\u88C5 Shizuku"));
+      });
+      el.openBleSettingsBtn?.addEventListener("click", openIbuickBleSettings);
+      el.openBleSettingsBtnReady?.addEventListener("click", openIbuickBleSettings);
+      el.masterSwitch?.addEventListener("change", (e) => {
+        void setKeyEnabled(e.target.checked);
+      });
+      const toggleCardCollapse = (e) => {
+        if (e?.target?.closest?.(".dk-toggle")) return;
+        cardCollapsed = !cardCollapsed;
+        try {
+          localStorage.setItem(COLLAPSED_KEY, cardCollapsed ? "1" : "0");
+        } catch {
+        }
+        paintCollapse();
+      };
+      el.headToggle?.addEventListener("click", toggleCardCollapse);
+      el.statusTap?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleCardCollapse();
+        }
+      });
+      const triggerImmediateRetry = () => {
+        if (!keyEnabled || liveSession && linkConnected) return;
+        uiPhase = "scanning";
+        uiStatusDetail = "\u6B63\u5728\u91CD\u65B0\u641C\u7D22\u8F66\u8F86\u2026";
+        paintAll();
+        wakeEngine("retry");
+      };
+      el.retryBtn?.addEventListener("click", triggerImmediateRetry);
+      el.freqGroup?.addEventListener("click", (e) => {
+        const btn = e.target.closest?.("[data-dk-freq]");
+        if (!btn) return;
+        setFreqMode(btn.getAttribute("data-dk-freq"));
+      });
+      el.connectRange?.addEventListener("input", () => {
+        rangeCfg.connect = clampRange(el.connectRange.value, RANGE_DEFAULTS.connect);
+        onConnectRangeChanged(false);
+      });
+      el.connectRange?.addEventListener("change", () => {
+        rangeCfg.connect = clampRange(el.connectRange.value, RANGE_DEFAULTS.connect);
+        onConnectRangeChanged(true);
+      });
+      el.autoUnlockSwitch?.addEventListener("change", async (e) => {
+        autoUnlock = e.target.checked;
+        localStorage.setItem("buick.dk.autounlock", autoUnlock ? "1" : "0");
+        if (autoUnlock && !keyEnabled) await setKeyEnabled(true);
+        paintAll();
+        report(autoUnlock ? "\u9760\u8FD1\u81EA\u52A8\u89E3\u9501\u5DF2\u5F00\u542F" : "\u9760\u8FD1\u81EA\u52A8\u89E3\u9501\u5DF2\u5173\u95ED", "info");
+      });
+      el.unlockRange?.addEventListener("input", () => {
+        rangeCfg.unlock = clampRange(el.unlockRange.value, RANGE_DEFAULTS.unlock);
+        saveRanges();
+        paintRanges();
+      });
+      el.unlockRange?.addEventListener("change", () => {
+        rangeCfg.unlock = clampRange(el.unlockRange.value, RANGE_DEFAULTS.unlock);
+        saveRanges();
+        paintRanges();
+        if (liveSession && keyEnabled) interruptSleep();
+      });
+      el.autoLockSwitch?.addEventListener("change", async (e) => {
+        autoLockAway = e.target.checked;
+        localStorage.setItem("buick.dk.autolock", autoLockAway ? "1" : "0");
+        weakTicks = 0;
+        lockAutoNudged = false;
+        if (autoLockAway && rangeCfg.lock < rangeCfg.connect + 5) {
+          rangeCfg.lock = Math.min(RANGE_MAX, rangeCfg.connect + 5);
+          lockAutoNudged = true;
+          saveRanges();
+        }
+        if (autoLockAway && !keyEnabled) await setKeyEnabled(true);
+        paintAll();
+        report(autoLockAway ? "\u79BB\u5F00\u81EA\u52A8\u843D\u9501\u5DF2\u5F00\u542F" : "\u79BB\u5F00\u81EA\u52A8\u843D\u9501\u5DF2\u5173\u95ED", "info");
+      });
+      el.lockRange?.addEventListener("input", () => {
+        rangeCfg.lock = clampRange(el.lockRange.value, RANGE_DEFAULTS.lock);
+        lockAutoNudged = false;
+        weakTicks = 0;
+        saveRanges();
+        paintRanges();
+      });
+      el.lockRange?.addEventListener("change", () => {
+        rangeCfg.lock = clampRange(el.lockRange.value, RANGE_DEFAULTS.lock);
+        lockAutoNudged = false;
+        weakTicks = 0;
+        saveRanges();
+        paintRanges();
+        if (liveSession && keyEnabled) interruptSleep();
+      });
+    }
+    bindEvents();
+    paintAll();
+    void loadMaterialFromSecureStore().then(() => {
+      paintAll();
+      if (!loadMaterial()) {
+        void refreshShizukuState();
+      } else if (keyEnabled && !IS_IOS) {
+        wakeEngine("boot");
+      }
     });
-    refreshAll();
-    refreshIbuickAvailability();
-    const restoreTimer = setInterval(() => {
-      if (!savedKey) void restoreFromAccount();
-    }, 2e4);
-    const statusTimer = setInterval(() => {
-      if (card.open) void refreshProxyState();
-    }, 8e3);
+    const accountTimer = setInterval(() => {
+      if (loadMaterial()) return;
+      void importKeyViaShizuku(false);
+    }, 3e4);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      if (!loadMaterial()) {
+        void refreshShizukuState();
+        return;
+      }
+      if (keyEnabled && !IS_IOS && !liveSession) {
+        wakeEngine("foreground");
+      }
+    });
+    card.addEventListener("toggle", () => {
+      if (card.open) paintAll();
+    });
     return {
-      refresh: refreshAll,
+      refresh: () => paintAll(),
       state: state2,
-      stopPolling,
       stop: () => {
-        stopPolling();
-        clearInterval(restoreTimer);
-        clearInterval(statusTimer);
+        clearInterval(accountTimer);
+        if (loopTimer) clearTimeout(loopTimer);
+        interruptSleep();
       }
     };
   }
@@ -34141,7 +35024,7 @@ void main() {
   }
   (async () => {
     await Promise.resolve();
-    const autoMatched = matchCarModelFromOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin });
+    const autoMatched = matchCarModelFromOnStar({ modelName: accountBinding.modelName, vin: accountBinding.vin });
     const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || "";
     const savedModel = localStorage.getItem("buick_car_model_v1") || "";
     let targetId = DEFAULT_MODEL_ID;
@@ -34602,7 +35485,7 @@ void main() {
     }
     syncUIState();
   }
-  var GATEWAY_STORAGE_KEY = "buick_onstar_gateway_cfg_v2";
+  var ACCOUNT_BINDING_STORAGE_KEY = "buick_onstar_gateway_cfg_v2";
   var TELEMETRY_STORAGE_KEY = "buick_onstar_last_telemetry_v1";
   var vehicleWidgetSnapshot = null;
   var mobileRelease = mobileReleaseOptions(
@@ -34660,10 +35543,7 @@ void main() {
     if (!Number.isFinite(seconds)) return issue ? `\u5269\u4F59\u6709\u6548\u671F\u672A\u77E5\uFF08${issue}\uFF09` : "\u5269\u4F59\u6709\u6548\u671F\u672A\u77E5";
     return seconds < 0 ? `\u5DF2\u5230\u671F ${Math.abs(seconds)} \u79D2` : `\u5269\u4F59 ${seconds} \u79D2`;
   }
-  var gatewayConfig = {
-    mode: "gateway",
-    driver: "onstar_china",
-    url: "",
+  var accountBinding = {
     username: "",
     permToken: "",
     refreshGrant: "",
@@ -34673,29 +35553,29 @@ void main() {
     lastLocation: null
   };
   try {
-    const saved = JSON.parse(localStorage.getItem(GATEWAY_STORAGE_KEY) || "null");
+    const saved = JSON.parse(localStorage.getItem(ACCOUNT_BINDING_STORAGE_KEY) || "null");
     if (saved && typeof saved === "object") {
-      gatewayConfig = { ...gatewayConfig, ...saved, mode: "gateway", driver: "onstar_china" };
-      if (gatewayConfig.username && gatewayConfig.token === "native-direct") {
-        const session = gatewayConfig.accessSession;
+      accountBinding = { ...accountBinding, ...saved };
+      if (accountBinding.username && accountBinding.token === "native-direct") {
+        const session = accountBinding.accessSession;
         let restored = "\u672A\u4FDD\u5B58\u8BBF\u95EE\u4EE4\u724C";
         if (session?.accessToken) {
           restored = session.expiresAt > Date.now() / 1e3 ? "\u5DF2\u4FDD\u5B58\u672A\u8FC7\u671F\u7684\u8BBF\u95EE\u4EE4\u724C" : "\u4FDD\u5B58\u7684\u8BBF\u95EE\u4EE4\u724C\u5DF2\u5230\u671F";
         }
         logOnStarDiagnostic(`\u542F\u52A8\u8BFB\u53D6\u4F1A\u8BDD \xB7 ${restored}`);
       }
-      if (gatewayConfig.accessSession && !(gatewayConfig.accessSession.expiresAt > Date.now() / 1e3)) {
-        delete gatewayConfig.accessSession;
-        localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+      if (accountBinding.accessSession && !(accountBinding.accessSession.expiresAt > Date.now() / 1e3)) {
+        delete accountBinding.accessSession;
+        localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
       }
     }
   } catch (e) {
   }
   function isBound() {
-    return Boolean(gatewayConfig.username && gatewayConfig.token && (gatewayConfig.permToken || gatewayConfig.token === "native-direct" && useNativeChinaDirect()));
+    return Boolean(accountBinding.username && accountBinding.token && (accountBinding.permToken || accountBinding.token === "native-direct" && useNativeChinaDirect()));
   }
   function useNativeChinaDirect() {
-    return hasNativeOnStarHttp() && !(gatewayConfig.url && gatewayConfig.url.trim());
+    return hasNativeOnStarHttp();
   }
   var recoveryMessage = "\u6B63\u5728\u8FDE\u63A5\u5B89\u5409\u661F";
   nativeOnStarClient.getRecoveryCredential = (account, vin, onStart) => onStarRecovery.get(account, vin, onStart);
@@ -34704,18 +35584,18 @@ void main() {
     else if (state2 === "recovered" && syncMsg?.textContent === recoveryMessage) setBanner("\u5B89\u5409\u661F\u8FDE\u63A5\u5DF2\u6062\u590D");
     else if (state2 === "finished" && syncMsg?.textContent === recoveryMessage) syncBanner.hidden = true;
     else if (state2 === "rejected") {
-      void onStarRecovery.forget(gatewayConfig.username);
+      void onStarRecovery.forget(accountBinding.username);
       syncOnStarRecoveryUI();
     }
   };
   nativeOnStarClient.onSessionChanged = ({ username, previousToken, permToken, refreshGrant, accessSession }) => {
     if (!isBound() || !useNativeChinaDirect()) return;
-    if (gatewayConfig.username !== username || gatewayConfig.permToken !== previousToken) return;
-    gatewayConfig.permToken = permToken;
-    if (refreshGrant !== void 0) gatewayConfig.refreshGrant = refreshGrant;
-    gatewayConfig.accessSession = accessSession;
+    if (accountBinding.username !== username || accountBinding.permToken !== previousToken) return;
+    accountBinding.permToken = permToken;
+    if (refreshGrant !== void 0) accountBinding.refreshGrant = refreshGrant;
+    accountBinding.accessSession = accessSession;
     try {
-      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+      localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
     } catch {
     }
   };
@@ -34727,7 +35607,7 @@ void main() {
     const consentRow = document.getElementById("onstarRecoveryConsentRow");
     const disableBtn = document.getElementById("disableOnStarRecoveryBtn");
     if (consentRow) consentRow.hidden = !hasNativeOnStarHttp();
-    if (disableBtn) disableBtn.hidden = !isBound() || !useNativeChinaDirect() || !onStarRecovery.has(gatewayConfig.username);
+    if (disableBtn) disableBtn.hidden = !isBound() || !useNativeChinaDirect() || !onStarRecovery.has(accountBinding.username);
   }
   function getOnStarConnectionLabel() {
     if (!useNativeChinaDirect()) return "\u4E2D\u8F6C\u8FDE\u63A5";
@@ -34742,15 +35622,14 @@ void main() {
   var homeConnSub = document.querySelector("#homeConnSub");
   var gwUser = document.querySelector("#gwUser");
   var gwPermToken = document.querySelector("#gwPermToken");
-  var gwUrl = document.querySelector("#gwUrl");
   var gwVin = document.querySelector("#gwVin");
   var boundVehicleBtn = document.querySelector("#boundVehicleBtn");
   var boundVehicleModal = document.querySelector("#boundVehicleModal");
   var boundVehicleList = document.querySelector("#boundVehicleList");
   var gwPin = document.querySelector("#gwPin");
   var pasteCredBtn = document.querySelector("#pasteCredBtn");
-  var saveGatewayBtn = document.querySelector("#saveGatewayBtn");
-  var unbindGatewayBtn = document.querySelector("#unbindGatewayBtn");
+  var saveAccountBtn = document.querySelector("#saveAccountBtn");
+  var unbindAccountBtn = document.querySelector("#unbindAccountBtn");
   var fetchLocationBtn = document.querySelector("#fetchLocationBtn");
   var tripRefreshBtn = document.querySelector("#tripRefreshBtn");
   syncBanner?.addEventListener("click", () => {
@@ -34759,24 +35638,6 @@ void main() {
       showToast("\u8BF7\u5148\u5728\u6B64\u5904\u586B\u5165\u5B89\u5409\u661F\u51ED\u636E\u5E76\u8FDE\u63A5");
     }
   });
-  var DEFAULT_CLOUD_GATEWAY = "https://appnew-mv52.onrender.com";
-  function getEffectiveGatewayUrl() {
-    if (gatewayConfig.url && gatewayConfig.url.trim()) {
-      return gatewayConfig.url.trim().replace(/\/+$/, "");
-    }
-    const proto = window.location && window.location.protocol || "";
-    const host = window.location && window.location.hostname || "";
-    if (proto === "capacitor:" || proto === "file:" || !host) {
-      return DEFAULT_CLOUD_GATEWAY;
-    }
-    if (host === "127.0.0.1" || host === "localhost" || /^172\.|^192\.168\.|^10\./.test(host)) {
-      return `http://${host}:19000`;
-    }
-    if (window.location && window.location.origin && /^https?:\/\//.test(window.location.origin)) {
-      return window.location.origin;
-    }
-    return DEFAULT_CLOUD_GATEWAY;
-  }
   function formatIsoTime(ts) {
     if (!ts) return "";
     const d = new Date(ts);
@@ -35281,17 +36142,17 @@ void main() {
     displayVehicleAddress(address);
     const geocoder = window.Capacitor?.Plugins?.MapNavigation;
     if (address || !geocoder?.reverseGeocode) return;
-    const key = [gatewayConfig.vin, gcj.lat, gcj.lon].join("/");
+    const key = [accountBinding.vin, gcj.lat, gcj.lon].join("/");
     if (lastAddressLookup?.key === key && Date.now() - lastAddressLookup.time < 6e4) return;
     const lookup = { key, time: Date.now() };
     lastAddressLookup = lookup;
     geocoder.reverseGeocode(wgs).then((result) => {
-      const saved = gatewayConfig.lastLocation;
+      const saved = accountBinding.lastLocation;
       if (lastAddressLookup !== lookup || saved?.gcj02?.lat !== gcj.lat || saved?.gcj02?.lon !== gcj.lon) return;
       const resolved = result?.address?.trim();
       if (!resolved || saved.address) return;
       saved.address = resolved;
-      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+      localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
       displayVehicleAddress(resolved);
     }).catch(() => {
     });
@@ -35302,10 +36163,10 @@ void main() {
     if (!gcj) return;
     const gps = vehicleMapPoint(loc.wgs84);
     const wgs = gps || gcj02ToWgs84(gcj.lat, gcj.lon);
-    const previous = gatewayConfig.lastLocation;
+    const previous = accountBinding.lastLocation;
     const previousAddress = previous?.gcj02?.lat === gcj.lat && previous?.gcj02?.lon === gcj.lon ? previous.address : "";
-    gatewayConfig.lastLocation = { ...loc, gcj02: gcj, address: loc.address || previousAddress };
-    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    accountBinding.lastLocation = { ...loc, gcj02: gcj, address: loc.address || previousAddress };
+    localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
     mapView.carLat = gcj.lat;
     mapView.carLon = gcj.lon;
     mapView.carGps = wgs;
@@ -35318,7 +36179,7 @@ void main() {
     renderAmapView();
     mapView.locationStatus = loc.updated ? "\u4E0A\u62A5\u4E8E " + formatIsoTime(loc.updated) : "\u5B9E\u65F6\u5B9A\u4F4D\u5DF2\u66F4\u65B0";
     mapStatus.textContent = mapView.locationStatus;
-    resolveVehicleAddress(gatewayConfig.lastLocation, gcj, wgs);
+    resolveVehicleAddress(accountBinding.lastLocation, gcj, wgs);
     const linksWrap = document.querySelector("#locMapLinks");
     if (linksWrap) {
       linksWrap.style.display = "grid";
@@ -35414,11 +36275,11 @@ void main() {
   }
   function applyRemoteTelemetry(data, persist = true) {
     if (!data || typeof data !== "object") return;
-    if (isBound() && (!data.vin || !gatewayConfig.vin || String(data.vin).toUpperCase() === String(gatewayConfig.vin).toUpperCase())) {
+    if (isBound() && (!data.vin || !accountBinding.vin || String(data.vin).toUpperCase() === String(accountBinding.vin).toUpperCase())) {
       const snapshot = mergeWidgetSnapshot(
         vehicleWidgetSnapshot,
         data,
-        data.modelName || gatewayConfig.modelName,
+        data.modelName || accountBinding.modelName,
         persist ? Date.now() : null
       );
       if (snapshot !== vehicleWidgetSnapshot) {
@@ -35439,17 +36300,17 @@ void main() {
         (m, yr, idx, full) => full.slice(0, idx).includes(yr) ? "" : m
       ).trim();
       syncHomeVehicleTitle(cleanModelName);
-      if (gatewayConfig && gatewayConfig.modelName !== cleanModelName) {
-        gatewayConfig.modelName = cleanModelName;
+      if (accountBinding && accountBinding.modelName !== cleanModelName) {
+        accountBinding.modelName = cleanModelName;
         try {
-          localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+          localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
         } catch {
         }
       }
       syncBoundVehicleLabel(isBound());
-      autoSelectVehicleModelByOnStar({ modelName: cleanModelName, vin: data.vin || gatewayConfig?.vin }, false);
+      autoSelectVehicleModelByOnStar({ modelName: cleanModelName, vin: data.vin || accountBinding?.vin }, false);
     } else if (data.vin) {
-      autoSelectVehicleModelByOnStar({ modelName: gatewayConfig?.modelName, vin: data.vin }, false);
+      autoSelectVehicleModelByOnStar({ modelName: accountBinding?.modelName, vin: data.vin }, false);
     }
     if (data.vin) {
       const subEl = document.querySelector("#carSubtitle");
@@ -35698,7 +36559,7 @@ void main() {
     }
     if (status) status.hidden = !bound;
     if (meta && bound) {
-      meta.textContent = `${getOnStarConnectionLabel()} \xB7 \u670D\u52A1\u5BC6\u7801${gatewayConfig.pin ? "\u5DF2\u586B\u5199" : "\u672A\u586B\u5199"}`;
+      meta.textContent = `${getOnStarConnectionLabel()} \xB7 \u670D\u52A1\u5BC6\u7801${accountBinding.pin ? "\u5DF2\u586B\u5199" : "\u672A\u586B\u5199"}`;
     }
     if (expand) expand.setAttribute("aria-expanded", String(editing));
     if (cancel) cancel.hidden = !editing;
@@ -35706,11 +36567,11 @@ void main() {
   function syncBoundVehicleLabel(bound) {
     const label = document.querySelector("#meVehicleModel");
     if (!label) return;
-    const name = String(gatewayConfig.modelName || "").trim();
-    const vinSuffix = String(gatewayConfig.vin || "").trim().slice(-6);
+    const name = String(accountBinding.modelName || "").trim();
+    const vinSuffix = String(accountBinding.vin || "").trim().slice(-6);
     label.textContent = !bound ? "\u672A\u7ED1\u5B9A" : name || (vinSuffix ? `VIN \u5C3E\u53F7 ${vinSuffix}` : "\u5DF2\u7ED1\u5B9A");
   }
-  function syncGatewayUI() {
+  function syncAccountUI() {
     const bound = isBound();
     const modeText = getOnStarConnectionLabel();
     if (connModeBadge) {
@@ -35741,8 +36602,8 @@ void main() {
     if (homeConnSub) {
       homeConnSub.textContent = bound ? `\u5DF2\u8FDE ${modeText}` : "\u672A\u7ED1\u5B9A \xB7 \u70B9\u51FB\u914D\u7F6E";
     }
-    if (unbindGatewayBtn) {
-      unbindGatewayBtn.hidden = !bound;
+    if (unbindAccountBtn) {
+      unbindAccountBtn.hidden = !bound;
     }
     const account = document.querySelector("#onstarAccountCard");
     if (account.dataset.bound !== String(bound)) {
@@ -35754,17 +36615,16 @@ void main() {
     syncBoundVehicleLabel(bound);
     if (boundVehicleBtn) boundVehicleBtn.disabled = !bound || !useNativeChinaDirect() || vehicleSwitching || passwordLoginBusy;
     if (!bound) editingOnStarLogin = false;
-    if (gwUser) gwUser.value = gatewayConfig.username || "";
-    if (gwPermToken) gwPermToken.value = gatewayConfig.permToken || "";
-    if (gwUrl) gwUrl.value = gatewayConfig.url || "";
-    if (gwVin) gwVin.value = gatewayConfig.vin || "";
-    if (gwPin) gwPin.value = gatewayConfig.pin || "";
+    if (gwUser) gwUser.value = accountBinding.username || "";
+    if (gwPermToken) gwPermToken.value = accountBinding.permToken || "";
+    if (gwVin) gwVin.value = accountBinding.vin || "";
+    if (gwPin) gwPin.value = accountBinding.pin || "";
     if (bound && useNativeChinaDirect()) {
-      nativeOnStarClient2.configure(gatewayConfig);
+      nativeOnStarClient2.configure(accountBinding);
     }
     if (syncBanner) syncBanner.hidden = true;
-    if (bound && gatewayConfig.lastLocation) {
-      applyVehicleLocation(gatewayConfig.lastLocation);
+    if (bound && accountBinding.lastLocation) {
+      applyVehicleLocation(accountBinding.lastLocation);
     }
     const profileCardEl = document.querySelector("#nativeVehicleProfileCard");
     if (profileCardEl) profileCardEl.hidden = !bound;
@@ -35789,7 +36649,6 @@ void main() {
         const tokenVal = inner.perm_token || inner.permToken || parsed.perm_token || parsed.permToken;
         const vinVal = inner.vin || parsed.vin;
         const pinVal = parsed.pin;
-        const urlVal = parsed.url;
         if (userVal && gwUser) {
           gwUser.value = String(userVal).trim();
           matched = true;
@@ -35804,10 +36663,6 @@ void main() {
         }
         if (pinVal && gwPin) {
           gwPin.value = String(pinVal).trim();
-          matched = true;
-        }
-        if (urlVal && gwUrl) {
-          gwUrl.value = String(urlVal).trim();
           matched = true;
         }
       } else {
@@ -35834,10 +36689,6 @@ void main() {
       if (gwVin) gwVin.value = trimmed.toUpperCase();
       return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165 17 \u4F4D VIN" };
     }
-    if (/^https?:\/\//i.test(trimmed)) {
-      if (gwUrl) gwUrl.value = trimmed;
-      return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165\u7F51\u5173\u5730\u5740" };
-    }
     if (/^(?:LADPA|IDP)[A-Z0-9]+$/i.test(trimmed)) {
       if (gwUser) gwUser.value = trimmed;
       return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165\u7528\u6237 ID (idpUserId)" };
@@ -35858,14 +36709,11 @@ void main() {
       showToast("\u5F53\u524D\u73AF\u5883\u4E0D\u5141\u8BB8\u8BFB\u53D6\u526A\u8D34\u677F\uFF0C\u8BF7\u624B\u52A8\u7C98\u8D34");
     }
   });
-  unbindGatewayBtn?.addEventListener("click", () => {
-    void onStarRecovery.forget(gatewayConfig.username);
+  unbindAccountBtn?.addEventListener("click", () => {
+    void onStarRecovery.forget(accountBinding.username);
     const consent = document.getElementById("onstarRecoveryConsent");
     if (consent) consent.checked = false;
-    gatewayConfig = {
-      mode: "gateway",
-      driver: "onstar_china",
-      url: "",
+    accountBinding = {
       username: "",
       permToken: "",
       vin: "",
@@ -35873,8 +36721,8 @@ void main() {
       pin: "",
       lastLocation: null
     };
-    nativeOnStarClient2.configure(gatewayConfig);
-    localStorage.removeItem(GATEWAY_STORAGE_KEY);
+    nativeOnStarClient2.configure(accountBinding);
+    localStorage.removeItem(ACCOUNT_BINDING_STORAGE_KEY);
     localStorage.removeItem(TELEMETRY_STORAGE_KEY);
     state.lastOdometer = null;
     mapView.carLat = null;
@@ -35884,19 +36732,19 @@ void main() {
     if (mapCtrlStack) mapCtrlStack.hidden = true;
     localStorage.removeItem("buick_native_profile_v1");
     latestNativeProfile = null;
-    syncGatewayUI();
+    syncAccountUI();
     resetTelemetryDisplayToUnbound();
     addActionLog("\u5DF2\u89E3\u7ED1\u5B89\u5409\u661F\u8F66\u8F86\u4FE1\u606F", "info");
     showToast("\u5DF2\u89E3\u7ED1\u8F66\u8F86");
   });
-  syncGatewayUI();
+  syncAccountUI();
   if (isBound()) {
     try {
       const cachedTel = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || "null");
       if (cachedTel && typeof cachedTel === "object") {
-        const binding = gatewayConfig;
+        const binding = accountBinding;
         queueMicrotask(() => {
-          if (binding === gatewayConfig && isBound()) applyRemoteTelemetry(cachedTel, false);
+          if (binding === accountBinding && isBound()) applyRemoteTelemetry(cachedTel, false);
         });
       }
     } catch (e) {
@@ -35917,7 +36765,7 @@ void main() {
     resetTelemetryDisplayToUnbound();
   }
   async function autoLoadBundledConfig() {
-    if (gatewayConfig.username && gatewayConfig.permToken) return;
+    if (accountBinding.username && accountBinding.permToken) return;
     try {
       const resp = await fetch("./onstar-config.json", { cache: "no-cache" });
       if (!resp.ok) return;
@@ -35930,58 +36778,10 @@ void main() {
       if (gwPermToken) gwPermToken.value = pt;
       if (gwVin && cfg.vin) gwVin.value = String(cfg.vin).trim().toUpperCase();
       if (gwPin && cfg.pin) gwPin.value = String(cfg.pin).trim();
-      if (gwUrl && cfg.url) gwUrl.value = String(cfg.url).trim();
       addActionLog("\u5DF2\u81EA\u52A8\u8BFB\u53D6\u5185\u7F6E\u914D\u7F6E\u6587\u4EF6 onstar-config.json", "info");
       await connectOnStarDirect();
     } catch (e) {
     }
-  }
-  async function reloginOnStarSession() {
-    if (!gatewayConfig.username || !gatewayConfig.permToken) {
-      return false;
-    }
-    const base = getEffectiveGatewayUrl();
-    const resp = await fetch(`${base}/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        driver: "onstar_china",
-        username: gatewayConfig.username,
-        permToken: gatewayConfig.permToken,
-        vin: gatewayConfig.vin,
-        pin: gatewayConfig.pin
-      })
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.message || `\u81EA\u52A8\u7EED\u8FDE\u5931\u8D25 HTTP ${resp.status}`);
-    }
-    gatewayConfig.token = data.token || "";
-    if (data.vin) gatewayConfig.vin = data.vin;
-    if (data.permToken) gatewayConfig.permToken = data.permToken;
-    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-    syncGatewayUI();
-    return true;
-  }
-  async function pollPendingCommandResult(base, requestId, action) {
-    const maxAttempts = 15;
-    for (let i = 0; i < maxAttempts; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 3e3));
-      const resp = await fetch(
-        `${base}/api/vehicle/command-result?requestId=${encodeURIComponent(requestId)}&action=${encodeURIComponent(action)}`,
-        {
-          headers: gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {}
-        }
-      );
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || data.ok === false) {
-        throw new Error(data.message || `\u8F6E\u8BE2\u6307\u4EE4\u7ED3\u679C\u5931\u8D25 HTTP ${resp.status}`);
-      }
-      if (resp.status !== 202 && data.status !== "pending") {
-        return data;
-      }
-    }
-    return { ok: true, status: "pending", requestId, message: "\u6307\u4EE4\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u8F66\u51B5\u67E5\u770B" };
   }
   var ACTION_NAME_CN = {
     lock: "\u8F66\u95E8\u4E0A\u9501",
@@ -35998,7 +36798,7 @@ void main() {
     diagnostics: "\u5524\u9192\u8F66\u673A\u5237\u65B0\u8F66\u51B5"
   };
   var commandBusy = false;
-  async function dispatchGatewayCommand(action, expectedVehicle) {
+  async function dispatchVehicleCommand(action, expectedVehicle) {
     try {
       await appLicense.verify(false);
     } catch (err) {
@@ -36018,84 +36818,27 @@ void main() {
       showToast("\u4E0A\u4E00\u6761\u5B89\u5409\u661F\u6307\u4EE4\u6B63\u5728\u6267\u884C\u4E2D\uFF0C\u8BF7\u7A0D\u5019\u2026");
       return { ok: false };
     }
-    if (expectedVehicle && (expectedVehicle.username !== gatewayConfig.username || expectedVehicle.vin !== gatewayConfig.vin || expectedVehicle.url !== gatewayConfig.url)) {
+    if (expectedVehicle && (expectedVehicle.username !== accountBinding.username || expectedVehicle.vin !== accountBinding.vin)) {
       showToast("\u7ED1\u5B9A\u8F66\u8F86\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4\u64CD\u4F5C");
       return { ok: false };
     }
-    const base = getEffectiveGatewayUrl();
     const label = ACTION_NAME_CN[action] || action;
     commandBusy = true;
-    const nativeDirect = useNativeChinaDirect();
     setBanner(`\u6B63\u5728\u5411\u5B89\u5409\u661F\u4E0B\u53D1\u300C${label}\u300D\uFF0C\u7B49\u5F85\u8F66\u8F86\u771F\u5B9E\u56DE\u6267\u2026`, "busy");
     showToast(`\u6B63\u5728\u53D1\u9001\u300C${label}\u300D\uFF0C\u7B49\u5F85\u5B9E\u8F66\u56DE\u6267\u2026`);
     try {
-      if (nativeDirect) {
-        nativeOnStarClient2.configure(gatewayConfig);
-        const locStatusSub = document.querySelector("#locStatusSub");
-        const data2 = await nativeOnStarClient2.sendCommand(action, (prog) => {
-          const stTxt = prog.bizCode && prog.bizCode !== "E0000" ? `${prog.bizCode}${prog.bizMsg ? " " + prog.bizMsg : ""}` : prog.status || "inProgress";
-          const message = prog.elapsedSec > 0 ? `\u6B63\u5728\u7B49\u5F85\u300C${label}\u300D\u5B9E\u8F66\u56DE\u6267\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})` : `\u300C${label}\u300D\u5DF2\u4E0B\u53D1\uFF0C\u6B63\u5728\u7B49\u5F85\u5B9E\u8F66\u56DE\u6267\u2026`;
-          setBanner(message, "busy");
-          if (action === "location" && locStatusSub) {
-            locStatusSub.textContent = `\u8F66\u673A\u5B9A\u4F4D\u4E2D\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})`;
-          }
-        });
-        if (data2.status === "pending") {
-          const msg = data2.message || `\u300C${label}\u300D\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u8F66\u51B5`;
-          setBanner(msg, "busy");
-          showToast(msg);
-          addActionLog(msg, "info");
-          return { ok: true, confirmed: false, data: data2 };
+      nativeOnStarClient2.configure(accountBinding);
+      const locStatusSub = document.querySelector("#locStatusSub");
+      const data = await nativeOnStarClient2.sendCommand(action, (prog) => {
+        const stTxt = prog.bizCode && prog.bizCode !== "E0000" ? `${prog.bizCode}${prog.bizMsg ? " " + prog.bizMsg : ""}` : prog.status || "inProgress";
+        const message = prog.elapsedSec > 0 ? `\u6B63\u5728\u7B49\u5F85\u300C${label}\u300D\u5B9E\u8F66\u56DE\u6267\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})` : `\u300C${label}\u300D\u5DF2\u4E0B\u53D1\uFF0C\u6B63\u5728\u7B49\u5F85\u5B9E\u8F66\u56DE\u6267\u2026`;
+        setBanner(message, "busy");
+        if (action === "location" && locStatusSub) {
+          locStatusSub.textContent = `\u8F66\u673A\u5B9A\u4F4D\u4E2D\u2026 \u5DF2\u7B49\u5F85 ${prog.elapsedSec}s (${stTxt})`;
         }
-        if (action === "openTrunk" || action === "closeTrunk") {
-          const msg = `\u300C${label}\u300D\u5B89\u5409\u661F\u5DF2\u56DE\u6267\uFF0C\u540E\u5907\u7BB1\u5B9E\u9645\u72B6\u6001\u5F85\u6838\u5B9E`;
-          setBanner(msg);
-          showToast(msg);
-          addActionLog(msg, "info");
-          return { ok: true, confirmed: false, data: data2 };
-        }
-        if (data2.telemetry) applyRemoteTelemetry(data2.telemetry);
-        if (data2.location) applyVehicleLocation(data2.location);
-        const okMsg2 = data2.message || `\u5B89\u5409\u661F\u56DE\u6267\u6210\u529F\uFF1A\u300C${label}\u300D`;
-        setBanner(okMsg2);
-        showToast(okMsg2);
-        addActionLog(okMsg2, "ok");
-        return { ok: true, confirmed: true, data: data2 };
-      }
-      const sendOnce = async () => {
-        const resp2 = await fetch(`${base}/api/vehicle/command`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {}
-          },
-          body: JSON.stringify({
-            driver: "onstar_china",
-            vin: gatewayConfig.vin,
-            action,
-            pin: gatewayConfig.pin
-          })
-        });
-        const data2 = await resp2.json().catch(() => ({}));
-        return { resp: resp2, data: data2 };
-      };
-      let { resp, data } = await sendOnce();
-      if (resp.status === 401 && gatewayConfig.username && gatewayConfig.permToken) {
-        setBanner("\u7F51\u5173\u91CD\u8FDE\u4E2D\uFF0C\u6B63\u5728\u81EA\u52A8\u6062\u590D\u5B89\u5409\u661F\u4F1A\u8BDD\u2026", "busy");
-        await reloginOnStarSession();
-        ({ resp, data } = await sendOnce());
-      }
-      if (!resp.ok || data.ok === false) {
-        throw new Error(data.message || `HTTP ${resp.status}`);
-      }
-      if (resp.status === 202 || data.status === "pending") {
-        if (data.requestId) {
-          setBanner(data.message || `\u300C${label}\u300D\u5DF2\u9001\u8FBE\u5B89\u5409\u661F\uFF0C\u7EE7\u7EED\u7B49\u5F85\u8F66\u8F86\u56DE\u6267\u2026`, "busy");
-          data = await pollPendingCommandResult(base, data.requestId, action);
-        }
-      }
+      });
       if (data.status === "pending") {
-        const msg = data.message || `\u300C${label}\u300D\u5DF2\u53D7\u7406\uFF0C\u8F66\u8F86\u5C1A\u672A\u8FD4\u56DE\u6700\u7EC8\u786E\u8BA4`;
+        const msg = data.message || `\u300C${label}\u300D\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u8F66\u51B5`;
         setBanner(msg, "busy");
         showToast(msg);
         addActionLog(msg, "info");
@@ -36129,44 +36872,21 @@ void main() {
       commandBusy = false;
     }
   }
-  async function syncGatewayTelemetry(live = false, onProgress = null) {
+  async function syncVehicleTelemetry(live = false, onProgress = null) {
     await appLicense.verify(false);
     if (vehicleSwitching || passwordLoginBusy) throw new Error("\u6B63\u5728\u5207\u6362\u7ED1\u5B9A\u8F66\u8F86\uFF0C\u8BF7\u7A0D\u5019");
     if (!isBound()) {
       throw new Error("\u5C1A\u672A\u7ED1\u5B9A\u5B89\u5409\u661F\u8F66\u8F86\uFF0C\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u8FDE\u63A5");
     }
-    if (useNativeChinaDirect()) {
-      nativeTelemetryRequests++;
-      try {
-        nativeOnStarClient2.configure(gatewayConfig);
-        const data2 = await nativeOnStarClient2.getTelemetry(live, onProgress);
-        applyRemoteTelemetry(data2);
-        return data2;
-      } finally {
-        nativeTelemetryRequests--;
-      }
+    nativeTelemetryRequests++;
+    try {
+      nativeOnStarClient2.configure(accountBinding);
+      const data = await nativeOnStarClient2.getTelemetry(live, onProgress);
+      applyRemoteTelemetry(data);
+      return data;
+    } finally {
+      nativeTelemetryRequests--;
     }
-    const base = getEffectiveGatewayUrl();
-    const fetchOnce = async () => {
-      const qs = new URLSearchParams({
-        driver: "onstar_china",
-        vin: gatewayConfig.vin || ""
-      });
-      if (live) qs.set("live", "1");
-      const resp2 = await fetch(`${base}/api/vehicle/telemetry?${qs.toString()}`, {
-        headers: gatewayConfig.token ? { Authorization: `Bearer ${gatewayConfig.token}` } : {}
-      });
-      const data2 = await resp2.json().catch(() => ({}));
-      return { resp: resp2, data: data2 };
-    };
-    let { resp, data } = await fetchOnce();
-    if (resp.status === 401 && gatewayConfig.username && gatewayConfig.permToken) {
-      await reloginOnStarSession();
-      ({ resp, data } = await fetchOnce());
-    }
-    if (!resp.ok || data.ok === false) throw new Error(data.message || `HTTP ${resp.status}`);
-    applyRemoteTelemetry(data);
-    return data;
   }
   async function connectOnStarDirect() {
     try {
@@ -36179,47 +36899,44 @@ void main() {
       }
       throw err;
     }
-    gatewayConfig.mode = "gateway";
-    gatewayConfig.driver = "onstar_china";
-    gatewayConfig.username = (gwUser?.value || "").trim();
-    gatewayConfig.permToken = (gwPermToken?.value || "").trim();
-    gatewayConfig.refreshGrant = "";
-    gatewayConfig.accessSession = null;
-    gatewayConfig.url = (gwUrl?.value || "").trim();
-    gatewayConfig.vin = (gwVin?.value || "").trim().toUpperCase();
-    gatewayConfig.pin = (gwPin?.value || "").trim();
-    if (!gatewayConfig.username || !gatewayConfig.permToken) {
+    accountBinding.username = (gwUser?.value || "").trim();
+    accountBinding.permToken = (gwPermToken?.value || "").trim();
+    accountBinding.refreshGrant = "";
+    accountBinding.accessSession = null;
+    accountBinding.vin = (gwVin?.value || "").trim().toUpperCase();
+    accountBinding.pin = (gwPin?.value || "").trim();
+    if (!accountBinding.username || !accountBinding.permToken) {
       showToast("\u8BF7\u4F7F\u7528\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u6216\u5BFC\u5165\u5907\u4EFD\u914D\u7F6E");
       return;
     }
-    if (hasNativeOnStarHttp() && !gatewayConfig.url) {
+    if (hasNativeOnStarHttp()) {
       setBanner(`\u6B63\u5728\u8FDE\u63A5\u5B89\u5409\u661F\uFF08${getOnStarConnectionLabel()}\uFF09\u2026`, "busy");
       try {
         const data = await nativeOnStarClient2.login({
-          username: gatewayConfig.username,
-          permToken: gatewayConfig.permToken,
-          vin: gatewayConfig.vin,
-          pin: gatewayConfig.pin
+          username: accountBinding.username,
+          permToken: accountBinding.permToken,
+          vin: accountBinding.vin,
+          pin: accountBinding.pin
         });
-        if (data.vin) gatewayConfig.vin = data.vin;
+        if (data.vin) accountBinding.vin = data.vin;
         await appLicense.verify(true);
-        gatewayConfig.token = data.token || "native-direct";
-        if (data.permToken) gatewayConfig.permToken = data.permToken;
-        gatewayConfig.accessSession = data.accessSession || null;
+        accountBinding.token = data.token || "native-direct";
+        if (data.permToken) accountBinding.permToken = data.permToken;
+        accountBinding.accessSession = data.accessSession || null;
         if (data.modelName || data.telemetry?.modelName) {
-          gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
+          accountBinding.modelName = data.modelName || data.telemetry?.modelName;
         }
-        localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-        syncGatewayUI();
+        localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
+        syncAccountUI();
         if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-        autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
+        autoSelectVehicleModelByOnStar({ modelName: accountBinding.modelName, vin: accountBinding.vin }, true);
         refreshNativeVehicleProfile(false);
-        setBanner(`\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5B9E\u8F66\u6570\u636E\u5DF2\u540C\u6B65`);
+        setBanner(`\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F \xB7 VIN ${accountBinding.vin || ""} \xB7 \u5B9E\u8F66\u6570\u636E\u5DF2\u540C\u6B65`);
         showToast("\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E");
-        addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u767B\u5F55\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
+        addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u767B\u5F55\u6210\u529F (VIN ${accountBinding.vin ? accountBinding.vin.slice(-6) : ""})`, "ok");
       } catch (err) {
         if (isLicenseError(err)) {
-          gatewayConfig.token = "";
+          accountBinding.token = "";
           setBanner(`\u6388\u6743\u6821\u9A8C\u672A\u901A\u8FC7\uFF1A${err.message}`, "alert");
           openLicenseGateModal(err.message);
           return;
@@ -36228,59 +36945,15 @@ void main() {
         showToast(`\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`);
         addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`, "err");
       }
-      return;
-    }
-    const base = getEffectiveGatewayUrl();
-    setBanner(`\u6B63\u5728\u8FDE\u63A5\u7F51\u5173 (${base}) \u5E76\u6821\u9A8C\u5B89\u5409\u661F\u51ED\u636E\u2026`, "busy");
-    try {
-      const resp = await fetch(`${base}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          driver: "onstar_china",
-          username: gatewayConfig.username,
-          permToken: gatewayConfig.permToken,
-          vin: gatewayConfig.vin,
-          pin: gatewayConfig.pin
-        })
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.message || `HTTP ${resp.status}`);
-      }
-      if (data.vin) gatewayConfig.vin = data.vin;
-      await appLicense.verify(true);
-      gatewayConfig.token = data.token || "";
-      if (data.permToken) gatewayConfig.permToken = data.permToken;
-      if (data.modelName || data.telemetry?.modelName) {
-        gatewayConfig.modelName = data.modelName || data.telemetry?.modelName;
-      }
-      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-      syncGatewayUI();
-      if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-      autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
-      setBanner(`\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5B9E\u8F66\u6570\u636E\u5DF2\u540C\u6B65`);
-      showToast("\u4E2D\u56FD\u533A\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E");
-      addActionLog(`\u5B89\u5409\u661F\u8FDE\u63A5\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
-    } catch (err) {
-      if (isLicenseError(err)) {
-        gatewayConfig.token = "";
-        setBanner(`\u6388\u6743\u6821\u9A8C\u672A\u901A\u8FC7\uFF1A${err.message}`, "alert");
-        openLicenseGateModal(err.message);
-        return;
-      }
-      setBanner(`\u8FDE\u63A5\u5931\u8D25\uFF1A${err.message}`, "alert");
-      showToast(`\u8FDE\u63A5\u5931\u8D25\uFF1A${err.message}`);
-      addActionLog(`\u5B89\u5409\u661F\u8FDE\u63A5\u5931\u8D25\uFF1A${err.message}`, "err");
     }
   }
-  saveGatewayBtn?.addEventListener("click", connectOnStarDirect);
+  saveAccountBtn?.addEventListener("click", connectOnStarDirect);
   var onstarPhoneInput = document.querySelector("#onstarPhoneInput");
   var onstarPwdInput = document.querySelector("#onstarPwdInput");
   var onstarLoginPinInput = document.querySelector("#onstarLoginPinInput");
   var onstarRecoveryConsent = document.querySelector("#onstarRecoveryConsent");
   document.getElementById("disableOnStarRecoveryBtn")?.addEventListener("click", () => {
-    void onStarRecovery.forget(gatewayConfig.username);
+    void onStarRecovery.forget(accountBinding.username);
     if (onstarRecoveryConsent) onstarRecoveryConsent.checked = false;
     syncOnStarRecoveryUI();
     showToast("\u5DF2\u5173\u95ED\u5B89\u5409\u661F\u81EA\u52A8\u767B\u5F55");
@@ -36308,14 +36981,14 @@ void main() {
     thumbOffset: 0,
     maxThumbOffset: 240
   };
-  if (onstarLoginPinInput && !isBound() && gatewayConfig.pin) {
-    onstarLoginPinInput.value = gatewayConfig.pin;
+  if (onstarLoginPinInput && !isBound() && accountBinding.pin) {
+    onstarLoginPinInput.value = accountBinding.pin;
   }
   var reloginOnStarBtn = document.querySelector("#reloginOnStarBtn");
   reloginOnStarBtn?.addEventListener("click", () => {
     if (!isBound()) return;
     editingOnStarLogin = !editingOnStarLogin;
-    if (editingOnStarLogin && onstarRecoveryConsent) onstarRecoveryConsent.checked = onStarRecovery.has(gatewayConfig.username);
+    if (editingOnStarLogin && onstarRecoveryConsent) onstarRecoveryConsent.checked = onStarRecovery.has(accountBinding.username);
     syncOnStarAccountCard(true);
     if (editingOnStarLogin) onstarPhoneInput?.focus();
   });
@@ -36416,14 +37089,14 @@ void main() {
   });
   async function choosePasswordLoginVehicle(vehicles) {
     if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
-    const vin = vehicles.length === 1 ? vehicles[0].vin : await pickBoundVehicle(vehicles, gatewayConfig.vin);
+    const vin = vehicles.length === 1 ? vehicles[0].vin : await pickBoundVehicle(vehicles, accountBinding.vin);
     if (!vin) throw Object.assign(new Error("\u5DF2\u53D6\u6D88\u9009\u62E9\u7ED1\u5B9A\u8F66\u8F86"), { code: "VEHICLE_SELECTION_CANCELLED" });
     await appLicense.verify(true, vin);
     return vin;
   }
   function resetPreviousVehicleData(previousVin, nextVin) {
     if (!previousVin || previousVin === nextVin) return;
-    gatewayConfig.lastLocation = null;
+    accountBinding.lastLocation = null;
     trackRequestId++;
     lastAddressLookup = null;
     locationMapPreview = null;
@@ -36461,25 +37134,25 @@ void main() {
       showToast("\u8F66\u8F86\u8BF7\u6C42\u6B63\u5728\u5904\u7406\uFF0C\u8BF7\u7A0D\u540E\u518D\u5207\u6362");
       return;
     }
-    const binding = gatewayConfig;
+    const binding = accountBinding;
     vehicleSwitching = true;
     boundVehicleBtn.disabled = true;
     try {
       nativeOnStarClient2.configure(binding);
       const vehicles = await nativeOnStarClient2.getVehicleList();
-      if (binding !== gatewayConfig) return;
+      if (binding !== accountBinding) return;
       if (!vehicles.length) throw new Error("\u5B89\u5409\u661F\u6682\u672A\u8FD4\u56DE\u7ED1\u5B9A\u8F66\u8F86\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
       const vin = await pickBoundVehicle(vehicles, binding.vin);
-      if (!vin || vin === binding.vin || binding !== gatewayConfig) return;
+      if (!vin || vin === binding.vin || binding !== accountBinding) return;
       await appLicense.verify(true, vin);
-      if (binding !== gatewayConfig) return;
+      if (binding !== accountBinding) return;
       const previousVin = binding.vin;
       const selected = vehicles.find((vehicle2) => vehicle2.vin === vin);
       const vehicle = nativeOnStarClient.selectVehicle(vin);
-      gatewayConfig = { ...binding, vin, modelName: selected.modelName, permToken: nativeOnStarClient2.permToken || binding.permToken };
+      accountBinding = { ...binding, vin, modelName: selected.modelName, permToken: nativeOnStarClient2.permToken || binding.permToken };
       resetPreviousVehicleData(previousVin, vin);
-      localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
-      syncGatewayUI();
+      localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
+      syncAccountUI();
       applyRemoteTelemetry({ vin, vehicle, modelName: selected.modelName || `VIN \u5C3E\u53F7 ${vin.slice(-6)}` });
       showToast("\u5DF2\u5207\u6362\u7ED1\u5B9A\u8F66\u8F86");
     } catch (err) {
@@ -36488,46 +37161,43 @@ void main() {
       vehicleSwitching = false;
       boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
     }
-    if (gatewayConfig !== binding && isBound()) {
-      void syncGatewayTelemetry(false).catch(() => showToast("\u5DF2\u5207\u6362\u8F66\u8F86\uFF0C\u6682\u672A\u540C\u6B65\u5230\u8F66\u51B5"));
+    if (accountBinding !== binding && isBound()) {
+      void syncVehicleTelemetry(false).catch(() => showToast("\u5DF2\u5207\u6362\u8F66\u8F86\uFF0C\u6682\u672A\u540C\u6B65\u5230\u8F66\u51B5"));
       void refreshNativeVehicleProfile(false);
     }
   });
   async function finishPasswordLoginSuccess(data, pin, { phone, password }) {
-    const previousVin = gatewayConfig.vin;
-    const previousAccount = gatewayConfig.username;
+    const previousVin = accountBinding.vin;
+    const previousAccount = accountBinding.username;
     const wantsRecovery = Boolean(onstarRecoveryConsent?.checked && data.vin);
-    gatewayConfig.mode = "gateway";
-    gatewayConfig.driver = "onstar_china";
-    gatewayConfig.username = data.username || "";
-    gatewayConfig.permToken = data.permToken || "";
-    gatewayConfig.refreshGrant = data.refreshGrant || "";
-    gatewayConfig.accessSession = data.accessSession || null;
-    gatewayConfig.pin = pin;
-    gatewayConfig.url = "";
-    gatewayConfig.vin = data.vin || "";
-    gatewayConfig.modelName = data.modelName || data.telemetry?.modelName || "";
+    accountBinding.username = data.username || "";
+    accountBinding.permToken = data.permToken || "";
+    accountBinding.refreshGrant = data.refreshGrant || "";
+    accountBinding.accessSession = data.accessSession || null;
+    accountBinding.pin = pin;
+    accountBinding.vin = data.vin || "";
+    accountBinding.modelName = data.modelName || data.telemetry?.modelName || "";
     if (!data.vin) await appLicense.verify(true);
-    gatewayConfig.token = data.token || "native-direct";
-    resetPreviousVehicleData(previousVin, gatewayConfig.vin);
-    localStorage.setItem(GATEWAY_STORAGE_KEY, JSON.stringify(gatewayConfig));
+    accountBinding.token = data.token || "native-direct";
+    resetPreviousVehicleData(previousVin, accountBinding.vin);
+    localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
     if (onstarPwdInput) onstarPwdInput.value = "";
     editingOnStarLogin = false;
     if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
-    syncGatewayUI();
+    syncAccountUI();
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
     if (data.nativeProfile) {
       applyNativeVehicleProfile(data.nativeProfile, { persist: true, autoPlate: true });
     } else {
       refreshNativeVehicleProfile(false);
     }
-    autoSelectVehicleModelByOnStar({ modelName: gatewayConfig.modelName, vin: gatewayConfig.vin }, true);
-    setBanner(`\u5B89\u5409\u661F\u8D26\u53F7\u767B\u5F55\u6210\u529F \xB7 VIN ${gatewayConfig.vin || ""} \xB7 \u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E`);
+    autoSelectVehicleModelByOnStar({ modelName: accountBinding.modelName, vin: accountBinding.vin }, true);
+    setBanner(`\u5B89\u5409\u661F\u8D26\u53F7\u767B\u5F55\u6210\u529F \xB7 VIN ${accountBinding.vin || ""} \xB7 \u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E`);
     showToast("\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u6210\u529F\uFF01\u5DF2\u81EA\u52A8\u540C\u6B65\u7231\u8F66");
-    addActionLog(`\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u76F4\u767B\u6210\u529F (VIN ${gatewayConfig.vin ? gatewayConfig.vin.slice(-6) : ""})`, "ok");
+    addActionLog(`\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u76F4\u767B\u6210\u529F (VIN ${accountBinding.vin ? accountBinding.vin.slice(-6) : ""})`, "ok");
     if (!wantsRecovery || previousAccount !== data.username) void onStarRecovery.forget(previousAccount);
     if (wantsRecovery) {
-      const binding = gatewayConfig;
+      const binding = accountBinding;
       try {
         await onStarRecovery.remember(
           {
@@ -36536,7 +37206,7 @@ void main() {
             phone,
             passwordProof: createOnStarPasswordProof(password)
           },
-          () => gatewayConfig === binding && gatewayConfig.username === data.username && onstarRecoveryConsent.checked
+          () => accountBinding === binding && accountBinding.username === data.username && onstarRecoveryConsent.checked
         );
       } catch {
         showToast("\u5B89\u5409\u661F\u5DF2\u767B\u5F55\uFF0C\u6682\u65F6\u65E0\u6CD5\u66F4\u65B0\u81EA\u52A8\u6062\u590D\u51ED\u636E");
@@ -36667,17 +37337,17 @@ void main() {
   }
   async function refreshNativeVehicleProfile(manual = false, source = manual ? "\u6211\u7684\xB7\u624B\u52A8\u5237\u65B0\u6863\u6848" : "\u8F66\u8F86\u6863\u6848/\u670D\u52A1\u671F\u9650") {
     if (!isBound() || !hasNativeOnStarHttp() || vehicleSwitching) return;
-    const vin = gatewayConfig.vin;
-    const username = gatewayConfig.username;
+    const vin = accountBinding.vin;
+    const username = accountBinding.username;
     const btn = document.querySelector("#refreshNativeProfileBtn");
     if (manual && btn) {
       btn.disabled = true;
       btn.textContent = "\u540C\u6B65\u4E2D\u2026";
     }
     try {
-      nativeOnStarClient2.configure(gatewayConfig);
+      nativeOnStarClient2.configure(accountBinding);
       const prof = await nativeOnStarClient2.getNativeVehicleProfile(source);
-      if (gatewayConfig.vin !== vin || gatewayConfig.username !== username) return;
+      if (accountBinding.vin !== vin || accountBinding.username !== username) return;
       if (prof) {
         applyNativeVehicleProfile(prof, { persist: true, autoPlate: true });
         if (manual) {
@@ -36731,7 +37401,7 @@ void main() {
     }
     const phone = (onstarPhoneInput?.value || "").trim();
     const password = onstarPwdInput?.value || "";
-    const pin = (onstarLoginPinInput?.value || gwPin?.value || gatewayConfig.pin || "").trim();
+    const pin = (onstarLoginPinInput?.value || gwPin?.value || accountBinding.pin || "").trim();
     try {
       const data = await nativeOnStarClient2.loginWithPassword({
         phone,
@@ -36745,12 +37415,12 @@ void main() {
       await finishPasswordLoginSuccess(data, pin, { phone, password });
     } catch (err) {
       if (err.code === "VEHICLE_SELECTION_CANCELLED" || err.code === "LICENSE_VIN_MISMATCH") {
-        syncGatewayUI();
+        syncAccountUI();
         if (err.code === "LICENSE_VIN_MISMATCH") showToast(err.message);
         return;
       }
       if (isLicenseError(err)) {
-        gatewayConfig.token = "";
+        accountBinding.token = "";
         if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
         openLicenseGateModal(err.message);
         return;
@@ -36787,7 +37457,7 @@ void main() {
     }
     const phone = (onstarPhoneInput?.value || "").trim();
     const password = onstarPwdInput?.value || "";
-    const pin = (onstarLoginPinInput?.value || gwPin?.value || gatewayConfig.pin || "").trim();
+    const pin = (onstarLoginPinInput?.value || gwPin?.value || accountBinding.pin || "").trim();
     if (!phone) {
       showToast("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u6CE8\u518C\u624B\u673A\u53F7\u6216\u8D26\u53F7");
       return;
@@ -36814,12 +37484,12 @@ void main() {
       await finishPasswordLoginSuccess(data, pin, { phone, password });
     } catch (err) {
       if (err.code === "VEHICLE_SELECTION_CANCELLED" || err.code === "LICENSE_VIN_MISMATCH") {
-        syncGatewayUI();
+        syncAccountUI();
         if (err.code === "LICENSE_VIN_MISMATCH") showToast(err.message);
         return;
       }
       if (isLicenseError(err)) {
-        gatewayConfig.token = "";
+        accountBinding.token = "";
         openLicenseGateModal(err.message);
         return;
       }
@@ -36888,7 +37558,7 @@ void main() {
   var waitingWechatReturn = false;
   function openBindWizard() {
     if (!bindWizardModal) return;
-    if (wizardPinInput) wizardPinInput.value = (gwPin?.value || gatewayConfig.pin || "").trim();
+    if (wizardPinInput) wizardPinInput.value = (gwPin?.value || accountBinding.pin || "").trim();
     if (wizardStatusHint) {
       wizardStatusHint.textContent = "\u5148\u5F00\u542F\u6293\u5305 \u2192 \u70B9\u5DE6\u4FA7\u8DF3\u8F6C\u5FAE\u4FE1\u767B\u5F55\u5B89\u5409\u661F\u5C0F\u7A0B\u5E8F \u2192 \u590D\u5236\u767B\u5F55 JSON \u56DE\u6765\u81EA\u52A8\u7ED1\u5B9A";
       wizardStatusHint.style.color = "var(--text-muted)";
@@ -37050,14 +37720,14 @@ void main() {
       shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">${shareState.tab === "mine" ? "\u6682\u65E0\u5171\u4EAB\u6210\u5458\uFF0C\u70B9\u51FB\u53F3\u4E0A\u89D2\u300C+ \u6DFB\u52A0\u6210\u5458\u300D\u5373\u53EF\u751F\u6210\u5B89\u5409\u661F\u5171\u4EAB\u94A5\u5319\u94FE\u63A5" : "\u6682\u672A\u6536\u5230\u4ED6\u4EBA\u5171\u4EAB\u7ED9\u60A8\u7684\u8F66\u8F86"}</div>`;
       return;
     }
-    const esc2 = (s) => String(s || "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]);
+    const esc = (s) => String(s || "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]);
     shareDriverList.innerHTML = list.map((item, idx) => {
-      const name = esc2(`${item.familyName || ""}${item.givenName || ""}`.trim() || "\u5171\u4EAB\u6210\u5458");
-      const phone = esc2(maskPhone(item.context || item.phone));
+      const name = esc(`${item.familyName || ""}${item.givenName || ""}`.trim() || "\u5171\u4EAB\u6210\u5458");
+      const phone = esc(maskPhone(item.context || item.phone));
       const stCode = String(item.authorizeStatus ?? "");
       const stMeta = stCode === "1" ? { text: "\u5DF2\u6388\u6743", cls: "on" } : stCode === "2" ? { text: "\u5F85\u786E\u8BA4", cls: "wait" } : { text: "\u672A\u6388\u6743", cls: "off" };
-      const scope = esc2(formatAuthScopeText(item));
-      const expiry = item.authExpiryDate ? esc2(String(item.authExpiryDate).split("-").pop().trim()) : "--";
+      const scope = esc(formatAuthScopeText(item));
+      const expiry = item.authExpiryDate ? esc(String(item.authExpiryDate).split("-").pop().trim()) : "--";
       const canToggle = shareState.tab === "mine" && Boolean(item.driverSubscriberId) && stCode !== "2";
       const switchHtml = canToggle ? `<button class="ios-switch ${stCode === "1" ? "on" : ""}" type="button" data-toggle-driver-idx="${idx}" title="${stCode === "1" ? "\u5173\u95ED\u8BE5\u6210\u5458\u6388\u6743" : "\u5F00\u542F\u8BE5\u6210\u5458\u6388\u6743"}"></button>` : `<span class="share-status-pill ${stMeta.cls}">${stMeta.text}</span>`;
       const actionBtn = stCode === "2" && item.applyId ? `<button class="mini-pill-btn active" type="button" data-reinvite-idx="${idx}" style="padding:5px 10px;font-size:11px">\u518D\u6B21\u9080\u8BF7</button>` : canToggle ? `<button class="mini-pill-btn" type="button" data-edit-driver-idx="${idx}" style="padding:4px 10px;font-size:11px">\u7F16\u8F91 / \u53D6\u6D88\u6388\u6743</button>` : "";
@@ -37080,7 +37750,7 @@ void main() {
         if (!ok) return;
         btn.disabled = true;
         try {
-          nativeOnStarClient2.configure(gatewayConfig);
+          nativeOnStarClient2.configure(accountBinding);
           await nativeOnStarClient2.updateDriverAuthorization({
             driverSubscriberId: item.driverSubscriberId,
             phone: item.context || item.phone || "",
@@ -37114,7 +37784,7 @@ void main() {
         btn.disabled = true;
         btn.textContent = "\u751F\u6210\u4E2D\u2026";
         try {
-          nativeOnStarClient2.configure(gatewayConfig);
+          nativeOnStarClient2.configure(accountBinding);
           const res = await nativeOnStarClient2.reinviteSharedDriver(item.applyId);
           if (res && res.url) {
             showShareInviteLink(res.url, res.shareTime || "");
@@ -37132,8 +37802,8 @@ void main() {
     });
   }
   async function loadShareDrivers() {
-    if (shareCarName) shareCarName.textContent = (gatewayConfig.modelName || "\u5168\u65B0\u4E00\u4EE3\u541B\u8D8A 2025\u6B3E").trim();
-    if (shareCarVin) shareCarVin.textContent = `VIN: ${maskVinText(gatewayConfig.vin)}`;
+    if (shareCarName) shareCarName.textContent = (accountBinding.modelName || "\u5168\u65B0\u4E00\u4EE3\u541B\u8D8A 2025\u6B3E").trim();
+    if (shareCarVin) shareCarVin.textContent = `VIN: ${maskVinText(accountBinding.vin)}`;
     if (!isBound()) {
       renderShareDriverCards();
       return;
@@ -37148,7 +37818,7 @@ void main() {
       shareDriverList.innerHTML = `<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:18px 8px">\u6B63\u5728\u540C\u6B65\u5B89\u5409\u661F\u8F66\u8F86\u5171\u4EAB\u5217\u8868\u2026</div>`;
     }
     try {
-      nativeOnStarClient2.configure(gatewayConfig);
+      nativeOnStarClient2.configure(accountBinding);
       const data = await nativeOnStarClient2.getSharedDrivers();
       shareState.myShared = data.myShared || [];
       shareState.received = data.received || [];
@@ -37220,7 +37890,7 @@ void main() {
     if (saveEditShareBtn) saveEditShareBtn.disabled = true;
     if (revokeEditShareBtn) revokeEditShareBtn.disabled = true;
     try {
-      nativeOnStarClient2.configure(gatewayConfig);
+      nativeOnStarClient2.configure(accountBinding);
       await nativeOnStarClient2.updateDriverAuthorization({
         driverSubscriberId: drv.driverSubscriberId,
         phone: drv.context || drv.phone || "",
@@ -37249,8 +37919,8 @@ void main() {
     if (shareListPane) shareListPane.hidden = false;
     if (shareAddPane) shareAddPane.hidden = true;
     if (shareEditPane) shareEditPane.hidden = true;
-    if (sharePinInput && gatewayConfig.pin && !sharePinInput.value) {
-      sharePinInput.value = gatewayConfig.pin;
+    if (sharePinInput && accountBinding.pin && !sharePinInput.value) {
+      sharePinInput.value = accountBinding.pin;
     }
     shareKeyModal.hidden = false;
     loadShareDrivers();
@@ -37282,7 +37952,7 @@ void main() {
     }
     if (shareListPane) shareListPane.hidden = true;
     if (shareAddPane) shareAddPane.hidden = false;
-    if (sharePinInput && gatewayConfig.pin) sharePinInput.value = gatewayConfig.pin;
+    if (sharePinInput && accountBinding.pin) sharePinInput.value = accountBinding.pin;
   });
   backShareListBtn?.addEventListener("click", () => {
     if (shareListPane) shareListPane.hidden = false;
@@ -37311,14 +37981,14 @@ void main() {
     const phone = (sharePhoneInput?.value || "").trim();
     const familyName = (shareFamilyInput?.value || "").trim();
     const givenName = (shareGivenInput?.value || "").trim();
-    const pin = (sharePinInput?.value || gatewayConfig.pin || "").trim();
+    const pin = (sharePinInput?.value || accountBinding.pin || "").trim();
     const authType = shareState.perms.remote && shareState.perms.location ? "ALL" : shareState.perms.remote ? "REMOTE" : shareState.perms.location ? "LOCATION" : "ALL";
     const authDataStatus = shareState.perms.status ? "1" : "0";
     shareState.busy = true;
     submitAddShareBtn.disabled = true;
     submitAddShareBtn.textContent = "\u6B63\u5728\u6821\u9A8C\u5E76\u751F\u6210\u5171\u4EAB\u94FE\u63A5\u2026";
     try {
-      nativeOnStarClient2.configure(gatewayConfig);
+      nativeOnStarClient2.configure(accountBinding);
       const data = await nativeOnStarClient2.addSharedDriver({
         phone,
         familyName,
@@ -37358,7 +38028,7 @@ void main() {
   });
   nativeShareUrlBtn?.addEventListener("click", async () => {
     if (!shareState.lastInviteUrl) return;
-    const shareText = `\u6211\u5411\u4F60\u5171\u4EAB\u4E86\u300C${gatewayConfig.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A"}\u300D\u5B89\u5409\u661F\u8FDC\u7A0B\u63A7\u8F66\u94A5\u5319\uFF0C\u70B9\u51FB\u786E\u8BA4\u63A5\u6536\uFF1A${shareState.lastInviteUrl}`;
+    const shareText = `\u6211\u5411\u4F60\u5171\u4EAB\u4E86\u300C${accountBinding.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A"}\u300D\u5B89\u5409\u661F\u8FDC\u7A0B\u63A7\u8F66\u94A5\u5319\uFF0C\u70B9\u51FB\u786E\u8BA4\u63A5\u6536\uFF1A${shareState.lastInviteUrl}`;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -37387,7 +38057,7 @@ void main() {
       switchTab("me");
       return;
     }
-    const res = await dispatchGatewayCommand("location");
+    const res = await dispatchVehicleCommand("location");
     if (res.ok && res.confirmed && res.data && res.data.location) {
       applyVehicleLocation(res.data.location);
     } else {
@@ -37464,7 +38134,7 @@ void main() {
     syncMapViewport();
     if (!trip.tripID) return;
     try {
-      nativeOnStarClient2.configure(gatewayConfig);
+      nativeOnStarClient2.configure(accountBinding);
       const points = await nativeOnStarClient2.getTripTrack(trip.tripID);
       if (requestId !== trackRequestId) return;
       if (!showTrackOnAmap(points)) mapView.tripMessage = "\u8BE5\u884C\u7A0B\u6682\u65E0\u6709\u6548\u8F68\u8FF9";
@@ -37580,12 +38250,12 @@ void main() {
     distance: { label: "\u91CC\u7A0B", unit: "km", digits: 1 }
   };
   function fuelAccount() {
-    return isBound() ? [gatewayConfig.username, gatewayConfig.vin || ""].join(":") : "";
+    return isBound() ? [accountBinding.username, accountBinding.vin || ""].join(":") : "";
   }
   function fuelViewState() {
     const owner = fuelAccount();
     if (fuelReportState?.owner === owner) return fuelReportState;
-    const storageKey = owner && gatewayConfig.vin ? "buick_daily_fuel_v1:" + owner : "";
+    const storageKey = owner && accountBinding.vin ? "buick_daily_fuel_v1:" + owner : "";
     let fuelDays = [];
     if (storageKey) {
       try {
@@ -37782,7 +38452,7 @@ void main() {
     view.error = "";
     renderFuelReport();
     try {
-      nativeOnStarClient2.configure(gatewayConfig);
+      nativeOnStarClient2.configure(accountBinding);
       const pageSize = 10;
       for (let query = 0; query < 12 && !view.complete; query++) {
         const data = await nativeOnStarClient2.getCloudTrips(view.page, pageSize);
@@ -37866,7 +38536,7 @@ void main() {
       const cmpStr = Number.isFinite(cmp) ? `${cmp > 0 ? "+" : ""}${cmp}%` : "";
       return `<div class="diag-row" style="flex-direction:column;align-items:stretch;gap:3px"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;color:var(--text-primary)">${escHtml(item.dataTitle)}</span><strong style="color:var(--accent)">${escHtml(item.ownerData)} <small style="font-weight:500;color:var(--text-muted)">(\u5747\u503C ${escHtml(item.avgData)}${cmpStr ? ` \xB7 ${cmpStr}` : ""})</small></strong></div>${item.message ? `<div style="font-size:10.5px;color:var(--text-muted);line-height:1.4">${escHtml(item.message)}</div>` : ""}</div>`;
     }).join("") : "";
-    drivingBehaviorContent.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px">` + (b.daily || b.report ? `<div class="score-hero-row"><div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">\u9A7E\u9A76\u8BC4\u5206</span></div><div style="min-width:0;flex:1"><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u4EF7</div><div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || "\u5468\u671F\u884C\u8F66\u5206\u6790\u62A5\u544A")}</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || gatewayConfig.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A")}</div></div></div>` : "") + tipHtml + dailyGridHtml + mergedHtml + adviceHtml + `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ""}</div>`;
+    drivingBehaviorContent.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px">` + (b.daily || b.report ? `<div class="score-hero-row"><div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">\u9A7E\u9A76\u8BC4\u5206</span></div><div style="min-width:0;flex:1"><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u4EF7</div><div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || "\u5468\u671F\u884C\u8F66\u5206\u6790\u62A5\u544A")}</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || accountBinding.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A")}</div></div></div>` : "") + tipHtml + dailyGridHtml + mergedHtml + adviceHtml + `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ""}</div>`;
   }
   async function loadCloudDrivingReports(silent = false) {
     if (vehicleSwitching || passwordLoginBusy) return;
@@ -37886,7 +38556,7 @@ void main() {
       tripRefreshBtn.textContent = "\u540C\u6B65\u4E2D\u2026";
     }
     try {
-      nativeOnStarClient2.configure(gatewayConfig);
+      nativeOnStarClient2.configure(accountBinding);
       const all = await nativeOnStarClient2.getAllDrivingReports();
       if (fuelOwner !== fuelAccount()) return;
       cloudReportState.loaded = true;
@@ -37970,7 +38640,7 @@ void main() {
     }
     let expectedVehicle;
     if (confirm) {
-      const { username, vin, url } = gatewayConfig;
+      const { username, vin, url } = accountBinding;
       expectedVehicle = { username, vin, url };
       const confirmed = await showConfirmCommandModal({
         title: "\u5B9E\u8F66\u8FDC\u7A0B\u63A7\u5236\u786E\u8BA4",
@@ -37978,7 +38648,7 @@ void main() {
       });
       if (!confirmed) return false;
     }
-    const res = await dispatchGatewayCommand(resolvedAct, expectedVehicle);
+    const res = await dispatchVehicleCommand(resolvedAct, expectedVehicle);
     if (!res.ok || !res.confirmed) return false;
     executeAction(resolvedAct, true);
     return true;
@@ -38148,7 +38818,7 @@ void main() {
   function syncModelHeaderLabels() {
     const model = garageModel(currentModelId) || CAR_MODELS[0];
     if (modelSwitchLabel) modelSwitchLabel.textContent = `${model.series}${model.trim ? ` \xB7 ${model.trim}` : ""}`;
-    syncHomeVehicleTitle(gatewayConfig?.modelName || `${model.series}${model.trim}`);
+    syncHomeVehicleTitle(accountBinding?.modelName || `${model.series}${model.trim}`);
   }
   async function refreshGarageCatalog() {
     if (!garageCatalogRequest) {
@@ -38251,7 +38921,7 @@ void main() {
     currentModelId = model.id;
     try {
       localStorage.setItem(MODEL_STORAGE_KEY, model.id);
-      localStorage.setItem(MODEL_MANUAL_VIN_KEY, (gatewayConfig?.vin || "manual").toUpperCase());
+      localStorage.setItem(MODEL_MANUAL_VIN_KEY, (accountBinding?.vin || "manual").toUpperCase());
     } catch {
     }
     if (status) status.textContent = "";
@@ -38970,6 +39640,8 @@ void main() {
       themeToggle.setAttribute("aria-pressed", String(isLight));
       themeToggle.title = isLight ? "\u5207\u6362\u5230\u9ED1\u8272\u4E3B\u9898" : "\u5207\u6362\u5230\u767D\u8272\u4E3B\u9898";
     }
+    const meThemeLabel = document.querySelector("#meThemeLabel");
+    if (meThemeLabel) meThemeLabel.textContent = isLight ? "\u6DF1\u8272" : "\u6D45\u8272";
     scene.environment = envTextures[state.theme];
     scene.environmentIntensity = isLight ? 1.05 : 1;
     renderer.toneMappingExposure = isLight ? 1 : 0.96;
@@ -38994,6 +39666,7 @@ void main() {
     }
     showToast(state.theme === "light" ? "\u5DF2\u5207\u6362\u4E3A\u767D\u8272\u4E3B\u9898" : "\u5DF2\u5207\u6362\u4E3A\u9ED1\u8272\u4E3B\u9898");
   });
+  document.querySelector("#meThemeBtn")?.addEventListener("click", () => themeToggle?.click());
   var soundToggle = document.querySelector("#soundToggle");
   soundToggle?.addEventListener("click", () => {
     state.soundEnabled = !state.soundEnabled;
@@ -39010,7 +39683,7 @@ void main() {
     btn?.classList.add("spinning");
     setBanner(live ? "\u6B63\u5728\u5524\u9192\u8F66\u673A\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5\u2026" : "\u6B63\u5728\u540C\u6B65\u5B89\u5409\u661F\u8F66\u51B5\u5FEB\u7167\u2026", "busy");
     try {
-      await syncGatewayTelemetry(live, ({ elapsedSec }) => {
+      await syncVehicleTelemetry(live, ({ elapsedSec }) => {
         const message = elapsedSec > 0 ? `\u6B63\u5728\u7B49\u5F85\u8F66\u673A\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5\u2026 \u5DF2\u7B49\u5F85 ${elapsedSec}s` : "\u5524\u9192\u6307\u4EE4\u5DF2\u4E0B\u53D1\uFF0C\u6B63\u5728\u7B49\u5F85\u8F66\u673A\u4E0A\u62A5\u2026";
         setBanner(message, "busy");
       });
@@ -39222,15 +39895,57 @@ void main() {
   cabinPillBtn?.addEventListener("click", toggleCabinView);
   cabinExitBtn?.addEventListener("click", toggleCabinView);
   cabinSunroofBtn?.addEventListener("click", () => executeAction("demoSunroof"));
-  if (mobileRelease.androidInterconnect) mountAndroidInterconnect(showToast, () => showConfirmCommandModal({
-    title: "\u5B89\u5353\u4E92\u8054 \xB7 \u5185\u6D4B\u4E2D",
-    desc: "\u5F53\u524D\u4E0D\u5EFA\u8BAE\u65E5\u5E38\u4F7F\u7528\u3002\u53EF\u80FD\u51FA\u73B0\u5361\u987F\u3001\u95EA\u9000\u3001\u8FDE\u63A5\u4E0D\u4E0A\u6216\u8FDE\u63A5\u8FC7\u6162\u3002",
-    okText: "\u7EE7\u7EED\u4F53\u9A8C",
-    cancelText: "\u6682\u4E0D\u4F7F\u7528"
-  }));
+  if (mobileRelease.androidInterconnect) mountAndroidInterconnect(showToast);
   var appleMapsButton = document.querySelector("#openAppleMapLink");
   if (appleMapsButton) appleMapsButton.hidden = !mobileRelease.appleMaps;
-  mountDigitalKey({ showToast });
+  mountDigitalKey({ showToast, addActionLog, getVin: () => accountBinding && accountBinding.vin || "" });
+  (() => {
+    const heroModel = document.querySelector("#meHeroModel");
+    const heroPlate = document.querySelector("#meHeroPlate");
+    const heroSub = document.querySelector("#meHeroSub");
+    const heroLicense = document.querySelector("#meHeroLicense");
+    if (!heroModel || !heroPlate || !heroSub || !heroLicense) return;
+    const syncMeHero = () => {
+      const modelTxt = (document.querySelector("#meVehicleModel")?.textContent || "").trim();
+      heroModel.textContent = modelTxt && modelTxt !== "\u672A\u7ED1\u5B9A" && modelTxt !== "--" ? modelTxt : "\u5168\u65B0\u4E00\u4EE3\u541B\u8D8A";
+      const realPlate = (document.querySelector("#profilePlateVal")?.textContent || "").trim();
+      const customPlate = (document.querySelector("#mePlateText")?.textContent || "").trim();
+      const plate = realPlate && realPlate !== "--" ? realPlate : customPlate || "\u541B\u8D8A\u767D\u91D1\u6B3E";
+      heroPlate.textContent = plate;
+      const connTxt = (document.querySelector("#connModeBadge")?.textContent || "").trim();
+      const remainEl = document.querySelector("#onstarRemainDaysBadge");
+      const remainTxt = (remainEl && !remainEl.hidden ? remainEl.textContent || "" : "").trim();
+      if (connTxt && !/未绑定/.test(connTxt)) {
+        heroSub.textContent = remainTxt && remainTxt !== "--" ? `\u5B89\u5409\u661F${connTxt} \xB7 ${remainTxt}` : `\u5B89\u5409\u661F${connTxt} \xB7 \u5B9E\u65F6\u8F66\u51B5\u5DF2\u540C\u6B65`;
+      } else {
+        heroSub.textContent = "\u5B89\u5409\u661F\u5F85\u7ED1\u5B9A \xB7 \u767B\u5F55\u540E\u540C\u6B65\u8F66\u51B5\u4E0E\u670D\u52A1";
+      }
+      const licTxt = (document.querySelector("#licenseExpiryText")?.textContent || "").trim();
+      const licStatus = (document.querySelector("#licenseStatusBadge")?.textContent || "").trim();
+      const licOk = Boolean(licTxt && !/未激活|过期|失效/.test(licTxt) || /已激活|有效/.test(licStatus));
+      heroLicense.textContent = licOk ? "\u5DF2\u6388\u6743" : "\u672A\u6FC0\u6D3B";
+      heroLicense.classList.toggle("ok", licOk);
+      const homeDkPill = document.querySelector("#homeDkPill");
+      const homeDkPillText = document.querySelector("#homeDkPillText");
+      const dkBadgeTxt = (document.querySelector("#dkBadge")?.textContent || "").trim();
+      const isIosPlatform = ["ios", "macos"].includes(String(window.Capacitor?.getPlatform?.() || "").toLowerCase());
+      if (homeDkPill && homeDkPillText) {
+        const showPill = !isIosPlatform && Boolean(dkBadgeTxt) && !/未配置|已关闭/.test(dkBadgeTxt);
+        homeDkPill.hidden = !showPill;
+        if (showPill) {
+          homeDkPillText.textContent = dkBadgeTxt === "\u5DF2\u8FDE\u63A5" ? "\u84DD\u7259\u94A5\u5319\u5DF2\u8FDE" : `\u94A5\u5319${dkBadgeTxt}`;
+          homeDkPill.classList.toggle("is-connected", dkBadgeTxt === "\u5DF2\u8FDE\u63A5");
+          homeDkPill.classList.toggle("is-warn", /蓝牙未开|匹配中/.test(dkBadgeTxt));
+        }
+      }
+    };
+    syncMeHero();
+    const obs = new MutationObserver(syncMeHero);
+    ["#meVehicleModel", "#mePlateText", "#profilePlateVal", "#connModeBadge", "#onstarRemainDaysBadge", "#licenseExpiryText", "#licenseStatusBadge", "#dkBadge"].forEach((sel) => {
+      const node = document.querySelector(sel);
+      if (node) obs.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+    });
+  })();
   function syncNativeHeaderInset() {
     const plugin = window.Capacitor?.getPlatform?.() === "ios" && window.Capacitor?.Plugins?.MapNavigation;
     plugin?.getSafeTop?.().then(({ top }) => {
@@ -39270,12 +39985,12 @@ void main() {
   }
   function saveBackStageFrame(tabName) {
     if (reduceBackMotion.matches || !appShell.contains(stage) || !stage.clientWidth || !stage.clientHeight) return;
-    const frame = document.createElement("canvas");
-    frame.width = Math.min(renderer.domElement.width, 640);
-    frame.height = Math.max(1, Math.round(frame.width * renderer.domElement.height / renderer.domElement.width));
+    const frame2 = document.createElement("canvas");
+    frame2.width = Math.min(renderer.domElement.width, 640);
+    frame2.height = Math.max(1, Math.round(frame2.width * renderer.domElement.height / renderer.domElement.width));
     renderer.render(scene, camera);
-    frame.getContext("2d")?.drawImage(renderer.domElement, 0, 0, frame.width, frame.height);
-    backStageFrames.set(tabName, frame);
+    frame2.getContext("2d")?.drawImage(renderer.domElement, 0, 0, frame2.width, frame2.height);
+    backStageFrames.set(tabName, frame2);
   }
   function switchTab(tabName, recordHistory = true) {
     const previousTab = document.documentElement.dataset.activeTab;
@@ -39364,10 +40079,10 @@ void main() {
     }
     preview.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
     preview.querySelectorAll("[hidden], canvas").forEach((el) => el.remove());
-    const frame = backStageFrames.get(previousTab);
-    if (frame && preview.querySelector(".vehicle-stage")) {
-      const canvas = frame.cloneNode();
-      canvas.getContext("2d")?.drawImage(frame, 0, 0);
+    const frame2 = backStageFrames.get(previousTab);
+    if (frame2 && preview.querySelector(".vehicle-stage")) {
+      const canvas = frame2.cloneNode();
+      canvas.getContext("2d")?.drawImage(frame2, 0, 0);
       preview.querySelector(".vehicle-stage").append(canvas);
     }
     preview.classList.add("back-page-preview");
@@ -39604,7 +40319,7 @@ void main() {
   var widgetPlugin = nativeVehicleWidget();
   window.buickDesktopSession = () => {
     const c = nativeOnStarClient;
-    if (!isBound() || !useNativeChinaDirect() || commandBusy || vehicleSwitching || passwordLoginBusy || !c.accessToken || !c.pin || c.username !== gatewayConfig.username || c.vin !== gatewayConfig.vin || !/^[A-Z0-9]{17}$/.test(c.vin)) return null;
+    if (!isBound() || !useNativeChinaDirect() || commandBusy || vehicleSwitching || passwordLoginBusy || !c.accessToken || !c.pin || c.username !== accountBinding.username || c.vin !== accountBinding.vin || !/^[A-Z0-9]{17}$/.test(c.vin)) return null;
     const ttl = Math.min(appLicense.desktopLease(c.vin), c.expiresAt * 1e3 - 15e3) - Date.now();
     if (!(ttl > 0)) return null;
     return { vin: c.vin, pin: c.pin, ttl, headers: c.desktopHeaders(), commands: {
@@ -39641,7 +40356,7 @@ void main() {
       if (!document.hidden) {
         refreshWidgetStatus();
         if (window.Capacitor?.getPlatform?.() === "ios" && isBound() && !vehicleSwitching && !commandBusy && !passwordLoginBusy) {
-          syncGatewayTelemetry(false).catch(() => {
+          syncVehicleTelemetry(false).catch(() => {
           });
         }
       }
@@ -39678,9 +40393,9 @@ void main() {
       openLicenseGateModal("\u8BF7\u5148\u6FC0\u6D3B\u5E94\u7528\uFF0C\u518D\u4F7F\u7528\u8F66\u63A7\u3002", { mandatory: true });
       return;
     }
-    const vehicle = { vin: gatewayConfig.vin, username: gatewayConfig.username };
+    const vehicle = { vin: accountBinding.vin, username: accountBinding.username };
     const confirmed = await dispatchRealVehicleAction(vehicleAction, true).catch(() => false);
-    if (isBound() && vehicle.vin === gatewayConfig.vin && vehicle.username === gatewayConfig.username) {
+    if (isBound() && vehicle.vin === accountBinding.vin && vehicle.username === accountBinding.username) {
       await widgetPlugin.setReceipt?.({ action, confirmed }).catch(() => {
       });
     }
@@ -40146,7 +40861,7 @@ void main() {
       }
     }
   });
-  getLicenseVin = () => (gatewayConfig?.vin || (gwVin?.value || "")).trim().toUpperCase();
+  getLicenseVin = () => (accountBinding?.vin || (gwVin?.value || "")).trim().toUpperCase();
   var licenseStatusBadge = document.querySelector("#licenseStatusBadge");
   var licenseExpiryText = document.querySelector("#licenseExpiryText");
   var licenseDeviceText = document.querySelector("#licenseDeviceText");

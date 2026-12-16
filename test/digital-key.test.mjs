@@ -1,0 +1,307 @@
+import assert from 'node:assert/strict';
+import {
+  buildIcceFrame, consumeFramesFromStream, deriveKs, deriveSessionKey,
+  encryptBody, fromHex, parseIcceFrame, toHex, tlv,
+} from '../www/icce-auth.mjs';
+import { mountDigitalKey } from '../www/digital-key.js';
+
+// 1. 测试 consumeFramesFromStream：假 0x5A、超长脏字节、坏 CRC 重同步、分片重组、重复同内容帧
+{
+  const k2 = fromHex('7DF937C2CEE1CF7333688B094DB6CF6D');
+  const iv = fromHex('8B95DE7AA9B7CBBF2E550627265446B4');
+  const f1 = buildIcceFrame(0x00, [0x02, 0x01, 0x00, 0x01, 0x00], k2, iv);
+  const f2 = buildIcceFrame(0x00, [0x02, 0x01, 0x00, 0x01, 0x00], k2, iv); // 与 f1 字节完全相同的心跳帧
+
+  // 注入 FFFC 噪声 + 假 0x5A 超大长度 (0x5A 0x80 0x00) + 假 0x5A 坏 CRC + f1 分片 + f2 + 尾部半帧
+  const fakeHuge = [0x00, 0x00, 0x01, 0x01, 0x5a, 0x80, 0x00, 0x11, 0x22];
+  const fakeBadCrc = [0x5a, 0x00, 0x04, 0x00, 0x00, 0xaa, 0xbb, 0x00, 0x00];
+  const halfTail = f1.slice(0, 8);
+  const combined = [...fakeHuge, ...fakeBadCrc, ...f1, ...f2, ...halfTail];
+
+  const r1 = consumeFramesFromStream(combined);
+  assert.equal(r1.frames.length, 2, '应跨过假 0x5A 与坏 CRC，完整切出 2 条重复心跳帧');
+  assert.equal(r1.remaining.length, halfTail.length, '应保留尾部尚未收齐的半帧');
+
+  const r2 = consumeFramesFromStream([...r1.remaining, ...f1.slice(8)]);
+  assert.equal(r2.frames.length, 1, '补齐尾部半帧后应成功切出第 3 帧');
+  assert.equal(r2.remaining.length, 0);
+  console.log('✅ consumeFramesFromStream（假 0x5A / 坏 CRC 重同步 / 分片 / 重复帧）通过');
+}
+
+// 2. 端到端仿真 mountDigitalKey：完整 5 步握手（含恢复的 AuthResponse）+ ATC 持久化 + 重复心跳 + 50→100 范围动态刷新 + 设置保留
+function makeElement(id, tag = 'div') {
+  const listeners = new Map();
+  const attrs = new Map();
+  const classes = new Set();
+  const styles = new Map();
+  return {
+    id,
+    tagName: tag.toUpperCase(),
+    hidden: false,
+    checked: false,
+    value: '',
+    textContent: '',
+    title: '',
+    open: true,
+    dataset: {},
+    children: [],
+    parentElement: null,
+    style: {
+      setProperty(k, v) { styles.set(k, v); },
+      getPropertyValue(k) { return styles.get(k) || ''; },
+      set color(v) { styles.set('color', v); },
+      get color() { return styles.get('color') || ''; },
+      set left(v) { styles.set('left', v); },
+      get left() { return styles.get('left') || ''; },
+    },
+    classList: {
+      toggle(c, force) {
+        const on = force === undefined ? !classes.has(c) : Boolean(force);
+        if (on) classes.add(c); else classes.delete(c);
+        return on;
+      },
+      contains(c) { return classes.has(c); },
+      add(c) { classes.add(c); },
+      remove(c) { classes.delete(c); },
+    },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.get(k) ?? null; },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    dispatch(type, extra = {}) {
+      const evt = { target: this, preventDefault() {}, ...extra };
+      for (const fn of listeners.get(type) || []) fn(evt);
+    },
+    querySelectorAll() { return this.children; },
+    closest(sel) {
+      if (sel === '[data-dk-freq]' && attrs.has('data-dk-freq')) return this;
+      return null;
+    },
+  };
+}
+
+const els = new Map();
+const reg = (id, tag) => { const e = makeElement(id, tag); els.set(id, e); return e; };
+const card = reg('digitalKeyCard', 'details');
+[
+  'dkBadge', 'dkIosNotice', 'dkGuidePanel', 'dkReadyPanel', 'dkHero', 'dkStatusTap',
+  'dkKeyMeta', 'dkStep3Status', 'dkSignalPill', 'dkSignalBars', 'dkSignalText',
+  'dkMasterSwitch', 'dkRetryBtn', 'dkSettingsPanel', 'dkFreqGroup', 'dkFreqDesc',
+  'dkConnectRangeRow', 'dkConnectRangeVal', 'dkConnectRangeHint', 'dkConnectRange',
+  'dkCarSignalMarker', 'dkConnectLiveNote', 'dkAutoCtrlGroup', 'dkAutoUnlockSwitch', 'dkUnlockRangeRow',
+  'dkUnlockRangeVal', 'dkUnlockRangeHint', 'dkUnlockRange', 'dkAutoLockSwitch',
+  'dkLockRangeRow', 'dkLockRangeVal', 'dkLockRangeHint', 'dkLockRange', 'dkLockLiveNote',
+  'dkOpenIbuickBtn3', 'dkOpenBleSettingsBtn', 'dkOpenBleSettingsBtnReady',
+].forEach((id) => reg(id));
+
+// 三档按钮挂到 dkFreqGroup
+for (const mode of ['smart', 'fast', 'eco']) {
+  const b = makeElement(`freq_${mode}`, 'button');
+  b.setAttribute('data-dk-freq', mode);
+  els.get('dkFreqGroup').children.push(b);
+}
+const heroFoot = makeElement('dkHeroFoot', 'div');
+heroFoot.classList.add('dk-hero-foot');
+els.get('dkRetryBtn').parentElement = heroFoot;
+
+const storage = new Map();
+globalThis.localStorage = {
+  getItem(k) { return storage.has(k) ? storage.get(k) : null; },
+  setItem(k, v) { storage.set(k, String(v)); },
+  removeItem(k) { storage.delete(k); },
+};
+globalThis.document = {
+  visibilityState: 'visible',
+  getElementById(id) { return els.get(id) || null; },
+  querySelector(sel) { return sel === '#digitalKeyCard' ? card : null; },
+  addEventListener() {},
+};
+
+// 模拟真实钥匙物料（与 icce-auth 规格一致）
+const CSK = '1D7797F3FFE81A6D00112233445566778899AABBCCDDEEFF85A75918116450B0';
+const VK = 'AB'.repeat(256);
+const VK_ID = '1D97DC8A2020F029';
+const PARAM = 'FFFFFFFF4944504345323434463136313832383137302D344439322D3632';
+const CAR_MAC = '50:98:93:8D:A2:73';
+const CAR_VIN = 'LSGZJ55L9SS3DEE8E';
+const CAR_SVC = '0236fff0-cf3a-11e1-efde-0002a5d5c51b';
+const READER_RND = fromHex('AF1AC9333B43AF24');
+
+// 模拟车端蓝牙与原生插件
+const secureStore = new Map();
+secureStore.set('materials', JSON.stringify({
+  activeId: VK_ID,
+  list: [{ vkId: VK_ID, csk: CSK, vk: VK, cardAuthParam: PARAM, cardATC: '00000001', vin: CAR_VIN }],
+}));
+
+let seq = 1;
+let transcript = [];
+let connected = false;
+let currentRssi = -78; // 车辆当前距离 -78 dBm
+let scanWaitResolve = null;
+let currentStopOnRssi = -127;
+let thresholdUpdates = [];
+let sawAuthResponseStep3 = false;
+let answered0201Count = 0;
+let sessionK2 = null;
+let sessionIv = null;
+
+function pushLine(line) {
+  transcript.push({ seq: seq++, line });
+}
+
+const mockPlugin = {
+  async dkSecureGet({ key }) { return { value: secureStore.get(key) ?? null }; },
+  async dkSecureSet({ key, value }) { secureStore.set(key, value); return {}; },
+  async dkSecureRemove({ key }) { secureStore.delete(key); return {}; },
+  async bleLog() { return {}; },
+  async bleStopScan() {
+    if (scanWaitResolve) { const r = scanWaitResolve; scanWaitResolve = null; r(); }
+    return { stopped: true };
+  },
+  async bleUpdateScanThreshold({ stopOnRssi }) {
+    currentStopOnRssi = stopOnRssi;
+    thresholdUpdates.push(stopOnRssi);
+    const hit = currentRssi >= stopOnRssi;
+    if (hit && scanWaitResolve) {
+      const r = scanWaitResolve;
+      scanWaitResolve = null;
+      r();
+    }
+    return { updated: true, triggered: hit };
+  },
+  async bleScan({ stopOnRssi }) {
+    currentStopOnRssi = stopOnRssi;
+    if (currentRssi < stopOnRssi) {
+      // 模拟正在等待扫描窗口（直到范围扩大到覆盖 -78 dBm 时立刻被 bleUpdateScanThreshold 唤醒）
+      await new Promise((resolve) => {
+        scanWaitResolve = resolve;
+        setTimeout(() => { if (scanWaitResolve === resolve) { scanWaitResolve = null; resolve(); } }, 800);
+      });
+    }
+    return {
+      devices: [{ address: CAR_MAC, name: 'SGM3DEE8E', rssi: currentRssi }],
+      count: 1,
+    };
+  },
+  async bleConnect() {
+    transcript = [];
+    const startSeq = seq - 1;
+    connected = true;
+    pushLine('连接状态 state=2 status=0');
+    pushLine(`service ${CAR_SVC}`);
+    // 车端发 FFFC 噪声 + FFFE 02 08 前导
+    pushLine('notify 0000fffc-0000-1000-8000-00805f9b34fb <- 00000101');
+    const pre = buildIcceFrame(0x00, [0x02, 0x08, 0x01, 0x00]);
+    pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(pre)}`);
+    return { connected: true, connecting: false, startSeq, seq: seq - 1 };
+  },
+  async bleDisconnect() {
+    connected = false;
+    return { connected: false };
+  },
+  async bleTranscript({ since = 0 } = {}) {
+    const lines = transcript.filter((e) => e.seq > since).map((e) => e.line);
+    return { connected, connecting: false, btEnabled: true, serviceUuid: CAR_SVC, seq: seq - 1, lines, transcript: lines };
+  },
+  async bleRssi() {
+    return { rssi: currentRssi, connected };
+  },
+  async bleWrite({ hex }) {
+    const parsed = parseIcceFrame(fromHex(hex));
+    const body = parsed.body;
+    if (!parsed.encrypted && body[0] === 0x02 && body[1] === 0x08) {
+      // 车回 GET DATA
+      const gdBody = [0x01, 0x01, 0x01, 0x20, 0x80, 0xca, 0x00, 0x00, 0x1a,
+        ...tlv([0x9f, 0x1e], fromHex('C718A6E84E44FCDBA76D2F8C')),
+        ...tlv([0x9f, 0x37], READER_RND), 0x00];
+      pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(buildIcceFrame(0x00, gdBody))}`);
+    } else if (!parsed.encrypted && body[0] === 0x01 && body[1] === 0x01 && body[6] === 0x81 && body[8] === 0x77) {
+      // 收到手机第 1 步响应，提取 cardRnd 并计算会话密钥，车回 80 80 挑战
+      const idx = body.findIndex((b, i) => b === 0x9f && body[i + 1] === 0x3e);
+      const cardRnd = body.slice(idx + 3, idx + 11);
+      sessionK2 = deriveSessionKey(deriveKs(CSK), READER_RND, cardRnd);
+      sessionIv = [...READER_RND, ...cardRnd];
+      const s2 = encryptBody(sessionK2, sessionIv, [...tlv([0x9f, 0x36], fromHex('00000002')), ...tlv([0x9f, 0x3e], cardRnd)]);
+      const c2Body = [0x01, 0x01, 0x01, 0x28, 0x80, 0x80, 0x00, 0x00, 0x22, 0x77, 0x20, ...s2];
+      pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(buildIcceFrame(0x00, c2Body))}`);
+    } else if (!parsed.encrypted && body[0] === 0x01 && body[1] === 0x01 && body[6] === 0x34 && body[7] === 0x77 && body[8] === 0x30) {
+      // 验证之前被误删的第 3 步 AuthResponse 确实被发出来了！
+      sawAuthResponseStep3 = true;
+      const stBody = [0x01, 0x01, 0x01, 0x05, 0x00, 0xb0, 0x83, 0x00, 0x00];
+      pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(buildIcceFrame(0x00, stBody))}`);
+    } else if (!parsed.encrypted && body[0] === 0x01 && body[1] === 0x01 && body[6] === 0x81 && body[7] === 0xb2) {
+      // 收到私钥尾，车回加密 03 02 认证成功 + 02 06 + 连续 2 条完全相同的加密心跳帧 02 01
+      pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(buildIcceFrame(0x00, [0x03, 0x02, 0x01, 0x00], sessionK2, sessionIv))}`);
+      const f0206 = toHex(buildIcceFrame(0x00, [0x02, 0x06, 0x01, 0x00], sessionK2, sessionIv));
+      const hb = toHex(buildIcceFrame(0x00, [0x02, 0x01, 0x01, 0x00], sessionK2, sessionIv));
+      pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${f0206}`);
+      pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${hb}`);
+      pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${hb}`);
+    } else if (parsed.encrypted) {
+      // 解密检查手机对 02 01 的应答次数
+      // 手机回的 02 01 00 01 00 密文与 encryptBody 一致
+      const expect0201 = toHex(encryptBody(sessionK2, sessionIv, [0x02, 0x01, 0x00, 0x01, 0x00]));
+      if (toHex(body) === expect0201) answered0201Count += 1;
+    }
+    return { ok: true, connected: true };
+  },
+};
+
+globalThis.window = {
+  Capacitor: {
+    getPlatform: () => 'android',
+    Plugins: { DigitalKey: mockPlugin },
+  },
+};
+
+// 预先设为蓝牙连接范围 = 50 (-50 dBm)，远小于当前车信号 -78 dBm
+localStorage.setItem('buick.dk.range', JSON.stringify({ connect: 50, unlock: 70, lock: 80 }));
+localStorage.setItem('buick.dk.autolock', '1');
+localStorage.setItem('buick.dk.enabled', '1');
+
+const dk = mountDigitalKey({ showToast() {}, addActionLog() {} });
+await new Promise((r) => setTimeout(r, 150));
+
+// 此时处于扫描等待中（-78 < -50），应未连接，且靠近解锁/离开落锁分组应隐藏
+assert.equal(connected, false, '范围 50 时车在 -78 dBm 不应连接');
+assert.equal(els.get('dkAutoCtrlGroup').hidden, true, '未连接时应隐藏靠近自动解锁/离开自动落锁分组');
+
+// 模拟用户在页面拖动「蓝牙连接范围」从 50 -> 100
+els.get('dkConnectRange').value = '100';
+els.get('dkConnectRange').dispatch('input');
+els.get('dkConnectRange').dispatch('change');
+
+// 落锁范围应自动从 80 联动推高到 105（>= 100 + 5），避免连上秒断
+assert.equal(els.get('dkLockRange').value, '105', '开启自动落锁时，连接范围调至 100 应自动联动将落锁范围推高到 105');
+assert.ok(thresholdUpdates.includes(-100), '拖动滑杆应立即调用 bleUpdateScanThreshold(-100)');
+
+// 等待自动连接认证完成并进入已连接态（且两次 02 01 心跳都被应答）
+const waitUntil = Date.now() + 8000;
+while ((els.get('dkReadyPanel').dataset.state !== 'connected' || answered0201Count < 2) && Date.now() < waitUntil) {
+  await new Promise((r) => setTimeout(r, 80));
+}
+
+assert.equal(sawAuthResponseStep3, true, '必须发出第 3 步 AuthResponse 完成完整认证');
+assert.equal(connected, true, '扩大范围到 100 后应动态刷新并自动连上车辆');
+assert.equal(els.get('dkAutoCtrlGroup').hidden, false, '连接成功后应显示靠近自动解锁/离开自动落锁分组');
+assert.equal(localStorage.getItem(`buick.dk.atc.${VK_ID}`), '00000002', '认证成功后必须立刻持久化递增后的 ATC');
+assert.ok(answered0201Count >= 2, `连续 2 条完全相同的加密心跳帧必须都被应答（实际 ${answered0201Count}）`);
+
+// 测试关闭总开关：断开连接但保留所有设置（范围 100 / 落锁 105 / 频率档位）
+els.get('dkFreqGroup').dispatch('click', { target: els.get('dkFreqGroup').children[1] }); // 切到 fast
+els.get('dkMasterSwitch').checked = false;
+els.get('dkMasterSwitch').dispatch('change');
+await new Promise((r) => setTimeout(r, 120));
+
+assert.equal(connected, false, '关闭总开关后必须断开蓝牙');
+assert.equal(els.get('dkAutoCtrlGroup').hidden, true, '断开连接后应重新隐藏靠近自动解锁/离开自动落锁分组');
+assert.equal(JSON.parse(localStorage.getItem('buick.dk.range')).connect, 100, '关闭开关必须保留连接范围设置');
+assert.equal(localStorage.getItem('buick.dk.freq'), 'fast', '关闭开关必须保留三档频率设置');
+assert.equal(localStorage.getItem('buick.dk.autolock'), '1', '关闭开关必须保留自动落锁设置');
+
+dk.stop();
+console.log('✅ DigitalKey 全链路仿真（5步握手 / ATC持久化 / 重复心跳 / 50→100 动态刷新 / 落锁联动 / 关闭保留设置）全部通过');
+process.exit(0);

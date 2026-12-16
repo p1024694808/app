@@ -1065,14 +1065,17 @@
       margin: 4px 2px 10px;
     }
 
-    /* Home 5 Flagship Circular Quick Controls (1:1 with Image 2) */
+    /* Home 5 Flagship Circular Quick Controls (Refined Sculpted Matte-Glass) */
     .quick-round-row {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
       gap: 6px;
-      margin: 6px 0 18px;
+      margin: 8px 0 16px;
     }
     .round-ctl {
+      -webkit-appearance: none;
+      appearance: none;
+      -webkit-tap-highlight-color: transparent;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -1087,13 +1090,17 @@
       width: 52px;
       height: 52px;
       border-radius: 50%;
-      background: var(--surface-elevated);
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow-card);
+      background: linear-gradient(160deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
+      border: 1px solid var(--border-strong);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow-card);
       display: grid;
       place-items: center;
       color: var(--text-primary);
       transition: transform 0.16s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    html[data-theme="light"] .round-circle {
+      background: linear-gradient(165deg, #ffffff 0%, #f3f6fc 100%);
+      box-shadow: inset 0 1px 0 #ffffff, 0 6px 16px rgba(27, 56, 112, 0.08);
     }
     .round-ctl:active .round-circle { transform: scale(0.92); }
     .round-ctl.focal .round-circle {
@@ -1107,31 +1114,103 @@
       color: #1d6bf3;
     }
     .round-ctl.active .round-circle {
-      background: var(--accent);
-      border-color: var(--accent);
+      background: linear-gradient(145deg, #3b82f6 0%, #2563eb 100%);
+      border-color: transparent;
       color: #ffffff;
-      box-shadow: 0 8px 22px var(--accent-glow);
+      box-shadow: 0 8px 20px var(--accent-glow);
     }
     .round-label { font-size: 11px; font-weight: 500; color: var(--text-secondary); }
     .round-ctl.focal .round-label,
     .round-ctl.active .round-label { color: var(--text-primary); font-weight: 600; }
 
-    /* Home 2-Column Flagship Bento Cards (1:1 with Image 2) */
+    /* Home Unified 3D Stage Micro-Toolbar Capsule */
+    .stage-toolbar .view-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    }
+    .stage-toolbar .view-pills .mini-pill-btn {
+      -webkit-appearance: none;
+      appearance: none;
+      -webkit-tap-highlight-color: transparent;
+      border: 1px solid transparent;
+      background: transparent;
+      padding: 4px 9px;
+      font-size: 11px;
+      box-shadow: none;
+    }
+    .stage-toolbar .view-pills .mini-pill-btn.active {
+      background: var(--accent-soft);
+      border-color: rgba(59, 130, 246, 0.34);
+      color: var(--accent);
+    }
+
+    /* Home Header Live Digital Key Micro-Pill */
+    .home-dk-pill {
+      -webkit-appearance: none;
+      appearance: none;
+      -webkit-tap-highlight-color: transparent;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--pill-bg);
+      color: var(--text-secondary);
+      font-size: 10.5px;
+      font-weight: 650;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .home-dk-pill .hdk-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    .home-dk-pill.is-connected {
+      border-color: rgba(16, 185, 129, 0.36);
+      background: rgba(16, 185, 129, 0.12);
+      color: #10b981;
+    }
+    .home-dk-pill.is-connected .hdk-dot {
+      background: #10b981;
+      box-shadow: 0 0 6px rgba(16, 185, 129, 0.7);
+    }
+    .home-dk-pill.is-warn {
+      border-color: rgba(245, 165, 36, 0.36);
+      background: rgba(245, 165, 36, 0.12);
+      color: var(--warning);
+    }
+    .home-dk-pill.is-warn .hdk-dot { background: var(--warning); }
+
+    /* Home 2-Column Flagship Bento Cards */
     .home-bento-row {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 11px;
+      gap: 10px;
     }
     .bento-card {
+      -webkit-tap-highlight-color: transparent;
       position: relative;
       overflow: hidden;
-      min-height: 112px;
+      min-height: 106px;
       border-radius: 18px;
-      padding: 15px 14px;
-      background: var(--surface);
+      padding: 14px 14px;
+      background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
       border: 1px solid var(--border);
       box-shadow: var(--shadow-card);
       backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -1139,15 +1218,15 @@
       transition: transform 0.15s ease, border-color 0.2s ease;
     }
     .bento-card:active { transform: scale(0.97); }
-    .bento-title { font-size: 15px; font-weight: 600; color: var(--text-primary); position: relative; z-index: 1; }
-    .bento-meta { position: relative; z-index: 1; font-size: 12px; font-weight: 400; color: var(--text-secondary); line-height: 1.6; }
+    .bento-title { font-size: 14.5px; font-weight: 650; color: var(--text-primary); position: relative; z-index: 1; }
+    .bento-meta { position: relative; z-index: 1; font-size: 11.5px; font-weight: 400; color: var(--text-secondary); line-height: 1.55; }
     .bento-status-row {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       color: #cbd5e1;
       font-size: 12px;
-      font-weight: 400;
+      font-weight: 500;
     }
     html[data-theme="light"] .bento-status-row { color: var(--text-primary); }
     .bento-status-dot {
@@ -1164,58 +1243,69 @@
       opacity: 0.72;
       pointer-events: none;
     }
-    /* Home Bottom Telemetry Summary Bento Card (Fills Tall-Screen Footer Space Cleanly) */
+    /* Home Bottom Unified TPMS & Consumables Card (Zero Nested Boxes, Clean Hairline Columns) */
     .home-summary-card {
-      margin-top: 11px;
+      margin-top: 10px;
+      margin-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
       border-radius: 18px;
-      padding: 13px 14px 12px;
-      background: var(--surface);
+      padding: 13px 14px 11px;
+      background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
       border: 1px solid var(--border);
       box-shadow: var(--shadow-card);
       backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
     }
     .home-summary-head {
+      -webkit-tap-highlight-color: transparent;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 10px;
+      margin-bottom: 11px;
       cursor: pointer;
     }
     .home-tpms-mini-grid {
+      -webkit-tap-highlight-color: transparent;
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 7px;
+      gap: 0;
       cursor: pointer;
     }
     .home-tpms-cell {
-      padding: 8px 4px;
-      border-radius: 11px;
-      background: var(--surface-elevated);
-      border: 1px solid var(--border);
+      padding: 4px 4px;
+      border-radius: 0;
+      background: transparent;
+      border: none;
       text-align: center;
     }
+    .home-tpms-cell + .home-tpms-cell {
+      border-left: 1px solid var(--border);
+    }
     .home-tpms-cell .ht-pos {
-      font-size: 10px;
+      font-size: 10.5px;
       color: var(--text-muted);
-      margin-bottom: 3px;
+      margin-bottom: 4px;
     }
     .home-tpms-cell .ht-val {
-      font-size: 13.5px;
+      font-size: 15.5px;
       font-weight: 700;
       color: var(--text-primary);
       font-variant-numeric: tabular-nums;
+      line-height: 1.15;
     }
     .home-tpms-cell .ht-val small {
-      font-size: 9px;
-      font-weight: 400;
-      color: var(--text-secondary);
-      margin-left: 1px;
+      display: block;
+      font-size: 9.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-left: 0;
+      margin-top: 2px;
     }
     .home-summary-foot {
+      -webkit-tap-highlight-color: transparent;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-top: 10px;
+      margin-top: 11px;
       padding-top: 9px;
       border-top: 1px solid var(--border);
       font-size: 11.5px;
@@ -1223,7 +1313,12 @@
       cursor: pointer;
     }
 
-    /* Control Tab 2x5 Matte-Titanium Remote Grid (1:1 with Image 3!) */
+    /* Control Tab 2x5 Frosted Matte-Glass Remote Grid (Unified Cockpit Style) */
+    section[data-panel="onstar"],
+    section[data-panel="health"],
+    section[data-panel="location"] {
+      padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    }
     .onstar-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -1231,37 +1326,41 @@
       margin-bottom: 16px;
     }
     .onstar-tile {
+      -webkit-appearance: none;
+      appearance: none;
+      -webkit-tap-highlight-color: transparent;
       display: flex;
       flex-direction: row;
       align-items: center;
       justify-content: flex-start;
       gap: 11px;
       padding: 13px 14px;
-      border-radius: 12px;
-      background: linear-gradient(180deg, rgba(26, 31, 43, 0.92) 0%, rgba(19, 23, 33, 0.95) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 15px;
+      background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
+      border: 1px solid var(--border);
       color: var(--text-primary);
       cursor: pointer;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--shadow-card);
       transition: transform 0.14s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
     }
     html[data-theme="light"] .onstar-tile {
-      background: var(--tile-bg);
+      background: linear-gradient(160deg, #ffffff 0%, #f5f8fe 100%);
       border-color: var(--border);
+      box-shadow: 0 4px 14px rgba(27, 56, 112, 0.06);
     }
     .onstar-tile:active { transform: scale(0.96); }
     .onstar-tile.active {
-      background: linear-gradient(180deg, rgba(30, 58, 120, 0.36) 0%, rgba(22, 36, 70, 0.32) 100%);
-      border-color: rgba(96, 165, 250, 0.78);
-      box-shadow: 0 0 18px rgba(59, 130, 246, 0.24), inset 0 0 12px rgba(59, 130, 246, 0.10);
+      background: linear-gradient(145deg, rgba(37, 99, 235, 0.34) 0%, rgba(29, 78, 216, 0.20) 100%);
+      border-color: rgba(96, 165, 250, 0.72);
+      box-shadow: 0 6px 18px rgba(59, 130, 246, 0.24);
     }
     html[data-theme="light"] .onstar-tile.active {
       background: var(--tile-active-bg);
       border-color: var(--tile-active-border);
     }
     .onstar-tile.active svg { color: #60a5fa; }
-    .onstar-tile svg { width: 20px; height: 20px; flex-shrink: 0; color: #9aa7bd; }
-    .onstar-tile span { font-size: 13px; font-weight: 500; line-height: 1.2; }
+    .onstar-tile svg { width: 20px; height: 20px; flex-shrink: 0; color: var(--text-secondary); }
+    .onstar-tile span { font-size: 13px; font-weight: 600; line-height: 1.2; }
 
     /* Control Tab 3D Showcase Pill Rows */
     .demo-pill-row {
@@ -1273,15 +1372,18 @@
     }
     .demo-pill-row::-webkit-scrollbar { display: none; }
     .demo-pill-btn {
+      -webkit-appearance: none;
+      appearance: none;
+      -webkit-tap-highlight-color: transparent;
       flex: 1;
       min-width: fit-content;
-      padding: 9px 10px;
+      padding: 8px 11px;
       border-radius: 999px;
       border: 1px solid var(--border);
-      background: var(--surface-elevated);
+      background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
       color: var(--text-secondary);
       font-size: 12px;
-      font-weight: 500;
+      font-weight: 550;
       cursor: pointer;
       white-space: nowrap;
       transition: all 0.16s ease;
@@ -1289,57 +1391,82 @@
     .demo-pill-btn:active { transform: scale(0.95); }
     .demo-pill-btn.active {
       background: var(--accent);
-      border-color: var(--accent);
+      border-color: transparent;
       color: #ffffff;
+      box-shadow: 0 4px 12px var(--accent-glow);
     }
 
-    /* Health Tab Status Ribbon + 3 Luxury Gauge Rings + Trip Bar (1:1 with ui_concept_health) */
+    /* Health Tab Status Ribbon + 3 Unified Gauge Rings + Trip Bar */
     .health-ribbon {
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      padding: 11px 12px;
-      border-radius: 14px;
-      background: var(--surface);
+      padding: 11px 13px;
+      border-radius: 16px;
+      background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
       border: 1px solid var(--border);
       font-size: 11.5px;
       color: var(--text-secondary);
-      margin-bottom: 12px;
+      margin-bottom: 11px;
       flex-wrap: wrap;
       backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
     }
-    .hr-ok { color: var(--success); font-weight: 600; }
-    .hr-warn { color: var(--warning); font-weight: 600; }
+    .hr-ok { color: var(--success); font-weight: 650; }
+    .hr-warn { color: var(--warning); font-weight: 650; }
     .ring-row-3 {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
-      margin-bottom: 12px;
+      gap: 9px;
+      margin-bottom: 11px;
     }
     .ring-box {
-      border-radius: 16px;
-      background: var(--surface);
+      -webkit-appearance: none;
+      appearance: none;
+      -webkit-tap-highlight-color: transparent;
+      border-radius: 18px;
+      background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
       border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
       padding: 12px 6px 10px;
       display: grid;
       place-items: center;
       backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      transition: transform 0.15s ease;
     }
+    .ring-box:active { transform: scale(0.97); }
     .ring-svg { width: 86px; height: 86px; display: block; }
     .trip-jump-card {
+      -webkit-tap-highlight-color: transparent;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 14px 16px;
-      border-radius: 16px;
-      background: var(--surface);
+      padding: 14px 15px;
+      border-radius: 18px;
+      background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
       border: 1px solid var(--border);
-      margin-bottom: 12px;
+      box-shadow: var(--shadow-card);
+      margin-bottom: 11px;
       cursor: pointer;
       backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      transition: transform 0.15s ease;
     }
     .trip-jump-card:active { transform: scale(0.98); }
+    section[data-panel="health"] details > summary::-webkit-details-marker,
+    section[data-panel="location"] details > summary::-webkit-details-marker { display: none; }
+    section[data-panel="health"] details > summary::marker,
+    section[data-panel="location"] details > summary::marker { content: ''; }
+    section[data-panel="location"] .section-card {
+      border-radius: 18px;
+      background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
+    }
+    section[data-panel="location"] .real-map-box {
+      border-radius: 14px;
+      overflow: hidden;
+    }
 
     /* Shared Chips, Diagnostics, Map, Modals */
     .chip-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -2324,56 +2451,416 @@
     .chip-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
     [hidden] { display: none !important; }
 
-    /* DIGITAL_KEY_INTEGRATION: 蓝牙数字钥匙三步接入 */
-    .dk-wrap { display: flex; flex-direction: column; gap: 12px; }
-    .dk-step { border: 1px solid var(--border); border-radius: 14px; padding: 12px 13px; background: var(--surface-elevated); }
-    .dk-step-head { display: flex; align-items: center; gap: 9px; }
-    .dk-step-num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #0b0d12; background: #ffd84d; flex-shrink: 0; }
-    .dk-step-title { font-size: 14px; font-weight: 650; flex: 1; }
-    .dk-step-desc { font-size: 12px; line-height: 1.6; color: var(--text-secondary); margin: 8px 0 6px; }
-    .dk-step-status { font-size: 11.5px; color: var(--text-muted); }
-    .dk-panel { display: flex; flex-direction: column; gap: 9px; margin-top: 10px; }
-    .dk-field { display: flex; flex-direction: column; gap: 5px; }
-    .dk-field label { font-size: 11.5px; color: var(--text-secondary); }
-    .dk-field input { width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface-solid); color: var(--text-primary); font-size: 13px; }
-    .dk-field-port { max-width: 120px; }
+    /* DIGITAL_KEY_INTEGRATION: 蓝牙数字钥匙（极简一体化磨砂单卡） + 我的页高级座舱布局（双端兼容 Android & iOS 16 Pro Max） */
+    section[data-panel="me"] {
+      display: flex; flex-direction: column; gap: 12px;
+      padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    }
+    section[data-panel="me"] button,
+    section[data-panel="me"] summary,
+    section[data-panel="me"] label {
+      -webkit-tap-highlight-color: transparent;
+    }
+    .me-identity-card {
+      position: relative; overflow: hidden;
+      display: flex; align-items: center; gap: 13px;
+      padding: 15px 15px; border-radius: 18px;
+      border: 1px solid var(--border-strong);
+      background: linear-gradient(145deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
+      box-shadow: var(--shadow-card);
+    }
+    .me-identity-card::before {
+      content: ''; position: absolute; top: -45px; right: -25px; width: 170px; height: 130px;
+      border-radius: 50%; pointer-events: none; filter: blur(30px);
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.16) 0%, transparent 72%);
+    }
+    .me-brand-emblem {
+      position: relative; z-index: 1;
+      width: 46px; height: 46px; border-radius: 14px; flex-shrink: 0;
+      display: grid; place-items: center;
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%);
+      border: 1px solid var(--border-strong);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 12px rgba(0, 0, 0, 0.22);
+    }
+    html[data-theme="light"] .me-brand-emblem {
+      background: linear-gradient(155deg, #eef3fb 0%, #ffffff 100%);
+      box-shadow: inset 0 1px 0 #ffffff, 0 4px 12px rgba(27, 56, 112, 0.08);
+    }
+    html[data-theme="light"] .me-brand-emblem svg path {
+      filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.22));
+    }
+    .me-identity-copy { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .me-identity-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .me-identity-name { font-size: 15.5px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.1px; }
+    .me-plate-chip {
+      font-size: 10.5px; font-weight: 650; color: var(--text-secondary);
+      padding: 1.5px 7px; border-radius: 6px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+    }
+    html[data-theme="light"] .me-plate-chip { background: rgba(20, 38, 74, 0.05); }
+    .me-identity-sub { font-size: 11.5px; color: var(--text-secondary); line-height: 1.35; }
+    .me-license-pill {
+      position: relative; z-index: 1; flex-shrink: 0;
+      font-size: 11px; font-weight: 650; padding: 4px 10px; border-radius: 999px;
+      background: var(--surface-solid); color: var(--text-muted); border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .me-license-pill.ok {
+      background: rgba(16, 185, 129, 0.14); color: #10b981; border-color: rgba(16, 185, 129, 0.34);
+    }
+    .me-theme-btn {
+      -webkit-appearance: none; appearance: none;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      height: 32px; padding: 0 11px; border-radius: 999px;
+      border: 1px solid var(--border-strong); background: var(--pill-bg);
+      color: var(--text-secondary); font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .me-theme-btn:active { transform: scale(0.95); }
+
+    /* 双列快捷能力 Bento 瓷砖（CarPlay + 小组件；禁用 :has() 防止 iOS WKWebView 异步取消 hidden 后不刷新） */
+    .me-bento-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;
+    }
+    .me-bento-tile {
+      margin: 0 !important; padding: 0 !important;
+      border-radius: 16px; border: 1px solid var(--border);
+      background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
+      overflow: hidden;
+    }
+    .me-bento-tile[open] { grid-column: 1 / -1; border-color: var(--border-strong); }
+    .me-bento-tile > .me-bento-btn,
+    .me-bento-tile > summary {
+      -webkit-appearance: none; appearance: none;
+      width: 100%; display: flex; align-items: center; gap: 11px;
+      padding: 13px 13px; border: none; background: transparent;
+      color: var(--text-primary); text-align: left; cursor: pointer; list-style: none;
+    }
+    .me-bento-tile > summary::-webkit-details-marker { display: none; }
+    .me-bento-tile > summary::marker { content: ''; }
+    .me-bento-tile > summary::after { display: none; }
+    .me-bento-ico {
+      width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+      display: grid; place-items: center;
+      background: var(--accent-soft); color: var(--accent);
+      border: 1px solid rgba(59, 130, 246, 0.20);
+    }
+    .me-bento-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+    .me-bento-title { font-size: 13px; font-weight: 650; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .me-bento-sub { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .me-bento-tile[open] .me-fold-content { padding: 0 13px 13px; border-top: 1px solid var(--border); padding-top: 11px; }
+
+    /* 分组极简设置卡（账户与服务 / 个性化与系统） */
+    .me-group { display: flex; flex-direction: column; gap: 6px; }
+    .me-group-label {
+      font-size: 11.5px; font-weight: 600; color: var(--text-muted);
+      padding: 2px 6px 0; letter-spacing: 0.3px;
+    }
+    .me-group-card {
+      border-radius: 16px; border: 1px solid var(--border);
+      background: var(--surface-elevated); overflow: hidden;
+    }
+    .me-row-fold {
+      margin: 0 !important; padding: 0 !important; border: none !important;
+      border-radius: 0 !important; background: transparent !important; box-shadow: none !important;
+    }
+    .me-row-fold + .me-row-fold { border-top: 1px solid var(--border) !important; }
+    .me-row-fold > summary {
+      display: flex; align-items: center; gap: 10px;
+      padding: 13px 14px; cursor: pointer; list-style: none;
+    }
+    .me-row-fold > summary::-webkit-details-marker { display: none; }
+    .me-row-fold > summary::marker { content: ''; }
+    .me-row-fold > summary::after {
+      content: '›'; font-size: 16px; line-height: 1; color: var(--text-muted);
+      margin-left: 4px; transition: transform 0.2s ease;
+    }
+    .me-row-fold[open] > summary::after { transform: rotate(90deg); color: var(--accent); }
+    .me-row-ico {
+      width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
+      display: grid; place-items: center;
+      background: rgba(255, 255, 255, 0.05); color: var(--text-secondary);
+    }
+    html[data-theme="light"] .me-row-ico { background: rgba(20, 38, 74, 0.05); }
+    .me-row-fold > summary .section-title { font-size: 13.5px; font-weight: 600; margin-right: auto; }
+    .me-row-fold > .me-fold-content,
+    .me-row-fold > .onstar-account-panel {
+      padding: 4px 14px 14px; border-top: 1px solid var(--border);
+    }
+    .me-row-fold > .onstar-account-panel { padding-top: 12px; }
+
+    .dk-wrap { display: flex; flex-direction: column; gap: 10px; }
+    .dk-notice {
+      font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);
+      padding: 11px 13px; border-radius: 14px;
+      border: 1px dashed var(--border-strong); background: var(--surface-elevated);
+    }
+
+    /* 首次引导面板（无钥匙时） */
+    .dk-guide-card {
+      display: flex; flex-direction: column; gap: 10px;
+      padding: 13px; border-radius: 16px;
+      border: 1px solid var(--border); background: var(--surface-elevated);
+    }
+    .dk-guide-step {
+      display: flex; flex-direction: column; gap: 7px;
+      padding: 10px 12px; border-radius: 12px;
+      background: var(--surface-solid); border: 1px solid var(--border);
+    }
+    .dk-guide-step-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .dk-guide-step-title { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 650; color: var(--text-primary); }
+    .dk-guide-num {
+      width: 20px; height: 20px; border-radius: 999px; display: grid; place-items: center;
+      font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); flex-shrink: 0;
+    }
+    .dk-step-status { font-size: 11.5px; line-height: 1.5; color: var(--text-secondary); }
     .dk-btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
-    .dk-wide { width: 100%; }
-    .dk-key-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow: auto; }
-    .dk-key { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 10px 11px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text-primary); }
-    .dk-key.active { border-color: #ffd84d; box-shadow: 0 0 0 1px rgba(255, 216, 77, 0.45); }
-    .dk-key-head { display: flex; justify-content: space-between; font-size: 12.5px; }
-    .dk-key-head em { font-style: normal; font-size: 10.5px; color: var(--text-muted); }
-    .dk-key code { font-size: 11.5px; color: #93c5fd; word-break: break-all; }
-    .dk-key small { font-size: 10.5px; color: var(--text-muted); word-break: break-all; }
-    .dk-key-empty { font-size: 12px; color: var(--text-muted); line-height: 1.6; }
-    .dk-ble-list { display: flex; flex-direction: column; gap: 6px; }
-    .dk-ble { display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text-primary); font-size: 12px; }
-    .dk-ble b { flex: 1; font-weight: 600; }
-    .dk-ble span { color: var(--text-muted); font-size: 10.5px; }
-    .dk-ble em { font-style: normal; color: var(--text-muted); font-size: 10.5px; }
-    .dk-log { margin: 0; padding: 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.35); color: #8be9a1; font-size: 11px; line-height: 1.5; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
-    .dk-vault-row { margin-top: 2px; }
-    /* DIGITAL_KEY_INTEGRATION: 协议逆向解析面板 */
-    .dk-analysis { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 9px; }
-    .dk-ana-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .dk-hints { font-size: 11.5px; line-height: 1.6; color: var(--text-secondary); }
-    .dk-hint { padding: 6px 9px; border-radius: 9px; background: rgba(255, 216, 77, 0.08); border: 1px solid rgba(255, 216, 77, 0.25); margin-bottom: 5px; }
-    .dk-flow-group { font-size: 11.5px; margin-bottom: 6px; }
-    .dk-flow-group b { font-size: 12px; }
-    .dk-flow-call { display: flex; gap: 6px; color: var(--text-muted); padding-left: 10px; word-break: break-all; }
-    .dk-flow-call em { font-style: normal; color: #93c5fd; flex-shrink: 0; }
-    .dk-ep { display: flex; gap: 7px; font-size: 11px; padding: 4px 0; border-bottom: 1px solid var(--border); word-break: break-all; }
-    .dk-ep b { color: #ffd84d; flex-shrink: 0; }
-    .dk-ep small { color: var(--text-muted); flex-shrink: 0; }
-    .dk-cr { font-size: 11px; color: var(--text-secondary); line-height: 1.55; word-break: break-all; margin-bottom: 4px; }
-    .dk-cr code { color: #8be9a1; }
-    .dk-static { font-size: 11px; line-height: 1.55; color: var(--text-muted); border-top: 1px dashed var(--border); padding-top: 8px; }
-    .dk-static b { color: var(--text-primary); }
-    .dk-static code { color: #93c5fd; }
-    .dk-ios-guide { font-size: 11.5px; line-height: 1.6; color: var(--text-secondary); background: rgba(147, 197, 253, 0.08); border: 1px solid rgba(147, 197, 253, 0.25); border-radius: 10px; padding: 9px 11px; }
-    .dk-ios-guide b { color: var(--text-primary); }
-    .dk-ios-guide ol { margin: 6px 0 8px 16px; padding: 0; }
+    .dk-conn-badge {
+      font-size: 11px; font-weight: 650; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+      background: var(--surface-elevated); color: var(--text-muted); border: 1px solid var(--border);
+    }
+    .dk-conn-badge.on { background: rgba(34, 211, 122, 0.14); color: var(--success); border-color: rgba(34, 211, 122, 0.34); }
+    .dk-block-sub { font-size: 11.5px; line-height: 1.45; color: var(--text-secondary); }
+
+    /* 一体化磨砂主卡（零套娃、极细 1px 分隔） */
+    .dk-card {
+      position: relative; overflow: hidden;
+      display: flex; flex-direction: column;
+      border-radius: 18px; border: 1px solid var(--border-strong);
+      background: linear-gradient(160deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
+      transition: border-color 0.28s ease, box-shadow 0.28s ease;
+    }
+    .dk-card::before {
+      content: ''; position: absolute; top: -48px; left: -36px; width: 200px; height: 150px;
+      border-radius: 50%; pointer-events: none; opacity: 0; filter: blur(30px);
+      transition: opacity 0.35s ease, background 0.35s ease;
+    }
+    .dk-card[data-state="connected"] {
+      border-color: rgba(34, 211, 122, 0.34);
+      box-shadow: 0 8px 24px rgba(34, 211, 122, 0.09);
+    }
+    .dk-card[data-state="connected"]::before { opacity: 1; background: radial-gradient(circle, rgba(34, 211, 122, 0.26) 0%, transparent 72%); }
+    .dk-card[data-state="scanning"]::before,
+    .dk-card[data-state="connecting"]::before { opacity: 1; background: radial-gradient(circle, rgba(59, 130, 246, 0.24) 0%, transparent 72%); }
+    .dk-card[data-state="bt-off"],
+    .dk-card[data-state="error"] { border-color: rgba(245, 165, 36, 0.34); }
+    .dk-card[data-state="bt-off"]::before,
+    .dk-card[data-state="error"]::before { opacity: 1; background: radial-gradient(circle, rgba(245, 165, 36, 0.20) 0%, transparent 72%); }
+
+    /* 顶部极简单行头栏（支持点击折叠/展开） */
+    .dk-head {
+      position: relative; z-index: 1;
+      display: flex; align-items: center; gap: 11px;
+      padding: 13px 14px; cursor: pointer;
+    }
+    .dk-card.is-collapsed .dk-body,
+    .dk-card.is-collapsed .dk-foot-bar { display: none; }
+    .dk-fold-arrow {
+      display: inline-flex; align-items: center; justify-content: center;
+      color: var(--text-muted); transition: transform 0.22s ease;
+      margin-left: 2px;
+    }
+    .dk-card:not(.is-collapsed) .dk-fold-arrow { transform: rotate(180deg); color: var(--text-secondary); }
+    .dk-key-orb {
+      position: relative; width: 34px; height: 34px; border-radius: 11px; flex-shrink: 0;
+      display: grid; place-items: center;
+      background: var(--surface-solid); border: 1px solid var(--border-strong); color: var(--text-secondary);
+      transition: all 0.28s ease;
+    }
+    .dk-card[data-state="connected"] .dk-key-orb {
+      color: #ffffff; border-color: rgba(16, 185, 129, 0.35);
+      background: linear-gradient(145deg, #10b981 0%, #059669 100%);
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.28);
+    }
+    .dk-card[data-state="scanning"] .dk-key-orb,
+    .dk-card[data-state="connecting"] .dk-key-orb {
+      color: #ffffff; border-color: rgba(59, 130, 246, 0.35);
+      background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28);
+    }
+    .dk-card[data-state="scanning"] .dk-key-orb::after,
+    .dk-card[data-state="connecting"] .dk-key-orb::after {
+      content: ''; position: absolute; inset: -3px; border-radius: 13px;
+      border: 1.5px solid var(--accent); opacity: 0;
+      animation: dkPulseRing 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    .dk-card[data-state="bt-off"] .dk-key-orb,
+    .dk-card[data-state="error"] .dk-key-orb {
+      color: var(--warning); border-color: rgba(245, 165, 36, 0.42); background: rgba(245, 165, 36, 0.12);
+    }
+    @keyframes dkPulseRing {
+      0% { transform: scale(0.96); opacity: 0.65; }
+      100% { transform: scale(1.22); opacity: 0; }
+    }
+
+    .dk-head-copy { flex: 1; min-width: 0; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+    .dk-head-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .dk-head-state { font-size: 15px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.1px; }
+    .dk-head-sub { font-size: 11.5px; color: var(--text-secondary); line-height: 1.35; }
+
+    /* 行内 4 格实时信号胶囊 */
+    .dk-signal-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 8px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border);
+      font-size: 11px; font-weight: 650; color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+    html[data-theme="light"] .dk-signal-pill { background: rgba(20, 38, 74, 0.05); }
+    .dk-card[data-state="connected"] .dk-signal-pill {
+      background: rgba(34, 211, 122, 0.10); border-color: rgba(34, 211, 122, 0.28); color: var(--success);
+    }
+    .dk-signal-bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 9px; }
+    .dk-signal-bars i { display: block; width: 2.2px; border-radius: 2px; background: var(--bar-off); transition: background 0.25s ease; }
+    .dk-signal-bars i:nth-child(1) { height: 3.5px; }
+    .dk-signal-bars i:nth-child(2) { height: 5.5px; }
+    .dk-signal-bars i:nth-child(3) { height: 7.5px; }
+    .dk-signal-bars i:nth-child(4) { height: 9.5px; }
+    .dk-signal-bars[data-level="1"] i:nth-child(1) { background: var(--warning); }
+    .dk-signal-bars[data-level="2"] i:nth-child(-n+2) { background: var(--warning); }
+    .dk-signal-bars[data-level="3"] i:nth-child(-n+3) { background: var(--success); }
+    .dk-signal-bars[data-level="4"] i { background: var(--success); }
+
+    /* 顺滑开关 */
+    .dk-toggle { position: relative; display: inline-flex; align-items: center; flex-shrink: 0; cursor: pointer; }
+    .dk-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+    .dk-toggle-track {
+      position: relative; width: 44px; height: 26px; border-radius: 999px;
+      background: var(--bar-off); border: 1px solid var(--border-strong);
+      transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+    }
+    .dk-toggle-track::after {
+      content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px;
+      border-radius: 50%; background: #ffffff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .dk-toggle input:checked + .dk-toggle-track {
+      background: var(--accent); border-color: transparent; box-shadow: 0 0 10px var(--accent-glow);
+    }
+    .dk-toggle input:checked + .dk-toggle-track::after { transform: translateX(18px); }
+    .dk-toggle.dk-toggle-sm .dk-toggle-track { width: 38px; height: 22px; }
+    .dk-toggle.dk-toggle-sm .dk-toggle-track::after { width: 16px; height: 16px; }
+    .dk-toggle.dk-toggle-sm input:checked + .dk-toggle-track::after { transform: translateX(16px); }
+    .dk-card[data-state="connected"] .dk-toggle-master input:checked + .dk-toggle-track {
+      background: var(--success); box-shadow: 0 0 12px rgba(34, 211, 122, 0.36);
+    }
+
+    /* 卡片内紧凑区块 */
+    .dk-body { position: relative; z-index: 1; display: flex; flex-direction: column; transition: opacity 0.24s ease; }
+    .dk-body.is-muted { opacity: 0.62; }
+    .dk-sec {
+      padding: 11px 14px;
+      border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 11px;
+    }
+    .dk-inline-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .dk-row-label { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+
+    /* 单行精致三档频率药丸 */
+    .dk-segment-sm {
+      display: inline-grid; grid-template-columns: repeat(3, 1fr); gap: 2px;
+      padding: 3px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border);
+    }
+    html[data-theme="light"] .dk-segment-sm { background: rgba(20, 38, 74, 0.04); }
+    .dk-seg-btn {
+      -webkit-appearance: none; appearance: none;
+      padding: 5px 12px; border-radius: 7px; border: 1px solid transparent;
+      background: transparent; color: var(--text-secondary);
+      font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+      transition: all 0.18s ease;
+    }
+    .dk-seg-btn.active {
+      background: var(--tile-active-bg); border-color: var(--tile-active-border);
+      color: var(--text-primary); box-shadow: 0 2px 8px rgba(37, 99, 235, 0.18);
+    }
+    .dk-seg-btn:active { transform: scale(0.96); }
+
+    /* 紧凑连接范围滑条 + 实时车信号标点 */
+    .dk-range-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .dk-val-pill {
+      font-size: 11.5px; font-weight: 650; color: var(--accent);
+      background: var(--accent-soft); padding: 2px 9px; border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+    .dk-slider-stage { position: relative; height: 26px; display: flex; align-items: center; }
+    .dk-slider {
+      position: relative; z-index: 2;
+      appearance: none; -webkit-appearance: none; width: 100%; height: 26px; margin: 0;
+      background: transparent; touch-action: none; cursor: pointer;
+    }
+    .dk-slider::-webkit-slider-runnable-track {
+      height: 5px; border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent) 0%, #60a5fa var(--fill, 50%), var(--bar-off) var(--fill, 50%));
+    }
+    .dk-slider::-webkit-slider-thumb {
+      appearance: none; -webkit-appearance: none;
+      width: 18px; height: 18px; margin-top: -6.5px; border-radius: 50%;
+      background: #ffffff; border: 2px solid var(--accent);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.34), 0 0 0 3px var(--accent-soft);
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    .dk-slider:active::-webkit-slider-thumb {
+      transform: scale(1.14);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38), 0 0 0 6px var(--accent-soft);
+    }
+    .dk-slider::-moz-range-track { height: 5px; border-radius: 999px; background: var(--bar-off); }
+    .dk-slider::-moz-range-progress { height: 5px; border-radius: 999px; background: linear-gradient(90deg, var(--accent), #60a5fa); }
+    .dk-slider::-moz-range-thumb {
+      width: 15px; height: 15px; border-radius: 50%;
+      background: #ffffff; border: 2px solid var(--accent);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.34), 0 0 0 3px var(--accent-soft);
+    }
+
+    /* 4px 极细副滑条（用于已连接后的解锁/落锁范围，零外框） */
+    .dk-slider.dk-slider-slim { height: 22px; }
+    .dk-slider.dk-slider-slim::-webkit-slider-runnable-track { height: 4px; }
+    .dk-slider.dk-slider-slim::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; border-width: 1.5px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32); }
+    .dk-slider.dk-slider-slim::-moz-range-track,
+    .dk-slider.dk-slider-slim::-moz-range-progress { height: 4px; }
+    .dk-slider.dk-slider-slim::-moz-range-thumb { width: 12px; height: 12px; border-width: 1.5px; }
+
+    .dk-car-marker {
+      position: absolute; top: 50%; z-index: 3; pointer-events: none;
+      width: 9px; height: 9px; border-radius: 50%;
+      transform: translate(-50%, -50%);
+      background: var(--warning); border: 1.5px solid #ffffff;
+      box-shadow: 0 0 0 3px rgba(245, 165, 36, 0.32);
+      transition: left 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+    }
+    .dk-car-marker.in-range {
+      background: var(--success);
+      box-shadow: 0 0 0 3px rgba(34, 211, 122, 0.32);
+    }
+    .dk-live-note { font-size: 11px; line-height: 1.4; color: var(--text-secondary); }
+    .dk-live-note.warn { color: var(--warning); }
+    .dk-live-note.ok { color: var(--success); }
+
+    /* 连接后展开的极简无感车控行 */
+    .dk-auto-item { display: flex; flex-direction: column; gap: 4px; }
+    .dk-auto-right { display: inline-flex; align-items: center; gap: 9px; }
+    .dk-auto-val { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+    /* 极简底栏 */
+    .dk-foot-bar {
+      position: relative; z-index: 1;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 14px 10px; border-top: 1px solid var(--border);
+      font-size: 11px; color: var(--text-muted);
+    }
+    .dk-foot-action {
+      -webkit-appearance: none; appearance: none;
+      border: none; background: transparent; padding: 2px 0; cursor: pointer;
+      font-size: 11.5px; font-weight: 600; color: var(--text-secondary);
+    }
+    .dk-foot-action:active { opacity: 0.7; }
+    .dk-retry-inline {
+      -webkit-appearance: none; appearance: none;
+      border: none; background: transparent; padding: 2px 0; cursor: pointer;
+      font-size: 11.5px; font-weight: 600; color: var(--accent);
+    }
+    .dk-retry-inline:active { opacity: 0.7; }
     .dk-ios-guide li { margin-bottom: 3px; }
   </style>
 </head>
@@ -2410,6 +2897,10 @@
             <button class="model-switch-pill" id="openGarageBtn" type="button" title="切换车型、车身颜色与自定义车牌">
               <span id="modelSwitchLabel">2025款君越</span>
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <button class="home-dk-pill" id="homeDkPill" type="button" data-jump="me" hidden>
+              <span class="hdk-dot" aria-hidden="true"></span>
+              <span id="homeDkPillText">钥匙待命</span>
             </button>
           </div>
         </div>
@@ -2488,7 +2979,11 @@
 
       <!-- Header 5: 我的 (Profile) -->
       <div class="hdr-mode hdr-me">
-        <span class="page-title-lg">我的车辆</span>
+        <span class="page-title-lg">我的</span>
+        <button class="me-theme-btn" id="meThemeBtn" type="button" title="切换深浅主题">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span id="meThemeLabel">浅色</span>
+        </button>
       </div>
     </header>
 
@@ -3013,292 +3508,461 @@
       </section>
 
       <section data-panel="me" hidden>
-        <div class="section-card me-fold" id="widgetPairCard" hidden>
-          <button type="button" class="me-link" id="widgetPairBtn">
-            <span class="section-title">小组件</span><span id="widgetPairStatus" aria-live="polite">未配对</span>
-          </button>
-        </div>
-        <!-- HYPERCAR_INTEGRATION: 安卓互联单 APK 接入位置。后续相关改动沿用此标记，方便整体撤回。 -->
-        <div class="section-card me-fold" id="androidInterconnectCard" hidden>
-          <button class="me-link" id="androidInterconnectBtn" type="button">
-            <span class="section-title">安卓互联</span>
-          </button>
-        </div>
-        <details class="section-card me-fold" id="licenseSectionCard">
-          <summary><span class="section-title">应用授权</span><strong id="licenseExpiryText">未激活</strong></summary>
-          <div class="me-fold-content">
-            <div class="diag-list">
-              <div class="diag-row"><span>授权状态</span><strong id="licenseStatusBadge">未激活</strong></div>
-              <div class="diag-row"><span>本机设备标识</span><strong id="licenseDeviceText">--</strong></div>
-              <div class="diag-row" id="licenseBindRow" hidden><span>绑定限制</span><strong id="licenseBindText">--</strong></div>
+        <!-- 1. 车主与车辆身份主卡（现代别克新三盾金属徽标） -->
+        <div class="me-identity-card" id="meIdentityCard">
+          <div class="me-brand-emblem" aria-hidden="true">
+            <svg width="26" height="24" viewBox="0 0 36 30" fill="none">
+              <defs>
+                <linearGradient id="buickTriMetal" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#f8fafc"/>
+                  <stop offset="45%" stop-color="#cbd5e1"/>
+                  <stop offset="100%" stop-color="#64748b"/>
+                </linearGradient>
+              </defs>
+              <path d="M3 5.5C3 3.8 4.4 2.8 6.2 2.8H8.6C10.4 2.8 11.8 3.8 11.8 5.5V19.2C11.8 23.1 9.5 25.8 7.4 27C5.3 25.8 3 23.1 3 19.2V5.5Z" fill="url(#buickTriMetal)"/>
+              <path d="M13.6 3.5C13.6 1.8 15 0.8 16.8 0.8H19.2C21 0.8 22.4 1.8 22.4 3.5V19.6C22.4 23.8 20.1 26.8 18 28.2C15.9 26.8 13.6 23.8 13.6 19.6V3.5Z" fill="url(#buickTriMetal)"/>
+              <path d="M24.2 5.5C24.2 3.8 25.6 2.8 27.4 2.8H29.8C31.6 2.8 33 3.8 33 5.5V19.2C33 23.1 30.7 25.8 28.6 27C26.5 25.8 24.2 23.1 24.2 19.2V5.5Z" fill="url(#buickTriMetal)"/>
+            </svg>
+          </div>
+          <div class="me-identity-copy">
+            <div class="me-identity-top">
+              <span class="me-identity-name" id="meHeroModel">全新一代君越</span>
+              <span class="me-plate-chip" id="meHeroPlate">君越白金款</span>
             </div>
-            <div class="section-sub" id="licenseErrorHint" hidden></div>
-            <div class="me-action-row">
-              <button class="chip-btn" id="refreshLicenseBtn" type="button">在线核验授权</button>
-              <button class="chip-btn" id="clearLicenseBtn" type="button">更换序列码</button>
+            <div class="me-identity-sub" id="meHeroSub">安吉星待绑定 · 登录后同步车况与服务</div>
+          </div>
+          <span class="me-license-pill" id="meHeroLicense">未激活</span>
+        </div>
+
+        <!-- 2. 核心常驻：蓝牙数字钥匙（极简一体化单卡，连接后自动展开解锁/落锁范围） -->
+        <div class="dk-wrap" id="digitalKeyCard">
+          <span id="dkBadge" hidden>未配置</span>
+          <div class="dk-notice" id="dkIosNotice" hidden>iOS 版本暂未开放，蓝牙数字钥匙和安卓互联仅支持安卓设备。</div>
+
+          <!-- 未导入钥匙：首次引导 -->
+          <div class="dk-guide-card" id="dkGuidePanel">
+            <div class="dk-guide-step">
+              <div class="dk-guide-step-head">
+                <div class="dk-guide-step-title"><span class="dk-guide-num">1</span>开启 Shizuku</div>
+                <span class="dk-conn-badge" id="dkShizukuBadge">检测中</span>
+              </div>
+              <div class="dk-step-status" id="dkShizukuState">打开 Shizuku 点击「启动」，切回本 App 完成授权</div>
+              <div class="dk-btn-row">
+                <button class="chip-btn active" id="dkOpenShizukuBtn" type="button">打开 Shizuku</button>
+                <button class="chip-btn" id="dkInstallShizukuBtn" type="button" hidden>安装 Shizuku</button>
+              </div>
+            </div>
+
+            <div class="dk-guide-step">
+              <div class="dk-guide-step-head">
+                <div class="dk-guide-step-title"><span class="dk-guide-num">2</span>自动获取数字钥匙</div>
+              </div>
+              <div class="dk-block-sub">Shizuku 启动后自动读取 iBuick 已生成的本地钥匙，无需 root 或选文件。</div>
+              <div class="dk-btn-row" id="dkShizukuWrap">
+                <button class="chip-btn active" id="dkShizukuBtn" type="button">获取钥匙</button>
+                <button class="chip-btn" id="dkRetryShizukuBtn" type="button">我已启动，重试</button>
+              </div>
+              <div class="dk-step-status" id="dkImportStatus"></div>
+            </div>
+
+            <div class="dk-guide-step" id="dkStepIbuick" hidden>
+              <div class="dk-guide-step-head">
+                <div class="dk-guide-step-title"><span class="dk-guide-num">3</span>在 iBuick 激活钥匙</div>
+              </div>
+              <div class="dk-block-sub">打开 iBuick → 爱车 → 右上角「个性化设置」→「iKey Care」，站在车旁点「开始检测」，完成后切回本 App 自动读取。</div>
+              <div class="dk-btn-row">
+                <button class="chip-btn active" id="dkOpenIbuickBtn3" type="button">打开 iBuick</button>
+              </div>
+            </div>
+
+            <div class="dk-foot-bar" style="padding:6px 2px 0;border-top:none">
+              <span>连接前建议关闭 iBuick 蓝牙权限防抢连</span>
+              <button class="dk-foot-action" id="dkOpenBleSettingsBtn" type="button">去关闭 ›</button>
             </div>
           </div>
-        </details>
-        <details class="section-card me-fold" id="onstarAccountCard" open>
-          <summary><span class="section-title">安吉星账号</span><span class="badge-ok" id="connModeBadge">未绑定</span></summary>
-          <div class="onstar-account-panel">
-            <div class="onstar-account-status" id="onstarAccountStatus" hidden>
-              <div class="onstar-account-copy">
-                <strong><span class="bt-dot" aria-hidden="true"></span>已登录</strong>
-                <span class="section-sub" id="onstarAccountMeta"></span>
+
+          <!-- 已有钥匙：极简一体化磨砂单卡（支持点击头栏折叠为单行状态条） -->
+          <div class="dk-card is-collapsed" id="dkReadyPanel" data-state="off" hidden>
+            <div class="dk-head" id="dkHeadToggle">
+              <div class="dk-key-orb" aria-hidden="true">
+                <svg width="19" height="17" viewBox="0 0 36 30" fill="currentColor">
+                  <path d="M3 5.5C3 3.8 4.4 2.8 6.2 2.8H8.6C10.4 2.8 11.8 3.8 11.8 5.5V19.2C11.8 23.1 9.5 25.8 7.4 27C5.3 25.8 3 23.1 3 19.2V5.5Z"/>
+                  <path d="M13.6 3.5C13.6 1.8 15 0.8 16.8 0.8H19.2C21 0.8 22.4 1.8 22.4 3.5V19.6C22.4 23.8 20.1 26.8 18 28.2C15.9 26.8 13.6 23.8 13.6 19.6V3.5Z"/>
+                  <path d="M24.2 5.5C24.2 3.8 25.6 2.8 27.4 2.8H29.8C31.6 2.8 33 3.8 33 5.5V19.2C33 23.1 30.7 25.8 28.6 27C26.5 25.8 24.2 23.1 24.2 19.2V5.5Z"/>
+                </svg>
               </div>
-              <div class="onstar-account-actions">
-                <button class="mini-pill-btn" id="reloginOnStarBtn" type="button" aria-controls="onstarLoginForm" aria-expanded="false">重新登录</button>
-                <button class="mini-pill-btn" id="disableOnStarRecoveryBtn" type="button" hidden>关闭自动登录</button>
-                <button class="mini-pill-btn" id="unbindGatewayBtn" type="button">退出登录</button>
+              <div class="dk-head-copy" id="dkStatusTap" role="button" tabindex="0" aria-expanded="false">
+                <div class="dk-head-line">
+                  <span class="dk-head-state" id="dkKeyMeta">已关闭</span>
+                  <span class="dk-signal-pill" id="dkSignalPill" hidden>
+                    <span class="dk-signal-bars" id="dkSignalBars" data-level="0" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                    <span id="dkSignalText">-- dBm</span>
+                  </span>
+                  <span class="dk-fold-arrow" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                  </span>
+                </div>
+                <div class="dk-head-sub" id="dkStep3Status" hidden></div>
               </div>
-            </div>
-            <div class="onstar-login-form" id="onstarLoginForm">
-              <input id="onstarPhoneInput" type="tel" autocomplete="username" placeholder="安吉星注册手机号 / 账号" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
-              <input id="onstarPwdInput" type="password" autocomplete="current-password" placeholder="安吉星登录密码" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
-              <input id="onstarLoginPinInput" type="password" maxlength="12" placeholder="6位安吉星服务密码 PIN（控车/定位用）" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
-              <label class="onstar-recovery-option" id="onstarRecoveryConsentRow" hidden>
-                <span class="onstar-account-copy">
-                  <strong id="onstarRecoveryConsentTitle">允许自动登录</strong>
-                  <span class="section-sub" id="onstarRecoveryConsentDetail">登录凭据由服务器加密保存</span>
-                </span>
-                <input id="onstarRecoveryConsent" type="checkbox" role="switch" aria-labelledby="onstarRecoveryConsentTitle" aria-describedby="onstarRecoveryConsentDetail">
-                <span class="onstar-recovery-switch" aria-hidden="true"></span>
+              <label class="dk-toggle dk-toggle-master" aria-label="启用蓝牙数字钥匙">
+                <input id="dkMasterSwitch" type="checkbox" role="switch">
+                <span class="dk-toggle-track" aria-hidden="true"></span>
               </label>
-              <div style="display:flex;gap:8px">
-                <button class="chip-btn active" id="pwdLoginBtn" type="button" style="flex:1;padding:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent;font-weight:600">
-                  账号密码登录安吉星
-                </button>
-                <button class="chip-btn" id="cancelOnStarReloginBtn" type="button" hidden>取消</button>
-              </div>
-            </div>
-          </div>
-        </details>
-        <details class="section-card me-fold" id="nativeVehicleProfileCard" hidden>
-          <summary><span class="section-title">车辆档案与安吉星服务</span><span class="badge-ok" id="onstarRemainDaysBadge" hidden>--</span></summary>
-          <div class="me-fold-content">
-          <button class="mini-pill-btn" id="refreshNativeProfileBtn" type="button">刷新档案</button>
-          <div class="diag-list" id="nativeProfileList">
-            <div class="diag-row" id="profilePkgRow" hidden>
-              <span>安吉星服务套餐</span>
-              <strong id="profilePkgVal" style="text-align:right;font-size:12.5px">--</strong>
-            </div>
-            <div class="diag-row" id="profilePlateRow" hidden>
-              <span>车辆登记牌照</span>
-              <div style="display:flex;align-items:center;gap:6px">
-                <strong id="profilePlateVal">--</strong>
-                <button class="mini-pill-btn" id="syncRealPlateBtn" type="button">同步车模</button>
-              </div>
-            </div>
-            <div class="diag-row" id="profileInsCompRow" hidden>
-              <span>投保公司</span>
-              <strong id="profileInsCompVal">--</strong>
-            </div>
-            <div class="diag-row" id="profileCompInsRow" hidden>
-              <span>交强险到期</span>
-              <strong id="profileCompInsVal">--</strong>
-            </div>
-            <div class="diag-row" id="profileBizInsRow" hidden>
-              <span>商业险到期</span>
-              <strong id="profileBizInsVal">--</strong>
-            </div>
-            <div class="diag-row" id="profileDrvLicRow" hidden>
-              <span>驾驶证到期</span>
-              <strong id="profileDrvLicVal">--</strong>
-            </div>
-            <div class="diag-row" id="profileCitiesRow" hidden style="flex-direction:column;align-items:stretch;gap:6px">
-              <div style="display:flex;justify-content:space-between;align-items:center">
-                <span>年度足迹城市</span>
-                <span class="section-sub" id="profileCitiesCount">--</span>
-              </div>
-              <div id="profileCitiesVal" style="font-size:12px;color:var(--text-secondary);line-height:1.6">--</div>
-            </div>
-            <div class="diag-row" id="profileEmptyHint">
-              <span style="color:var(--text-secondary);font-size:12px">正在向安吉星同步车辆档案与服务期限…</span>
-            </div>
-          </div>
-          </div>
-        </details>
-        <!-- DIGITAL_KEY_INTEGRATION: 蓝牙数字钥匙三步接入 -->
-        <details class="section-card me-fold" id="digitalKeyCard">
-          <summary><span class="section-title">蓝牙数字钥匙</span><span class="badge-ok" id="dkBadge">未配置</span></summary>
-          <div class="me-fold-content dk-wrap">
-            <div class="dk-step">
-              <div class="dk-step-head">
-                <span class="dk-step-num">1</span>
-                <span class="dk-step-title">获取官方授权</span>
-                <button class="mini-pill-btn" id="dkStep1Btn" type="button">开始</button>
-              </div>
-              <p class="dk-step-desc" id="dkStep1Desc">首次允许 VPN，并按提示安装、完全信任本机证书。检查通过后打开 iBuick，登录车主账号并进入「爱车」，再返回。</p>
-              <div class="dk-step-status" id="dkStep1Status">未开始</div>
-              <div class="dk-panel" id="dkVpnPanel" hidden>
-                <div class="dk-ios-guide" id="dkIosGuide" hidden>
-                  <b>iOS（自签 IPA）用电脑代理：</b>
-                  <ol>
-                    <li>设置 → Wi-Fi → 当前网络右侧 ⓘ → 配置代理 → 手动</li>
-                    <li>服务器填电脑局域网 IP，端口 8899，存储</li>
-                    <li>点下面「安装根证书」→ Safari 下载描述文件 → 设置 → 已下载描述文件 → 安装</li>
-                    <li>设置 → 通用 → 关于本机 → 证书信任设置 → 打开对该根证书的完全信任</li>
-                    <li>回到本页点「检查授权状态」，然后打开 iBuick 走生成钥匙流程</li>
-                  </ol>
-                  <b>或者不用电脑：</b>用 Shadowrocket / Thor / Reqable 抓完导出 HAR，回到第 2 步「导入抓包文件」。
-                </div>
-                <div class="dk-field">
-                  <label for="dkProxyHost">拦截代理地址（运行 npm run capture:proxy 的电脑局域网 IP）</label>
-                  <input id="dkProxyHost" type="text" inputmode="url" autocomplete="off" placeholder="例如 192.168.1.20">
-                </div>
-                <div class="dk-field dk-field-port">
-                  <label for="dkProxyPort">端口</label>
-                  <input id="dkProxyPort" type="text" inputmode="numeric" value="8899">
-                </div>
-                <div class="dk-field">
-                  <label for="dkApiToken">访问令牌（跨网/公网暴露时必填，留空=不鉴权）</label>
-                  <input id="dkApiToken" type="text" autocomplete="off" placeholder="对应 proxy 的 --api-token 值">
-                </div>
-                <div class="dk-btn-row">
-                  <button class="chip-btn active" id="dkVpnStartBtn" type="button">开启本地拦截</button>
-                  <button class="chip-btn" id="dkVpnStopBtn" type="button">停止</button>
-                </div>
-                <div class="dk-btn-row">
-                  <button class="chip-btn" id="dkCaBtn" type="button">安装根证书</button>
-                  <button class="chip-btn" id="dkCheckBtn" type="button">检查授权状态</button>
-                </div>
-                <button class="chip-btn dk-wide" id="dkOpenIbuickBtn" type="button">打开 iBuick 进入「爱车」</button>
-                <div class="section-sub" id="dkProxyState">未填写代理地址</div>
-              </div>
             </div>
 
-            <div class="dk-step">
-              <div class="dk-step-head">
-                <span class="dk-step-num">2</span>
-                <span class="dk-step-title">生成并激活密钥</span>
-                <button class="mini-pill-btn" id="dkStep2Btn" type="button">开始</button>
-              </div>
-              <p class="dk-step-desc">在 iBuick 里点「生成并激活密钥」，车旁完成配对后返回。本 App 会从拦截到的报文里挑出钥匙物料，确认后加密存到本机。</p>
-              <div class="dk-step-status" id="dkStep2Status">未开始</div>
-              <div class="dk-panel" id="dkKeysPanel" hidden>
-                <button class="chip-btn active dk-wide" id="dkOpenIbuick2Btn" type="button">打开 iBuick · 生成并激活密钥</button>
-                <div class="dk-btn-row">
-                  <button class="chip-btn" id="dkPollBtn" type="button">重新抓取</button>
-                  <button class="chip-btn active" id="dkSaveKeyBtn" type="button" disabled>保存选中的物料</button>
-                </div>
-                <div class="dk-btn-row">
-                  <label class="chip-btn" for="dkHarInput" role="button">导入抓包文件（HAR / JSON）</label>
-                  <input id="dkHarInput" type="file" accept=".har,.json,application/json" hidden>
-                </div>
-                <div class="dk-key-empty" id="dkKeyEmpty">还没有候选物料。先在 iBuick 里生成钥匙，再回到这里点「重新抓取」。</div>
-                <div class="dk-key-list" id="dkKeyList" hidden></div>
-                <div class="dk-analysis">
-                  <div class="dk-ana-head">
-                    <span class="section-sub">协议逆向解析 · 调用链 / 接口地图 / 加密方案</span>
-                    <button class="mini-pill-btn" id="dkAnalyzeBtn" type="button">重新解析</button>
+            <div class="dk-body" id="dkSettingsPanel">
+              <div class="dk-sec">
+                <div class="dk-inline-row">
+                  <span class="dk-row-label">搜索频率</span>
+                  <div class="dk-segment-sm" id="dkFreqGroup" role="group" aria-label="自动搜索频率">
+                    <button class="dk-seg-btn active" type="button" data-dk-freq="smart" aria-pressed="true">智能</button>
+                    <button class="dk-seg-btn" type="button" data-dk-freq="fast" aria-pressed="false">极速</button>
+                    <button class="dk-seg-btn" type="button" data-dk-freq="eco" aria-pressed="false">省电</button>
                   </div>
-                  <div class="dk-hints" id="dkHints">点「重新抓取」或「重新解析」后，这里会显示从流量里还原出来的取钥匙调用链。</div>
-                  <div class="dk-flow" id="dkFlow"></div>
-                  <div class="dk-endpoints" id="dkEndpoints"></div>
-                  <div class="dk-crypto" id="dkCrypto"></div>
-                  <div class="dk-static" id="dkStatic">静态解析：把 iBuick 的 APK 拉到电脑，执行 <code>npm run reverse:apk -- iBuick.apk</code>，摘要会显示在这里。</div>
+                </div>
+
+                <div class="dk-range-wrap" id="dkConnectRangeRow">
+                  <div class="dk-inline-row">
+                    <span class="dk-row-label">连接范围</span>
+                    <span class="dk-val-pill" id="dkConnectRangeVal">-90 dBm · 较远</span>
+                  </div>
+                  <div class="dk-slider-stage">
+                    <input class="dk-slider" id="dkConnectRange" type="range" min="40" max="110" step="1" value="90" aria-label="蓝牙连接范围">
+                    <span class="dk-car-marker" id="dkCarSignalMarker" hidden></span>
+                  </div>
+                  <div class="dk-live-note" id="dkConnectLiveNote" hidden></div>
+                </div>
+              </div>
+
+              <!-- 仅已连接车辆时自动展开：靠近自动解锁 / 离开自动落锁 + 各自细滑条 -->
+              <div class="dk-sec" id="dkAutoCtrlGroup" hidden>
+                <div class="dk-auto-item">
+                  <label class="dk-inline-row" style="cursor:pointer">
+                    <span class="dk-row-label">靠近自动解锁</span>
+                    <span class="dk-auto-right">
+                      <span class="dk-auto-val" id="dkUnlockRangeVal">-70 dBm</span>
+                      <span class="dk-toggle dk-toggle-sm">
+                        <input id="dkAutoUnlockSwitch" type="checkbox" role="switch">
+                        <span class="dk-toggle-track" aria-hidden="true"></span>
+                      </span>
+                    </span>
+                  </label>
+                  <div id="dkUnlockRangeRow" hidden>
+                    <input class="dk-slider dk-slider-slim" id="dkUnlockRange" type="range" min="40" max="110" step="1" value="70" aria-label="自动解锁范围">
+                  </div>
+                </div>
+
+                <div class="dk-auto-item">
+                  <label class="dk-inline-row" style="cursor:pointer">
+                    <span class="dk-row-label">离开自动落锁</span>
+                    <span class="dk-auto-right">
+                      <span class="dk-auto-val" id="dkLockRangeVal">-100 dBm</span>
+                      <span class="dk-toggle dk-toggle-sm">
+                        <input id="dkAutoLockSwitch" type="checkbox" role="switch">
+                        <span class="dk-toggle-track" aria-hidden="true"></span>
+                      </span>
+                    </span>
+                  </label>
+                  <div id="dkLockRangeRow" hidden>
+                    <input class="dk-slider dk-slider-slim" id="dkLockRange" type="range" min="40" max="110" step="1" value="100" aria-label="自动落锁范围">
+                    <div class="dk-live-note" id="dkLockLiveNote" hidden></div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div class="dk-step">
-              <div class="dk-step-head">
-                <span class="dk-step-num">3</span>
-                <span class="dk-step-title">连接并完成</span>
-                <button class="mini-pill-btn" id="dkStep3Btn" type="button">开始</button>
-              </div>
-              <p class="dk-step-desc">配对完成后关闭 iBuick 蓝牙权限，保持本 App 蓝牙权限开启，点击连接车辆完成验证并保存。</p>
-              <div class="dk-step-status" id="dkStep3Status">未开始</div>
-              <div class="dk-panel" id="dkBlePanel" hidden>
-                <div class="dk-btn-row">
-                  <button class="chip-btn" id="dkBleScanBtn" type="button">扫描车辆</button>
-                  <button class="chip-btn" id="dkOpenBleSettingsBtn" type="button">关掉 iBuick 蓝牙权限</button>
-                  <button class="chip-btn" id="dkBleDisconnectBtn" type="button">断开</button>
-                </div>
-                <div class="dk-ble-list" id="dkBleList"></div>
-                <pre class="dk-log" id="dkBleLog">未连接</pre>
-              </div>
-            </div>
-
-            <div class="dk-btn-row dk-vault-row">
-              <button class="chip-btn" id="dkSyncBtn" type="button">同步到账号</button>
-              <button class="chip-btn" id="dkExportBtn" type="button">导出备份</button>
-              <button class="chip-btn" id="dkClearKeyBtn" type="button">清除本机</button>
-              <label class="chip-btn" for="dkImportInput" role="button">导入备份</label>
-              <input id="dkImportInput" type="file" accept="application/json" hidden>
-            </div>
-            <div class="diag-list" id="dkSummary" hidden>
-              <div class="section-sub" style="margin-bottom:4px">本机钥匙</div>
-              <div id="dkSummaryBody"></div>
+            <div class="dk-foot-bar">
+              <button class="dk-retry-inline" id="dkRetryBtn" type="button" hidden>立即刷新重连</button>
+              <span style="flex:1"></span>
+              <button class="dk-foot-action" id="dkOpenBleSettingsBtnReady" type="button">防 iBuick 抢连 ›</button>
             </div>
           </div>
-        </details>
-        <details class="section-card me-fold">
-          <summary><span class="section-title">外观、DIY 全局背景与 3D 场景</span></summary>
-          <div class="me-fold-content diag-list">
-            <div class="diag-row" style="flex-direction:column;align-items:stretch;gap:8px">
-              <div style="display:flex;justify-content:space-between;align-items:center">
-                <span>3D 车模动态场景</span>
+        </div>
+
+        <!-- 3. 双列快捷能力 Bento 瓷砖（无线 CarPlay + 桌面小组件） -->
+        <div class="me-bento-grid">
+          <details class="me-bento-tile" id="androidInterconnectCard" hidden>
+            <summary>
+              <span class="me-bento-ico" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+              </span>
+              <span class="me-bento-copy">
+                <span class="me-bento-title">无线 CarPlay</span>
+                <span class="me-bento-sub" id="aiStageBadge">未启动</span>
+              </span>
+            </summary>
+            <div class="me-fold-content" style="display:flex;flex-direction:column;gap:10px">
+              <div class="section-sub" id="aiSummaryHint">
+                复刻 iPhone BLE/EIR 广播 → L2CAP/iAP2 握手 → Wi-Fi P2P → 本地 CarPlay 服务端（H.264+音频+反向触摸）
+              </div>
+              <div class="diag-list" id="aiPipelineList">
+                <div class="diag-row"><span>1. BLE / EIR 广播 (0x004C)</span><strong id="aiStepBle">待启动</strong></div>
+                <div class="diag-row"><span>2. L2CAP / iAP2 握手</span><strong id="aiStepIap2">待连接</strong></div>
+                <div class="diag-row"><span>3. Wi-Fi P2P 直连参数</span><strong id="aiStepWifi">未建组</strong></div>
+                <div class="diag-row"><span>4. CarPlay 本地服务端</span><strong id="aiStepServer">未监听</strong></div>
+                <div class="diag-row"><span>5. 视频转发</span><strong id="aiStepMedia">待检测</strong></div>
+                <div class="diag-row"><span>6. 触摸回传 / 音画同步</span><strong id="aiStepMetrics">0 fps · 0 ms</strong></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="chip-btn active" id="aiToggleBtn" type="button" style="flex:1;min-width:140px;padding:10px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent;font-weight:600">启动无线 CarPlay 桥接</button>
+                <button class="chip-btn" id="aiProjectionBtn" type="button" hidden>授权手机镜像</button>
+                <button class="chip-btn" id="aiPermBtn" type="button">权限检查</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)">
+                  <span>画面来源</span>
+                  <select id="aiCaptureSourceSelect" style="padding:8px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+                    <option value="AUTO_CAR_SOURCE">自动检测车机应用</option>
+                    <option value="MEDIA_PROJECTION">手机屏幕镜像</option>
+                    <option value="STATIC_TEST_PATTERN">静态测试图（打通 CarPlay 双向通路）</option>
+                    <option value="CARLIFE_HOOK">CarLife Hook 原生码流（备选 19527）</option>
+                  </select>
+                </label>
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)">
+                  <span>车机分辨率 / 帧率</span>
+                  <select id="aiResolutionSelect" style="padding:8px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+                    <option value="1920x720x30">1920×720 · 30fps（君越宽屏）</option>
+                    <option value="1920x720x60">1920×720 · 60fps（高帧率）</option>
+                    <option value="1280x720x30">1280×720 · 30fps（通用兼容）</option>
+                  </select>
+                </label>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)">
+                  <span>BLE EIR 广播 Hex（btsnoop 导入）</span>
+                  <input id="aiBleEirInput" type="text" value="1005011C6A9B02" placeholder="如 1005011C6A9B02" style="padding:8px 10px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px;font-family:monospace">
+                </label>
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)">
+                  <span>iAP2 MFi 认证模式</span>
+                  <select id="aiMfiModeSelect" style="padding:8px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
+                    <option value="MOCK_DEV">开发调试（协议链路联调）</option>
+                    <option value="CAPTURE_REPLAY">抓包重放（btsnoop / Wireshark）</option>
+                    <option value="EXTERNAL_USB_CP">外接 MFi CP 硬件认证芯片</option>
+                  </select>
+                </label>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary)">
+                <label style="display:inline-flex;align-items:center;gap:6px"><input id="aiAutoReconnectChk" type="checkbox" checked> 断线自动重连</label>
+                <label style="display:inline-flex;align-items:center;gap:6px"><input id="aiKeepAliveChk" type="checkbox" checked> 前台服务后台保活</label>
+                <button class="mini-pill-btn" id="aiTestTouchBtn" type="button">测试触摸换算</button>
+                <button class="mini-pill-btn" id="aiClearLogBtn" type="button">清空日志</button>
+              </div>
+              <div id="aiTouchEcho" class="section-sub" style="font-family:monospace">最近触摸映射：--</div>
+              <pre id="aiLogBox" style="margin:0;padding:10px;border-radius:10px;background:rgba(0,0,0,0.34);border:1px solid var(--border);color:#cbd5e1;font-size:11px;line-height:1.45;max-height:160px;overflow:auto;white-space:pre-wrap;word-break:break-all">等待启动无线 CarPlay 桥接...</pre>
+            </div>
+          </details>
+
+          <div class="me-bento-tile" id="widgetPairCard" hidden>
+            <button type="button" class="me-bento-btn" id="widgetPairBtn">
+              <span class="me-bento-ico" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+              </span>
+              <span class="me-bento-copy">
+                <span class="me-bento-title">桌面小组件</span>
+                <span class="me-bento-sub" id="widgetPairStatus" aria-live="polite">未配对</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 4. 分组设置一：账户与服务 -->
+        <div class="me-group">
+          <div class="me-group-label">账户与服务</div>
+          <div class="me-group-card">
+            <details class="me-row-fold" id="onstarAccountCard" open>
+              <summary>
+                <span class="me-row-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>
+                <span class="section-title">安吉星账号</span>
+                <span class="badge-ok" id="connModeBadge">未绑定</span>
+              </summary>
+              <div class="onstar-account-panel">
+                <div class="onstar-account-status" id="onstarAccountStatus" hidden>
+                  <div class="onstar-account-copy">
+                    <strong><span class="bt-dot" aria-hidden="true"></span>已登录</strong>
+                    <span class="section-sub" id="onstarAccountMeta"></span>
+                  </div>
+                  <div class="onstar-account-actions">
+                    <button class="mini-pill-btn" id="reloginOnStarBtn" type="button" aria-controls="onstarLoginForm" aria-expanded="false">重新登录</button>
+                    <button class="mini-pill-btn" id="disableOnStarRecoveryBtn" type="button" hidden>关闭自动登录</button>
+                    <button class="mini-pill-btn" id="unbindGatewayBtn" type="button">退出登录</button>
+                  </div>
+                </div>
+                <div class="onstar-login-form" id="onstarLoginForm">
+                  <input id="onstarPhoneInput" type="tel" autocomplete="username" placeholder="安吉星注册手机号 / 账号" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
+                  <input id="onstarPwdInput" type="password" autocomplete="current-password" placeholder="安吉星登录密码" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:13px">
+                  <input id="onstarLoginPinInput" type="password" maxlength="12" placeholder="6位安吉星服务密码 PIN（控车/定位用）" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
+                  <label class="onstar-recovery-option" id="onstarRecoveryConsentRow" hidden>
+                    <span class="onstar-account-copy">
+                      <strong id="onstarRecoveryConsentTitle">允许自动登录</strong>
+                      <span class="section-sub" id="onstarRecoveryConsentDetail">登录凭据由服务器加密保存</span>
+                    </span>
+                    <input id="onstarRecoveryConsent" type="checkbox" role="switch" aria-labelledby="onstarRecoveryConsentTitle" aria-describedby="onstarRecoveryConsentDetail">
+                    <span class="onstar-recovery-switch" aria-hidden="true"></span>
+                  </label>
+                  <div style="display:flex;gap:8px">
+                    <button class="chip-btn active" id="pwdLoginBtn" type="button" style="flex:1;padding:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent;font-weight:600">
+                      账号密码登录安吉星
+                    </button>
+                    <button class="chip-btn" id="cancelOnStarReloginBtn" type="button" hidden>取消</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="me-row-fold" id="nativeVehicleProfileCard" hidden>
+              <summary>
+                <span class="me-row-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12l1.8-4.8A2 2 0 0 1 8.7 6h6.6a2 2 0 0 1 1.9 1.2L19 12"/><rect x="3" y="12" width="18" height="6" rx="1.5"/></svg></span>
+                <span class="section-title">车辆档案与服务</span>
+                <span class="badge-ok" id="onstarRemainDaysBadge" hidden>--</span>
+              </summary>
+              <div class="me-fold-content">
+                <button class="mini-pill-btn" id="refreshNativeProfileBtn" type="button">刷新档案</button>
+                <div class="diag-list" id="nativeProfileList">
+                  <div class="diag-row" id="profilePkgRow" hidden>
+                    <span>安吉星服务套餐</span>
+                    <strong id="profilePkgVal" style="text-align:right;font-size:12.5px">--</strong>
+                  </div>
+                  <div class="diag-row" id="profilePlateRow" hidden>
+                    <span>车辆登记牌照</span>
+                    <div style="display:flex;align-items:center;gap:6px">
+                      <strong id="profilePlateVal">--</strong>
+                      <button class="mini-pill-btn" id="syncRealPlateBtn" type="button">同步车模</button>
+                    </div>
+                  </div>
+                  <div class="diag-row" id="profileInsCompRow" hidden>
+                    <span>投保公司</span>
+                    <strong id="profileInsCompVal">--</strong>
+                  </div>
+                  <div class="diag-row" id="profileCompInsRow" hidden>
+                    <span>交强险到期</span>
+                    <strong id="profileCompInsVal">--</strong>
+                  </div>
+                  <div class="diag-row" id="profileBizInsRow" hidden>
+                    <span>商业险到期</span>
+                    <strong id="profileBizInsVal">--</strong>
+                  </div>
+                  <div class="diag-row" id="profileDrvLicRow" hidden>
+                    <span>驾驶证到期</span>
+                    <strong id="profileDrvLicVal">--</strong>
+                  </div>
+                  <div class="diag-row" id="profileCitiesRow" hidden style="flex-direction:column;align-items:stretch;gap:6px">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                      <span>年度足迹城市</span>
+                      <span class="section-sub" id="profileCitiesCount">--</span>
+                    </div>
+                    <div id="profileCitiesVal" style="font-size:12px;color:var(--text-secondary);line-height:1.6">--</div>
+                  </div>
+                  <div class="diag-row" id="profileEmptyHint">
+                    <span style="color:var(--text-secondary);font-size:12px">正在向安吉星同步车辆档案与服务期限…</span>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="me-row-fold" id="licenseSectionCard">
+              <summary>
+                <span class="me-row-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
+                <span class="section-title">应用授权</span>
+                <strong id="licenseExpiryText" style="font-size:12px;color:var(--text-secondary)">未激活</strong>
+              </summary>
+              <div class="me-fold-content">
+                <div class="diag-list">
+                  <div class="diag-row"><span>授权状态</span><strong id="licenseStatusBadge">未激活</strong></div>
+                  <div class="diag-row"><span>本机设备标识</span><strong id="licenseDeviceText">--</strong></div>
+                  <div class="diag-row" id="licenseBindRow" hidden><span>绑定限制</span><strong id="licenseBindText">--</strong></div>
+                </div>
+                <div class="section-sub" id="licenseErrorHint" hidden></div>
+                <div class="me-action-row">
+                  <button class="chip-btn" id="refreshLicenseBtn" type="button">在线核验授权</button>
+                  <button class="chip-btn" id="clearLicenseBtn" type="button">更换序列码</button>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- 5. 分组设置二：个性化与系统 -->
+        <div class="me-group">
+          <div class="me-group-label">个性化与系统</div>
+          <div class="me-group-card">
+            <details class="me-row-fold">
+              <summary>
+                <span class="me-row-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></span>
+                <span class="section-title">外观与 3D 场景</span>
                 <span class="section-sub" id="sceneDescSub">纯净展厅</span>
+              </summary>
+              <div class="me-fold-content diag-list">
+                <div class="diag-row" style="flex-direction:column;align-items:stretch;gap:8px">
+                  <span>3D 车模动态场景</span>
+                  <div class="chip-grid">
+                    <button class="chip-btn active" type="button" data-scene-pick="studio">纯净</button>
+                    <button class="chip-btn" type="button" data-scene-pick="city">城市</button>
+                    <button class="chip-btn" type="button" data-scene-pick="snow">雪地</button>
+                    <button class="chip-btn" type="button" data-scene-pick="desert">沙漠</button>
+                  </div>
+                </div>
+                <div class="diag-row">
+                  <span>全局页面 DIY 背景</span>
+                  <div style="display:flex;gap:6px">
+                    <button class="mini-pill-btn active" id="uploadDiyBgBtn" type="button">上传图片</button>
+                    <button class="mini-pill-btn" id="resetDiyBgBtn" type="button" hidden>恢复默认</button>
+                    <input id="diyBgInput" type="file" accept="image/*" hidden>
+                  </div>
+                </div>
+                <div class="diag-row">
+                  <span>自定义 3D 车牌</span>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <strong id="mePlateText" style="font-size:12px">君越白金款</strong>
+                    <button class="mini-pill-btn active" id="meEditPlateBtn" type="button">编辑车牌</button>
+                  </div>
+                </div>
+                <div class="diag-row">
+                  <span>鸣笛模拟音效</span>
+                  <button class="mini-pill-btn active" id="soundToggle">已开启</button>
+                </div>
+                <button type="button" class="diag-row bound-vehicle-button" id="boundVehicleBtn" aria-haspopup="dialog" disabled><span>绑定车型</span><strong id="meVehicleModel">未绑定</strong></button>
               </div>
-              <div class="chip-grid">
-                <button class="chip-btn active" type="button" data-scene-pick="studio">纯净</button>
-                <button class="chip-btn" type="button" data-scene-pick="city">城市</button>
-                <button class="chip-btn" type="button" data-scene-pick="snow">雪地</button>
-                <button class="chip-btn" type="button" data-scene-pick="desert">沙漠</button>
+            </details>
+
+            <details class="me-row-fold">
+              <summary>
+                <span class="me-row-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></span>
+                <span class="section-title">车控联动指令记录</span>
+                <span id="actionLogCount" class="section-sub">(0)</span>
+              </summary>
+              <div class="me-fold-content">
+                <button class="mini-pill-btn" id="clearLogBtn" type="button">清空记录</button>
+                <div class="log-list" id="actionLog">
+                  <div class="log-item"><div class="log-main"><span class="log-tag info">系统</span><span>3D 智能展厅初始化完成</span></div><span class="log-time">刚刚</span></div>
+                </div>
               </div>
-            </div>
-            <div class="diag-row">
-              <span>全局页面 DIY 背景</span>
-              <div style="display:flex;gap:6px">
-                <button class="mini-pill-btn active" id="uploadDiyBgBtn" type="button">上传图片</button>
-                <button class="mini-pill-btn" id="resetDiyBgBtn" type="button" hidden>恢复默认</button>
-                <input id="diyBgInput" type="file" accept="image/*" hidden>
+            </details>
+
+            <details class="me-row-fold" id="aboutMeCard">
+              <summary>
+                <span class="me-row-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg></span>
+                <span class="section-title">关于与软件更新</span>
+                <span class="section-sub" id="otaSourceBadge"></span>
+              </summary>
+              <div class="me-fold-content">
+                <div class="about-brand">
+                  <img src="icon.png" width="54" height="54" alt="">
+                  <div><strong>别克control</strong><div class="section-sub" id="otaVersionText"></div></div>
+                </div>
+                <div class="diag-list">
+                  <div class="diag-row"><span>作者</span><strong>九千七</strong></div>
+                  <div class="diag-row"><span>抖音号</span><strong>L99_HJH</strong></div>
+                  <div class="diag-row"><span>微信号</span><strong>Taurus_April22_T</strong></div>
+                </div>
+                <div class="me-action-row">
+                  <button class="chip-btn active" id="otaCheckBtn" type="button">检查更新</button>
+                  <button class="chip-btn" id="otaApplyNowBtn" type="button" hidden>立即重启升级</button>
+                  <button class="chip-btn" id="otaResetBtn" type="button">恢复内置</button>
+                </div>
               </div>
-            </div>
-            <div class="diag-row">
-              <span>自定义 3D 车牌</span>
-              <div style="display:flex;align-items:center;gap:6px">
-                <strong id="mePlateText" style="font-size:12px">君越白金款</strong>
-                <button class="mini-pill-btn active" id="meEditPlateBtn" type="button">编辑车牌</button>
-              </div>
-            </div>
-            <div class="diag-row">
-              <span>鸣笛模拟音效</span>
-              <button class="mini-pill-btn active" id="soundToggle">已开启</button>
-            </div>
-            <button type="button" class="diag-row bound-vehicle-button" id="boundVehicleBtn" aria-haspopup="dialog" disabled><span>绑定车型</span><strong id="meVehicleModel">未绑定</strong></button>
+            </details>
           </div>
-        </details>
-        <details class="section-card me-fold">
-          <summary><span class="section-title">车控联动指令记录</span><span id="actionLogCount" class="section-sub">(0)</span></summary>
-          <div class="me-fold-content">
-            <button class="mini-pill-btn" id="clearLogBtn" type="button">清空记录</button>
-          <div class="log-list" id="actionLog">
-            <div class="log-item"><div class="log-main"><span class="log-tag info">系统</span><span>3D 智能展厅初始化完成</span></div><span class="log-time">刚刚</span></div>
-          </div>
-          </div>
-        </details>
-        <details class="section-card me-fold" id="aboutMeCard">
-          <summary><span class="section-title">关于我的 · 软件更新</span><span class="section-sub" id="otaSourceBadge"></span></summary>
-          <div class="me-fold-content">
-            <div class="about-brand">
-              <img src="icon.png" width="54" height="54" alt="">
-              <div><strong>别克control</strong><div class="section-sub" id="otaVersionText"></div></div>
-            </div>
-            <div class="diag-list">
-              <div class="diag-row"><span>作者</span><strong>九千七</strong></div>
-              <div class="diag-row"><span>抖音号</span><strong>L99_HJH</strong></div>
-              <div class="diag-row"><span>微信号</span><strong>Taurus_April22_T</strong></div>
-            </div>
-            <div class="me-action-row">
-              <button class="chip-btn active" id="otaCheckBtn" type="button">检查更新</button>
-              <button class="chip-btn" id="otaApplyNowBtn" type="button" hidden>立即重启升级</button>
-              <button class="chip-btn" id="otaResetBtn" type="button">恢复内置</button>
-            </div>
-          </div>
-        </details>
+        </div>
       </section>
     </main>
     </div>
@@ -3632,7 +4296,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '2.0.13';
+      var BASE_VER = '2.1.2';
       var DB_NAME = 'buick_ota_db_v1';
       var STORE = 'bundles';
       var FAILS_KEY = 'buick_ota_pending_fails';

@@ -80,5 +80,7 @@ public final class MapNavigationViewController: CAPBridgeViewController {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(MapNavigationPlugin())
         bridge?.registerPluginInstance(VehicleWidgetPlugin())
+        // 数字钥匙桥（蓝牙 / Keychain），源码由 prepare-ios-capture.js 注入 AppDelegate.swift
+        bridge?.registerPluginInstance(DigitalKeyPlugin())
     }
 }

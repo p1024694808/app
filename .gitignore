@@ -12,3 +12,4 @@ _max_import/
 debug.log
 hs_err_pid*.log
 builds/
+*.apk

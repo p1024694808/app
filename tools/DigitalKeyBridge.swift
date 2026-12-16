@@ -2,6 +2,7 @@ import Foundation
 import Capacitor
 import Security
 import UIKit
+import CoreBluetooth
 
 // 蓝牙数字钥匙的 iOS 侧桥接：
 //  - 钥匙存 Keychain（重装后由账号恢复或备份导入）
@@ -181,26 +182,56 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func bleScan(_ call: CAPPluginCall) {
-        call.resolve(["devices": [], "count": 0, "message": "iOS 端扫描请用 nRF Connect，或用 Android 端的记录能力"])
+        let duration = call.getInt("durationMs") ?? 8000
+        BuickBle.shared.scan(durationMs: duration) { devices, message in
+            call.resolve([
+                "devices": devices,
+                "count": devices.count,
+                "message": message ?? "",
+            ])
+        }
     }
 
     @objc func bleConnect(_ call: CAPPluginCall) {
-        call.resolve(["connected": false, "transcript": [], "message": "iOS 端 BLE 记录暂未内置"])
+        guard let address = call.getString("address"), !address.isEmpty else {
+            call.reject("缺少设备标识")
+            return
+        }
+        BuickBle.shared.connect(identifier: address) { connected, message in
+            call.resolve([
+                "connected": connected,
+                "transcript": BuickBle.shared.transcriptSnapshot(),
+                "message": message ?? "",
+            ])
+        }
     }
 
     @objc func bleTranscript(_ call: CAPPluginCall) {
-        call.resolve(["connected": false, "transcript": []])
+        call.resolve([
+            "connected": BuickBle.shared.isConnected,
+            "transcript": BuickBle.shared.transcriptSnapshot(),
+        ])
     }
 
     @objc func bleWrite(_ call: CAPPluginCall) {
-        call.resolve(["ok": false, "transcript": []])
+        guard let service = call.getString("service"),
+              let characteristic = call.getString("characteristic"),
+              let payload = call.getString("data") ?? call.getString("hex") else {
+            call.reject("需要 service / characteristic / data")
+            return
+        }
+        BuickBle.shared.write(service: service, characteristic: characteristic, hex: payload) { ok, message in
+            call.resolve(["ok": ok, "message": message ?? "", "transcript": BuickBle.shared.transcriptSnapshot()])
+        }
     }
 
     @objc func bleDisconnect(_ call: CAPPluginCall) {
+        BuickBle.shared.disconnect()
         call.resolve(["connected": false])
     }
 
     @objc func bleClearTranscript(_ call: CAPPluginCall) {
+        BuickBle.shared.clearTranscript()
         call.resolve(["cleared": true])
     }
 
@@ -210,5 +241,317 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             kSecAttrService as String: keychainService,
             kSecAttrAccount as String: keychainAccount,
         ]
+    }
+}
+
+// MARK: - 车辆 BLE 探查（CoreBluetooth）
+
+/// 扫描 → 连接 → 发现服务/特征 → 订阅通知 → 把所有原始字节记进 transcript。
+/// 这里不做协议猜测：上车握手一次，transcript 就是逆向蓝牙钥匙认证流程的原始素材。
+final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+    static let shared = BuickBle()
+
+    private var central: CBCentralManager?
+    private var scanCallback: (([[String: Any]], String?) -> Void)?
+    private var scanDurationMs: Int = 8000
+    private var scanWork: DispatchWorkItem?
+    private var peripherals: [String: CBPeripheral] = [:]
+    private var found: [String: [String: Any]] = [:]
+    private var foundOrder: [String] = []
+    private var active: CBPeripheral?
+    private var lines: [String] = []
+    private var writeCompletion: ((Bool, String?) -> Void)?
+
+    private(set) var isConnected = false
+
+    private func stamp() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f.string(from: Date())
+    }
+
+    private func log(_ text: String) {
+        lines.append("[\(stamp())] \(text)")
+        if lines.count > 400 { lines.removeFirst(lines.count - 400) }
+    }
+
+    func transcriptSnapshot() -> [String] { lines }
+
+    func clearTranscript() { lines.removeAll() }
+
+    private func stateMessage() -> String {
+        guard let cm = central else { return "蓝牙还没初始化" }
+        switch cm.state {
+        case .poweredOn: return ""
+        case .poweredOff: return "系统蓝牙是关闭的：先打开「设置 → 蓝牙」"
+        case .unauthorized: return "本 App 没有蓝牙权限：设置 → 隐私与安全性 → 蓝牙，把本 App 打开"
+        case .unsupported: return "这台设备不支持蓝牙"
+        case .resetting: return "蓝牙正在重置，稍后再试"
+        default: return "蓝牙状态未知，稍后再试"
+        }
+    }
+
+    private func ensureCentral() -> CBCentralManager {
+        if let cm = central { return cm }
+        let cm = CBCentralManager(delegate: self, queue: nil, options: [CBCentralManagerOptionShowPowerAlertKey: true])
+        central = cm
+        return cm
+    }
+
+    // MARK: 扫描
+
+    func scan(durationMs: Int, completion: @escaping ([[String: Any]], String?) -> Void) {
+        scanDurationMs = max(1000, min(30000, durationMs))
+        scanCallback = completion
+        found.removeAll()
+        foundOrder.removeAll()
+
+        let cm = ensureCentral()
+        log("开始扫描（\(scanDurationMs)ms）")
+        if cm.state == .poweredOn {
+            startScanning(cm)
+        }
+        // 其它状态等 centralManagerDidUpdateState 回调，再决定扫描还是直接回错误
+    }
+
+    private func resolveScan(_ message: String?) {
+        guard let cb = scanCallback else { return }
+        scanCallback = nil
+        let devices = foundOrder.compactMap { found[$0] }
+        cb(devices, message)
+    }
+
+    private func startScanning(_ cm: CBCentralManager) {
+        cm.stopScan()
+        found.removeAll()
+        foundOrder.removeAll()
+        cm.scanForPeripherals(
+            withServices: nil,
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
+        )
+        scanWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            cm.stopScan()
+            self.log("扫描结束，发现 \(self.foundOrder.count) 台")
+            self.resolveScan(nil)
+        }
+        scanWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(scanDurationMs), execute: work)
+    }
+
+    // MARK: 连接
+
+    func connect(identifier: String, completion: @escaping (Bool, String?) -> Void) {
+        let cm = ensureCentral()
+        guard cm.state == .poweredOn else {
+            completion(false, stateMessage())
+            return
+        }
+        if let cached = peripherals[identifier] {
+            active = cached
+            cached.delegate = self
+            log("连接 \(cached.name ?? identifier)")
+            cm.connect(cached, options: nil)
+            completion(true, nil)
+            return
+        }
+        // 没扫过就直连：iOS 不暴露 MAC，只能用扫描拿到的 identifier。
+        // 这里做一次短扫描补齐
+        scan(durationMs: 6000) { [weak self] _, _ in
+            guard let self = self else { return }
+            if let cached = self.peripherals[identifier] {
+                self.active = cached
+                cached.delegate = self
+                self.log("连接 \(cached.name ?? identifier)")
+                cm.connect(cached, options: nil)
+                completion(true, nil)
+            } else {
+                completion(false, "没找到这个设备（\(identifier)），先在列表里扫到它再连")
+            }
+        }
+    }
+
+    func disconnect() {
+        if let cm = central, let p = active {
+            cm.cancelPeripheralConnection(p)
+            log("断开 \(p.name ?? "设备")")
+        }
+        active = nil
+        isConnected = false
+    }
+
+    // MARK: 写入
+
+    func write(service: String, characteristic: String, hex: String, completion: @escaping (Bool, String?) -> Void) {
+        guard let p = active, let services = p.services else {
+            completion(false, "还没连接")
+            return
+        }
+        // iOS 的 CBUUID.uuidString 对 16 位 UUID 只给 4 个字符（如 FFFD），
+        // 而 JS 传的是 128 位全称（0000fffd-0000-1000-8000-00805f9b34fb）——统一归一化后再比
+        let wantSvc = BuickBle.normalizeUuid(service)
+        let wantChr = BuickBle.normalizeUuid(characteristic)
+        guard let svc = services.first(where: { BuickBle.normalizeUuid($0.uuid.uuidString) == wantSvc }),
+              let chars = svc.characteristics,
+              let chr = chars.first(where: { BuickBle.normalizeUuid($0.uuid.uuidString) == wantChr }) else {
+            completion(false, "找不到指定的服务/特征")
+            return
+        }
+        guard let data = BuickBle.hexToData(hex) else {
+            completion(false, "data 必须是十六进制字符串")
+            return
+        }
+        // 有 write 属性就走 withResponse（等 didWriteValueFor 再 resolve），否则用 withoutResponse
+        let type: CBCharacteristicWriteType = chr.properties.contains(.write) ? .withResponse : .withoutResponse
+        // 注意：这里必须是 "->"；JS 的通知解析只认 "<-"（收到），写成 "<-" 会把我们自己发的帧当成收到的
+        log("写 \(characteristic) -> \(hex)")
+        if type == .withResponse {
+            if let old = writeCompletion { old(false, "被新的写入覆盖") }
+            writeCompletion = completion
+            p.writeValue(data, for: chr, type: type)
+        } else {
+            p.writeValue(data, for: chr, type: type)
+            completion(true, nil)
+        }
+    }
+
+    /// 把 4 / 8 位短 UUID 补齐成 128 位全称，便于和 JS 侧比较
+    static func normalizeUuid(_ s: String) -> String {
+        let u = s.uppercased().replacingOccurrences(of: "0X", with: "")
+        if u.count == 4 { return "0000\(u)-0000-1000-8000-00805F9B34FB" }
+        if u.count == 8 { return "\(u)-0000-1000-8000-00805F9B34FB" }
+        return u
+    }
+
+    static func hexToData(_ hex: String) -> Data? {
+        let cleaned = hex.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "0x", with: "")
+        guard cleaned.count % 2 == 0, !cleaned.isEmpty else { return nil }
+        var data = Data(capacity: cleaned.count / 2)
+        var index = cleaned.startIndex
+        while index < cleaned.endIndex {
+            let next = cleaned.index(index, offsetBy: 2)
+            guard let byte = UInt8(cleaned[index..<next], radix: 16) else { return nil }
+            data.append(byte)
+            index = next
+        }
+        return data
+    }
+
+    static func dataToHex(_ data: Data) -> String {
+        return data.map { String(format: "%02X", $0) }.joined(separator: " ")
+    }
+
+    // MARK: CBCentralManagerDelegate
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        let desc: String
+        switch central.state {
+        case .poweredOn: desc = "poweredOn"
+        case .poweredOff: desc = "poweredOff"
+        case .unauthorized: desc = "unauthorized"
+        case .unsupported: desc = "unsupported"
+        case .resetting: desc = "resetting"
+        default: desc = "unknown"
+        }
+        log("蓝牙状态 → \(desc)")
+        if central.state == .poweredOn {
+            if scanCallback != nil { startScanning(central) }
+        } else if scanCallback != nil {
+            resolveScan(stateMessage())
+        }
+    }
+
+    func centralManager(_ central: CBCentralManager,
+                        didDiscover peripheral: CBPeripheral,
+                        advertisementData: [String: Any],
+                        rssi RSSI: NSNumber) {
+        let id = peripheral.identifier.uuidString
+        peripherals[id] = peripheral
+        let advName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        let name = advName ?? peripheral.name ?? "未知设备"
+        found[id] = [
+            "address": id,
+            "name": name,
+            "rssi": RSSI.intValue,
+        ]
+        if !foundOrder.contains(id) { foundOrder.append(id) }
+        log("发现 \(name) \(id) rssi=\(RSSI.intValue)")
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        isConnected = true
+        active = peripheral
+        peripheral.delegate = self
+        log("已连接 \(peripheral.name ?? peripheral.identifier.uuidString)")
+        peripheral.discoverServices(nil)
+    }
+
+    func centralManager(_ central: CBCentralManager,
+                        didFailToConnect peripheral: CBPeripheral,
+                        error: Error?) {
+        isConnected = false
+        log("连接失败：\(error?.localizedDescription ?? "未知原因")")
+    }
+
+    func centralManager(_ central: CBCentralManager,
+                        didDisconnectPeripheral peripheral: CBPeripheral,
+                        error: Error?) {
+        isConnected = false
+        log("已断开 \(peripheral.name ?? "设备")\(error.map { "：\($0.localizedDescription)" } ?? "")")
+    }
+
+    // MARK: CBPeripheralDelegate
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        if let error = error {
+            log("发现服务失败：\(error.localizedDescription)")
+            return
+        }
+        for service in peripheral.services ?? [] {
+            log("服务 \(service.uuid.uuidString)")
+            peripheral.discoverCharacteristics(nil, for: service)
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral,
+                    didDiscoverCharacteristicsFor service: CBService,
+                    error: Error?) {
+        if let error = error {
+            log("发现特征失败：\(error.localizedDescription)")
+            return
+        }
+        for chr in service.characteristics ?? [] {
+            var flags: [String] = []
+            if chr.properties.contains(.read) { flags.append("read") }
+            if chr.properties.contains(.write) { flags.append("write") }
+            if chr.properties.contains(.writeWithoutResponse) { flags.append("writeNoRsp") }
+            if chr.properties.contains(.notify) { flags.append("notify") }
+            if chr.properties.contains(.indicate) { flags.append("indicate") }
+            log("  特征 \(chr.uuid.uuidString) [\(flags.joined(separator: ","))]")
+            if chr.properties.contains(.notify) || chr.properties.contains(.indicate) {
+                peripheral.setNotifyValue(true, for: chr)
+                log("  订阅 \(chr.uuid.uuidString)")
+            }
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral,
+                    didWriteValueFor characteristic: CBCharacteristic,
+                    error: Error?) {
+        guard let cb = writeCompletion else { return }
+        writeCompletion = nil
+        cb(error == nil, error?.localizedDescription)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral,
+                    didUpdateValueFor characteristic: CBCharacteristic,
+                    error: Error?) {
+        if let error = error {
+            log("收包失败：\(error.localizedDescription)")
+            return
+        }
+        guard let data = characteristic.value else { return }
+        log("收 \(characteristic.uuid.uuidString) <- \(BuickBle.dataToHex(data))")
     }
 }
