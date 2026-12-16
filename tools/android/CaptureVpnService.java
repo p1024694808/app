@@ -152,7 +152,6 @@ public class CaptureVpnService extends VpnService {
     private synchronized void startCapture() {
         if (running) return;
         try {
-            startForegroundNotice();
             mitmSslContext = loadMitmSslContext();
             serverSocket = new ServerSocket(PROXY_PORT, 50, InetAddress.getByName("127.0.0.1"));
             pool = Executors.newCachedThreadPool();

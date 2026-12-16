@@ -225,11 +225,6 @@ public class DigitalKeyPlugin extends Plugin {
     public void vpnStatus(PluginCall call) {
         JSObject out = new JSObject();
         out.put("active", CaptureVpnService.isRunning());
-        // [TEMP_VPN_DEBUG]
-        out.put("trace", CaptureVpnService.getTraceText());
-        java.io.File dir = CaptureVpnService.getCaptureDir(getContext());
-        java.io.File[] files = dir.listFiles((d, name) -> name.endsWith(".bin"));
-        out.put("captureCount", files == null ? 0 : files.length);
         call.resolve(out);
     }
 

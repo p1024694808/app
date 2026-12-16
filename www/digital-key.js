@@ -1372,44 +1372,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       vpnStateEl.textContent = text || '';
       vpnStateEl.hidden = !text;
     };
-    // [TEMP_VPN_DEBUG] 临时抓包日志面板（排查完整体删除）
-    const renderVpnDebug = (trace, count) => {
-      if (IS_IOS || !el.iosNotice) return;
-      let wrap = $('dkVpnDebugWrap');
-      if (!wrap) {
-        wrap = document.createElement('div');
-        wrap.id = 'dkVpnDebugWrap';
-        wrap.style.cssText = 'margin-top:4px;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,0.42);border:1px solid rgba(255,255,255,0.1);';
-        wrap.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;font-size:11px;color:#93c5fd;">'
-          + '<span id="dkVpnDebugHead">临时抓包日志</span>'
-          + '<button id="dkVpnDebugCopy" type="button" style="font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid rgba(147,197,253,0.4);background:rgba(59,130,246,0.2);color:#dbeafe;">复制日志</button>'
-          + '</div>'
-          + '<pre id="dkVpnDebugPre" style="margin:0;max-height:170px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:10.5px;line-height:1.45;color:#e2e8f0;font-family:monospace;"></pre>';
-        el.iosNotice.appendChild(wrap);
-        $('dkVpnDebugCopy')?.addEventListener('click', () => {
-          const text = $('dkVpnDebugPre')?.textContent || '';
-          navigator.clipboard?.writeText?.(text).then(
-            () => showToast('已复制抓包日志'),
-            () => showToast('复制失败，请直接截图'),
-          );
-        });
-      }
-      const head = $('dkVpnDebugHead');
-      if (head) head.textContent = `临时抓包日志（已捕获上传包 ${Number(count || 0)} 个）`;
-      const pre = $('dkVpnDebugPre');
-      if (pre) {
-        pre.textContent = trace || '等待抓包 VPN 启动或 iBuick 发起请求…';
-        pre.scrollTop = pre.scrollHeight;
-      }
-    };
-    // [/TEMP_VPN_DEBUG]
     const refreshVpnUi = async () => {
       if (!vpnBtn || !plugin?.vpnStatus) return;
       try {
         const st = await plugin.vpnStatus();
         vpnBtn.textContent = st?.active ? '关闭 VPN' : '开启 VPN';
         setVpnStatus('');
-        renderVpnDebug(st?.trace || '', st?.captureCount || 0);
       } catch { /* ignore */ }
     };
     void refreshVpnUi();
@@ -1464,12 +1432,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
             p: '点「开启 VPN」，系统弹出「允许 VPN 配置」时点允许并输入锁屏密码。',
           },
           {
-            h: '第 2 步：下载并完全信任证书（仅首次）',
-            p: '保持 VPN 开启，点「下载证书」→ 允许下载描述文件 → 打开系统「设置 → 已下载描述文件」完成安装 → 再进「设置 → 通用 → 关于本机 → 证书信任设置」，打开「Buick Capture CA」开关。',
+            h: '第 2 步：安装并开启系统级证书信任（仅首次）',
+            p: '保持 VPN 开启，点「下载证书」→ 允许下载描述文件 → 打开系统「设置 → 通用 → VPN 与设备管理」安装「Buick Capture CA」→ 再进「设置 → 通用 → 关于本机 → 证书信任设置」，打开「Buick Capture CA」的系统级完全信任开关。',
           },
           {
             h: '第 3 步：在 iBuick 获取钥匙',
-            p: '保持 VPN 开启，点「打开 iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」。',
+            p: '保持 VPN 开启，点「打开 iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」，完成后在 iBuick「我的 → 意见反馈 → 提交日志」上传一次。',
           },
           {
             h: '第 4 步：切回自动导入并关闭 iBuick 蓝牙防抢连',
@@ -1482,12 +1450,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
             p: '点「开启 VPN」，系统弹出 VPN 授权窗时点确定。',
           },
           {
-            h: '第 2 步：安装 CA 证书（仅首次，免 Root）',
-            p: '点「安装证书」导出到 Download/buick-capture-ca.crt 并打开安装器 → 选择「CA 证书」→「仍然安装」→ 验证锁屏密码 → 选中 Download 里的 buick-capture-ca.crt。（若未自动跳转，可去系统设置 → 安全 → 加密与凭据 → 安装 CA 证书）',
+            h: '第 2 步：安装系统级 CA 证书（需 Root，仅首次）',
+            p: '点「安装证书」导出到 Download/buick-capture-ca.crt 并安装为 CA 证书，再通过 Root 证书模块（如 Move Certificates / KernelSU 模块）同步为系统级根证书。',
           },
           {
             h: '第 3 步：在 iBuick 获取钥匙',
-            p: '保持 VPN 开启，点「打开 iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」。',
+            p: '保持 VPN 开启，点「打开 iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」，完成后在 iBuick「我的 → 意见反馈 → 提交日志」上传一次。',
           },
           {
             h: '第 4 步：切回自动导入并关闭 iBuick 蓝牙防抢连',
@@ -1537,7 +1505,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       if (loadMaterial() || document.visibilityState !== 'visible') return;
       try {
         const st = await plugin?.vpnStatus?.();
-        renderVpnDebug(st?.trace || '', st?.captureCount || 0);
         if (st?.active) void importFromCapture(true);
       } catch { /* ignore */ }
     }, 3000);

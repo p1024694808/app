@@ -32225,38 +32225,12 @@ void main() {
         vpnStateEl.textContent = text || "";
         vpnStateEl.hidden = !text;
       };
-      const renderVpnDebug = (trace, count) => {
-        if (IS_IOS || !el.iosNotice) return;
-        let wrap = $("dkVpnDebugWrap");
-        if (!wrap) {
-          wrap = document.createElement("div");
-          wrap.id = "dkVpnDebugWrap";
-          wrap.style.cssText = "margin-top:4px;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,0.42);border:1px solid rgba(255,255,255,0.1);";
-          wrap.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;font-size:11px;color:#93c5fd;"><span id="dkVpnDebugHead">\u4E34\u65F6\u6293\u5305\u65E5\u5FD7</span><button id="dkVpnDebugCopy" type="button" style="font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid rgba(147,197,253,0.4);background:rgba(59,130,246,0.2);color:#dbeafe;">\u590D\u5236\u65E5\u5FD7</button></div><pre id="dkVpnDebugPre" style="margin:0;max-height:170px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:10.5px;line-height:1.45;color:#e2e8f0;font-family:monospace;"></pre>';
-          el.iosNotice.appendChild(wrap);
-          $("dkVpnDebugCopy")?.addEventListener("click", () => {
-            const text = $("dkVpnDebugPre")?.textContent || "";
-            navigator.clipboard?.writeText?.(text).then(
-              () => showToast2("\u5DF2\u590D\u5236\u6293\u5305\u65E5\u5FD7"),
-              () => showToast2("\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u76F4\u63A5\u622A\u56FE")
-            );
-          });
-        }
-        const head = $("dkVpnDebugHead");
-        if (head) head.textContent = `\u4E34\u65F6\u6293\u5305\u65E5\u5FD7\uFF08\u5DF2\u6355\u83B7\u4E0A\u4F20\u5305 ${Number(count || 0)} \u4E2A\uFF09`;
-        const pre = $("dkVpnDebugPre");
-        if (pre) {
-          pre.textContent = trace || "\u7B49\u5F85\u6293\u5305 VPN \u542F\u52A8\u6216 iBuick \u53D1\u8D77\u8BF7\u6C42\u2026";
-          pre.scrollTop = pre.scrollHeight;
-        }
-      };
       const refreshVpnUi = async () => {
         if (!vpnBtn || !plugin?.vpnStatus) return;
         try {
           const st = await plugin.vpnStatus();
           vpnBtn.textContent = st?.active ? "\u5173\u95ED VPN" : "\u5F00\u542F VPN";
           setVpnStatus("");
-          renderVpnDebug(st?.trace || "", st?.captureCount || 0);
         } catch {
         }
       };
@@ -32310,12 +32284,12 @@ void main() {
             p: "\u70B9\u300C\u5F00\u542F VPN\u300D\uFF0C\u7CFB\u7EDF\u5F39\u51FA\u300C\u5141\u8BB8 VPN \u914D\u7F6E\u300D\u65F6\u70B9\u5141\u8BB8\u5E76\u8F93\u5165\u9501\u5C4F\u5BC6\u7801\u3002"
           },
           {
-            h: "\u7B2C 2 \u6B65\uFF1A\u4E0B\u8F7D\u5E76\u5B8C\u5168\u4FE1\u4EFB\u8BC1\u4E66\uFF08\u4EC5\u9996\u6B21\uFF09",
-            p: "\u4FDD\u6301 VPN \u5F00\u542F\uFF0C\u70B9\u300C\u4E0B\u8F7D\u8BC1\u4E66\u300D\u2192 \u5141\u8BB8\u4E0B\u8F7D\u63CF\u8FF0\u6587\u4EF6 \u2192 \u6253\u5F00\u7CFB\u7EDF\u300C\u8BBE\u7F6E \u2192 \u5DF2\u4E0B\u8F7D\u63CF\u8FF0\u6587\u4EF6\u300D\u5B8C\u6210\u5B89\u88C5 \u2192 \u518D\u8FDB\u300C\u8BBE\u7F6E \u2192 \u901A\u7528 \u2192 \u5173\u4E8E\u672C\u673A \u2192 \u8BC1\u4E66\u4FE1\u4EFB\u8BBE\u7F6E\u300D\uFF0C\u6253\u5F00\u300CBuick Capture CA\u300D\u5F00\u5173\u3002"
+            h: "\u7B2C 2 \u6B65\uFF1A\u5B89\u88C5\u5E76\u5F00\u542F\u7CFB\u7EDF\u7EA7\u8BC1\u4E66\u4FE1\u4EFB\uFF08\u4EC5\u9996\u6B21\uFF09",
+            p: "\u4FDD\u6301 VPN \u5F00\u542F\uFF0C\u70B9\u300C\u4E0B\u8F7D\u8BC1\u4E66\u300D\u2192 \u5141\u8BB8\u4E0B\u8F7D\u63CF\u8FF0\u6587\u4EF6 \u2192 \u6253\u5F00\u7CFB\u7EDF\u300C\u8BBE\u7F6E \u2192 \u901A\u7528 \u2192 VPN \u4E0E\u8BBE\u5907\u7BA1\u7406\u300D\u5B89\u88C5\u300CBuick Capture CA\u300D\u2192 \u518D\u8FDB\u300C\u8BBE\u7F6E \u2192 \u901A\u7528 \u2192 \u5173\u4E8E\u672C\u673A \u2192 \u8BC1\u4E66\u4FE1\u4EFB\u8BBE\u7F6E\u300D\uFF0C\u6253\u5F00\u300CBuick Capture CA\u300D\u7684\u7CFB\u7EDF\u7EA7\u5B8C\u5168\u4FE1\u4EFB\u5F00\u5173\u3002"
           },
           {
             h: "\u7B2C 3 \u6B65\uFF1A\u5728 iBuick \u83B7\u53D6\u94A5\u5319",
-            p: "\u4FDD\u6301 VPN \u5F00\u542F\uFF0C\u70B9\u300C\u6253\u5F00 iBuick\u300D\u8FDB\u5165\uFF1A\u70B9\u51FB\u300C\u8BBE\u7F6E\u300D\u2192\u300C\u8F66\u8F86\u4F7F\u7528\u7BA1\u7406\u300D\u2192 \u70B9\u4E00\u4E0B\u4E0A\u65B9\u8F66\u8F86\u56FE\u7247 \u2192\u300C\u91CD\u65B0\u83B7\u53D6\u94A5\u5319\u300D\u3002"
+            p: "\u4FDD\u6301 VPN \u5F00\u542F\uFF0C\u70B9\u300C\u6253\u5F00 iBuick\u300D\u8FDB\u5165\uFF1A\u70B9\u51FB\u300C\u8BBE\u7F6E\u300D\u2192\u300C\u8F66\u8F86\u4F7F\u7528\u7BA1\u7406\u300D\u2192 \u70B9\u4E00\u4E0B\u4E0A\u65B9\u8F66\u8F86\u56FE\u7247 \u2192\u300C\u91CD\u65B0\u83B7\u53D6\u94A5\u5319\u300D\uFF0C\u5B8C\u6210\u540E\u5728 iBuick\u300C\u6211\u7684 \u2192 \u610F\u89C1\u53CD\u9988 \u2192 \u63D0\u4EA4\u65E5\u5FD7\u300D\u4E0A\u4F20\u4E00\u6B21\u3002"
           },
           {
             h: "\u7B2C 4 \u6B65\uFF1A\u5207\u56DE\u81EA\u52A8\u5BFC\u5165\u5E76\u5173\u95ED iBuick \u84DD\u7259\u9632\u62A2\u8FDE",
@@ -32327,12 +32301,12 @@ void main() {
             p: "\u70B9\u300C\u5F00\u542F VPN\u300D\uFF0C\u7CFB\u7EDF\u5F39\u51FA VPN \u6388\u6743\u7A97\u65F6\u70B9\u786E\u5B9A\u3002"
           },
           {
-            h: "\u7B2C 2 \u6B65\uFF1A\u5B89\u88C5 CA \u8BC1\u4E66\uFF08\u4EC5\u9996\u6B21\uFF0C\u514D Root\uFF09",
-            p: "\u70B9\u300C\u5B89\u88C5\u8BC1\u4E66\u300D\u5BFC\u51FA\u5230 Download/buick-capture-ca.crt \u5E76\u6253\u5F00\u5B89\u88C5\u5668 \u2192 \u9009\u62E9\u300CCA \u8BC1\u4E66\u300D\u2192\u300C\u4ECD\u7136\u5B89\u88C5\u300D\u2192 \u9A8C\u8BC1\u9501\u5C4F\u5BC6\u7801 \u2192 \u9009\u4E2D Download \u91CC\u7684 buick-capture-ca.crt\u3002\uFF08\u82E5\u672A\u81EA\u52A8\u8DF3\u8F6C\uFF0C\u53EF\u53BB\u7CFB\u7EDF\u8BBE\u7F6E \u2192 \u5B89\u5168 \u2192 \u52A0\u5BC6\u4E0E\u51ED\u636E \u2192 \u5B89\u88C5 CA \u8BC1\u4E66\uFF09"
+            h: "\u7B2C 2 \u6B65\uFF1A\u5B89\u88C5\u7CFB\u7EDF\u7EA7 CA \u8BC1\u4E66\uFF08\u9700 Root\uFF0C\u4EC5\u9996\u6B21\uFF09",
+            p: "\u70B9\u300C\u5B89\u88C5\u8BC1\u4E66\u300D\u5BFC\u51FA\u5230 Download/buick-capture-ca.crt \u5E76\u5B89\u88C5\u4E3A CA \u8BC1\u4E66\uFF0C\u518D\u901A\u8FC7 Root \u8BC1\u4E66\u6A21\u5757\uFF08\u5982 Move Certificates / KernelSU \u6A21\u5757\uFF09\u540C\u6B65\u4E3A\u7CFB\u7EDF\u7EA7\u6839\u8BC1\u4E66\u3002"
           },
           {
             h: "\u7B2C 3 \u6B65\uFF1A\u5728 iBuick \u83B7\u53D6\u94A5\u5319",
-            p: "\u4FDD\u6301 VPN \u5F00\u542F\uFF0C\u70B9\u300C\u6253\u5F00 iBuick\u300D\u8FDB\u5165\uFF1A\u70B9\u51FB\u300C\u8BBE\u7F6E\u300D\u2192\u300C\u8F66\u8F86\u4F7F\u7528\u7BA1\u7406\u300D\u2192 \u70B9\u4E00\u4E0B\u4E0A\u65B9\u8F66\u8F86\u56FE\u7247 \u2192\u300C\u91CD\u65B0\u83B7\u53D6\u94A5\u5319\u300D\u3002"
+            p: "\u4FDD\u6301 VPN \u5F00\u542F\uFF0C\u70B9\u300C\u6253\u5F00 iBuick\u300D\u8FDB\u5165\uFF1A\u70B9\u51FB\u300C\u8BBE\u7F6E\u300D\u2192\u300C\u8F66\u8F86\u4F7F\u7528\u7BA1\u7406\u300D\u2192 \u70B9\u4E00\u4E0B\u4E0A\u65B9\u8F66\u8F86\u56FE\u7247 \u2192\u300C\u91CD\u65B0\u83B7\u53D6\u94A5\u5319\u300D\uFF0C\u5B8C\u6210\u540E\u5728 iBuick\u300C\u6211\u7684 \u2192 \u610F\u89C1\u53CD\u9988 \u2192 \u63D0\u4EA4\u65E5\u5FD7\u300D\u4E0A\u4F20\u4E00\u6B21\u3002"
           },
           {
             h: "\u7B2C 4 \u6B65\uFF1A\u5207\u56DE\u81EA\u52A8\u5BFC\u5165\u5E76\u5173\u95ED iBuick \u84DD\u7259\u9632\u62A2\u8FDE",
@@ -32394,7 +32368,6 @@ void main() {
         if (loadMaterial() || document.visibilityState !== "visible") return;
         try {
           const st = await plugin?.vpnStatus?.();
-          renderVpnDebug(st?.trace || "", st?.captureCount || 0);
           if (st?.active) void importFromCapture(true);
         } catch {
         }
