@@ -142,7 +142,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 let client = accept(fd, nil, nil)
                 if client < 0 { break }
                 self.configureSocket(client)
-                self.diag("accepted local connection")
                 self.workerQueue.async { self.handleClient(client) }
             }
         }
@@ -336,13 +335,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         var extraHeaders = "Content-Disposition: attachment; filename=\"buick-ca.crt\"\r\n"
 
         if reqPath.hasPrefix("/diag") {
-            diag("HTTP GET \(reqPath)")
             let logURL = (storeDir ?? groupDir)?.appendingPathComponent("vpn.log")
             payload = (try? Data(contentsOf: logURL ?? URL(fileURLWithPath: "/nonexistent"))) ?? Data("no log".utf8)
             contentType = "text/plain; charset=utf-8"
             extraHeaders = ""
         } else if reqPath.hasPrefix("/captures/list") {
-            diag("HTTP GET \(reqPath)")
             let dir = storeDir ?? groupDir
             let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir?.path ?? "")) ?? [])
                 .filter { $0.hasPrefix("upload-") && $0.hasSuffix(".bin") }
@@ -350,7 +347,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             contentType = "application/json"
             extraHeaders = ""
         } else if reqPath.hasPrefix("/captures/") {
-            diag("HTTP GET \(reqPath)")
             let name = String(reqPath.dropFirst("/captures/".count)).components(separatedBy: "?")[0]
             let safeName = (name as NSString).lastPathComponent
             let dir = storeDir ?? groupDir
