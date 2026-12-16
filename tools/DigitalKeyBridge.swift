@@ -7,10 +7,9 @@ import NetworkExtension
 import Compression
 
 // 蓝牙数字钥匙的 iOS 侧桥接：
-//  - 钥匙存 Keychain（重装后由账号恢复或备份导入）
-//  - 唤起 iBuick
-//  - 本地 VPN：Network Extension（Packet Tunnel）需要付费开发者账号的 entitlement，
-//    未签名 / 自签 IPA 拿不到，故这里如实返回 supported=false，抓包走系统代理 + 证书信任。
+//  - 钥匙加密存 Keychain（dkSecureSet / dkSecureGet / dkSecureRemove，自动迁移旧明文）
+//  - 内置抓包 VPN 截获 iBuick 上传日志并流式解压提取钥匙
+//  - CoreBluetooth 扫描 / 连接 / RSSI 测距（支持靠近自动解锁与离开自动落锁）/ 收发
 @objc(DigitalKeyPlugin)
 public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "DigitalKeyPlugin"
@@ -20,19 +19,86 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "startVpn", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopVpn", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "installCaptureCa", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "captureState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureImportKey", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "captureSelfTest", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "uploadDiag", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "dkSecureSet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "dkSecureGet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "dkSecureRemove", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "ibuickInstalled", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openIbuick", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openAppSettings", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleScan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "bleStopScan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "bleUpdateScanThreshold", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleConnect", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleTranscript", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "bleRssi", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleWrite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleDisconnect", returnType: CAPPluginReturnPromise),
     ]
+
+    // MARK: - Keychain 加密存储（替代明文 localStorage）
+
+    private let keychainService = "com.buick.lacrosse3d.dk"
+
+    @objc func dkSecureSet(_ call: CAPPluginCall) {
+        guard let key = call.getString("key"), let value = call.getString("value"),
+              let data = value.data(using: .utf8) else {
+            call.reject("缺少参数")
+            return
+        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: key,
+        ]
+        SecItemDelete(query as CFDictionary)
+        var add = query
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(add as CFDictionary, nil)
+        if status == errSecSuccess {
+            call.resolve()
+        } else {
+            call.reject("Keychain 存储失败: \(status)")
+        }
+    }
+
+    @objc func dkSecureGet(_ call: CAPPluginCall) {
+        guard let key = call.getString("key") else {
+            call.reject("缺少参数")
+            return
+        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: key,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecSuccess, let data = item as? Data, let str = String(data: data, encoding: .utf8) {
+            call.resolve(["value": str])
+        } else {
+            call.resolve(["value": NSNull()])
+        }
+    }
+
+    @objc func dkSecureRemove(_ call: CAPPluginCall) {
+        guard let key = call.getString("key") else {
+            call.reject("缺少参数")
+            return
+        }
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+        ]
+        if !key.isEmpty {
+            query[kSecAttrAccount as String] = key
+        }
+        SecItemDelete(query as CFDictionary)
+        call.resolve()
+    }
 
     private let vpnProviderBundleId = "com.buick.lacrosse3d.CaptureVPN"
 
@@ -138,21 +204,6 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    @objc func captureState(_ call: CAPPluginCall) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let files = self.captureFiles()
-            let diagText = self.httpGetSync("http://127.0.0.1:8899/diag").flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            let remote = self.remoteCaptureList()
-            let names = files.isEmpty ? remote : files.map { $0.lastPathComponent }
-            call.resolve([
-                "count": names.count,
-                "files": Array(names.prefix(10)),
-                "remoteCount": remote.count,
-                "diag": String(diagText.suffix(4000)),
-            ])
-        }
-    }
-
     private func httpGetSync(_ urlString: String, timeout: TimeInterval = 5) -> Data? {
         guard let url = URL(string: urlString) else { return nil }
         let config = URLSessionConfiguration.ephemeral
@@ -201,106 +252,6 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let data = httpGetSync("http://127.0.0.1:8899/captures/list", timeout: 3),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
         return arr.sorted().reversed()
-    }
-
-    // MARK: - 远程诊断（上传到自己的服务器，便于不在内网时排查）
-
-    private var diagServerBase: String {
-        UserDefaults.standard.string(forKey: "buick.diag.server") ?? "http://47.97.90.134:8787"
-    }
-
-    private func fullDiagText() -> String {
-        httpGetSync("http://127.0.0.1:8899/diag", timeout: 5).flatMap { String(data: $0, encoding: .utf8) } ?? ""
-    }
-
-    private func appVersionLine() -> String {
-        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        return "\(v) (\(b))"
-    }
-
-    /// 自检：让本 App 自己走一次系统代理访问 fileservice，验证代理是否生效、证书是否被信任
-    @objc func captureSelfTest(_ call: CAPPluginCall) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            var result: [String: Any] = [:]
-            let config = URLSessionConfiguration.ephemeral
-            config.timeoutIntervalForRequest = 12
-            config.timeoutIntervalForResource = 15
-            let session = URLSession(configuration: config)
-            let sem = DispatchSemaphore(value: 0)
-            var req = URLRequest(url: URL(string: "https://fileservice.apps.sgmlink.com/")!)
-            req.httpMethod = "GET"
-            let task = session.dataTask(with: req) { _, resp, err in
-                if let err = err { result["error"] = err.localizedDescription }
-                if let http = resp as? HTTPURLResponse { result["status"] = http.statusCode }
-                sem.signal()
-            }
-            task.resume()
-            _ = sem.wait(timeout: .now() + 16)
-            session.invalidateAndCancel()
-            sleep(1)
-            result["diag"] = String(self.fullDiagText().suffix(2500))
-            result["version"] = self.appVersionLine()
-            result["files"] = self.remoteCaptureList().count
-            call.resolve(result)
-        }
-    }
-
-    private func httpPostSync(_ urlString: String, body: Data, contentType: String, timeout: TimeInterval) -> (Int, String) {
-        guard let url = URL(string: urlString) else { return (-1, "bad url") }
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = timeout
-        config.timeoutIntervalForResource = timeout + 5
-        let session = URLSession(configuration: config)
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        req.setValue(appVersionLine(), forHTTPHeaderField: "X-Buick-Version")
-        req.httpBody = body
-        let sem = DispatchSemaphore(value: 0)
-        var out: (Int, String) = (-1, "no response")
-        let task = session.dataTask(with: req) { data, resp, err in
-            if let err = err { out = (-1, err.localizedDescription) }
-            else {
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                out = (code, String(data: data ?? Data(), encoding: .utf8) ?? "")
-            }
-            sem.signal()
-        }
-        task.resume()
-        _ = sem.wait(timeout: .now() + timeout + 6)
-        session.invalidateAndCancel()
-        return out
-    }
-
-    @objc func uploadDiag(_ call: CAPPluginCall) {
-        if let server = call.getString("server"), !server.isEmpty {
-            UserDefaults.standard.set(server, forKey: "buick.diag.server")
-        }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let base = self.diagServerBase
-            var payload: [String: Any] = [
-                "version": self.appVersionLine(),
-                "time": ISO8601DateFormatter().string(from: Date()),
-                "diag": self.fullDiagText(),
-                "files": self.remoteCaptureList(),
-            ]
-            if let st = call.getObject("selfTest") { payload["selfTest"] = st }
-            var uploaded: [String] = []
-            var errors: [String] = []
-            if let json = try? JSONSerialization.data(withJSONObject: payload) {
-                let r = self.httpPostSync("\(base)/diag", body: json, contentType: "application/json", timeout: 20)
-                if r.0 == 200 { uploaded.append("diag") } else { errors.append("diag: \(r.0) \(r.1)") }
-            }
-            if let latest = self.remoteCaptureList().first,
-               let tmp = self.httpDownloadToTempSync("http://127.0.0.1:8899/captures/\(latest)", timeout: 60),
-               let data = try? Data(contentsOf: tmp) {
-                defer { try? FileManager.default.removeItem(at: tmp) }
-                let r = self.httpPostSync("\(base)/capture?name=\(latest)", body: data, contentType: "application/octet-stream", timeout: 90)
-                if r.0 == 200 { uploaded.append("capture:\(latest)") } else { errors.append("capture: \(r.0) \(r.1)") }
-            }
-            call.resolve(["server": base, "uploaded": uploaded, "errors": errors])
-        }
     }
 
     private func gzipPayloadOffset(in data: Data, gzStart: Int) -> Int? {
@@ -511,21 +462,13 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
             }
             if sources.isEmpty {
-                let diagText = self.httpGetSync("http://127.0.0.1:8899/diag", timeout: 3).flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                let tail = String(diagText.suffix(300))
-                call.reject("还没有抓到上传日志（VPN 抓包联调信息：" + (tail.isEmpty ? "本机 8899 无响应，VPN 可能未在运行" : tail) + "）")
+                call.reject("还没有抓到上传日志：请保持抓包 VPN 开启，在 iBuick 提交一次日志后再点导入")
                 return
             }
             var lastError = "抓到的文件里没有找到钥匙物料"
             for src in sources {
                 let (material, err) = self.parseUploadFile(src.url)
                 if let material = material {
-                    if let dir = self.captureDir() {
-                        let jsonURL = dir.appendingPathComponent("imported-material.json")
-                        if let json = try? JSONSerialization.data(withJSONObject: material, options: [.prettyPrinted]) {
-                            try? json.write(to: jsonURL, options: .atomic)
-                        }
-                    }
                     call.resolve(["material": material, "file": src.name])
                     return
                 }
@@ -568,12 +511,32 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func bleScan(_ call: CAPPluginCall) {
         let duration = call.getInt("durationMs") ?? 8000
-        BuickBle.shared.scan(durationMs: duration) { devices, message in
+        let stopOnRssi = call.getInt("stopOnRssi") ?? Int.min
+        let targetAddress = call.getString("targetAddress") ?? ""
+        let targetName = call.getString("targetName") ?? ""
+        BuickBle.shared.scan(durationMs: duration, stopOnRssi: stopOnRssi, targetAddress: targetAddress, targetName: targetName) { devices, message in
             call.resolve([
                 "devices": devices,
                 "count": devices.count,
                 "message": message ?? "",
             ])
+        }
+    }
+
+    @objc func bleStopScan(_ call: CAPPluginCall) {
+        BuickBle.shared.stopScan()
+        call.resolve(["stopped": true])
+    }
+
+    @objc func bleUpdateScanThreshold(_ call: CAPPluginCall) {
+        let stopOnRssi = call.getInt("stopOnRssi") ?? Int.min
+        let triggered = BuickBle.shared.updateScanThreshold(stopOnRssi)
+        call.resolve(["updated": true, "triggered": triggered])
+    }
+
+    @objc func bleRssi(_ call: CAPPluginCall) {
+        BuickBle.shared.readRssi { rssi, connected in
+            call.resolve(["rssi": rssi, "connected": connected])
         }
     }
 
@@ -626,6 +589,9 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var central: CBCentralManager?
     private var scanCallback: (([[String: Any]], String?) -> Void)?
     private var scanDurationMs: Int = 8000
+    private var scanStopOnRssi: Int = Int.min
+    private var scanTargetAddress: String = ""
+    private var scanTargetName: String = ""
     private var scanWork: DispatchWorkItem?
     private var peripherals: [String: CBPeripheral] = [:]
     private var found: [String: [String: Any]] = [:]
@@ -633,6 +599,8 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var active: CBPeripheral?
     private var lines: [String] = []
     private var writeCompletion: ((Bool, String?) -> Void)?
+    private var rssiCompletion: ((Int, Bool) -> Void)?
+    private var rssiTimeoutWork: DispatchWorkItem?
 
     private(set) var isConnected = false
 
@@ -671,8 +639,11 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     // MARK: 扫描
 
-    func scan(durationMs: Int, completion: @escaping ([[String: Any]], String?) -> Void) {
+    func scan(durationMs: Int, stopOnRssi: Int = Int.min, targetAddress: String = "", targetName: String = "", completion: @escaping ([[String: Any]], String?) -> Void) {
         scanDurationMs = max(1000, min(30000, durationMs))
+        scanStopOnRssi = stopOnRssi
+        scanTargetAddress = targetAddress.uppercased()
+        scanTargetName = targetName.uppercased()
         scanCallback = completion
         found.removeAll()
         foundOrder.removeAll()
@@ -683,6 +654,56 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             startScanning(cm)
         }
         // 其它状态等 centralManagerDidUpdateState 回调，再决定扫描还是直接回错误
+    }
+
+    func stopScan() {
+        scanWork?.cancel()
+        scanWork = nil
+        central?.stopScan()
+        resolveScan(nil)
+    }
+
+    func updateScanThreshold(_ stopOnRssi: Int) -> Bool {
+        scanStopOnRssi = stopOnRssi
+        guard scanCallback != nil, stopOnRssi > Int.min else { return false }
+        for id in foundOrder {
+            if let dev = found[id], matchesScanTarget(id: id, name: (dev["name"] as? String) ?? ""),
+               let rssi = dev["rssi"] as? Int, rssi >= stopOnRssi {
+                stopScan()
+                return true
+            }
+        }
+        return false
+    }
+
+    private func matchesScanTarget(id: String, name: String) -> Bool {
+        let upName = name.uppercased()
+        let upId = id.uppercased()
+        if !scanTargetName.isEmpty && upName == scanTargetName { return true }
+        if !scanTargetAddress.isEmpty && upId == scanTargetAddress { return true }
+        if scanTargetName.isEmpty && scanTargetAddress.isEmpty && upName.hasPrefix("SGM") { return true }
+        return false
+    }
+
+    func readRssi(completion: @escaping (Int, Bool) -> Void) {
+        guard let p = active, isConnected else {
+            completion(127, false)
+            return
+        }
+        if let old = rssiCompletion {
+            rssiTimeoutWork?.cancel()
+            rssiCompletion = nil
+            old(127, isConnected)
+        }
+        rssiCompletion = completion
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self = self, let cb = self.rssiCompletion else { return }
+            self.rssiCompletion = nil
+            cb(127, self.isConnected)
+        }
+        rssiTimeoutWork = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1500), execute: timeout)
+        p.readRSSI()
     }
 
     private func resolveScan(_ message: String?) {
@@ -848,6 +869,10 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         ]
         if !foundOrder.contains(id) { foundOrder.append(id) }
         log("发现 \(name) \(id) rssi=\(RSSI.intValue)")
+        if scanStopOnRssi > Int.min && RSSI.intValue < 0 && RSSI.intValue != 127
+            && matchesScanTarget(id: id, name: name) && RSSI.intValue >= scanStopOnRssi {
+            stopScan()
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -924,5 +949,17 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
         guard let data = characteristic.value else { return }
         log("收 \(characteristic.uuid.uuidString) <- \(BuickBle.dataToHex(data))")
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+        rssiTimeoutWork?.cancel()
+        rssiTimeoutWork = nil
+        guard let cb = rssiCompletion else { return }
+        rssiCompletion = nil
+        if error != nil {
+            cb(127, isConnected)
+        } else {
+            cb(RSSI.intValue, isConnected)
+        }
     }
 }

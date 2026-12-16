@@ -2591,9 +2591,92 @@
 
     .dk-wrap { display: flex; flex-direction: column; gap: 10px; }
     .dk-notice {
-      font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);
-      padding: 11px 13px; border-radius: 14px;
-      border: 1px dashed var(--border-strong); background: var(--surface-elevated);
+      font-size: 12.5px; line-height: 1.5; color: var(--text-secondary);
+      padding: 13px 14px; border-radius: 16px;
+      border: 1px solid var(--border); background: var(--surface-elevated);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .dk-vpn-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .dk-vpn-title-wrap {
+      display: flex; align-items: center; gap: 8px; min-width: 0;
+    }
+    .dk-vpn-title {
+      font-size: 14px; font-weight: 650; color: var(--text-primary); letter-spacing: -0.01em;
+    }
+    .dk-vpn-tag {
+      font-size: 10.5px; font-weight: 500; padding: 2px 7px; border-radius: 999px;
+      background: rgba(59, 130, 246, 0.14); color: var(--accent); white-space: nowrap;
+    }
+    .dk-vpn-help-btn {
+      font-size: 12px; font-weight: 500; color: var(--accent); background: none; border: none;
+      padding: 2px 4px; cursor: pointer; white-space: nowrap;
+    }
+    .dk-vpn-list {
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .dk-vpn-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 10px; border-radius: 12px;
+      background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .dk-vpn-row-left {
+      display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;
+    }
+    .dk-vpn-row-copy {
+      display: flex; flex-direction: column; gap: 2px; min-width: 0;
+    }
+    .dk-vpn-row-title {
+      font-size: 13px; font-weight: 600; color: var(--text-primary);
+    }
+    .dk-vpn-row-sub {
+      font-size: 11px; color: var(--text-muted); line-height: 1.35;
+    }
+    .dk-vpn-row-actions {
+      display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+    }
+    .dk-vpn-row-actions .chip-btn {
+      padding: 5px 10px; font-size: 11.5px; min-height: 28px; white-space: nowrap;
+    }
+    .dk-vpn-live {
+      font-size: 11.5px; color: var(--text-secondary); line-height: 1.45;
+      padding: 0 2px;
+    }
+    .dk-tut-backdrop {
+      position: fixed; inset: 0; z-index: 900;
+      background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(6px);
+      display: flex; align-items: flex-end; justify-content: center;
+      padding: 16px;
+    }
+    .dk-tut-backdrop[hidden] { display: none !important; }
+    .dk-tut-sheet {
+      width: 100%; max-width: 440px; max-height: 82vh; overflow-y: auto;
+      border-radius: 20px; border: 1px solid var(--border-strong);
+      background: var(--surface-solid, #141923); padding: 18px 16px 20px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .dk-tut-head {
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .dk-tut-title { font-size: 15px; font-weight: 700; color: var(--text-primary); }
+    .dk-tut-close {
+      border: 1px solid var(--border); background: var(--surface-elevated); color: var(--text-secondary);
+      border-radius: 999px; width: 28px; height: 28px; font-size: 15px; cursor: pointer;
+    }
+    .dk-tut-steps {
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .dk-tut-item {
+      padding: 10px 12px; border-radius: 12px;
+      background: rgba(255, 255, 255, 0.035); border: 1px solid var(--border);
+    }
+    .dk-tut-item-h {
+      font-size: 13px; font-weight: 650; color: var(--text-primary); margin-bottom: 4px;
+    }
+    .dk-tut-item-p {
+      font-size: 12px; line-height: 1.55; color: var(--text-secondary);
     }
 
     /* 首次引导面板（无钥匙时） */
@@ -3562,87 +3645,67 @@
         <div class="dk-wrap" id="digitalKeyCard">
           <span id="dkBadge" hidden>未配置</span>
           <div class="dk-notice" id="dkIosNotice" hidden>
-            <div class="dk-guide-step">
-              <div class="dk-guide-step-head">
-                <div class="dk-guide-step-title"><span class="dk-guide-num">1</span>开启抓包 VPN</div>
+            <div class="dk-vpn-head">
+              <div class="dk-vpn-title-wrap">
+                <span class="dk-vpn-title">蓝牙数字钥匙</span>
+                <span class="dk-vpn-tag">3步开启</span>
               </div>
-              <div class="dk-step-status">点击开启，系统弹出「允许 VPN 配置」时点允许。抓包全程只在本机完成，不改 Wi-Fi 代理。</div>
-              <div class="dk-btn-row">
-                <button class="chip-btn active" id="dkVpnTestBtn" type="button">开启抓包 VPN</button>
-              </div>
-              <div class="dk-step-status" id="dkVpnStatus"></div>
+              <button class="dk-vpn-help-btn" id="dkTutorialOpenBtn" type="button">详细教程 ›</button>
             </div>
-            <div class="dk-guide-step">
-              <div class="dk-guide-step-head">
-                <div class="dk-guide-step-title"><span class="dk-guide-num">2</span>安装并信任抓包证书</div>
+            <div class="dk-vpn-list">
+              <div class="dk-vpn-row">
+                <div class="dk-vpn-row-left">
+                  <span class="dk-guide-num">1</span>
+                  <div class="dk-vpn-row-copy">
+                    <span class="dk-vpn-row-title">开启抓包 VPN</span>
+                    <span class="dk-vpn-row-sub">本机闭环代理，不改 Wi-Fi</span>
+                  </div>
+                </div>
+                <div class="dk-vpn-row-actions">
+                  <button class="chip-btn active" id="dkVpnTestBtn" type="button">开启 VPN</button>
+                </div>
               </div>
-              <div class="dk-step-status">VPN 开启后点下方按钮下载证书 → 设置里安装描述文件 → 设置 → 通用 → 关于本机 → 证书信任设置，打开「Buick Capture CA」的完全信任。</div>
-              <div class="dk-btn-row">
-                <button class="chip-btn active" id="dkCaptureCaBtn" type="button">下载抓包证书</button>
+              <div class="dk-vpn-row">
+                <div class="dk-vpn-row-left">
+                  <span class="dk-guide-num">2</span>
+                  <div class="dk-vpn-row-copy">
+                    <span class="dk-vpn-row-title">安装抓包证书</span>
+                    <span class="dk-vpn-row-sub" id="dkCaptureCaDesc">信任 Buick Capture CA（仅需一次）</span>
+                  </div>
+                </div>
+                <div class="dk-vpn-row-actions">
+                  <button class="chip-btn" id="dkCaptureCaBtn" type="button">安装证书</button>
+                </div>
+              </div>
+              <div class="dk-vpn-row">
+                <div class="dk-vpn-row-left">
+                  <span class="dk-guide-num">3</span>
+                  <div class="dk-vpn-row-copy">
+                    <span class="dk-vpn-row-title">iBuick 获取并导入</span>
+                    <span class="dk-vpn-row-sub">重新获取钥匙并提交日志后导入</span>
+                  </div>
+                </div>
+                <div class="dk-vpn-row-actions">
+                  <button class="chip-btn" id="dkIosOpenIbuickBtn" type="button">iBuick</button>
+                  <button class="chip-btn active" id="dkCaptureImportBtn" type="button">导入钥匙</button>
+                </div>
               </div>
             </div>
-            <div class="dk-guide-step">
-              <div class="dk-guide-step-head">
-                <div class="dk-guide-step-title"><span class="dk-guide-num">3</span>iBuick 激活钥匙并上传一次日志</div>
-              </div>
-              <div class="dk-step-status">保持 VPN 开启：打开 iBuick 完成 iKey 激活/连接车辆，然后在 iBuick 里「意见反馈/提交日志」上传一次日志，再回来点「从抓包导入钥匙」。</div>
-              <div class="dk-btn-row">
-                <button class="chip-btn active" id="dkIosOpenIbuickBtn" type="button">打开 iBuick</button>
-                <button class="chip-btn active" id="dkCaptureImportBtn" type="button">从抓包导入钥匙</button>
-              </div>
-              <div class="dk-step-status" id="dkCaptureStatus"></div>
-            </div>
-            <div class="dk-guide-step">
-              <div class="dk-guide-step-head">
-                <div class="dk-guide-step-title"><span class="dk-guide-num">4</span>上传诊断（排查用）</div>
-              </div>
-              <div class="dk-step-status">连不上时点这里：自检代理与证书，并把抓包日志和最近的上传包发到服务器。</div>
-              <div class="dk-btn-row">
-                <button class="chip-btn" id="dkDiagUploadBtn" type="button">自检并上传诊断</button>
-              </div>
-              <div class="dk-step-status" id="dkDiagStatus"></div>
+            <div class="dk-vpn-live" id="dkVpnStatus" hidden></div>
+            <div class="dk-vpn-live" id="dkCaptureStatus" hidden></div>
+            <div class="dk-foot-bar" id="dkVpnBleFoot" style="padding:4px 2px 0;border-top:none" hidden>
+              <span>连接前建议关闭 iBuick 蓝牙权限防抢连</span>
+              <button class="dk-foot-action" id="dkOpenBleSettingsBtnVpn" type="button">去关闭 ›</button>
             </div>
           </div>
 
-          <!-- 未导入钥匙：首次引导 -->
-          <div class="dk-guide-card" id="dkGuidePanel">
-            <div class="dk-guide-step">
-              <div class="dk-guide-step-head">
-                <div class="dk-guide-step-title"><span class="dk-guide-num">1</span>开启 Shizuku</div>
-                <span class="dk-conn-badge" id="dkShizukuBadge">检测中</span>
+          <div class="dk-tut-backdrop" id="dkTutorialModal" hidden>
+            <div class="dk-tut-sheet" role="dialog" aria-modal="true" aria-labelledby="dkTutorialTitle">
+              <div class="dk-tut-head">
+                <span class="dk-tut-title" id="dkTutorialTitle">蓝牙数字钥匙配置教程</span>
+                <button class="dk-tut-close" id="dkTutorialCloseBtn" type="button" aria-label="关闭">×</button>
               </div>
-              <div class="dk-step-status" id="dkShizukuState">打开 Shizuku 点击「启动」，切回本 App 完成授权</div>
-              <div class="dk-btn-row">
-                <button class="chip-btn active" id="dkOpenShizukuBtn" type="button">打开 Shizuku</button>
-                <button class="chip-btn" id="dkInstallShizukuBtn" type="button" hidden>安装 Shizuku</button>
-              </div>
-            </div>
-
-            <div class="dk-guide-step">
-              <div class="dk-guide-step-head">
-                <div class="dk-guide-step-title"><span class="dk-guide-num">2</span>自动获取数字钥匙</div>
-              </div>
-              <div class="dk-block-sub">Shizuku 启动后自动读取 iBuick 已生成的本地钥匙，无需 root 或选文件。</div>
-              <div class="dk-btn-row" id="dkShizukuWrap">
-                <button class="chip-btn active" id="dkShizukuBtn" type="button">获取钥匙</button>
-                <button class="chip-btn" id="dkRetryShizukuBtn" type="button">我已启动，重试</button>
-              </div>
-              <div class="dk-step-status" id="dkImportStatus"></div>
-            </div>
-
-            <div class="dk-guide-step" id="dkStepIbuick" hidden>
-              <div class="dk-guide-step-head">
-                <div class="dk-guide-step-title"><span class="dk-guide-num">3</span>在 iBuick 激活钥匙</div>
-              </div>
-              <div class="dk-block-sub">打开 iBuick → 爱车 → 右上角「个性化设置」→「iKey Care」，站在车旁点「开始检测」，完成后切回本 App 自动读取。</div>
-              <div class="dk-btn-row">
-                <button class="chip-btn active" id="dkOpenIbuickBtn3" type="button">打开 iBuick</button>
-              </div>
-            </div>
-
-            <div class="dk-foot-bar" style="padding:6px 2px 0;border-top:none">
-              <span>连接前建议关闭 iBuick 蓝牙权限防抢连</span>
-              <button class="dk-foot-action" id="dkOpenBleSettingsBtn" type="button">去关闭 ›</button>
+              <div class="dk-tut-steps" id="dkTutorialBody"></div>
             </div>
           </div>
 

@@ -9,8 +9,8 @@ const resources = path.join(app, 'src', 'main', 'res');
 const { appId, appName } = require('../capacitor.config.json');
 const cap = require.resolve('@capacitor/cli/bin/capacitor');
 const shellOptions = { cwd: root, stdio: 'inherit' };
-const nativeBuild = process.env.BUICK_NATIVE_BUILD || '116';
-const nativeVersion = process.env.BUICK_NATIVE_VERSION || '2.1.2';
+const nativeBuild = process.env.BUICK_NATIVE_BUILD || '140';
+const nativeVersion = process.env.BUICK_NATIVE_VERSION || '3.0.0';
 if (!/^[1-9]\d*$/.test(nativeBuild) || Number(nativeBuild) > 2100000000 || !/^\d+\.\d+\.\d+$/.test(nativeVersion)) {
   throw new Error('Invalid Android package build or version');
 }
@@ -66,39 +66,37 @@ fs.copyFileSync(path.join(__dirname, 'android', 'MainActivity.java'),
 fs.copyFileSync(path.join(__dirname, 'android', 'MapNavigationPlugin.java'),
   path.join(app, 'src', 'main', 'java', ...appId.split('.'), 'MapNavigationPlugin.java'));
 
-// ANDROID_INTERCONNECT_CARPLAY: 无线 CarPlay 桥接（BLE EIR -> L2CAP/iAP2 -> Wi-Fi P2P -> CarPlay RTSP/H.264/Audio -> MediaProjection/CarLife Hook）
+// ANDROID_INTERCONNECT: 别克Car（内置 CarPToCarL 源码，底部弹窗操作）
 fs.copyFileSync(path.join(__dirname, 'android', 'AndroidInterconnectPlugin.java'),
   path.join(app, 'src', 'main', 'java', ...appId.split('.'), 'AndroidInterconnectPlugin.java'));
-fs.cpSync(path.join(__dirname, 'android', 'carplay'),
-  path.join(app, 'src', 'main', 'java', ...appId.split('.'), 'carplay'),
-  { recursive: true });
-
+const staleCarplay = path.join(app, 'src', 'main', 'java', ...appId.split('.'), 'carplay');
+fs.rmSync(staleCarplay, { recursive: true, force: true });
 fs.cpSync(path.join(__dirname, 'android', 'widget'), resources, { recursive: true });
 fs.copyFileSync(path.join(__dirname, 'widget', 'BuickFallback.png'), path.join(iconDir, 'buick_fallback.png'));
 for (const file of ['VehicleWidgetProvider.java', 'VehicleWidgetPlugin.java', 'WidgetConfirmActivity.java']) {
   fs.copyFileSync(path.join(__dirname, 'android', file), path.join(app, 'src', 'main', 'java', ...appId.split('.'), file));
 }
 
-// DIGITAL_KEY_INTEGRATION: 蓝牙数字钥匙（Shizuku 取钥匙 + Keystore 加密存储 + BLE 控车）
-for (const file of ['DigitalKeyPlugin.java', 'BleKeyBridge.java']) {
+// DIGITAL_KEY_INTEGRATION: 蓝牙数字钥匙（内置抓包 VPN 取钥匙 + Keystore 加密存储 + BLE 控车）
+for (const file of ['DigitalKeyPlugin.java', 'BleKeyBridge.java', 'CaptureVpnService.java']) {
   fs.copyFileSync(path.join(__dirname, 'android', file), path.join(app, 'src', 'main', 'java', ...appId.split('.'), file));
 }
-// SHIZUKU_INTEGRATION: 借用 adb shell 权限读 iBuick 日志里的钥匙（不需要 root）
+// 复制与 iOS 共用的抓包证书资源（ca.crt / leaf.p12）到 Android assets/capture/
 {
-  for (const file of ['ShizukuLogReader.java', 'ShizukuLogCore.java', 'ShizukuBridgeService.java', 'LogService.java']) {
-    fs.copyFileSync(path.join(__dirname, 'android', file), path.join(app, 'src', 'main', 'java', ...appId.split('.'), file));
+  const capAssets = path.join(app, 'src', 'main', 'assets', 'capture');
+  fs.mkdirSync(capAssets, { recursive: true });
+  for (const name of ['ca.crt', 'leaf.p12']) {
+    const src = path.join(__dirname, 'ios-vpn', 'assets', name);
+    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(capAssets, name));
   }
-  const aidlDir = path.join(app, 'src', 'main', 'aidl', ...appId.split('.'));
-  fs.mkdirSync(aidlDir, { recursive: true });
-  fs.copyFileSync(path.join(__dirname, 'android', 'aidl', 'com', 'buick', 'lacrosse3d', 'ILogService.aidl'), path.join(aidlDir, 'ILogService.aidl'));
+}
+// SHIZUKU_PROVIDER: 仅保留给 buickcar（安卓互联）模块使用；数字钥匙已迁至内置抓包 VPN
+{
   const appGradle = path.join(app, 'build.gradle');
   let g = fs.readFileSync(appGradle, 'utf8');
   if (!g.includes('dev.rikka.shizuku:api')) {
     g = g.replace('    implementation project(\':capacitor-android\')',
       '    implementation project(\':capacitor-android\')\n    implementation "dev.rikka.shizuku:api:13.1.5"\n    implementation "dev.rikka.shizuku:provider:13.1.5"');
-  }
-  if (!g.includes('aidl true')) {
-    g = g.replace('    buildTypes {', '    buildFeatures {\n        aidl true\n    }\n    buildTypes {');
   }
   fs.writeFileSync(appGradle, g);
 }
@@ -121,11 +119,7 @@ update('src/main/AndroidManifest.xml', source => {
       manifest = manifest.replace('</manifest>', `    <uses-permission android:name="${permission}" />\n</manifest>`);
     }
   }
-  if (!manifest.includes('android:name=".carplay.CarPlayForegroundService"')) {
-    manifest = manifest.replace('</application>',
-      '        <service android:name=".carplay.CarPlayForegroundService" android:exported="false" android:foregroundServiceType="connectedDevice|mediaProjection" />\n</application>');
-  }
-  if (!manifest.includes('android.permission.BLUETOOTH_SCAN')) {
+    if (!manifest.includes('android.permission.BLUETOOTH_SCAN')) {
     manifest = manifest.replace('</manifest>', [
       '    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',
       '    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />',
@@ -150,15 +144,9 @@ update('src/main/AndroidManifest.xml', source => {
     manifest = manifest.replace('</manifest>',
       '    <uses-permission android:name="moe.shizuku.manager.permission.API_V13" />\n    <queries><package android:name="moe.shizuku.privileged.api" /></queries>\n</manifest>');
   }
-  const interconnectPackages = ['com.miui.carlink', 'com.baidu.carlife']
-    .filter(packageName => !manifest.includes(`android:name="${packageName}"`));
-  if (interconnectPackages.length) {
-    const entries = interconnectPackages.map(packageName => `        <package android:name="${packageName}" />`).join('\n');
-    manifest = manifest.replace('</queries>', `${entries}\n    </queries>`);
-  }
-  // Shizuku provider 必须在 <application> 内部，且 multiprocess 必须为 false（库强校验），
-  // 并与 hypercar 模块一致锁定在 :android_interconnect 进程；主进程通过 ShizukuBridgeService 转发。
+  // Shizuku provider 必须在 <application> 内部，且 multiprocess 必须为 false（供 buickcar 使用）
   manifest = manifest.replace(/    <provider\r?\n        android:name="rikka\.shizuku\.ShizukuProvider"[\s\S]*?\/>\r?\n/, '');
+  manifest = manifest.replace(/\s*<service android:name="\.ShizukuBridgeService"[\s\S]*?\/>/g, '');
   if (!manifest.includes('rikka.shizuku.ShizukuProvider')) {
     manifest = manifest.replace('</application>', [
       '        <provider',
@@ -169,43 +157,66 @@ update('src/main/AndroidManifest.xml', source => {
       '            android:enabled="true"',
       '            android:exported="true"',
       '            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />',
-      '        <service android:name=".ShizukuBridgeService"',
-      '            android:process=":android_interconnect"',
-      '            android:exported="false" />',
       '</application>',
     ].join('\n'));
   }
-  if (!manifest.includes('.ShizukuBridgeService')) {
-    manifest = manifest.replace('</application>',
-      '        <service android:name=".ShizukuBridgeService" android:process=":android_interconnect" android:exported="false" />\n</application>');
-  }
-  // 内置 Shizuku 安装包：没装 Shizuku 时 App 直接拉起系统安装器（需要 REQUEST_INSTALL_PACKAGES + FileProvider）
-  if (!manifest.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
-    manifest = manifest.replace('</manifest>', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>');
-  }
-  if (!manifest.includes('androidx.core.content.FileProvider')) {
+  if (!manifest.includes('.CaptureVpnService')) {
     manifest = manifest.replace('</application>', [
-      '        <provider',
-      '            android:name="androidx.core.content.FileProvider"',
-      '            android:authorities="${applicationId}.fileprovider"',
-      '            android:exported="false"',
-      '            android:grantUriPermissions="true">',
-      '            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/buick_file_paths" />',
-      '        </provider>',
+      '        <service',
+      '            android:name=".CaptureVpnService"',
+      '            android:permission="android.permission.BIND_VPN_SERVICE"',
+      '            android:exported="false">',
+      '            <intent-filter>',
+      '                <action android:name="android.net.VpnService" />',
+      '            </intent-filter>',
+      '        </service>',
       '</application>',
     ].join('\n'));
   }
   return manifest;
 });
 
-// 内置 Shizuku 安装包（tools/android/shizuku.apk）复制到 assets，并生成 FileProvider 路径配置
+// BUICK_CAR_EMBED: 内置 CarPToCarL 模块（别克Car），挂在「我的 → 安卓互联」底部弹窗
 {
-  const assetsDir = path.join(app, 'src', 'main', 'assets');
-  fs.mkdirSync(assetsDir, { recursive: true });
-  const srcApk = path.join(__dirname, 'android', 'shizuku.apk');
-  if (fs.existsSync(srcApk)) fs.copyFileSync(srcApk, path.join(assetsDir, 'shizuku.apk'));
-  const xmlDir = path.join(resources, 'xml');
-  fs.mkdirSync(xmlDir, { recursive: true });
-  fs.writeFileSync(path.join(xmlDir, 'buick_file_paths.xml'),
-    '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n    <cache-path name="dk_apk" path="." />\n</paths>\n');
+  const settingsFile = path.join(android, 'settings.gradle');
+  let s = fs.readFileSync(settingsFile, 'utf8');
+  if (!s.includes("':buickcar'")) s += "\ninclude ':buickcar'\ninclude ':aap'\n";
+  fs.writeFileSync(settingsFile, s);
+
+  const rootGradleFile = path.join(android, 'build.gradle');
+  let rg = fs.readFileSync(rootGradleFile, 'utf8');
+  if (!rg.includes('org.jetbrains.kotlin:kotlin-gradle-plugin')) {
+    rg = rg.replace("classpath 'com.android.tools.build:gradle:8.2.1'",
+      "classpath 'com.android.tools.build:gradle:8.2.1'\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21'");
+    fs.writeFileSync(rootGradleFile, rg);
+  }
+
+  const appGradle = path.join(app, 'build.gradle');
+  let g = fs.readFileSync(appGradle, 'utf8');
+  // 清掉旧 ICCOA / CarWith SDK 的编译期依赖
+  g = g.split('\n').filter(line =>
+    !line.includes('iccoa-stubs/icar-sdk-stubs.jar') &&
+    !line.includes('androidx.room:room-runtime:2.4.3')).join('\n');
+  if (!g.includes("implementation project(':buickcar')")) {
+    g = g.replace("    implementation project(':capacitor-android')",
+      "    implementation project(':capacitor-android')\n    implementation project(':buickcar')");
+  }
+  fs.writeFileSync(appGradle, g);
+
+  // 清理旧桥接改动的生成物
+  fs.rmSync(path.join(app, 'iccoa-stubs'), { recursive: true, force: true });
+  fs.rmSync(path.join(app, 'libs', 'icar-sdk.dex'), { force: true });
+  fs.rmSync(path.join(app, 'src', 'main', 'assets', 'ccd.data'), { force: true });
+  fs.rmSync(path.join(app, 'src', 'main', 'jniLibs'), { recursive: true, force: true });
+  fs.rmSync(path.join(app, 'src', 'main', 'java', ...appId.split('.'), 'CarWithReceiver.java'), { force: true });
+
+  update('src/main/AndroidManifest.xml', source => {
+    let manifest = source
+      .replace(/\s+<service android:name="\.carplay\.CarPlayForegroundService"[^>]*\/>/g, '')
+      .replace(/<activity android:name="\.WidgetConfirmActivity"/g, '<activity android:name=".WidgetConfirmActivity"');
+    if (!manifest.includes('io.github.shaonialife.carptocar.SenderApp')) {
+      manifest = manifest.replace('<application', '<application android:name="io.github.shaonialife.carptocar.SenderApp"');
+    }
+    return manifest;
+  });
 }

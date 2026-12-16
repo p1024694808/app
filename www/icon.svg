@@ -1,156 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
   <defs>
-    <!-- 深蓝渐变背景 -->
-    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#06122a"/>
-      <stop offset="45%" stop-color="#0d2a5c"/>
-      <stop offset="100%" stop-color="#1b4a8f"/>
+    <linearGradient id="bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4f96ff"/>
+      <stop offset="50%" stop-color="#2f74f0"/>
+      <stop offset="100%" stop-color="#1d56d8"/>
     </linearGradient>
-
-    <!-- 背景光晕 -->
-    <radialGradient id="bgGlow" cx="50%" cy="35%" r="60%">
-      <stop offset="0%" stop-color="#6fa8ff" stop-opacity="0.45"/>
-      <stop offset="100%" stop-color="#6fa8ff" stop-opacity="0"/>
-    </radialGradient>
-
-    <!-- 银色金属 -->
-    <linearGradient id="silver" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="25%" stop-color="#dfe7f3"/>
-      <stop offset="52%" stop-color="#9aa7b8"/>
-      <stop offset="72%" stop-color="#f7faff"/>
-      <stop offset="100%" stop-color="#6f7b8c"/>
+    <linearGradient id="sheen" x1="256" y1="0" x2="256" y2="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
-
-    <linearGradient id="silverEdge" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="100%" stop-color="#b9c5d6"/>
-    </linearGradient>
-
-    <!-- 图标外阴影 -->
-    <filter id="drop" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="18" stdDeviation="26" flood-color="#000000" flood-opacity="0.45"/>
-    </filter>
-
-    <!-- 盾牌阴影 -->
-    <filter id="shieldShadow" x="-40%" y="-40%" width="180%" height="180%">
-      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000000" flood-opacity="0.55"/>
-    </filter>
-
-    <!-- 盾牌裁剪，用于内部斜纹 -->
-    <clipPath id="shieldClip">
-      <path d="M -90 30
-               C -90 0 -65 -16 -32 -16
-               L 32 -16
-               C 65 -16 90 0 90 30
-               L 90 205
-               C 90 260 55 300 0 320
-               C -55 300 -90 260 -90 205 Z"/>
-    </clipPath>
   </defs>
-
-  <!-- 圆角方形 App 图标底 -->
-  <rect x="32" y="32" width="960" height="960" rx="210" fill="url(#bgGrad)" filter="url(#drop)"/>
-  <rect x="32" y="32" width="960" height="960" rx="210" fill="none" stroke="#9fc4ff" stroke-opacity="0.25" stroke-width="3"/>
-  <ellipse cx="512" cy="330" rx="430" ry="270" fill="url(#bgGlow)"/>
-
-  <!-- 左侧盾牌 -->
-  <g transform="translate(300 330)" filter="url(#shieldShadow)">
-    <path d="M -90 30
-             C -90 0 -65 -16 -32 -16
-             L 32 -16
-             C 65 -16 90 0 90 30
-             L 90 205
-             C 90 260 55 300 0 320
-             C -55 300 -90 260 -90 205 Z"
-          fill="url(#silver)" stroke="url(#silverEdge)" stroke-width="4"/>
-
-    <!-- 别克盾内部斜纹 -->
-    <g clip-path="url(#shieldClip)" opacity="0.18">
-      <path d="M -140 -20 L 120 300" stroke="#ffffff" stroke-width="18"/>
-      <path d="M -110 -20 L 150 300" stroke="#ffffff" stroke-width="18"/>
-      <path d="M -80 -20 L 180 300" stroke="#ffffff" stroke-width="18"/>
-    </g>
-
-    <!-- 下沿弧形指甲刀刃口 -->
-    <path d="M -84 214 C -78 262 -42 304 0 326 C 42 304 78 262 84 214"
-          fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" opacity="0.95"/>
-    <path d="M -70 220 C -62 258 -34 292 0 310 C 34 292 62 258 70 220"
-          fill="none" stroke="#5c6675" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
-
-    <!-- 盾牌高光 -->
-    <path d="M -60 20 C -60 0 -40 -10 -20 -10"
-          fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.6"/>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect x="8" y="8" width="496" height="496" rx="110" stroke="#ffffff" stroke-opacity="0.18" stroke-width="4"/>
+  <rect width="512" height="240" rx="116" fill="url(#sheen)"/>
+  <g transform="translate(86, 108) scale(9.44)" fill="#ffffff">
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M3.5 3.5C3.5 2.4 4.4 1.5 5.5 1.5H9.3C10.4 1.5 11.3 2.4 11.3 3.5V19.4C11.3 24.2 9.1 27.6 7.4 29.2C5.7 27.6 3.5 24.2 3.5 19.4V3.5ZM5.4 9.5L9.4 13.2V19.2C9.4 22.1 8.2 24.4 7.4 25.4C6.6 24.4 5.4 22.1 5.4 19.2V9.5Z"/>
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M14.1 3.5C14.1 2.4 15 1.5 16.1 1.5H19.9C21 1.5 21.9 2.4 21.9 3.5V19.4C21.9 24.2 19.7 27.6 18 29.2C16.3 27.6 14.1 24.2 14.1 19.4V3.5ZM16 9.5L20 13.2V19.2C20 22.1 18.8 24.4 18 25.4C17.2 24.4 16 22.1 16 19.2V9.5Z"/>
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M24.7 3.5C24.7 2.4 25.6 1.5 26.7 1.5H30.5C31.6 1.5 32.5 2.4 32.5 3.5V19.4C32.5 24.2 30.3 27.6 28.6 29.2C26.9 27.6 24.7 24.2 24.7 19.4V3.5ZM26.6 9.5L30.6 13.2V19.2C30.6 22.1 29.4 24.4 28.6 25.4C27.8 24.4 26.6 22.1 26.6 19.2V9.5Z"/>
   </g>
-
-  <!-- 中间盾牌 -->
-  <g transform="translate(512 330)" filter="url(#shieldShadow)">
-    <path d="M -90 30
-             C -90 0 -65 -16 -32 -16
-             L 32 -16
-             C 65 -16 90 0 90 30
-             L 90 205
-             C 90 260 55 300 0 320
-             C -55 300 -90 260 -90 205 Z"
-          fill="url(#silver)" stroke="url(#silverEdge)" stroke-width="4"/>
-
-    <g clip-path="url(#shieldClip)" opacity="0.18">
-      <path d="M -140 -20 L 120 300" stroke="#ffffff" stroke-width="18"/>
-      <path d="M -110 -20 L 150 300" stroke="#ffffff" stroke-width="18"/>
-      <path d="M -80 -20 L 180 300" stroke="#ffffff" stroke-width="18"/>
-    </g>
-
-    <path d="M -84 214 C -78 262 -42 304 0 326 C 42 304 78 262 84 214"
-          fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" opacity="0.95"/>
-    <path d="M -70 220 C -62 258 -34 292 0 310 C 34 292 62 258 70 220"
-          fill="none" stroke="#5c6675" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
-
-    <path d="M -60 20 C -60 0 -40 -10 -20 -10"
-          fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.6"/>
-  </g>
-
-  <!-- 右侧盾牌 -->
-  <g transform="translate(724 330)" filter="url(#shieldShadow)">
-    <path d="M -90 30
-             C -90 0 -65 -16 -32 -16
-             L 32 -16
-             C 65 -16 90 0 90 30
-             L 90 205
-             C 90 260 55 300 0 320
-             C -55 300 -90 260 -90 205 Z"
-          fill="url(#silver)" stroke="url(#silverEdge)" stroke-width="4"/>
-
-    <g clip-path="url(#shieldClip)" opacity="0.18">
-      <path d="M -140 -20 L 120 300" stroke="#ffffff" stroke-width="18"/>
-      <path d="M -110 -20 L 150 300" stroke="#ffffff" stroke-width="18"/>
-      <path d="M -80 -20 L 180 300" stroke="#ffffff" stroke-width="18"/>
-    </g>
-
-    <path d="M -84 214 C -78 262 -42 304 0 326 C 42 304 78 262 84 214"
-          fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" opacity="0.95"/>
-    <path d="M -70 220 C -62 258 -34 292 0 310 C 34 292 62 258 70 220"
-          fill="none" stroke="#5c6675" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
-
-    <path d="M -60 20 C -60 0 -40 -10 -20 -10"
-          fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.6"/>
-  </g>
-
-  <!-- 三盾之间的细金属杠杆，暗示指甲刀杠杆原理 -->
-  <g fill="none" stroke="url(#silver)" stroke-linecap="round">
-    <!-- 左间隙 X 形杠杆 -->
-    <path d="M 378 460 L 434 525" stroke-width="6"/>
-    <path d="M 378 525 L 434 460" stroke-width="6"/>
-
-    <!-- 右间隙 X 形杠杆 -->
-    <path d="M 590 460 L 646 525" stroke-width="6"/>
-    <path d="M 590 525 L 646 460" stroke-width="6"/>
-  </g>
-
-  <!-- 杠杆支点 -->
-  <circle cx="406" cy="492" r="9" fill="url(#silver)" stroke="#ffffff" stroke-width="2" opacity="0.95"/>
-  <circle cx="618" cy="492" r="9" fill="url(#silver)" stroke="#ffffff" stroke-width="2" opacity="0.95"/>
-
-  <!-- 底部细微反光 -->
-  <path d="M 260 820 C 380 875 644 875 764 820"
-        fill="none" stroke="#8fc2ff" stroke-width="6" stroke-linecap="round" opacity="0.18"/>
 </svg>

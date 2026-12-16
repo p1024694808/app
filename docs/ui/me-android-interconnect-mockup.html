@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1080px; height: 2400px; overflow: hidden; position: relative;
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  .bg { position: absolute; inset: 0; width: 1080px; height: 2400px; }
+  /* 用原背景覆盖左边旧“无线 CarPlay”卡片（与右边桌面小组件同尺寸：482×166） */
+  .tile-mask {
+    position: absolute; left: 40px; top: 866px; width: 490px; height: 172px;
+    background: linear-gradient(180deg, #eaf1fb 0%, #edf3fc 100%); border-radius: 30px;
+  }
+  .tile {
+    position: absolute; left: 44px; top: 869px; width: 482px; height: 166px;
+    border-radius: 30px; background: #ffffff;
+    border: 1px solid rgba(226, 235, 250, .95);
+    box-shadow: 0 6px 18px rgba(105, 141, 204, .07);
+    display: flex; align-items: center; padding: 0 36px; gap: 30px;
+  }
+  .tile-ico {
+    flex: none; width: 88px; height: 88px; border-radius: 24px;
+    background: #e9f1ff;
+    border: 1px solid #d3e3ff;
+    display: grid; place-items: center;
+  }
+  .tile-copy { flex: 1; min-width: 0; }
+  .tile-title { font-size: 33px; line-height: 1.16; font-weight: 600; color: #0b1b33; letter-spacing: .2px; }
+  .tile-sub { margin-top: 6px; font-size: 25px; line-height: 1.2; color: #7c8ba2; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <img class="bg" src="me-bg.png" alt="我的">
+  <div class="tile-mask"></div>
+  <div class="tile">
+    <div class="tile-ico">
+      <svg width="46" height="46" viewBox="0 0 24 24" fill="none">
+        <circle cx="12" cy="12" r="9.2" stroke="#2f7df6" stroke-width="1.9"/>
+        <path d="M9.8 7.9l6.2 4.1-6.2 4.1V7.9z" fill="#2f7df6"/>
+      </svg>
+    </div>
+    <div class="tile-copy">
+      <div class="tile-title">安卓互联</div>
+      <div class="tile-sub">别克Car · 未连接</div>
+    </div>
+  </div>
+</body>
+</html>

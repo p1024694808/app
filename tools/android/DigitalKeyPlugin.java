@@ -1,18 +1,24 @@
 package com.buick.lacrosse3d;
 
 import android.Manifest;
+import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.net.VpnService;
 import android.os.Build;
+import android.os.Environment;
 import android.provider.Settings;
 
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
@@ -24,7 +30,7 @@ import java.util.Map;
 /**
  * 蓝牙数字钥匙的原生能力入口（前端通过 Capacitor 插件 DigitalKey 调用）：
  *  1. 唤起 iBuick / 应用设置
- *  2. 通过 Shizuku 读 iBuick 私有日志里的钥匙（{@link #dkImportIbuickLogShizuku}）
+ *  2. 内置抓包 VPN 截获 iBuick 日志上传并提取钥匙（{@link #startVpn} / {@link #installCaptureCa} / {@link #captureImportKey}）
  *  3. 钥匙物料用 Android Keystore 加密后存在本机（{@link #dkSecureSet} / {@link #dkSecureGet}）
  *  4. BLE 扫描 / 连接 / 读写通知（车端 ICCE 协议）
  */
@@ -192,118 +198,268 @@ public class DigitalKeyPlugin extends Plugin {
     }
 
     /** 把扫描到的 deStr / cardAuthParam / duid 组装成前端需要的 material 结构 */
-    private JSObject resultFromHolder(int files) {
+    private JSObject resultFromHolder(ScanHolder h, int files) {
         try {
             JSObject material = new JSObject();
             for (String k : new String[]{"vkId", "csk", "vk", "guid", "calibration", "cardATC", "vin"}) {
-                String v = holder.deStr.optString(k, "");
+                String v = h.deStr.optString(k, "");
                 if (!v.isEmpty()) {
                     material.put(k, v);
                 }
             }
-            if (holder.cardAuthParam != null) material.put("cardAuthParam", holder.cardAuthParam);
-            if (holder.duid != null) material.put("duid", holder.duid);
+            if (h.cardAuthParam != null) material.put("cardAuthParam", h.cardAuthParam);
+            if (h.duid != null) material.put("duid", h.duid);
             JSObject out = new JSObject();
             out.put("material", material);
             out.put("files", files);
-            out.put("hasCardAuthParam", holder.cardAuthParam != null || holder.duid != null);
+            out.put("hasCardAuthParam", h.cardAuthParam != null || h.duid != null);
             return out;
         } catch (Exception err) {
             return null;
         }
     }
 
-    /* --------------------------- Shizuku 静默读取钥匙 --------------------------- */
+    /* --------------------------- 内置抓包 VPN 取钥匙（免 Root） --------------------------- */
 
-    /** 通过 Shizuku（adb 权限）读 iBuick 日志里的钥匙，不弹任何窗口 */
     @PluginMethod
-    public void dkImportIbuickLogShizuku(PluginCall call) {
-        String st = ShizukuLogReader.status(getContext());
-        if (!"ok".equals(st)) {
-            if ("no-permission".equals(st)) {
-                // 弹出 Shizuku 授权窗口，用户点允许后下次调用就能用
-                ShizukuLogReader.requestPermission(getContext());
-                call.reject("no-permission");
-            } else {
-                call.reject("no-shizuku");
+    public void vpnStatus(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("active", CaptureVpnService.isRunning());
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void startVpn(PluginCall call) {
+        if (CaptureVpnService.isRunning()) {
+            call.resolve(new JSObject().put("active", true).put("message", "抓包 VPN 已开启"));
+            return;
+        }
+        Intent prep = VpnService.prepare(getContext());
+        if (prep != null) {
+            try {
+                startActivityForResult(call, prep, "onVpnPermissionResult");
+            } catch (Exception err) {
+                call.reject("无法请求 VPN 权限: " + err.getMessage());
             }
             return;
         }
-        holder.deStr = null;
-        holder.cardAuthParam = null;
-        holder.duid = null;
-        ShizukuLogReader.readKeyLines(getContext(), (lines, error) -> {
-            if (error != null) {
-                android.util.Log.w("BleKey", "Shizuku 读 iBuick 日志失败: " + error);
-                call.reject("NO_DIR".equals(error) ? "iBuick 日志目录不存在（请先打开一次 iBuick 的数字钥匙页面）" : error);
+        launchCaptureVpn(call);
+    }
+
+    @ActivityCallback
+    private void onVpnPermissionResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result == null || result.getResultCode() != Activity.RESULT_OK) {
+            call.reject("未授予 VPN 权限，请在系统弹窗中点允许");
+            return;
+        }
+        launchCaptureVpn(call);
+    }
+
+    private void launchCaptureVpn(PluginCall call) {
+        try {
+            Intent intent = new Intent(getContext(), CaptureVpnService.class);
+            intent.setAction(CaptureVpnService.ACTION_START);
+            getContext().startService(intent);
+            getBridge().execute(() -> {
+                for (int i = 0; i < 20 && !CaptureVpnService.isRunning(); i++) {
+                    try { Thread.sleep(100); } catch (InterruptedException ignored) {}
+                }
+                JSObject out = new JSObject();
+                out.put("active", CaptureVpnService.isRunning());
+                out.put("message", CaptureVpnService.isRunning() ? "抓包 VPN 已开启" : "VPN 启动失败，请重试");
+                call.resolve(out);
+            });
+        } catch (Exception err) {
+            call.reject("启动抓包 VPN 失败: " + err.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void stopVpn(PluginCall call) {
+        try {
+            Intent intent = new Intent(getContext(), CaptureVpnService.class);
+            intent.setAction(CaptureVpnService.ACTION_STOP);
+            getContext().startService(intent);
+            call.resolve(new JSObject().put("active", false));
+        } catch (Exception err) {
+            call.reject("关闭抓包 VPN 失败: " + err.getMessage());
+        }
+    }
+
+    /** 导出 Buick Capture CA 证书到 Download 目录并拉起系统证书安装器 */
+    @PluginMethod
+    public void installCaptureCa(PluginCall call) {
+        try {
+            String savedPath = "Download/buick-capture-ca.crt";
+            byte[] certBytes;
+            try (java.io.InputStream is = getContext().getAssets().open("capture/ca.crt")) {
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                certBytes = bos.toByteArray();
+            }
+            // 写入公共 Download 目录（Android 10+ 用 MediaStore.Downloads，兼容所有免 Root 机型）
+            boolean written = false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    android.content.ContentValues cv = new android.content.ContentValues();
+                    cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "buick-capture-ca.crt");
+                    cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/x-x509-ca-cert");
+                    cv.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri = getContext().getContentResolver().insert(
+                            android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    if (uri != null) {
+                        try (java.io.OutputStream os = getContext().getContentResolver().openOutputStream(uri)) {
+                            if (os != null) {
+                                os.write(certBytes);
+                                written = true;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+            if (!written) {
+                java.io.File dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (dlDir != null && (dlDir.exists() || dlDir.mkdirs())) {
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(
+                            new java.io.File(dlDir, "buick-capture-ca.crt"))) {
+                        fos.write(certBytes);
+                        written = true;
+                    } catch (Throwable ignored) {}
+                }
+            }
+            if (!written) {
+                java.io.File extDir = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                if (extDir != null) {
+                    java.io.File f = new java.io.File(extDir, "buick-capture-ca.crt");
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(f)) {
+                        fos.write(certBytes);
+                        savedPath = f.getAbsolutePath();
+                    }
+                }
+            }
+
+            // 拉起系统证书安装器，失败则回退到安全设置页
+            try {
+                Intent install = new Intent("android.credentials.INSTALL");
+                install.setComponent(new ComponentName("com.android.certinstaller", "com.android.certinstaller.CertInstallerMain"));
+                install.setType("application/x-x509-ca-cert");
+                install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(install);
+            } catch (Exception e1) {
+                Intent sec = new Intent(Settings.ACTION_SECURITY_SETTINGS);
+                sec.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(sec);
+            }
+            call.resolve(new JSObject().put("opened", true).put("path", savedPath));
+        } catch (Exception err) {
+            call.reject("导出或打开证书安装器失败: " + err.getMessage());
+        }
+    }
+
+    /** 从内置抓包 VPN 捕获的上传包中提取钥匙物料（自动识别内嵌 ZIP / GZIP / 明文） */
+    @PluginMethod
+    public void captureImportKey(PluginCall call) {
+        getBridge().execute(() -> {
+            java.io.File dir = CaptureVpnService.getCaptureDir(getContext());
+            java.io.File[] files = dir.listFiles((d, name) -> name.endsWith(".bin"));
+            if (files == null || files.length == 0) {
+                call.reject("还没抓到 iBuick 上传包：请保持抓包 VPN 开启，去 iBuick「意见反馈 → 提交日志」后再回来点导入");
                 return;
             }
-            scanLines(new java.io.BufferedReader(new java.io.StringReader(
-                    android.text.TextUtils.join("\n", lines))), holder);
-            if (holder.deStr == null) {
-                // 带上读到的日志行数，前端据此提示「日志里没有钥匙」还是「日志为空」
-                call.reject("no-key|" + lines.size());
+            java.util.Arrays.sort(files, java.util.Comparator.comparingLong(java.io.File::lastModified));
+            ScanHolder local = new ScanHolder();
+            for (java.io.File f : files) {
+                scanCapturedBinFile(f, local);
+            }
+            if (local.deStr == null) {
+                call.reject("已抓到 " + files.length + " 个上传包，但里面未找到钥匙信息：请确认在 iBuick 中已激活蓝牙钥匙后再提交一次日志");
                 return;
             }
-            JSObject parsed = resultFromHolder(lines.size());
+            JSObject parsed = resultFromHolder(local, files.length);
             if (parsed == null) {
-                call.reject("no-key|" + lines.size());
+                call.reject("钥匙物料解析失败，请重新在 iBuick 提交一次日志");
                 return;
             }
             call.resolve(parsed);
         });
     }
 
-    /** 打开 Shizuku（引导用户启动服务） */
-    @PluginMethod
-    public void dkOpenShizuku(PluginCall call) {
-        try {
-            Intent intent = getContext().getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
-            if (intent == null) {
-                // 查询为空时用显式 Launcher Intent 兜底（Shizuku NEXT 等分支同样用这个包名）
-                if (!isPackageInstalled("moe.shizuku.privileged.api")) {
-                    call.reject("未安装 Shizuku");
-                    return;
+    private void scanCapturedBinFile(java.io.File file, ScanHolder h) {
+        // 1. 先按明文扫一遍（兼容非压缩文本上传）
+        try (java.io.BufferedReader br = new java.io.BufferedReader(
+                new java.io.InputStreamReader(new java.io.FileInputStream(file), java.nio.charset.StandardCharsets.UTF_8))) {
+            scanLines(br, h);
+        } catch (Throwable ignored) {}
+
+        // 2. 扫描二进制体中的内嵌 ZIP (50 4B 03 04) 与 GZIP (1F 8B 08) 偏移并流式解压扫描
+        java.util.List<Long> zipOffsets = new java.util.ArrayList<>();
+        java.util.List<Long> gzipOffsets = new java.util.ArrayList<>();
+        try (java.io.InputStream is = new java.io.BufferedInputStream(new java.io.FileInputStream(file))) {
+            byte[] buf = new byte[64 * 1024];
+            int prev0 = -1, prev1 = -1, prev2 = -1;
+            long pos = 0;
+            int n;
+            while ((n = is.read(buf)) > 0) {
+                for (int i = 0; i < n; i++) {
+                    int b = buf[i] & 0xFF;
+                    if (prev2 == 0x50 && prev1 == 0x4B && prev0 == 0x03 && b == 0x04) {
+                        zipOffsets.add(pos + i - 3);
+                    } else if (prev1 == 0x1F && prev0 == 0x8B && b == 0x08) {
+                        gzipOffsets.add(pos + i - 2);
+                    }
+                    prev2 = prev1;
+                    prev1 = prev0;
+                    prev0 = b;
                 }
-                intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage("moe.shizuku.privileged.api");
+                pos += n;
             }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(intent);
-            call.resolve(new JSObject().put("opened", true));
-        } catch (Exception err) {
-            call.reject(err.getMessage());
+        } catch (Throwable ignored) {}
+
+        // ZIP 内嵌流（同一 multipart 通常包含完整 zip，从首个 PK\x03\x04 起 ZipInputStream 会顺着读完所有条目）
+        if (!zipOffsets.isEmpty()) {
+            long firstZip = zipOffsets.get(0);
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(file)) {
+                skipFully(fis, firstZip);
+                try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new java.io.BufferedInputStream(fis))) {
+                    java.util.zip.ZipEntry entry;
+                    while ((entry = zis.getNextEntry()) != null) {
+                        if (!entry.isDirectory()) {
+                            scanLines(new java.io.BufferedReader(
+                                    new java.io.InputStreamReader(zis, java.nio.charset.StandardCharsets.UTF_8)), h);
+                        }
+                        zis.closeEntry();
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        // GZIP 内嵌流（最多尝试前 16 处 1F 8B 08 偏移）
+        int tried = 0;
+        for (long off : gzipOffsets) {
+            if (tried++ >= 16) break;
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(file)) {
+                skipFully(fis, off);
+                try (java.util.zip.GZIPInputStream gis = new java.util.zip.GZIPInputStream(new java.io.BufferedInputStream(fis))) {
+                    scanLines(new java.io.BufferedReader(
+                            new java.io.InputStreamReader(gis, java.nio.charset.StandardCharsets.UTF_8)), h);
+                }
+            } catch (Throwable ignored) {}
         }
     }
 
-    /** Shizuku 当前状态：state = ok（已启动且已授权）/ no-permission（已启动未授权）/ no-shizuku（未启动或未安装） */
-    @PluginMethod
-    public void dkShizukuStatus(PluginCall call) {
-        JSObject out = new JSObject();
-        out.put("state", ShizukuLogReader.status(getContext()));
-        out.put("installed", isPackageInstalled("moe.shizuku.privileged.api"));
-        call.resolve(out);
-    }
-
-    /** 安装内置的 Shizuku：把 assets/shizuku.apk 复制到缓存目录，交给系统安装器 */
-    @PluginMethod
-    public void dkInstallShizuku(PluginCall call) {
-        try {
-            java.io.File out = new java.io.File(getContext().getCacheDir(), "shizuku.apk");
-            try (java.io.InputStream in = getContext().getAssets().open("shizuku.apk");
-                 java.io.OutputStream os = new java.io.FileOutputStream(out)) {
-                byte[] buf = new byte[64 * 1024];
-                int n;
-                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+    private static void skipFully(java.io.InputStream is, long n) throws java.io.IOException {
+        long rem = n;
+        while (rem > 0) {
+            long skipped = is.skip(rem);
+            if (skipped <= 0) {
+                if (is.read() == -1) break;
+                rem--;
+            } else {
+                rem -= skipped;
             }
-            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
-                    getContext(), getContext().getPackageName() + ".fileprovider", out);
-            Intent view = new Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(view);
-            call.resolve(new JSObject().put("opened", true));
-        } catch (Exception err) {
-            call.reject("无法启动安装：" + err.getMessage());
         }
     }
 
@@ -312,8 +468,6 @@ public class DigitalKeyPlugin extends Plugin {
         String cardAuthParam;
         String duid;
     }
-
-    private final ScanHolder holder = new ScanHolder();
 
     private void scanLines(java.io.BufferedReader reader, ScanHolder h) {
         try {

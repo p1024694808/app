@@ -30493,238 +30493,51 @@ void main() {
   }
 
   // www/android-interconnect.js
-  var STORAGE_KEY = "buick_android_interconnect_cfg_v1";
-  function mapHeadUnitTouchToPhone({ x, y, headUnitWidth, headUnitHeight, phoneWidth, phoneHeight, normalized = false }) {
-    const nx = Math.max(0, Math.min(1, normalized ? x : headUnitWidth > 0 ? x / headUnitWidth : 0));
-    const ny = Math.max(0, Math.min(1, normalized ? y : headUnitHeight > 0 ? y / headUnitHeight : 0));
-    return {
-      phoneX: Math.round(nx * phoneWidth * 100) / 100,
-      phoneY: Math.round(ny * phoneHeight * 100) / 100
-    };
-  }
-  function loadSavedConfig() {
-    try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {};
-    } catch {
-      return {};
-    }
-  }
-  function saveConfig(cfg) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
-    } catch {
-    }
-  }
-  var STAGE_LABELS = {
-    IDLE: "\u672A\u542F\u52A8",
-    BLE_ADVERTISING: "BLE \u5E7F\u64AD\u4E2D",
-    BT_CONNECTED: "\u84DD\u7259\u5DF2\u8FDE",
-    IAP2_HANDSHAKE: "iAP2 \u63E1\u624B\u4E2D",
-    WIFI_P2P_READY: "Wi-Fi P2P \u5C31\u7EEA",
-    CARPLAY_SESSION: "CarPlay \u4F1A\u8BDD\u4E2D",
-    STREAMING: "\u63A8\u6D41\u4EA4\u4E92\u4E2D",
-    RECONNECTING: "\u65AD\u7EBF\u91CD\u8FDE\u4E2D",
-    ERROR: "\u5F02\u5E38"
-  };
   function mountAndroidInterconnect(showToast2) {
     const card = document.getElementById("androidInterconnectCard");
     if (!card) return;
-    const isAndroid = window.Capacitor?.getPlatform?.() === "android";
-    const plugin = window.Capacitor?.Plugins?.AndroidInterconnect;
     if (window.Capacitor?.getPlatform?.() === "ios") {
       card.hidden = true;
       return;
     }
     card.hidden = false;
-    const el = {
-      stageBadge: document.getElementById("aiStageBadge"),
-      stepBle: document.getElementById("aiStepBle"),
-      stepIap2: document.getElementById("aiStepIap2"),
-      stepWifi: document.getElementById("aiStepWifi"),
-      stepServer: document.getElementById("aiStepServer"),
-      stepMedia: document.getElementById("aiStepMedia"),
-      stepMetrics: document.getElementById("aiStepMetrics"),
-      toggleBtn: document.getElementById("aiToggleBtn"),
-      projectionBtn: document.getElementById("aiProjectionBtn"),
-      permBtn: document.getElementById("aiPermBtn"),
-      captureSelect: document.getElementById("aiCaptureSourceSelect"),
-      resSelect: document.getElementById("aiResolutionSelect"),
-      bleEirInput: document.getElementById("aiBleEirInput"),
-      mfiSelect: document.getElementById("aiMfiModeSelect"),
-      autoReconnectChk: document.getElementById("aiAutoReconnectChk"),
-      keepAliveChk: document.getElementById("aiKeepAliveChk"),
-      testTouchBtn: document.getElementById("aiTestTouchBtn"),
-      clearLogBtn: document.getElementById("aiClearLogBtn"),
-      touchEcho: document.getElementById("aiTouchEcho"),
-      logBox: document.getElementById("aiLogBox")
+    const badge = document.getElementById("aiStageBadge");
+    const btn = document.getElementById("androidInterconnectBtn");
+    const plugin = window.Capacitor?.Plugins?.AndroidInterconnect;
+    const open = async () => {
+      if (!plugin?.openBuickCar) {
+        showToast2?.("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u5B89\u5353\u4E92\u8054");
+        return;
+      }
+      try {
+        await plugin.openBuickCar();
+      } catch (e) {
+        showToast2?.(e?.message || "\u65E0\u6CD5\u6253\u5F00\u522B\u514BCar");
+      }
     };
-    let isRunning = false;
-    let carSources;
-    const saved = loadSavedConfig();
-    if (saved.captureSource && el.captureSelect) el.captureSelect.value = saved.captureSource;
-    if (saved.resPreset && el.resSelect) el.resSelect.value = saved.resPreset;
-    if (saved.bleEirHex && el.bleEirInput) el.bleEirInput.value = saved.bleEirHex;
-    if (saved.mfiAuthMode && el.mfiSelect) el.mfiSelect.value = saved.mfiAuthMode;
-    if (typeof saved.autoReconnect === "boolean" && el.autoReconnectChk) el.autoReconnectChk.checked = saved.autoReconnect;
-    if (typeof saved.keepAliveForeground === "boolean" && el.keepAliveChk) el.keepAliveChk.checked = saved.keepAliveForeground;
-    function readUiConfig() {
-      const [w, h, fps] = String(el.resSelect?.value || "1920x720x30").split("x").map(Number);
-      const cfg = {
-        deviceName: "iPhone",
-        bleEirHex: (el.bleEirInput?.value || "1005011C6A9B02").trim(),
-        headUnitWidth: w || 1920,
-        headUnitHeight: h || 720,
-        videoFps: fps || 30,
-        captureSource: el.captureSelect?.value || "AUTO_CAR_SOURCE",
-        mfiAuthMode: el.mfiSelect?.value || "MOCK_DEV",
-        autoReconnect: !!el.autoReconnectChk?.checked,
-        keepAliveForeground: !!el.keepAliveChk?.checked,
-        resPreset: el.resSelect?.value || "1920x720x30"
-      };
-      saveConfig(cfg);
-      return cfg;
-    }
-    function renderCarSource() {
-      const isAutomatic = !el.captureSelect || el.captureSelect.value === "AUTO_CAR_SOURCE";
-      if (el.projectionBtn) el.projectionBtn.hidden = isAutomatic;
-      if (!isAutomatic || !el.stepMedia) return;
-      const candidates = [carSources?.carWith && "CarWith", carSources?.carLife && "CarLife+"].filter(Boolean);
-      el.stepMedia.textContent = candidates.length ? `${candidates.join(" \u2192 ")} \xB7 \u539F\u7248\u753B\u9762\u672A\u63A5\u5165` : carSources ? "\u672A\u68C0\u6D4B\u5230 CarWith \u6216 CarLife+" : "\u5F85\u68C0\u6D4B\u8F66\u673A\u5E94\u7528";
-    }
-    function renderState(s) {
-      if (!s) return;
-      isRunning = !!s.running;
-      const label = STAGE_LABELS[s.stage] || s.stage || "\u672A\u542F\u52A8";
-      if (el.stageBadge) el.stageBadge.textContent = label;
-      if (el.stepBle) el.stepBle.textContent = s.bleActive ? "\u5E7F\u64AD\u4E2D (0x004C)" : s.bleError || "\u5F85\u542F\u52A8";
-      if (el.stepIap2) el.stepIap2.textContent = s.iap2Active ? `\u76D1\u542C\u4E2D (PSM=${s.l2capPsm ?? -1})` : "\u5F85\u8FDE\u63A5";
-      if (el.stepWifi) el.stepWifi.textContent = s.wifiP2pActive ? `${s.p2pSsid || "P2P-GO"} (${s.p2pIp || "192.168.49.1"})` : "\u672A\u5EFA\u7EC4";
-      if (el.stepServer) el.stepServer.textContent = s.carPlayServerActive ? "RTSP :7000 \u5C31\u7EEA" : "\u672A\u76D1\u542C";
-      if (el.stepMedia) el.stepMedia.textContent = s.mediaActive ? "\u63A8\u6D41\u4E2D" : s.hasProjectionConsent ? "\u5DF2\u6388\u6743\u5F85\u63A8\u6D41" : "\u5F85\u6388\u6743";
-      renderCarSource();
-      if (el.stepMetrics) el.stepMetrics.textContent = `${s.fps || 0} fps \xB7 ${s.kbps || 0} kbps \xB7 \u504F\u79FB ${s.avDriftMs || 0} ms`;
-      if (el.touchEcho && s.lastTouch) el.touchEcho.textContent = `\u6700\u8FD1\u89E6\u6478\u6620\u5C04\uFF1A${s.lastTouch}\uFF08\u7D2F\u8BA1 ${s.touchCount || 0} \u6B21\uFF09`;
-      if (el.toggleBtn) {
-        el.toggleBtn.textContent = isRunning ? "\u505C\u6B62\u65E0\u7EBF CarPlay \u6865\u63A5" : "\u542F\u52A8\u65E0\u7EBF CarPlay \u6865\u63A5";
-        el.toggleBtn.style.background = isRunning ? "linear-gradient(135deg,#dc2626,#ef4444)" : "linear-gradient(135deg,#2563eb,#0ea5e9)";
-      }
-      if (Array.isArray(s.logs) && el.logBox) {
-        el.logBox.textContent = s.logs.length ? s.logs.map((l) => `[${l.ts}] [${l.tag}] ${l.msg}`).join("\n") : "\u6682\u65E0\u534F\u8BAE\u65E5\u5FD7";
-        el.logBox.scrollTop = el.logBox.scrollHeight;
-      }
-    }
-    function appendLocalLog(tag, msg) {
-      if (!el.logBox) return;
-      const ts = (/* @__PURE__ */ new Date()).toTimeString().slice(0, 8);
-      const line = `[${ts}] [${tag}] ${msg}`;
-      el.logBox.textContent = (el.logBox.textContent && !el.logBox.textContent.startsWith("\u7B49\u5F85\u542F\u52A8") ? el.logBox.textContent + "\n" : "") + line;
-      el.logBox.scrollTop = el.logBox.scrollHeight;
-    }
-    el.toggleBtn?.addEventListener("click", async () => {
-      const cfg = readUiConfig();
-      if (!isAndroid || !plugin) {
-        showToast2("\u8BF7\u5728 Android \u7AEF\u8FD0\u884C\u539F\u751F\u65E0\u7EBF CarPlay \u6865\u63A5\u670D\u52A1");
-        appendLocalLog("WEB", `\u5DF2\u4FDD\u5B58\u914D\u7F6E: EIR=${cfg.bleEirHex}, ${cfg.headUnitWidth}x${cfg.headUnitHeight}@${cfg.videoFps}fps, \u91C7\u96C6=${cfg.captureSource}`);
-        return;
-      }
+    const refresh = async () => {
+      if (!badge || !plugin?.getStatus) return;
       try {
-        if (isRunning) {
-          await plugin.stopBridge();
-          showToast2("\u5DF2\u505C\u6B62\u65E0\u7EBF CarPlay \u6865\u63A5");
+        const s = await plugin.getStatus();
+        if (s?.connected) {
+          card.classList.add("is-connected");
+          badge.textContent = "\u522B\u514BCar \xB7 \u5DF2\u8FDE\u63A5";
+          badge.style.color = "#1f9d6b";
         } else {
-          await plugin.startBridge({ config: cfg });
-          showToast2("\u65E0\u7EBF CarPlay \u6865\u63A5\u5DF2\u542F\u52A8");
+          card.classList.remove("is-connected");
+          badge.textContent = "\u522B\u514BCar \xB7 \u672A\u8FDE\u63A5";
+          badge.style.color = "";
         }
-        const latest = await plugin.getState();
-        renderState(latest);
-      } catch (e) {
-        showToast2("\u64CD\u4F5C\u5931\u8D25\uFF1A" + (e?.message || e));
+      } catch {
       }
+    };
+    btn?.addEventListener("click", open);
+    refresh();
+    const timer = setInterval(refresh, 3e3);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refresh();
     });
-    el.projectionBtn?.addEventListener("click", async () => {
-      if (!isAndroid || !plugin) {
-        showToast2("MediaProjection \u5F55\u5C4F\u91C7\u96C6\u4EC5\u5728 Android \u771F\u673A\u53EF\u7528");
-        return;
-      }
-      try {
-        await plugin.requestMediaProjection();
-        showToast2("\u624B\u673A\u955C\u50CF\u6388\u6743\u6210\u529F");
-        renderState(await plugin.getState());
-      } catch (e) {
-        showToast2("\u5F55\u5C4F\u6388\u6743\u672A\u5B8C\u6210\uFF1A" + (e?.message || e));
-      }
-    });
-    el.permBtn?.addEventListener("click", async () => {
-      if (!isAndroid || !plugin) {
-        showToast2("\u8BF7\u5728 Android \u771F\u673A\u68C0\u67E5\u84DD\u7259 / Wi-Fi / \u97F3\u9891\u6743\u9650");
-        return;
-      }
-      try {
-        const res = await plugin.requestBridgePermissions();
-        showToast2(`\u6743\u9650\u72B6\u6001\uFF1A\u84DD\u7259=${res.bluetoothReady ? "OK" : "\u7F3A"} \xB7 Wi-Fi=${res.wifiReady ? "OK" : "\u7F3A"} \xB7 \u97F3\u9891=${res.audioReady ? "OK" : "\u7F3A"}`);
-      } catch (e) {
-        showToast2("\u6743\u9650\u7533\u8BF7\u5931\u8D25\uFF1A" + (e?.message || e));
-      }
-    });
-    el.captureSelect?.addEventListener("change", async () => {
-      const cfg = readUiConfig();
-      renderCarSource();
-      if (isAndroid && plugin) {
-        try {
-          await plugin.setCaptureSource({ source: cfg.captureSource });
-        } catch {
-        }
-      }
-    });
-    el.testTouchBtn?.addEventListener("click", async () => {
-      const cfg = readUiConfig();
-      if (isAndroid && plugin && isRunning) {
-        try {
-          const res = await plugin.sendTestTouch({ action: "tap", x: 0.5, y: 0.5, normalized: true });
-          showToast2(`\u89E6\u6478\u6362\u7B97\u6210\u529F -> \u624B\u673A(${Math.round(res.phoneX)}, ${Math.round(res.phoneY)})`);
-        } catch (e) {
-          showToast2("\u89E6\u6478\u6D4B\u8BD5\u5931\u8D25\uFF1A" + (e?.message || e));
-        }
-      } else {
-        const mapped = mapHeadUnitTouchToPhone({
-          x: cfg.headUnitWidth / 2,
-          y: cfg.headUnitHeight / 2,
-          headUnitWidth: cfg.headUnitWidth,
-          headUnitHeight: cfg.headUnitHeight,
-          phoneWidth: 1080,
-          phoneHeight: 2400
-        });
-        if (el.touchEcho) el.touchEcho.textContent = `\u6700\u8FD1\u89E6\u6478\u6620\u5C04\uFF1Atap \u8F66\u673A(${cfg.headUnitWidth / 2},${cfg.headUnitHeight / 2}) -> \u624B\u673A(${mapped.phoneX},${mapped.phoneY})`;
-        showToast2("\u672C\u5730\u89E6\u6478\u5750\u6807\u6362\u7B97\u6821\u9A8C\u901A\u8FC7");
-      }
-    });
-    el.clearLogBtn?.addEventListener("click", async () => {
-      if (isAndroid && plugin) {
-        try {
-          await plugin.clearLogs();
-        } catch {
-        }
-      }
-      if (el.logBox) el.logBox.textContent = "\u65E5\u5FD7\u5DF2\u6E05\u7A7A";
-    });
-    renderCarSource();
-    if (isAndroid && plugin) {
-      async function detectCarSources() {
-        try {
-          carSources = await plugin.detectCarSources();
-          renderCarSource();
-        } catch {
-        }
-      }
-      detectCarSources();
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") detectCarSources();
-      });
-      plugin.addListener?.("bridgeState", (snap) => renderState(snap));
-      plugin.addListener?.("bridgeLog", (entry) => appendLocalLog(entry.tag, entry.msg));
-      plugin.getState?.().then(renderState).catch(() => {
-      });
-    }
+    window.addEventListener("beforeunload", () => clearInterval(timer));
   }
 
   // www/icce-codec.mjs
@@ -31214,7 +31027,6 @@ void main() {
     const el = {
       badge: $("dkBadge"),
       iosNotice: $("dkIosNotice"),
-      guidePanel: $("dkGuidePanel"),
       readyPanel: $("dkReadyPanel"),
       hero: $("dkReadyPanel"),
       headToggle: $("dkHeadToggle"),
@@ -31226,10 +31038,12 @@ void main() {
       signalText: $("dkSignalText"),
       masterSwitch: $("dkMasterSwitch"),
       retryBtn: $("dkRetryBtn"),
+      reimportBtn: $("dkReimportBtn"),
       settingsPanel: $("dkSettingsPanel"),
       freqGroup: $("dkFreqGroup"),
       freqDesc: $("dkFreqDesc"),
       connectRangeRow: $("dkConnectRangeRow"),
+      connectSliderWrap: $("dkConnectSliderWrap"),
       connectRangeVal: $("dkConnectRangeVal"),
       connectRangeHint: $("dkConnectRangeHint"),
       connectRange: $("dkConnectRange"),
@@ -31247,8 +31061,6 @@ void main() {
       lockRangeHint: $("dkLockRangeHint"),
       lockRange: $("dkLockRange"),
       lockLiveNote: $("dkLockLiveNote"),
-      openIbuickBtn3: $("dkOpenIbuickBtn3"),
-      openBleSettingsBtn: $("dkOpenBleSettingsBtn"),
       openBleSettingsBtnReady: $("dkOpenBleSettingsBtnReady")
     };
     const state2 = Object.assign({}, DEFAULTS, safeParse(localStorage.getItem(UI_KEY), {}));
@@ -31296,6 +31108,11 @@ void main() {
     let unlockedThisLink = false;
     let weakTicks = 0;
     let missStreak = 0;
+    let authRejectStreak = 0;
+    let keyRevoked = false;
+    let connectSliderOpen = false;
+    let unlockSliderOpen = false;
+    let lockSliderOpen = false;
     const KNOWN_CAR_ADDRESS = "50:98:93:8D:A2:73";
     const DK_WRITE_CHAR = "0000fffd-0000-1000-8000-00805f9b34fb";
     const CAPABILITY_8002 = "8002010101020101030101040101050f000000000000000000000000000000060101071c03ffffffffffffffffffffffffffffffffffffffffffffffffffffff080100";
@@ -31408,7 +31225,7 @@ void main() {
       if (!norm.cardAuthParam && norm.guid && src.duid) {
         norm.cardAuthParam = toHex(buildCardAuthParam(norm.guid, src.duid));
       }
-      if (norm.csk.length !== 64 || norm.vk.length !== 512 || norm.vkId.length !== 16 || norm.cardAuthParam.length !== 60) return null;
+      if (norm.csk.length !== 64 || norm.vk.length !== 512 || norm.vkId.length !== 16 || !IS_IOS && norm.cardAuthParam.length !== 60) return null;
       const mem = String(localStorage.getItem("buick.dk.atc." + norm.vkId) || "");
       if (/^[0-9a-fA-F]{8}$/.test(mem) && parseInt(mem, 16) > parseInt(norm.atc, 16)) norm.atc = mem.toUpperCase();
       return norm;
@@ -31837,14 +31654,14 @@ void main() {
         clearTimeout(loopTimer);
         loopTimer = null;
       }
-      if (!keyEnabled || IS_IOS || !loadMaterial()) return;
+      if (!keyEnabled || !loadMaterial()) return;
       loopTimer = setTimeout(() => {
         loopTimer = null;
         void engineTick();
       }, Math.max(0, delayMs));
     }
     function wakeEngine(reason = "") {
-      if (!keyEnabled || IS_IOS || !loadMaterial()) return;
+      if (!keyEnabled || !loadMaterial()) return;
       missStreak = 0;
       if (loopTimer) {
         clearTimeout(loopTimer);
@@ -31903,7 +31720,7 @@ void main() {
     }
     async function engineTick() {
       if (loopRunning) return;
-      if (!keyEnabled || IS_IOS || !loadMaterial()) {
+      if (!keyEnabled || !loadMaterial()) {
         uiPhase = "off";
         uiStatusDetail = "";
         paintAll();
@@ -31922,60 +31739,63 @@ void main() {
           uiPhase = "connected";
           uiStatusDetail = "";
           missStreak = 0;
-          try {
-            const r = await bridge("bleRssi");
-            const rssi = r && typeof r.rssi === "number" ? r.rssi : 127;
-            if (rssi !== 127 && rssi < 0) {
-              lastRssi = rssi;
-              paintAll();
-              if (autoLockAway) {
-                weakTicks = rssi <= walkAwayDbm() ? weakTicks + 1 : 0;
-                if (weakTicks >= 3) {
+          const needRssi = autoUnlock && !unlockedThisLink || autoLockAway;
+          if (needRssi && typeof plugin?.bleRssi === "function") {
+            try {
+              const r = await bridge("bleRssi");
+              const rssi = r && typeof r.rssi === "number" ? r.rssi : 127;
+              if (rssi !== 127 && rssi < 0) {
+                lastRssi = rssi;
+                paintAll();
+                if (autoLockAway) {
+                  weakTicks = rssi <= walkAwayDbm() ? weakTicks + 1 : 0;
+                  if (weakTicks >= 3) {
+                    weakTicks = 0;
+                    authLog(`\u79BB\u5F00\u8F66\u8F86\uFF1A\u4FE1\u53F7 ${rssi} dBm \u2264 \u843D\u9501\u9608\u503C ${walkAwayDbm()} dBm`);
+                    try {
+                      await rke("lock", liveSession.atc, liveSession.m);
+                      report(`\u5DF2\u79BB\u5F00\u8F66\u8F86\uFF0C\u81EA\u52A8\u843D\u9501\uFF08${rssi} dBm\uFF09`, "ok");
+                    } catch (e) {
+                      authLog(`\u81EA\u52A8\u843D\u9501\u672A\u6210\u529F\uFF1A${e?.message || e}`);
+                      report(`\u81EA\u52A8\u843D\u9501\u5931\u8D25\uFF1A${friendlyErr(e)}`, "error");
+                    }
+                    try {
+                      await bridge("bleDisconnect");
+                    } catch {
+                    }
+                    liveSession = null;
+                    unlockedThisLink = false;
+                    uiPhase = "scanning";
+                    uiStatusDetail = "\u5DF2\u79BB\u5F00\u5E76\u65AD\u5F00\uFF0C\u7B49\u5F85\u91CD\u65B0\u9760\u8FD1";
+                    paintAll();
+                    nextDelay = 3e3;
+                    return;
+                  }
+                } else {
                   weakTicks = 0;
-                  authLog(`\u79BB\u5F00\u8F66\u8F86\uFF1A\u4FE1\u53F7 ${rssi} dBm \u2264 \u843D\u9501\u9608\u503C ${walkAwayDbm()} dBm`);
+                }
+                if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm()) {
                   try {
-                    await rke("lock", liveSession.atc, liveSession.m);
-                    report(`\u5DF2\u79BB\u5F00\u8F66\u8F86\uFF0C\u81EA\u52A8\u843D\u9501\uFF08${rssi} dBm\uFF09`, "ok");
+                    await rke("unlock", liveSession.atc, liveSession.m);
+                    unlockedThisLink = true;
+                    report(`\u5DF2\u9760\u8FD1\u8F66\u8F86\uFF0C\u81EA\u52A8\u89E3\u9501\uFF08${rssi} dBm\uFF09`, "ok");
                   } catch (e) {
-                    authLog(`\u81EA\u52A8\u843D\u9501\u672A\u6210\u529F\uFF1A${e?.message || e}`);
-                    report(`\u81EA\u52A8\u843D\u9501\u5931\u8D25\uFF1A${friendlyErr(e)}`, "error");
+                    report(`\u81EA\u52A8\u89E3\u9501\u5931\u8D25\uFF1A${friendlyErr(e)}`, "error");
                   }
-                  try {
-                    await bridge("bleDisconnect");
-                  } catch {
-                  }
-                  liveSession = null;
-                  unlockedThisLink = false;
-                  uiPhase = "scanning";
-                  uiStatusDetail = "\u5DF2\u79BB\u5F00\u5E76\u65AD\u5F00\uFF0C\u7B49\u5F85\u91CD\u65B0\u9760\u8FD1";
-                  paintAll();
-                  nextDelay = 3e3;
-                  return;
-                }
-              } else {
-                weakTicks = 0;
-              }
-              if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm()) {
-                try {
-                  await rke("unlock", liveSession.atc, liveSession.m);
-                  unlockedThisLink = true;
-                  report(`\u5DF2\u9760\u8FD1\u8F66\u8F86\uFF0C\u81EA\u52A8\u89E3\u9501\uFF08${rssi} dBm\uFF09`, "ok");
-                } catch (e) {
-                  report(`\u81EA\u52A8\u89E3\u9501\u5931\u8D25\uFF1A${friendlyErr(e)}`, "error");
                 }
               }
+            } catch {
             }
-          } catch {
           }
           if (!rkeBusy && keyEnabled) {
-            const f = await waitFrame(isSessionFrame, 1800, "\u7A7A\u95F2").catch(() => null);
+            const f = await waitFrame(isSessionFrame, needRssi ? 1800 : 2500, "\u7A7A\u95F2").catch(() => null);
             if (f && keyEnabled) {
               await answerSessionFrame(f).catch(() => {
               });
             }
           }
           paintAll();
-          nextDelay = 1200;
+          nextDelay = needRssi ? 1800 : 3500;
           return;
         }
         if (liveSession) {
@@ -32062,6 +31882,8 @@ void main() {
           return;
         }
         missStreak = 0;
+        authRejectStreak = 0;
+        keyRevoked = false;
         unlockedThisLink = false;
         weakTicks = 0;
         uiPhase = "connected";
@@ -32096,6 +31918,26 @@ void main() {
           uiStatusDetail = "\u8BF7\u6388\u4E88\u84DD\u7259\u6743\u9650\uFF0C\u5B8C\u6210\u540E\u70B9\u6B64\u91CD\u8BD5";
           showToast2("\u8BF7\u5728\u7CFB\u7EDF\u5F39\u7A97\u4E2D\u6388\u4E88\u84DD\u7259\u6743\u9650");
           nextDelay = 8e3;
+        } else if (/车端拒绝认证|s2.*失败|M2 填充无效|认证结果|解密失败/i.test(msg)) {
+          authRejectStreak += 1;
+          authLog(`\u8F66\u7AEF\u8BA4\u8BC1\u88AB\u62D2\uFF08\u7B2C ${authRejectStreak} \u6B21\uFF09\uFF1A${msg}`);
+          if (authRejectStreak >= 2) {
+            keyRevoked = true;
+            keyEnabled = false;
+            try {
+              localStorage.setItem(ENABLED_KEY, "0");
+              localStorage.setItem(LEGACY_AUTO_KEY, "0");
+            } catch {
+            }
+            uiPhase = "expired";
+            uiStatusDetail = "\u5F53\u524D\u84DD\u7259\u94A5\u5319\u5DF2\u5931\u6548\uFF08\u53EF\u80FD\u5DF2\u5728\u5176\u4ED6\u8BBE\u5907\u91CD\u65B0\u83B7\u53D6\uFF09\uFF0C\u5DF2\u505C\u6B62\u641C\u7D22\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6\u94A5\u5319";
+            report("\u84DD\u7259\u94A5\u5319\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6", "error");
+            showToast2("\u84DD\u7259\u94A5\u5319\u5DF2\u5931\u6548\uFF08\u53EF\u80FD\u5DF2\u5728\u5176\u4ED6\u8BBE\u5907\u91CD\u65B0\u83B7\u53D6\uFF09\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6\u94A5\u5319");
+          } else {
+            uiPhase = "error";
+            uiStatusDetail = "\u8F66\u7AEF\u62D2\u7EDD\u5F53\u524D\u5BC6\u94A5\uFF0C\u6B63\u5728\u590D\u68C0\u4E00\u6B21\u2026";
+            nextDelay = 2500;
+          }
         } else {
           const text = friendlyErr(err);
           uiPhase = "error";
@@ -32119,6 +31961,8 @@ void main() {
       } catch {
       }
       if (keyEnabled) {
+        keyRevoked = false;
+        authRejectStreak = 0;
         uiPhase = "scanning";
         uiStatusDetail = "\u6B63\u5728\u641C\u7D22\u9644\u8FD1\u8F66\u8F86\u2026";
         if (!silent) report("\u84DD\u7259\u94A5\u5319\u5DF2\u5F00\u542F", "info");
@@ -32239,8 +32083,25 @@ void main() {
       paintOneSlider(el.connectRange, el.connectRangeVal, rangeCfg.connect, true);
       paintOneSlider(el.unlockRange, el.unlockRangeVal, rangeCfg.unlock, false);
       paintOneSlider(el.lockRange, el.lockRangeVal, rangeCfg.lock, false);
-      if (el.unlockRangeRow) el.unlockRangeRow.hidden = !autoUnlock;
-      if (el.lockRangeRow) el.lockRangeRow.hidden = !autoLockAway;
+      if (el.connectSliderWrap) el.connectSliderWrap.hidden = !connectSliderOpen;
+      if (el.connectRangeVal) {
+        el.connectRangeVal.classList.toggle("is-open", connectSliderOpen);
+        el.connectRangeVal.setAttribute("aria-expanded", String(connectSliderOpen));
+      }
+      if (!autoUnlock) unlockSliderOpen = false;
+      if (!autoLockAway) lockSliderOpen = false;
+      if (el.unlockRangeVal) {
+        el.unlockRangeVal.hidden = !autoUnlock;
+        el.unlockRangeVal.classList.toggle("is-open", unlockSliderOpen);
+        el.unlockRangeVal.setAttribute("aria-expanded", String(unlockSliderOpen));
+      }
+      if (el.lockRangeVal) {
+        el.lockRangeVal.hidden = !autoLockAway;
+        el.lockRangeVal.classList.toggle("is-open", lockSliderOpen);
+        el.lockRangeVal.setAttribute("aria-expanded", String(lockSliderOpen));
+      }
+      if (el.unlockRangeRow) el.unlockRangeRow.hidden = !(autoUnlock && unlockSliderOpen);
+      if (el.lockRangeRow) el.lockRangeRow.hidden = !(autoLockAway && lockSliderOpen);
       const validRssi = typeof lastRssi === "number" && lastRssi < 0 && lastRssi !== 127;
       if (el.carSignalMarker) {
         if (validRssi && keyEnabled) {
@@ -32275,15 +32136,18 @@ void main() {
       const hasKey = Boolean(loadMaterial());
       if (!hasKey) return;
       const up = Boolean(liveSession && linkConnected);
-      const phase = up ? "connected" : !keyEnabled ? "off" : uiPhase;
+      const phase = up ? "connected" : keyRevoked ? "expired" : !keyEnabled ? "off" : uiPhase;
       if (el.hero) el.hero.dataset.state = phase;
       if (el.masterSwitch) el.masterSwitch.checked = keyEnabled;
       if (el.autoUnlockSwitch) el.autoUnlockSwitch.checked = autoUnlock;
       if (el.autoLockSwitch) el.autoLockSwitch.checked = autoLockAway;
-      if (el.autoCtrlGroup) el.autoCtrlGroup.hidden = !up;
+      if (el.autoCtrlGroup) el.autoCtrlGroup.hidden = false;
       if (el.settingsPanel) el.settingsPanel.classList.toggle("is-muted", !keyEnabled);
       if (el.retryBtn) {
-        el.retryBtn.hidden = !keyEnabled || up || phase === "connecting";
+        el.retryBtn.hidden = !keyEnabled || up || phase === "connecting" || phase === "expired";
+      }
+      if (el.reimportBtn) {
+        el.reimportBtn.hidden = up || phase !== "expired";
       }
       const validRssi = typeof lastRssi === "number" && lastRssi < 0 && lastRssi !== 127;
       if (el.signalPill) {
@@ -32295,6 +32159,7 @@ void main() {
       }
       if (el.keyMeta) {
         if (up) el.keyMeta.textContent = "\u5DF2\u8FDE\u63A5";
+        else if (phase === "expired") el.keyMeta.textContent = "\u94A5\u5319\u5DF2\u5931\u6548";
         else if (!keyEnabled) el.keyMeta.textContent = "\u5DF2\u5173\u95ED";
         else if (phase === "bt-off") el.keyMeta.textContent = "\u84DD\u7259\u672A\u5F00\u542F";
         else if (phase === "connecting") el.keyMeta.textContent = "\u5339\u914D\u4E2D\u2026";
@@ -32302,7 +32167,7 @@ void main() {
         else el.keyMeta.textContent = "\u641C\u7D22\u4E2D";
       }
       if (el.step3Status) {
-        const showSub = !up && keyEnabled && Boolean(uiStatusDetail) && (phase === "bt-off" || phase === "error");
+        const showSub = !up && Boolean(uiStatusDetail) && (phase === "expired" || keyEnabled && (phase === "bt-off" || phase === "error"));
         el.step3Status.hidden = !showSub;
         el.step3Status.textContent = showSub ? uiStatusDetail : "";
       }
@@ -32312,18 +32177,16 @@ void main() {
     }
     function paintKeyState() {
       const m = loadMaterial();
-      if (IS_IOS) {
-        if (el.iosNotice) el.iosNotice.hidden = false;
-        if (el.guidePanel) el.guidePanel.hidden = true;
-        if (el.readyPanel) el.readyPanel.hidden = true;
-        setBadge();
-        return false;
-      }
-      if (el.iosNotice) el.iosNotice.hidden = true;
-      if (el.guidePanel) el.guidePanel.hidden = Boolean(m);
+      if (el.iosNotice) el.iosNotice.hidden = Boolean(m);
       if (el.readyPanel) el.readyPanel.hidden = !m;
-      const ibuickStep = $("dkStepIbuick");
-      if (ibuickStep && m) ibuickStep.hidden = true;
+      const vpnBleFoot = $("dkVpnBleFoot");
+      if (vpnBleFoot) vpnBleFoot.hidden = IS_IOS;
+      const caDesc = $("dkCaptureCaDesc");
+      if (caDesc) {
+        caDesc.textContent = IS_IOS ? "\u4E0B\u8F7D\u63CF\u8FF0\u6587\u4EF6\u5E76\u6253\u5F00\u5B8C\u5168\u4FE1\u4EFB" : "\u5B89\u88C5 Download/buick-capture-ca.crt";
+      }
+      const caBtn = $("dkCaptureCaBtn");
+      if (caBtn) caBtn.textContent = IS_IOS ? "\u4E0B\u8F7D\u8BC1\u4E66" : "\u5B89\u88C5\u8BC1\u4E66";
       setBadge();
       return Boolean(m);
     }
@@ -32339,100 +32202,9 @@ void main() {
       const merged = Object.assign({}, same || {}, mat || {});
       saveMaterial(merged);
       if (!loadMaterial()) {
-        throw new Error("\u6CA1\u6709\u8BFB\u5230\u5B8C\u6574\u7684\u94A5\u5319\u4FE1\u606F\uFF08\u9700\u8981 vkId / csk / vk / guid\uFF09");
+        throw new Error("\u6CA1\u6709\u8BFB\u5230\u5B8C\u6574\u7684\u94A5\u5319\u4FE1\u606F\uFF08\u9700\u8981 vkId / csk / vk / guid / cardAuthParam\uFF09");
       }
       paintAll();
-    }
-    async function importKeyViaShizuku(manual) {
-      if (!plugin || typeof plugin.dkImportIbuickLogShizuku !== "function") return false;
-      const status = $("dkImportStatus");
-      const setStatus = (text) => {
-        if (status) {
-          status.textContent = text || "";
-          status.hidden = !text;
-        }
-      };
-      if (manual) setStatus("\u6B63\u5728\u8BFB\u53D6 iBuick \u94A5\u5319\u2026");
-      try {
-        const res = await bridge("dkImportIbuickLogShizuku");
-        const mat = res && res.material;
-        if (!mat || !mat.csk) throw new Error("no-key");
-        applyImportedMaterial(mat);
-        if (manual) setStatus("\u94A5\u5319\u83B7\u53D6\u6210\u529F");
-        authLog("\u5DF2\u901A\u8FC7 Shizuku \u81EA\u52A8\u8BFB\u53D6 iBuick \u94A5\u5319");
-        report("\u94A5\u5319\u83B7\u53D6\u6210\u529F", "ok");
-        if (manual) showToast2("\u94A5\u5319\u5DF2\u5C31\u7EEA\uFF0C\u6253\u5F00\u53F3\u4E0A\u89D2\u5F00\u5173\u5373\u53EF\u81EA\u52A8\u8FDE\u8F66");
-        return true;
-      } catch (err) {
-        const msg = err?.message || String(err);
-        if (/no-permission/.test(msg)) {
-          if (manual) setStatus("\u7B49\u5F85 Shizuku \u6388\u6743\uFF1A\u8BF7\u5728\u5F39\u7A97\u91CC\u70B9\u300C\u5141\u8BB8\u300D\uFF0C\u7136\u540E\u518D\u70B9\u4E00\u6B21\u300C\u83B7\u53D6\u94A5\u5319\u300D");
-          authLog("\u7B49\u5F85 Shizuku \u6388\u6743");
-        } else if (/no-shizuku/.test(msg)) {
-          if (manual) setStatus("\u672A\u68C0\u6D4B\u5230 Shizuku\uFF0C\u8BF7\u5148\u5B89\u88C5\u5E76\u542F\u52A8 Shizuku");
-          authLog("Shizuku \u672A\u5C31\u7EEA\uFF0C\u65E0\u6CD5\u81EA\u52A8\u8BFB\u53D6\u94A5\u5319");
-        } else {
-          const noKey = /no-key/.test(msg);
-          const ibuickStep = $("dkStepIbuick");
-          if (ibuickStep) ibuickStep.hidden = !noKey;
-          const keyWrap = $("dkShizukuWrap");
-          if (keyWrap) keyWrap.hidden = noKey;
-          if (manual) {
-            setStatus(noKey ? "iBuick \u65E5\u5FD7\u91CC\u8FD8\u6CA1\u6709\u94A5\u5319\uFF1A\u70B9\u4E0B\u65B9\u300C\u6253\u5F00 iBuick\u300D\u8FDB\u5165 iKey Care \u5B8C\u6210\u68C0\u6D4B\u540E\u5207\u56DE\u672C App" : `\u8BFB\u53D6\u5931\u8D25\uFF1A${msg}`);
-          }
-          authLog(`Shizuku \u8BFB\u53D6\u94A5\u5319\u5931\u8D25\uFF1A${msg}`);
-        }
-        return false;
-      }
-    }
-    async function refreshShizukuState() {
-      const line = $("dkShizukuState");
-      const badge = $("dkShizukuBadge");
-      const setShizukuBadge = (text, on) => {
-        if (badge) {
-          badge.textContent = text;
-          badge.classList.toggle("on", Boolean(on));
-        }
-      };
-      try {
-        const st = await plugin.dkShizukuStatus();
-        const shState = st && st.state;
-        const openBtn = $("dkOpenShizukuBtn");
-        const installBtn = $("dkInstallShizukuBtn");
-        if (st && st.installed === false) {
-          setShizukuBadge("\u672A\u5B89\u88C5", false);
-          if (openBtn) openBtn.hidden = true;
-          if (installBtn) installBtn.hidden = false;
-          if (line) line.textContent = "\u70B9\u300C\u5B89\u88C5 Shizuku\u300D\uFF0C\u88C5\u597D\u540E\u6253\u5F00\u5B83\u70B9\u300C\u542F\u52A8\u300D\uFF0C\u518D\u56DE\u5230\u8FD9\u91CC";
-          return;
-        }
-        if (installBtn) installBtn.hidden = true;
-        if (shState === "ok" || shState === "no-permission") {
-          setShizukuBadge("\u5DF2\u542F\u52A8", true);
-          if (openBtn) openBtn.hidden = true;
-          if (shState === "no-permission") {
-            if (openBtn) {
-              openBtn.hidden = false;
-              openBtn.textContent = "\u53BB Shizuku \u6388\u6743";
-            }
-            if (line) line.textContent = "\u8BF7\u5728\u5F39\u51FA\u7684 Shizuku \u7A97\u53E3\u70B9\u300C\u5141\u8BB8\u300D\uFF1B\u6CA1\u5F39\u7A97\u5C31\u70B9\u53F3\u4FA7\u8FDB\u5165\u300C\u5DF2\u6388\u6743\u5E94\u7528\u300D\u6253\u5F00\u522B\u514BControl";
-            void importKeyViaShizuku(true);
-            return;
-          }
-          if (line) line.textContent = "Shizuku \u5DF2\u542F\u52A8\uFF0C\u6B63\u5728\u81EA\u52A8\u8BFB\u53D6\u94A5\u5319\u2026";
-          void importKeyViaShizuku(false);
-        } else {
-          if (openBtn) {
-            openBtn.hidden = false;
-            openBtn.textContent = "\u6253\u5F00 Shizuku";
-          }
-          setShizukuBadge("\u672A\u542F\u52A8", false);
-          if (line) line.textContent = "\u6253\u5F00 Shizuku \u70B9\u300C\u542F\u52A8\u300D\uFF0C\u542F\u52A8\u540E\u5207\u56DE\u672C App \u81EA\u52A8\u8BC6\u522B";
-        }
-      } catch {
-        setShizukuBadge("\u672A\u542F\u52A8", false);
-        if (line) line.textContent = "\u6253\u5F00 Shizuku \u70B9\u300C\u542F\u52A8\u300D\uFF0C\u542F\u52A8\u540E\u5207\u56DE\u672C App \u81EA\u52A8\u8BC6\u522B";
-      }
     }
     async function openIbuickBleSettings() {
       try {
@@ -32448,23 +32220,161 @@ void main() {
       }
     }
     function bindEvents() {
-      el.openIbuickBtn3?.addEventListener("click", () => {
+      const vpnBtn = $("dkVpnTestBtn");
+      const vpnStateEl = $("dkVpnStatus");
+      const setVpnStatus = (text) => {
+        if (!vpnStateEl) return;
+        vpnStateEl.textContent = text || "";
+        vpnStateEl.hidden = !text;
+      };
+      const refreshVpnUi = async () => {
+        if (!vpnBtn || !plugin?.vpnStatus) return;
+        try {
+          const st = await plugin.vpnStatus();
+          vpnBtn.textContent = st?.active ? "\u5173\u95ED VPN" : "\u5F00\u542F VPN";
+          setVpnStatus(st?.active ? "\u6293\u5305 VPN \u5DF2\u5F00\u542F\uFF08\u672C\u673A 127.0.0.1:8899 \u8FD0\u884C\u4E2D\uFF09" : "");
+        } catch {
+        }
+      };
+      void refreshVpnUi();
+      vpnBtn?.addEventListener("click", async () => {
+        if (!plugin?.startVpn) {
+          setVpnStatus("\u5F53\u524D\u5B89\u88C5\u5305\u4E0D\u542B VPN \u6865\u63A5");
+          return;
+        }
+        vpnBtn.disabled = true;
+        setVpnStatus("\u6B63\u5728\u8BF7\u6C42 VPN \u6743\u9650\u2026");
+        try {
+          const status = await plugin.vpnStatus?.();
+          if (status?.active) {
+            await plugin.stopVpn?.();
+            setVpnStatus("VPN \u5DF2\u5173\u95ED");
+          } else {
+            const res = await plugin.startVpn();
+            setVpnStatus(res?.active ? "VPN \u5DF2\u5F00\u542F" : res?.message || "\u5DF2\u53D1\u8D77");
+          }
+        } catch (err) {
+          setVpnStatus(String(err?.message || err));
+        }
+        vpnBtn.disabled = false;
+        await refreshVpnUi();
+      });
+      $("dkCaptureCaBtn")?.addEventListener("click", async () => {
+        try {
+          if (IS_IOS) {
+            const st = await plugin?.vpnStatus?.();
+            if (!st?.active) {
+              setVpnStatus("\u8BF7\u5148\u5F00\u542F\u6293\u5305 VPN\uFF0C\u518D\u4E0B\u8F7D\u8BC1\u4E66");
+              return;
+            }
+          }
+          const res = await plugin.installCaptureCa();
+          setVpnStatus(IS_IOS ? "\u5DF2\u6253\u5F00\u8BC1\u4E66\u4E0B\u8F7D\u9875\uFF1A\u5141\u8BB8\u4E0B\u8F7D\u63CF\u8FF0\u6587\u4EF6 \u2192 \u8BBE\u7F6E\u91CC\u5B89\u88C5 \u2192 \u8BC1\u4E66\u4FE1\u4EFB\u8BBE\u7F6E\u6253\u5F00\u5B8C\u5168\u4FE1\u4EFB" : `\u8BC1\u4E66\u5DF2\u4FDD\u5B58\u5230 ${res?.path || "Download/buick-capture-ca.crt"}\uFF1A\u5728\u5B89\u88C5\u5668\u9009\u300CCA \u8BC1\u4E66\u300D\u2192 \u4ECD\u7136\u5B89\u88C5 \u2192 \u9009\u4E2D\u8BE5\u6587\u4EF6`);
+        } catch (err) {
+          setVpnStatus(String(err?.message || err));
+        }
+      });
+      const tutModal = $("dkTutorialModal");
+      const tutBody = $("dkTutorialBody");
+      const tutTitle = $("dkTutorialTitle");
+      const openTutorialModal = () => {
+        if (!tutModal || !tutBody) return;
+        if (tutTitle) tutTitle.textContent = IS_IOS ? "iOS \u84DD\u7259\u6570\u5B57\u94A5\u5319\u914D\u7F6E\u6559\u7A0B" : "\u5B89\u5353\u84DD\u7259\u6570\u5B57\u94A5\u5319\u914D\u7F6E\u6559\u7A0B";
+        const steps = IS_IOS ? [
+          {
+            h: "\u7B2C 1 \u6B65\uFF1A\u5F00\u542F\u6293\u5305 VPN",
+            p: "\u70B9\u300C\u5F00\u542F VPN\u300D\uFF0C\u7CFB\u7EDF\u5F39\u51FA\u300C\u5141\u8BB8 VPN \u914D\u7F6E\u300D\u65F6\u70B9\u5141\u8BB8\u5E76\u8F93\u5165\u9501\u5C4F\u5BC6\u7801\u3002\u5168\u7A0B\u53EA\u5728\u672C\u673A 127.0.0.1 \u95ED\u73AF\u5B8C\u6210\uFF0C\u4E0D\u7ECF\u8FC7\u4EFB\u4F55\u670D\u52A1\u5668\u3002"
+          },
+          {
+            h: "\u7B2C 2 \u6B65\uFF1A\u4E0B\u8F7D\u5E76\u5B8C\u5168\u4FE1\u4EFB\u8BC1\u4E66\uFF08\u4EC5\u9996\u6B21\uFF09",
+            p: "\u4FDD\u6301 VPN \u5F00\u542F\uFF0C\u70B9\u300C\u4E0B\u8F7D\u8BC1\u4E66\u300D\u2192 \u5141\u8BB8\u4E0B\u8F7D\u63CF\u8FF0\u6587\u4EF6 \u2192 \u6253\u5F00\u7CFB\u7EDF\u300C\u8BBE\u7F6E \u2192 \u5DF2\u4E0B\u8F7D\u63CF\u8FF0\u6587\u4EF6\u300D\u5B8C\u6210\u5B89\u88C5 \u2192 \u518D\u8FDB\u300C\u8BBE\u7F6E \u2192 \u901A\u7528 \u2192 \u5173\u4E8E\u672C\u673A \u2192 \u8BC1\u4E66\u4FE1\u4EFB\u8BBE\u7F6E\u300D\uFF0C\u6253\u5F00\u300CBuick Capture CA\u300D\u5F00\u5173\u3002"
+          },
+          {
+            h: "\u7B2C 3 \u6B65\uFF1A\u5728 iBuick \u91CD\u65B0\u83B7\u53D6\u94A5\u5319\u5E76\u63D0\u4EA4\u65E5\u5FD7",
+            p: "\u4FDD\u6301 VPN \u5F00\u542F\uFF0C\u70B9\u300CiBuick\u300D\u8FDB\u5165\uFF1A\u70B9\u51FB\u300C\u8BBE\u7F6E\u300D\u2192\u300C\u8F66\u8F86\u4F7F\u7528\u7BA1\u7406\u300D\u2192 \u70B9\u4E00\u4E0B\u4E0A\u65B9\u8F66\u8F86\u56FE\u7247 \u2192\u300C\u91CD\u65B0\u83B7\u53D6\u94A5\u5319\u300D\uFF1B\u5B8C\u6210\u540E\u5728 iBuick\u300C\u610F\u89C1\u53CD\u9988 \u2192 \u63D0\u4EA4\u65E5\u5FD7\u300D\u4E0A\u4F20\u4E00\u6B21\u3002"
+          },
+          {
+            h: "\u7B2C 4 \u6B65\uFF1A\u5207\u56DE\u672C App \u81EA\u52A8\u5BFC\u5165",
+            p: "\u5207\u56DE\u672C App \u540E\u4F1A\u81EA\u52A8\u63D0\u53D6\u5E76\u52A0\u5BC6\u4FDD\u5B58\u94A5\u5319\uFF08\u4E5F\u53EF\u624B\u52A8\u70B9\u300C\u5BFC\u5165\u94A5\u5319\u300D\uFF09\u3002\u5BFC\u5165\u6210\u529F\u540E\u4F1A\u81EA\u52A8\u5173\u95ED\u6293\u5305 VPN\uFF0C\u6253\u5F00\u53F3\u4E0A\u89D2\u84DD\u7259\u5F00\u5173\u5373\u53EF\u65E0\u611F\u63A7\u8F66\u3002"
+          }
+        ] : [
+          {
+            h: "\u7B2C 1 \u6B65\uFF1A\u5F00\u542F\u6293\u5305 VPN",
+            p: "\u70B9\u300C\u5F00\u542F VPN\u300D\uFF0C\u7CFB\u7EDF\u5F39\u51FA VPN \u6388\u6743\u7A97\u65F6\u70B9\u786E\u5B9A\u3002\u4EC5\u4EE3\u7406 iBuick\uFF0C\u4E0D\u6539 Wi-Fi \u4EE3\u7406\u3001\u4E0D\u5F71\u54CD\u5FAE\u4FE1\u7B49\u5176\u4ED6 App\uFF0C\u5168\u7A0B\u672C\u673A\u5B8C\u6210\u3002"
+          },
+          {
+            h: "\u7B2C 2 \u6B65\uFF1A\u5B89\u88C5 CA \u8BC1\u4E66\uFF08\u4EC5\u9996\u6B21\uFF0C\u514D Root\uFF09",
+            p: "\u70B9\u300C\u5B89\u88C5\u8BC1\u4E66\u300D\u5BFC\u51FA\u5230 Download/buick-capture-ca.crt \u5E76\u6253\u5F00\u5B89\u88C5\u5668 \u2192 \u9009\u62E9\u300CCA \u8BC1\u4E66\u300D\u2192\u300C\u4ECD\u7136\u5B89\u88C5\u300D\u2192 \u9A8C\u8BC1\u9501\u5C4F\u5BC6\u7801 \u2192 \u9009\u4E2D Download \u91CC\u7684 buick-capture-ca.crt\u3002\uFF08\u82E5\u672A\u81EA\u52A8\u8DF3\u8F6C\uFF0C\u53EF\u53BB\u7CFB\u7EDF\u8BBE\u7F6E \u2192 \u5B89\u5168 \u2192 \u52A0\u5BC6\u4E0E\u51ED\u636E \u2192 \u5B89\u88C5 CA \u8BC1\u4E66\uFF09"
+          },
+          {
+            h: "\u7B2C 3 \u6B65\uFF1A\u5728 iBuick \u91CD\u65B0\u83B7\u53D6\u94A5\u5319\u5E76\u63D0\u4EA4\u65E5\u5FD7",
+            p: "\u4FDD\u6301 VPN \u5F00\u542F\uFF0C\u70B9\u300CiBuick\u300D\u8FDB\u5165\uFF1A\u70B9\u51FB\u300C\u8BBE\u7F6E\u300D\u2192\u300C\u8F66\u8F86\u4F7F\u7528\u7BA1\u7406\u300D\u2192 \u70B9\u4E00\u4E0B\u4E0A\u65B9\u8F66\u8F86\u56FE\u7247 \u2192\u300C\u91CD\u65B0\u83B7\u53D6\u94A5\u5319\u300D\uFF1B\u5B8C\u6210\u540E\u5728 iBuick\u300C\u610F\u89C1\u53CD\u9988 \u2192 \u63D0\u4EA4\u65E5\u5FD7\u300D\u4E0A\u4F20\u4E00\u6B21\u3002"
+          },
+          {
+            h: "\u7B2C 4 \u6B65\uFF1A\u5BFC\u5165\u94A5\u5319\u5E76\u5173\u95ED iBuick \u84DD\u7259\u9632\u62A2\u8FDE",
+            p: "\u5207\u56DE\u672C App \u81EA\u52A8\u5BFC\u5165\uFF08\u6216\u70B9\u300C\u5BFC\u5165\u94A5\u5319\u300D\uFF09\uFF0C\u94A5\u5319\u52A0\u5BC6\u4FDD\u5B58\u5728\u7CFB\u7EDF Keystore \u540E\u4F1A\u81EA\u52A8\u5173\u95ED\u6293\u5305 VPN\u3002\u5EFA\u8BAE\u70B9\u300C\u53BB\u5173\u95ED\u300D\u5173\u6389 iBuick \u7684\u84DD\u7259\u6743\u9650\uFF0C\u9632\u6B62\u540E\u53F0\u62A2\u5360\u8F66\u673A\u8FDE\u63A5\u3002"
+          }
+        ];
+        tutBody.innerHTML = steps.map((s) => `<div class="dk-tut-item"><div class="dk-tut-item-h">${s.h}</div><div class="dk-tut-item-p">${s.p}</div></div>`).join("");
+        tutModal.hidden = false;
+      };
+      const closeTutorialModal = () => {
+        if (tutModal) tutModal.hidden = true;
+      };
+      $("dkTutorialOpenBtn")?.addEventListener("click", openTutorialModal);
+      $("dkTutorialCloseBtn")?.addEventListener("click", closeTutorialModal);
+      tutModal?.addEventListener("click", (e) => {
+        if (e.target === tutModal) closeTutorialModal();
+      });
+      $("dkIosOpenIbuickBtn")?.addEventListener("click", () => {
         plugin?.openIbuick?.().catch(() => {
         });
       });
-      $("dkInstallShizukuBtn")?.addEventListener("click", () => {
-        plugin?.dkInstallShizuku?.().catch((err) => showToast2(err?.message || "\u65E0\u6CD5\u5B89\u88C5 Shizuku"));
+      let captureImporting = false;
+      const importFromCapture = async (silent) => {
+        if (captureImporting || !plugin?.captureImportKey) return false;
+        const statusEl2 = $("dkCaptureStatus");
+        captureImporting = true;
+        if (!silent && statusEl2) {
+          statusEl2.hidden = false;
+          statusEl2.textContent = "\u6B63\u5728\u4ECE\u6293\u5305\u65E5\u5FD7\u91CC\u63D0\u53D6\u94A5\u5319\u2026";
+        }
+        try {
+          const res = await plugin.captureImportKey();
+          const mat = res?.material;
+          if (!mat || !mat.csk) throw new Error("\u6293\u5305\u6587\u4EF6\u91CC\u6CA1\u6709\u94A5\u5319\u7269\u6599");
+          applyImportedMaterial(mat);
+          try {
+            await plugin.stopVpn?.();
+          } catch {
+          }
+          void refreshVpnUi();
+          if (statusEl2) {
+            statusEl2.hidden = false;
+            statusEl2.textContent = "\u94A5\u5319\u5BFC\u5165\u6210\u529F\uFF0C\u5DF2\u81EA\u52A8\u5173\u95ED\u6293\u5305 VPN";
+          }
+          showToast2("\u94A5\u5319\u5DF2\u5BFC\u5165\uFF0C\u6253\u5F00\u53F3\u4E0A\u89D2\u5F00\u5173\u5373\u53EF\u81EA\u52A8\u8FDE\u8F66");
+          return true;
+        } catch (err) {
+          const msg = String(err?.message || err);
+          if (!silent && statusEl2) {
+            statusEl2.hidden = false;
+            statusEl2.textContent = msg;
+          }
+          return false;
+        } finally {
+          captureImporting = false;
+        }
+      };
+      $("dkCaptureImportBtn")?.addEventListener("click", () => {
+        void importFromCapture(false);
       });
-      $("dkShizukuBtn")?.addEventListener("click", () => {
-        void importKeyViaShizuku(true);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && !loadMaterial()) {
+          void importFromCapture(true);
+        }
       });
-      $("dkRetryShizukuBtn")?.addEventListener("click", () => {
-        void importKeyViaShizuku(true);
-      });
-      $("dkOpenShizukuBtn")?.addEventListener("click", () => {
-        plugin?.dkOpenShizuku?.().catch((err) => showToast2(err?.message || "\u672A\u5B89\u88C5 Shizuku"));
-      });
-      el.openBleSettingsBtn?.addEventListener("click", openIbuickBleSettings);
+      $("dkOpenBleSettingsBtnVpn")?.addEventListener("click", openIbuickBleSettings);
       el.openBleSettingsBtnReady?.addEventListener("click", openIbuickBleSettings);
       el.masterSwitch?.addEventListener("change", (e) => {
         void setKeyEnabled(e.target.checked);
@@ -32493,10 +32403,48 @@ void main() {
         wakeEngine("retry");
       };
       el.retryBtn?.addEventListener("click", triggerImmediateRetry);
+      el.reimportBtn?.addEventListener("click", async () => {
+        keyRevoked = false;
+        authRejectStreak = 0;
+        uiPhase = "off";
+        uiStatusDetail = "";
+        try {
+          await setKeyEnabled(false, true);
+        } catch {
+        }
+        materialCache = { list: [], activeId: "" };
+        persistMaterials();
+        try {
+          localStorage.removeItem(MATERIAL_KEY);
+        } catch {
+        }
+        paintAll();
+        showToast2("\u5DF2\u6E05\u9664\u5931\u6548\u94A5\u5319\uFF0C\u8BF7\u5F00\u542F\u6293\u5305 VPN \u91CD\u65B0\u83B7\u53D6");
+      });
       el.freqGroup?.addEventListener("click", (e) => {
         const btn = e.target.closest?.("[data-dk-freq]");
         if (!btn) return;
         setFreqMode(btn.getAttribute("data-dk-freq"));
+      });
+      el.connectRangeVal?.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        connectSliderOpen = !connectSliderOpen;
+        paintRanges();
+      });
+      el.unlockRangeVal?.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!autoUnlock) return;
+        unlockSliderOpen = !unlockSliderOpen;
+        paintRanges();
+      });
+      el.lockRangeVal?.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!autoLockAway) return;
+        lockSliderOpen = !lockSliderOpen;
+        paintRanges();
       });
       el.connectRange?.addEventListener("input", () => {
         rangeCfg.connect = clampRange(el.connectRange.value, RANGE_DEFAULTS.connect);
@@ -32558,23 +32506,14 @@ void main() {
     paintAll();
     void loadMaterialFromSecureStore().then(() => {
       paintAll();
-      if (!loadMaterial()) {
-        void refreshShizukuState();
-      } else if (keyEnabled && !IS_IOS) {
+      if (loadMaterial() && keyEnabled) {
         wakeEngine("boot");
       }
     });
-    const accountTimer = setInterval(() => {
-      if (loadMaterial()) return;
-      void importKeyViaShizuku(false);
-    }, 3e4);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") return;
-      if (!loadMaterial()) {
-        void refreshShizukuState();
-        return;
-      }
-      if (keyEnabled && !IS_IOS && !liveSession) {
+      if (!loadMaterial()) return;
+      if (keyEnabled && !liveSession) {
         wakeEngine("foreground");
       }
     });
@@ -32585,7 +32524,6 @@ void main() {
       refresh: () => paintAll(),
       state: state2,
       stop: () => {
-        clearInterval(accountTimer);
         if (loopTimer) clearTimeout(loopTimer);
         interruptSleep();
       }

@@ -1,6 +1,6 @@
 {
   "appId": "com.buick.lacrosse3d",
-  "appName": "别克control",
+  "appName": "别克Control",
   "webDir": "dist/web",
   "server": {
     "iosScheme": "capacitor",

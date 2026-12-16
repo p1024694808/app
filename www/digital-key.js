@@ -1,6 +1,6 @@
-// 蓝牙数字钥匙（安卓）
-// 流程：Shizuku 读 iBuick 私有日志里的钥匙 → 本机加密保存 → 统一自动扫描 / 连接认证 / 保活 / 无感解锁与落锁。
-// 原生能力通过 Capacitor 插件 DigitalKey 提供（见 tools/android/DigitalKeyPlugin.java）。
+// 蓝牙数字钥匙（iOS & 安卓统一方案）
+// 流程：内置抓包 VPN 截获 iBuick 日志上传 → 提取钥匙物料并本机加密保存 → 统一自动扫描 / 连接认证 / 保活 / 无感解锁与落锁。
+// 原生能力通过 Capacitor 插件 DigitalKey 提供（安卓见 tools/android/DigitalKeyPlugin.java + CaptureVpnService.java，iOS 见 tools/DigitalKeyBridge.swift）。
 
 import { toHex } from './icce-codec.mjs';
 import {
@@ -86,7 +86,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   const el = {
     badge: $('dkBadge'),
     iosNotice: $('dkIosNotice'),
-    guidePanel: $('dkGuidePanel'),
     readyPanel: $('dkReadyPanel'),
     hero: $('dkReadyPanel'),
     headToggle: $('dkHeadToggle'),
@@ -121,8 +120,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     lockRangeHint: $('dkLockRangeHint'),
     lockRange: $('dkLockRange'),
     lockLiveNote: $('dkLockLiveNote'),
-    openIbuickBtn3: $('dkOpenIbuickBtn3'),
-    openBleSettingsBtn: $('dkOpenBleSettingsBtn'),
     openBleSettingsBtnReady: $('dkOpenBleSettingsBtnReady'),
   };
 
@@ -828,67 +825,70 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     loopRunning = true;
     let nextDelay = 1800;
     try {
-      // 1. 已连接：读 RSSI → 判断自动解锁 / 自动落锁 → 应答车端保活帧
+      // 1. 已连接：仅在需要测距（待解锁或开启离开落锁）时按需读 RSSI → 应答车端保活帧，避免持续高频唤醒车机蓝牙
       if (await linkUp()) {
         uiPhase = 'connected';
         uiStatusDetail = '';
         missStreak = 0;
 
-        try {
-          const r = await bridge('bleRssi');
-          const rssi = r && typeof r.rssi === 'number' ? r.rssi : 127;
-          if (rssi !== 127 && rssi < 0) {
-            lastRssi = rssi;
-            paintAll();
+        const needRssi = (autoUnlock && !unlockedThisLink) || autoLockAway;
+        if (needRssi && typeof plugin?.bleRssi === 'function') {
+          try {
+            const r = await bridge('bleRssi');
+            const rssi = r && typeof r.rssi === 'number' ? r.rssi : 127;
+            if (rssi !== 127 && rssi < 0) {
+              lastRssi = rssi;
+              paintAll();
 
-            // 只有用户开启了「离开自动落锁」，才按落锁范围主动落锁并断开，避免扩大连接范围后被误踢
-            if (autoLockAway) {
-              weakTicks = rssi <= walkAwayDbm() ? weakTicks + 1 : 0;
-              if (weakTicks >= 3) {
-                weakTicks = 0;
-                authLog(`离开车辆：信号 ${rssi} dBm ≤ 落锁阈值 ${walkAwayDbm()} dBm`);
-                try {
-                  await rke('lock', liveSession.atc, liveSession.m);
-                  report(`已离开车辆，自动落锁（${rssi} dBm）`, 'ok');
-                } catch (e) {
-                  authLog(`自动落锁未成功：${e?.message || e}`);
-                  report(`自动落锁失败：${friendlyErr(e)}`, 'error');
+              // 只有用户开启了「离开自动落锁」，才按落锁范围主动落锁并断开，避免扩大连接范围后被误踢
+              if (autoLockAway) {
+                weakTicks = rssi <= walkAwayDbm() ? weakTicks + 1 : 0;
+                if (weakTicks >= 3) {
+                  weakTicks = 0;
+                  authLog(`离开车辆：信号 ${rssi} dBm ≤ 落锁阈值 ${walkAwayDbm()} dBm`);
+                  try {
+                    await rke('lock', liveSession.atc, liveSession.m);
+                    report(`已离开车辆，自动落锁（${rssi} dBm）`, 'ok');
+                  } catch (e) {
+                    authLog(`自动落锁未成功：${e?.message || e}`);
+                    report(`自动落锁失败：${friendlyErr(e)}`, 'error');
+                  }
+                  try { await bridge('bleDisconnect'); } catch { /* ignore */ }
+                  liveSession = null;
+                  unlockedThisLink = false;
+                  uiPhase = 'scanning';
+                  uiStatusDetail = '已离开并断开，等待重新靠近';
+                  paintAll();
+                  nextDelay = 3000;
+                  return;
                 }
-                try { await bridge('bleDisconnect'); } catch { /* ignore */ }
-                liveSession = null;
-                unlockedThisLink = false;
-                uiPhase = 'scanning';
-                uiStatusDetail = '已离开并断开，等待重新靠近';
-                paintAll();
-                nextDelay = 3000;
-                return;
+              } else {
+                weakTicks = 0;
               }
-            } else {
-              weakTicks = 0;
-            }
 
-            // 靠近自动解锁：达到解锁范围即解锁一次（每次连上只解一次）
-            if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm()) {
-              try {
-                await rke('unlock', liveSession.atc, liveSession.m);
-                unlockedThisLink = true;
-                report(`已靠近车辆，自动解锁（${rssi} dBm）`, 'ok');
-              } catch (e) {
-                report(`自动解锁失败：${friendlyErr(e)}`, 'error');
+              // 靠近自动解锁：达到解锁范围即解锁一次（每次连上只解一次）
+              if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm()) {
+                try {
+                  await rke('unlock', liveSession.atc, liveSession.m);
+                  unlockedThisLink = true;
+                  report(`已靠近车辆，自动解锁（${rssi} dBm）`, 'ok');
+                } catch (e) {
+                  report(`自动解锁失败：${friendlyErr(e)}`, 'error');
+                }
               }
             }
-          }
-        } catch { /* 忽略偶发 RSSI 读取失败 */ }
+          } catch { /* 忽略偶发 RSSI 读取失败 */ }
+        }
 
         // 空闲应答车端心跳会话帧，保持长连接不断
         if (!rkeBusy && keyEnabled) {
-          const f = await waitFrame(isSessionFrame, 1800, '空闲').catch(() => null);
+          const f = await waitFrame(isSessionFrame, needRssi ? 1800 : 2500, '空闲').catch(() => null);
           if (f && keyEnabled) {
             await answerSessionFrame(f).catch(() => {});
           }
         }
         paintAll();
-        nextDelay = 1200;
+        nextDelay = needRssi ? 1800 : 3500;
         return;
       }
 
@@ -1315,18 +1315,19 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   function paintKeyState() {
     const m = loadMaterial();
-    if (IS_IOS) {
-      if (el.iosNotice) el.iosNotice.hidden = Boolean(m);
-      if (el.guidePanel) el.guidePanel.hidden = true;
-      if (el.readyPanel) el.readyPanel.hidden = !m;
-      setBadge();
-      return Boolean(m);
-    }
-    if (el.iosNotice) el.iosNotice.hidden = true;
-    if (el.guidePanel) el.guidePanel.hidden = Boolean(m);
+    // 安卓与 iOS 统一使用紧凑版内置抓包 VPN 向导
+    if (el.iosNotice) el.iosNotice.hidden = Boolean(m);
     if (el.readyPanel) el.readyPanel.hidden = !m;
-    const ibuickStep = $('dkStepIbuick');
-    if (ibuickStep && m) ibuickStep.hidden = true;
+    const vpnBleFoot = $('dkVpnBleFoot');
+    if (vpnBleFoot) vpnBleFoot.hidden = IS_IOS;
+    const caDesc = $('dkCaptureCaDesc');
+    if (caDesc) {
+      caDesc.textContent = IS_IOS
+        ? '下载描述文件并打开完全信任'
+        : '安装 Download/buick-capture-ca.crt';
+    }
+    const caBtn = $('dkCaptureCaBtn');
+    if (caBtn) caBtn.textContent = IS_IOS ? '下载证书' : '安装证书';
     setBadge();
     return Boolean(m);
   }
@@ -1339,182 +1340,15 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     paintStatus();
   }
 
-  /* ---------------- Shizuku 自动读取钥匙 ---------------- */
-  // [TEMP_DK_DEBUG] 临时屏幕调试日志面板（排查完成后删除此段及 dkTempLog 调用即可）
-  const tempDebugLines = [];
-  function ensureTempDebugBox() {
-    if (!el.guidePanel) return null;
-    let wrap = $('dkTempDebugWrap');
-    if (!wrap) {
-      wrap = document.createElement('div');
-      wrap.id = 'dkTempDebugWrap';
-      wrap.style.cssText = 'margin-top:10px;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.12);';
-      wrap.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:11px;color:#93c5fd;">'
-        + '<span>临时调试日志（每步执行轨迹）</span>'
-        + '<button id="dkTempDebugCopy" type="button" style="font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid rgba(147,197,253,0.4);background:rgba(59,130,246,0.2);color:#dbeafe;">复制日志</button>'
-        + '</div>'
-        + '<pre id="dkTempDebugPre" style="margin:0;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:10.5px;line-height:1.45;color:#e2e8f0;font-family:monospace;"></pre>';
-      el.guidePanel.appendChild(wrap);
-      $('dkTempDebugCopy')?.addEventListener('click', () => {
-        const text = tempDebugLines.join('\n');
-        navigator.clipboard?.writeText?.(text).then(
-          () => showToast('已复制调试日志'),
-          () => showToast('复制失败，请直接截图'),
-        );
-      });
-    }
-    return $('dkTempDebugPre');
-  }
-  function dkTempLog(step) {
-    const now = new Date();
-    const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-    for (const part of String(step || '').split('\n')) {
-      if (!part) continue;
-      tempDebugLines.push(`[${ts}] ${part}`);
-    }
-    if (tempDebugLines.length > 120) tempDebugLines.splice(0, tempDebugLines.length - 120);
-    const pre = ensureTempDebugBox();
-    if (pre) {
-      pre.textContent = tempDebugLines.join('\n');
-      pre.scrollTop = pre.scrollHeight;
-    }
-    authLog(`[DK_TRACE] ${step}`);
-  }
-  // [/TEMP_DK_DEBUG]
-
+  /* ---------------- 钥匙导入（内置抓包 VPN） ---------------- */
   function applyImportedMaterial(mat) {
     const same = (materialCache && materialCache.list || []).find((x) => String(x.vkId) === String(mat && mat.vkId));
     const merged = Object.assign({}, same || {}, mat || {});
-    dkTempLog(`4. 校验钥匙字段: vkId=${String(merged.vkId || '').length} csk=${String(merged.csk || '').length} vk=${String(merged.vk || '').length} guid=${String(merged.guid || '').length} cardAuthParam=${String(merged.cardAuthParam || '').length} duid=${String(merged.duid || '').length}`);
     saveMaterial(merged);
     if (!loadMaterial()) {
       throw new Error('没有读到完整的钥匙信息（需要 vkId / csk / vk / guid / cardAuthParam）');
     }
     paintAll();
-  }
-
-  let shizukuImporting = false;
-
-  function formatNoKeyMeta(msg) {
-    const raw = String(msg || '');
-    const mFiles = /files=(\d+)/.exec(raw);
-    const mZips = /zips=(\d+)/.exec(raw);
-    const mMatched = /matched=(\d+)/.exec(raw);
-    if (mFiles || mZips || mMatched) {
-      const files = Number(mFiles?.[1] || 0);
-      const zips = Number(mZips?.[1] || 0);
-      const matched = Number(mMatched?.[1] || 0);
-      return `已扫描 ${files} 个日志、${zips} 个压缩包，命中 ${matched} 条相关片段`;
-    }
-    const mLegacy = /no-key\|(\d+)/.exec(raw);
-    if (mLegacy) return `命中 ${mLegacy[1]} 条相关片段`;
-    return '';
-  }
-
-  async function importKeyViaShizuku(manual) {
-    if (!plugin || typeof plugin.dkImportIbuickLogShizuku !== 'function') {
-      dkTempLog('2. 跳过读取: DigitalKey 插件不可用');
-      return false;
-    }
-    if (shizukuImporting) {
-      dkTempLog('2. 跳过重复调用: 上一次读取仍在进行中');
-      return false;
-    }
-    shizukuImporting = true;
-    const line = $('dkShizukuState');
-    const status = $('dkImportStatus');
-    const keyWrap = $('dkShizukuWrap');
-    const getBtn = $('dkShizukuBtn');
-    const retryBtn = $('dkRetryShizukuBtn');
-    const setStatus = (text) => { if (status) { status.textContent = text || ''; status.hidden = !text; } };
-    dkTempLog(`2. 开始读取 iBuick 日志 (manual=${Boolean(manual)})`);
-    if (manual) setStatus('正在读取 iBuick 钥匙…');
-    try {
-      const res = await bridge('dkImportIbuickLogShizuku');
-      if (res?.trace) dkTempLog(`3. 原生扫描轨迹:\n${res.trace}`);
-      const mat = res && res.material;
-      if (!mat || !mat.csk) throw new Error('no-key');
-      dkTempLog(`3. 原生返回成功 files=${res.files ?? '?'} hasCardAuth=${Boolean(res.hasCardAuthParam)}`);
-      applyImportedMaterial(mat);
-      if (line) line.textContent = 'Shizuku 已启动，钥匙读取成功';
-      setStatus(manual ? '钥匙获取成功' : '');
-      authLog('已通过 Shizuku 自动读取 iBuick 钥匙');
-      report('钥匙获取成功', 'ok');
-      if (manual) showToast('钥匙已就绪，打开右上角开关即可自动连车');
-      return true;
-    } catch (err) {
-      const msg = err?.message || String(err);
-      dkTempLog(`3. 原生返回异常:\n${msg}`);
-      const firstLine = msg.split('\n')[0];
-      if (/no-permission/.test(firstLine)) {
-        if (manual) setStatus('等待 Shizuku 授权：请在弹窗里点「允许」，然后再点一次「获取钥匙」');
-        authLog('等待 Shizuku 授权');
-      } else if (/no-shizuku/.test(firstLine)) {
-        if (manual) setStatus('未检测到 Shizuku，请先安装并启动 Shizuku');
-        authLog('Shizuku 未就绪，无法自动读取钥匙');
-      } else {
-        const noKey = /no-key/.test(firstLine);
-        const ibuickStep = $('dkStepIbuick');
-        if (ibuickStep) ibuickStep.hidden = !noKey;
-        // 无论是否找到钥匙都保留手动重新读取按钮，避免切回本 App 后无入口重试
-        if (keyWrap) keyWrap.hidden = false;
-        if (getBtn) getBtn.textContent = noKey ? '重新读取钥匙' : '获取钥匙';
-        if (retryBtn) retryBtn.hidden = noKey;
-        if (line) {
-          line.textContent = noKey
-            ? 'Shizuku 已就绪，暂未在 iBuick 日志里找到钥匙'
-            : 'Shizuku 已就绪，读取日志失败';
-        }
-        const metaText = formatNoKeyMeta(firstLine);
-        setStatus(noKey
-          ? `iBuick 日志里暂未发现钥匙${metaText ? `（${metaText}）` : ''}。请先在下方打开 iBuick 完成 iKey Care 检测，完成后切回本 App 或点「重新读取钥匙」。`
-          : `读取失败：${firstLine}`);
-        authLog(`Shizuku 读取钥匙失败：${firstLine}`);
-      }
-      return false;
-    } finally {
-      shizukuImporting = false;
-    }
-  }
-
-  async function refreshShizukuState() {
-    const line = $('dkShizukuState');
-    const badge = $('dkShizukuBadge');
-    const setShizukuBadge = (text, on) => { if (badge) { badge.textContent = text; badge.classList.toggle('on', Boolean(on)); } };
-    try {
-      const st = await plugin.dkShizukuStatus();
-      const shState = st && st.state;
-      dkTempLog(`1. 检测 Shizuku 状态: installed=${st?.installed} state=${shState}`);
-      const openBtn = $('dkOpenShizukuBtn');
-      const installBtn = $('dkInstallShizukuBtn');
-      if (st && st.installed === false) {
-        setShizukuBadge('未安装', false);
-        if (openBtn) openBtn.hidden = true;
-        if (installBtn) installBtn.hidden = false;
-        if (line) line.textContent = '点「安装 Shizuku」，装好后打开它点「启动」，再回到这里';
-        return;
-      }
-      if (installBtn) installBtn.hidden = true;
-      if (shState === 'ok' || shState === 'no-permission') {
-        setShizukuBadge('已启动', true);
-        if (openBtn) openBtn.hidden = true;
-        if (shState === 'no-permission') {
-          if (openBtn) { openBtn.hidden = false; openBtn.textContent = '去 Shizuku 授权'; }
-          if (line) line.textContent = '请在弹出的 Shizuku 窗口点「允许」；没弹窗就点右侧进入「已授权应用」打开别克Control';
-          void importKeyViaShizuku(true);
-          return;
-        }
-        if (line) line.textContent = 'Shizuku 已启动，正在自动读取钥匙…';
-        void importKeyViaShizuku(false);
-      } else {
-        if (openBtn) { openBtn.hidden = false; openBtn.textContent = '打开 Shizuku'; }
-        setShizukuBadge('未启动', false);
-        if (line) line.textContent = '打开 Shizuku 点「启动」，启动后切回本 App 自动识别';
-      }
-    } catch {
-      setShizukuBadge('未启动', false);
-      if (line) line.textContent = '打开 Shizuku 点「启动」，启动后切回本 App 自动识别';
-    }
   }
 
   async function openIbuickBleSettings() {
@@ -1535,48 +1369,108 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   function bindEvents() {
     const vpnBtn = $('dkVpnTestBtn');
     const vpnStateEl = $('dkVpnStatus');
+    const setVpnStatus = (text) => {
+      if (!vpnStateEl) return;
+      vpnStateEl.textContent = text || '';
+      vpnStateEl.hidden = !text;
+    };
     const refreshVpnUi = async () => {
       if (!vpnBtn || !plugin?.vpnStatus) return;
       try {
         const st = await plugin.vpnStatus();
-        vpnBtn.textContent = st?.active ? '关闭抓包 VPN' : '开启抓包 VPN';
-        if (vpnStateEl) vpnStateEl.textContent = st?.active ? '抓包 VPN 已开启' : '';
+        vpnBtn.textContent = st?.active ? '关闭 VPN' : '开启 VPN';
+        setVpnStatus(st?.active ? '抓包 VPN 已开启（本机 127.0.0.1:8899 运行中）' : '');
       } catch { /* ignore */ }
     };
     void refreshVpnUi();
     vpnBtn?.addEventListener('click', async () => {
-      if (!plugin?.startVpn) { if (vpnStateEl) vpnStateEl.textContent = '当前安装包不含 VPN 桥接'; return; }
+      if (!plugin?.startVpn) { setVpnStatus('当前安装包不含 VPN 桥接'); return; }
       vpnBtn.disabled = true;
-      if (vpnStateEl) vpnStateEl.textContent = '正在请求 VPN 权限…';
+      setVpnStatus('正在请求 VPN 权限…');
       try {
         const status = await plugin.vpnStatus?.();
         if (status?.active) {
           await plugin.stopVpn?.();
-          if (vpnStateEl) vpnStateEl.textContent = 'VPN 已关闭';
+          setVpnStatus('VPN 已关闭');
         } else {
           const res = await plugin.startVpn();
-          if (vpnStateEl) vpnStateEl.textContent = res?.active ? 'VPN 已开启（扩展已启动）' : (res?.message || '已发起');
+          setVpnStatus(res?.active ? 'VPN 已开启' : (res?.message || '已发起'));
         }
       } catch (err) {
-        if (vpnStateEl) vpnStateEl.textContent = String(err?.message || err);
+        setVpnStatus(String(err?.message || err));
       }
       vpnBtn.disabled = false;
       await refreshVpnUi();
     });
     $('dkCaptureCaBtn')?.addEventListener('click', async () => {
-      const statusEl = $('dkVpnStatus');
       try {
-        const st = await plugin?.vpnStatus?.();
-        if (!st?.active) {
-          if (statusEl) statusEl.textContent = '请先开启抓包 VPN，再下载证书';
-          return;
+        if (IS_IOS) {
+          const st = await plugin?.vpnStatus?.();
+          if (!st?.active) {
+            setVpnStatus('请先开启抓包 VPN，再下载证书');
+            return;
+          }
         }
-        await plugin.installCaptureCa();
-        if (statusEl) statusEl.textContent = '已打开证书下载页：允许下载描述文件 → 设置里安装 → 证书信任设置里打开完全信任';
+        const res = await plugin.installCaptureCa();
+        setVpnStatus(IS_IOS
+          ? '已打开证书下载页：允许下载描述文件 → 设置里安装 → 证书信任设置打开完全信任'
+          : `证书已保存到 ${res?.path || 'Download/buick-capture-ca.crt'}：在安装器选「CA 证书」→ 仍然安装 → 选中该文件`);
       } catch (err) {
-        if (statusEl) statusEl.textContent = String(err?.message || err);
+        setVpnStatus(String(err?.message || err));
       }
     });
+
+    // 详细教程弹窗（按 iOS / 安卓自动展示对应完整分步指南）
+    const tutModal = $('dkTutorialModal');
+    const tutBody = $('dkTutorialBody');
+    const tutTitle = $('dkTutorialTitle');
+    const openTutorialModal = () => {
+      if (!tutModal || !tutBody) return;
+      if (tutTitle) tutTitle.textContent = IS_IOS ? 'iOS 蓝牙数字钥匙配置教程' : '安卓蓝牙数字钥匙配置教程';
+      const steps = IS_IOS
+        ? [
+          {
+            h: '第 1 步：开启抓包 VPN',
+            p: '点「开启 VPN」，系统弹出「允许 VPN 配置」时点允许并输入锁屏密码。全程只在本机 127.0.0.1 闭环完成，不经过任何服务器。',
+          },
+          {
+            h: '第 2 步：下载并完全信任证书（仅首次）',
+            p: '保持 VPN 开启，点「下载证书」→ 允许下载描述文件 → 打开系统「设置 → 已下载描述文件」完成安装 → 再进「设置 → 通用 → 关于本机 → 证书信任设置」，打开「Buick Capture CA」开关。',
+          },
+          {
+            h: '第 3 步：在 iBuick 重新获取钥匙并提交日志',
+            p: '保持 VPN 开启，点「iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」；完成后在 iBuick「意见反馈 → 提交日志」上传一次。',
+          },
+          {
+            h: '第 4 步：切回本 App 自动导入',
+            p: '切回本 App 后会自动提取并加密保存钥匙（也可手动点「导入钥匙」）。导入成功后会自动关闭抓包 VPN，打开右上角蓝牙开关即可无感控车。',
+          },
+        ]
+        : [
+          {
+            h: '第 1 步：开启抓包 VPN',
+            p: '点「开启 VPN」，系统弹出 VPN 授权窗时点确定。仅代理 iBuick，不改 Wi-Fi 代理、不影响微信等其他 App，全程本机完成。',
+          },
+          {
+            h: '第 2 步：安装 CA 证书（仅首次，免 Root）',
+            p: '点「安装证书」导出到 Download/buick-capture-ca.crt 并打开安装器 → 选择「CA 证书」→「仍然安装」→ 验证锁屏密码 → 选中 Download 里的 buick-capture-ca.crt。（若未自动跳转，可去系统设置 → 安全 → 加密与凭据 → 安装 CA 证书）',
+          },
+          {
+            h: '第 3 步：在 iBuick 重新获取钥匙并提交日志',
+            p: '保持 VPN 开启，点「iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」；完成后在 iBuick「意见反馈 → 提交日志」上传一次。',
+          },
+          {
+            h: '第 4 步：导入钥匙并关闭 iBuick 蓝牙防抢连',
+            p: '切回本 App 自动导入（或点「导入钥匙」），钥匙加密保存在系统 Keystore 后会自动关闭抓包 VPN。建议点「去关闭」关掉 iBuick 的蓝牙权限，防止后台抢占车机连接。',
+          },
+        ];
+      tutBody.innerHTML = steps.map((s) => `<div class="dk-tut-item"><div class="dk-tut-item-h">${s.h}</div><div class="dk-tut-item-p">${s.p}</div></div>`).join('');
+      tutModal.hidden = false;
+    };
+    const closeTutorialModal = () => { if (tutModal) tutModal.hidden = true; };
+    $('dkTutorialOpenBtn')?.addEventListener('click', openTutorialModal);
+    $('dkTutorialCloseBtn')?.addEventListener('click', closeTutorialModal);
+    tutModal?.addEventListener('click', (e) => { if (e.target === tutModal) closeTutorialModal(); });
     $('dkIosOpenIbuickBtn')?.addEventListener('click', () => {
       plugin?.openIbuick?.().catch(() => {});
     });
@@ -1591,22 +1485,17 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         const mat = res?.material;
         if (!mat || !mat.csk) throw new Error('抓包文件里没有钥匙物料');
         applyImportedMaterial(mat);
-        if (statusEl) { statusEl.hidden = false; statusEl.textContent = '钥匙导入成功'; }
-        showToast('钥匙已导入');
+        // 导入成功后自动关闭抓包 VPN，避免用户忘记关一直挂着本地代理
+        try { await plugin.stopVpn?.(); } catch { /* ignore */ }
+        void refreshVpnUi();
+        if (statusEl) { statusEl.hidden = false; statusEl.textContent = '钥匙导入成功，已自动关闭抓包 VPN'; }
+        showToast('钥匙已导入，打开右上角开关即可自动连车');
         return true;
       } catch (err) {
         const msg = String(err?.message || err);
         if (!silent && statusEl) {
           statusEl.hidden = false;
           statusEl.textContent = msg;
-          try {
-            const st = await plugin.captureState?.();
-            if (st && st.diag) {
-              const tail = String(st.diag).slice(-600);
-              statusEl.textContent = `${msg}｜抓包文件 ${st.count} 个｜${tail}`;
-            }
-          } catch { /* ignore */ }
-          void runDiagUpload(true);
         }
         return false;
       } finally {
@@ -1614,46 +1503,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       }
     };
     $('dkCaptureImportBtn')?.addEventListener('click', () => { void importFromCapture(false); });
-    const diagBtn = $('dkDiagUploadBtn');
-    const diagStatus = $('dkDiagStatus');
-    const setDiag = (t) => { if (diagStatus) { diagStatus.hidden = !t; diagStatus.textContent = t || ''; } };
-    const runDiagUpload = async (silent) => {
-      if (!plugin?.uploadDiag || diagBtn?.disabled) return null;
-      if (diagBtn) diagBtn.disabled = true;
-      if (!silent) setDiag('正在自检代理与证书…');
-      try {
-        const st = await plugin.captureSelfTest?.();
-        const tail = st?.diag ? String(st.diag).split('\n').filter(Boolean).slice(-6).join(' | ') : '';
-        if (!silent) setDiag(`自检：${st?.status ? 'HTTP ' + st.status : (st?.error || '无响应')}｜抓包文件 ${st?.files ?? 0} 个｜${tail}`);
-        if (!silent) setDiag(`${diagStatus?.textContent || ''}｜正在上传到服务器…`);
-        const res = await plugin.uploadDiag({ selfTest: st || {} });
-        const line = `已上传：${(res?.uploaded || []).join(', ') || '无'}${(res?.errors || []).length ? '｜失败：' + res.errors.join('; ') : ''}｜服务器 ${res?.server || ''}`;
-        if (!silent) setDiag(`${st?.status ? '自检 HTTP ' + st.status : '自检 ' + (st?.error || '无响应')}｜${line}`);
-        return { st, res };
-      } catch (err) {
-        if (!silent) setDiag(`诊断上传失败：${String(err?.message || err)}`);
-        return null;
-      } finally {
-        if (diagBtn) diagBtn.disabled = false;
-      }
-    };
-    diagBtn?.addEventListener('click', () => { void runDiagUpload(false); });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && IS_IOS && !loadMaterial()) {
+      if (document.visibilityState === 'visible' && !loadMaterial()) {
         void importFromCapture(true);
       }
     });
-    el.openIbuickBtn3?.addEventListener('click', () => { plugin?.openIbuick?.().catch(() => {}); });
-    $('dkInstallShizukuBtn')?.addEventListener('click', () => {
-      plugin?.dkInstallShizuku?.().catch((err) => showToast(err?.message || '无法安装 Shizuku'));
-    });
-    $('dkShizukuBtn')?.addEventListener('click', () => { void importKeyViaShizuku(true); });
-    $('dkRetryShizukuBtn')?.addEventListener('click', () => { void importKeyViaShizuku(true); });
-    $('dkOpenShizukuBtn')?.addEventListener('click', () => {
-      plugin?.dkOpenShizuku?.().catch((err) => showToast(err?.message || '未安装 Shizuku'));
-    });
-
-    el.openBleSettingsBtn?.addEventListener('click', openIbuickBleSettings);
+    $('dkOpenBleSettingsBtnVpn')?.addEventListener('click', openIbuickBleSettings);
     el.openBleSettingsBtnReady?.addEventListener('click', openIbuickBleSettings);
 
     // 统一总开关
@@ -1692,8 +1547,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       persistMaterials();
       try { localStorage.removeItem(MATERIAL_KEY); } catch {}
       paintAll();
-      void refreshShizukuState();
-      showToast('已清除失效钥匙，请通过 Shizuku 重新获取');
+      showToast('已清除失效钥匙，请开启抓包 VPN 重新获取');
     });
 
     // 三档频率切换
@@ -1792,24 +1646,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   void loadMaterialFromSecureStore().then(() => {
     paintAll();
-    if (!loadMaterial()) {
-      void refreshShizukuState();
-    } else if (keyEnabled) {
+    if (loadMaterial() && keyEnabled) {
       wakeEngine('boot');
     }
   });
 
-  const accountTimer = setInterval(() => {
-    if (loadMaterial()) return;
-    void importKeyViaShizuku(false);
-  }, 30000);
-
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    if (!loadMaterial()) {
-      void refreshShizukuState();
-      return;
-    }
+    if (!loadMaterial()) return;
     // 切回前台时，如果总开关开着且未连接，立刻退出省电退避恢复高频搜索
     if (keyEnabled && !liveSession) {
       wakeEngine('foreground');
@@ -1824,7 +1668,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     refresh: () => paintAll(),
     state,
     stop: () => {
-      clearInterval(accountTimer);
       if (loopTimer) clearTimeout(loopTimer);
       interruptSleep();
     },

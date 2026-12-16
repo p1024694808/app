@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1600px; height: 1080px; overflow: hidden;
+    background: radial-gradient(1200px 700px at 20% 0%, #172033 0%, #0b0e14 55%, #07090d 100%);
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #eef3f8; display: flex; align-items: center; justify-content: center; gap: 96px;
+  }
+  .stage { position: relative; width: 430px; height: 900px; }
+  .stage-label {
+    position: absolute; top: -42px; left: 0; right: 0; text-align: center;
+    font-size: 17px; letter-spacing: 2px; color: #7f8ea3;
+  }
+  .phone {
+    width: 430px; height: 900px; border-radius: 48px; background: #0b0d12;
+    border: 1px solid rgba(255,255,255,.1); overflow: hidden; position: relative;
+    box-shadow: 0 34px 90px rgba(0,0,0,.65), inset 0 0 0 7px #05070a;
+  }
+  .screen { position: absolute; inset: 7px; border-radius: 41px; overflow: hidden; background: #0b0d12; }
+  .statusbar {
+    height: 42px; padding: 14px 26px 0; display: flex; justify-content: space-between;
+    font-size: 12px; color: #aab6c6; font-weight: 600;
+  }
+  /* ---------- 我的 page background ---------- */
+  .mine-page { padding: 14px 18px; opacity: .46; filter: blur(0.4px); }
+  .mine-title { font-size: 22px; font-weight: 700; margin-bottom: 14px; }
+  .bento { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tile {
+    border-radius: 18px; padding: 14px; background: #141922; border: 1px solid rgba(255,255,255,.07);
+    min-height: 86px;
+  }
+  .tile .ico { width: 30px; height: 30px; border-radius: 9px; background: #1e2b40; display: grid; place-items: center; margin-bottom: 10px; }
+  .tile b { display: block; font-size: 13px; margin-bottom: 4px; }
+  .tile span { font-size: 10.5px; color: #7c8a9d; }
+  .tile.active { border-color: rgba(59,130,246,.65); background: linear-gradient(160deg,#16263f,#121923); }
+  .group { margin-top: 18px; border-radius: 18px; background: #12161e; border: 1px solid rgba(255,255,255,.06); padding: 4px 14px; }
+  .row { height: 46px; display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: #c4cfdd; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .row:last-child { border-bottom: 0; }
+  .row span { color: #637084; font-size: 11px; }
+  .scrim { position: absolute; inset: 0; background: rgba(3,5,8,.62); backdrop-filter: blur(2px); }
+  /* ---------- bottom sheet ---------- */
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; border-radius: 28px 28px 0 0;
+    background: linear-gradient(180deg, #161c26 0%, #10141b 60%, #0d1117 100%);
+    border-top: 1px solid rgba(255,255,255,.12);
+    box-shadow: 0 -18px 50px rgba(0,0,0,.55);
+    padding: 10px 22px 26px;
+  }
+  .sheet.connected { padding-bottom: 30px; }
+  .grabber { width: 42px; height: 4px; border-radius: 4px; background: #3a4453; margin: 0 auto 14px; }
+  .sheet-head { display: flex; align-items: center; gap: 12px; }
+  .brand-ico {
+    width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+    background: linear-gradient(145deg, #2f6df6, #1a9fe8); box-shadow: 0 8px 22px rgba(37,99,235,.35);
+  }
+  .head-copy { flex: 1; }
+  .head-copy h1 { font-size: 19px; font-weight: 800; letter-spacing: .5px; }
+  .head-copy p { margin-top: 3px; font-size: 11px; color: #8392a6; }
+  .pill {
+    padding: 5px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+    color: #93c5fd; background: rgba(37,99,235,.14); border: 1px solid rgba(59,130,246,.35);
+  }
+  .divider { height: 1px; background: rgba(255,255,255,.07); margin: 16px 0; }
+  .steps-title { font-size: 12px; color: #90a0b4; font-weight: 700; letter-spacing: 1px; margin-bottom: 12px; }
+  .step { display: flex; gap: 12px; align-items: flex-start; padding: 11px 12px; border-radius: 14px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.055); margin-bottom: 8px; }
+  .num { flex: none; width: 23px; height: 23px; border-radius: 50%; background: rgba(59,130,246,.18); border: 1px solid rgba(96,165,250,.4); color: #93c5fd; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+  .step b { display: block; font-size: 13px; font-weight: 700; color: #e7edf5; margin-bottom: 2px; }
+  .step span { font-size: 10.8px; line-height: 1.45; color: #8594a8; }
+  .auto-row { display: flex; align-items: center; gap: 11px; padding: 11px 12px; border-radius: 14px; background: rgba(52,211,153,.055); border: 1px solid rgba(52,211,153,.18); margin-top: 4px; }
+  .auto-ico { flex: none; width: 30px; height: 30px; border-radius: 10px; background: rgba(52,211,153,.12); display: grid; place-items: center; color: #6ee7b7; font-size: 14px; }
+  .auto-copy { flex: 1; }
+  .auto-copy b { display: block; font-size: 12.5px; color: #dff7ee; margin-bottom: 2px; }
+  .auto-copy span { font-size: 10.2px; color: #7f9b93; }
+  .switch { width: 40px; height: 23px; border-radius: 999px; background: #34d399; position: relative; box-shadow: 0 0 14px rgba(52,211,153,.28); }
+  .switch::after { content: ''; position: absolute; top: 3px; right: 3px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .wait-hint { display: flex; align-items: center; gap: 7px; font-size: 10.5px; color: #6f7f93; margin: 10px 2px 0; }
+  .dot-blue { width: 6px; height: 6px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 10px #38bdf8; }
+  .btn {
+    margin-top: 16px; height: 52px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 9px;
+    font-size: 15.5px; font-weight: 800; letter-spacing: .5px;
+  }
+  .btn-start { background: linear-gradient(135deg, #2563eb, #0ea5e9); color: #fff; box-shadow: 0 12px 28px rgba(14,165,233,.28); }
+  .btn-disconnect { background: rgba(239,68,68,.09); border: 1px solid rgba(248,113,113,.45); color: #fca5a5; }
+  .footnote { text-align: center; font-size: 10px; color: #5f6d7f; margin-top: 11px; }
+  /* ---------- connected state ---------- */
+  .connected-body { padding: 28px 6px 8px; display: flex; flex-direction: column; align-items: center; }
+  .ok-ring {
+    width: 148px; height: 148px; border-radius: 50%; display: grid; place-items: center; position: relative;
+    background: radial-gradient(circle at 50% 42%, rgba(52,211,153,.24), rgba(52,211,153,.05) 68%);
+    border: 1px solid rgba(52,211,153,.34);
+    box-shadow: 0 0 0 14px rgba(52,211,153,.045), 0 0 46px rgba(52,211,153,.16);
+  }
+  .ok-ring svg { width: 66px; height: 66px; }
+  .ok-title { font-size: 28px; font-weight: 900; color: #34d399; letter-spacing: 2px; margin-top: 22px; text-shadow: 0 0 24px rgba(52,211,153,.28); }
+  .ok-sub { margin-top: 8px; font-size: 11.5px; color: #7f928d; }
+  .conn-badge { margin-top: 16px; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; font-size: 10.5px; color: #6ee7b7; background: rgba(52,211,153,.09); border: 1px solid rgba(52,211,153,.25); }
+  .conn-badge i { width: 6px; height: 6px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399; }
+  .btn-disconnect.big { width: 100%; margin-top: 26px; }
+</style>
+</head>
+<body>
+  <!-- State 1: bottom sheet before connecting -->
+  <div class="stage">
+    <div class="stage-label">① 点击「安卓互联」· 底部弹窗（未连接）</div>
+    <div class="phone"><div class="screen">
+      <div class="statusbar"><span>13:26</span><span>5G · 88%</span></div>
+      <div class="mine-page">
+        <div class="mine-title">我的</div>
+        <div class="bento">
+          <div class="tile"><div class="ico">🚗</div><b>蓝牙数字钥匙</b><span>已连接</span></div>
+          <div class="tile active">
+            <div class="ico" style="background:linear-gradient(145deg,#2f6df6,#1a9fe8)">▶</div>
+            <b>安卓互联</b><span>别克Car · 打开</span>
+          </div>
+          <div class="tile"><div class="ico">◉</div><b>车况小组件</b><span>已添加桌面</span></div>
+          <div class="tile"><div class="ico">⌂</div><b>安吉星</b><span>已登录</span></div>
+        </div>
+        <div class="group">
+          <div class="row">无线 CarPlay / CarLife<span>›</span></div>
+          <div class="row">桌面小组件<span>›</span></div>
+          <div class="row">行车记录与统计<span>›</span></div>
+          <div class="row">关于别克Control<span>›</span></div>
+        </div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="sheet-head">
+          <div class="brand-ico">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 15l1.2-4.6A2.4 2.4 0 0 1 8.5 8.7h7a2.4 2.4 0 0 1 2.3 1.7L19 15"/><path d="M4 15h16v3.2a1 1 0 0 1-1 1h-1.3a1 1 0 0 1-1-1V17H7.3v1.2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><circle cx="7.3" cy="15" r=".6" fill="#fff"/><circle cx="16.7" cy="15" r=".6" fill="#fff"/>
+            </svg>
+          </div>
+          <div class="head-copy">
+            <h1>别克Car</h1>
+            <p>安卓互联 · CarLife+ 直通无线 CarPlay</p>
+          </div>
+          <div class="pill">未连接</div>
+        </div>
+        <div class="divider"></div>
+        <div class="steps-title">准备步骤</div>
+        <div class="step">
+          <div class="num">1</div>
+          <div><b>手机蓝牙与车机系统配对</b><span>在系统蓝牙里先完成配对，不需要在 App 内搜索</span></div>
+        </div>
+        <div class="step">
+          <div class="num">2</div>
+          <div><b>打开 CarLife+，点「无线连接」</b><span>停在「正在连接」界面，不要退出或返回</span></div>
+        </div>
+        <div class="step">
+          <div class="num">3</div>
+          <div><b>回到这里，点「启动连接」</b><span>自动加入车机热点并建立 CarPlay 会话</span></div>
+        </div>
+        <div class="auto-row">
+          <div class="auto-ico">⌁</div>
+          <div class="auto-copy"><b>上车自动连接</b><span>首次配对后，靠近车机自动唤醒并连接</span></div>
+          <div class="switch"></div>
+        </div>
+        <div class="wait-hint"><i class="dot-blue"></i>准备完成后启动，画面会直接投到车机</div>
+        <div class="btn btn-start">▶&nbsp; 启动连接</div>
+        <div class="footnote">无需给车机安装 App · 仅停车时操作</div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- State 2: connected -->
+  <div class="stage">
+    <div class="stage-label">② 连接成功后 · 只保留成功状态</div>
+    <div class="phone"><div class="screen">
+      <div class="statusbar"><span>13:28</span><span>5G · 88%</span></div>
+      <div class="mine-page">
+        <div class="mine-title">我的</div>
+        <div class="bento">
+          <div class="tile"><div class="ico">🚗</div><b>蓝牙数字钥匙</b><span>已连接</span></div>
+          <div class="tile active">
+            <div class="ico" style="background:linear-gradient(145deg,#2f6df6,#1a9fe8)">▶</div>
+            <b>安卓互联</b><span>别克Car · 已连接</span>
+          </div>
+          <div class="tile"><div class="ico">◉</div><b>车况小组件</b><span>已添加桌面</span></div>
+          <div class="tile"><div class="ico">⌂</div><b>安吉星</b><span>已登录</span></div>
+        </div>
+        <div class="group">
+          <div class="row">无线 CarPlay / CarLife<span>›</span></div>
+          <div class="row">桌面小组件<span>›</span></div>
+          <div class="row">行车记录与统计<span>›</span></div>
+          <div class="row">关于别克Control<span>›</span></div>
+        </div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet connected">
+        <div class="grabber"></div>
+        <div class="sheet-head">
+          <div class="brand-ico">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 15l1.2-4.6A2.4 2.4 0 0 1 8.5 8.7h7a2.4 2.4 0 0 1 2.3 1.7L19 15"/><path d="M4 15h16v3.2a1 1 0 0 1-1 1h-1.3a1 1 0 0 1-1-1V17H7.3v1.2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><circle cx="7.3" cy="15" r=".6" fill="#fff"/><circle cx="16.7" cy="15" r=".6" fill="#fff"/>
+            </svg>
+          </div>
+          <div class="head-copy">
+            <h1>别克Car</h1>
+            <p>安卓互联 · CarLife+ 直通无线 CarPlay</p>
+          </div>
+          <div class="pill" style="color:#6ee7b7;background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.3)">已连接</div>
+        </div>
+        <div class="divider"></div>
+        <div class="connected-body">
+          <div class="ok-ring">
+            <svg viewBox="0 0 64 64" fill="none">
+              <circle cx="32" cy="32" r="27" stroke="#34d399" stroke-width="3" opacity=".9"/>
+              <path d="M20 32.5l8 8 16-17" stroke="#34d399" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="ok-title">连接成功</div>
+          <div class="ok-sub">车机已显示 CarLife+ 桌面</div>
+          <div class="conn-badge"><i></i> CarPlay 会话保持中</div>
+          <div class="btn btn-disconnect big">断开连接</div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+</body>
+</html>
