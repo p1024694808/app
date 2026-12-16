@@ -10,6 +10,8 @@ const projectDir = path.dirname(appDir);
 const projectFile = path.join(projectDir, 'App.xcodeproj', 'project.pbxproj');
 const vpnDir = path.join(projectDir, 'CaptureVPN');
 const sourceDir = path.join(__dirname, 'ios-vpn');
+const assetDir = path.join(sourceDir, 'assets');
+const assetFiles = ['ca.crt', 'ca.der', 'leaf.p12'];
 
 const targetName = 'CaptureVPN';
 const id = {
@@ -21,6 +23,9 @@ const id = {
   release: 'B02C0010000000000000000B', embed: 'B02C0010000000000000000C',
   embedBuild: 'B02C0010000000000000000D', proxy: 'B02C0010000000000000000E',
   dependency: 'B02C0010000000000000000F',
+  caRef: 'B02C00100000000000000010', caBuild: 'B02C00100000000000000011',
+  caDerRef: 'B02C00100000000000000012', caDerBuild: 'B02C00100000000000000013',
+  p12Ref: 'B02C00100000000000000014', p12Build: 'B02C00100000000000000015',
 };
 
 let project = fs.readFileSync(projectFile, 'utf8');
@@ -64,6 +69,7 @@ if (hostConfigs.length !== 2) throw new Error('Expected Debug and Release App co
 
 const infoPath = path.join(appDir, 'Info.plist');
 const hostInfo = plist.parse(fs.readFileSync(infoPath, 'utf8'));
+const groupId = hostInfo.BuickWidgetAppGroup || process.env.BUICK_WIDGET_APP_GROUP || ('group.' + appId + '.widget');
 
 const hostEntitlements = new Set();
 for (const config of hostConfigs) {
@@ -88,15 +94,21 @@ if (!project.includes(id.target)) {
   addSection('PBXFileReference', [
     '\t\t' + id.product + ' /* CaptureVPN.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CaptureVPN.appex; sourceTree = BUILT_PRODUCTS_DIR; };',
     '\t\t' + id.source + ' = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };',
+    '\t\t' + id.caRef + ' = {isa = PBXFileReference; lastKnownFileType = file; path = ca.crt; sourceTree = "<group>"; };',
+    '\t\t' + id.caDerRef + ' = {isa = PBXFileReference; lastKnownFileType = file; path = ca.der; sourceTree = "<group>"; };',
+    '\t\t' + id.p12Ref + ' = {isa = PBXFileReference; lastKnownFileType = file; path = leaf.p12; sourceTree = "<group>"; };',
   ].join('\n'));
   addSection('PBXBuildFile', [
     '\t\t' + id.sourceBuild + ' = {isa = PBXBuildFile; fileRef = ' + id.source + '; };',
     '\t\t' + id.embedBuild + ' = {isa = PBXBuildFile; fileRef = ' + id.product + '; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };',
+    '\t\t' + id.caBuild + ' = {isa = PBXBuildFile; fileRef = ' + id.caRef + '; };',
+    '\t\t' + id.caDerBuild + ' = {isa = PBXBuildFile; fileRef = ' + id.caDerRef + '; };',
+    '\t\t' + id.p12Build + ' = {isa = PBXBuildFile; fileRef = ' + id.p12Ref + '; };',
   ].join('\n'));
-  addSection('PBXGroup', '\t\t' + id.group + ' = {isa = PBXGroup; children = (' + id.source + ', ); path = CaptureVPN; sourceTree = "<group>"; };');
+  addSection('PBXGroup', '\t\t' + id.group + ' = {isa = PBXGroup; children = (' + id.source + ', ' + id.caRef + ', ' + id.caDerRef + ', ' + id.p12Ref + ', ); path = CaptureVPN; sourceTree = "<group>"; };');
   addSection('PBXSourcesBuildPhase', '\t\t' + id.sources + ' = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (' + id.sourceBuild + ', ); runOnlyForDeploymentPostprocessing = 0; };');
   addSection('PBXFrameworksBuildPhase', '\t\t' + id.frameworks + ' = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };');
-  addSection('PBXResourcesBuildPhase', '\t\t' + id.resources + ' = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };');
+  addSection('PBXResourcesBuildPhase', '\t\t' + id.resources + ' = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (' + id.caBuild + ', ' + id.caDerBuild + ', ' + id.p12Build + ', ); runOnlyForDeploymentPostprocessing = 0; };');
   addSection('PBXCopyFilesBuildPhase', '\t\t' + id.embed + ' = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (' + id.embedBuild + ', ); name = "Embed VPN Extension"; runOnlyForDeploymentPostprocessing = 0; };');
   addSection('PBXContainerItemProxy', '\t\t' + id.proxy + ' = {isa = PBXContainerItemProxy; containerPortal = ' + projectId + '; proxyType = 1; remoteGlobalIDString = ' + id.target + '; remoteInfo = CaptureVPN; };');
   addSection('PBXTargetDependency', '\t\t' + id.dependency + ' = {isa = PBXTargetDependency; target = ' + id.target + '; targetProxy = ' + id.proxy + '; };');
@@ -140,11 +152,14 @@ function addNetworkExtensionEntitlement(filename) {
   const data = readPlist(filename);
   const key = 'com.apple.developer.networking.networkextension';
   data[key] = [...new Set([...(Array.isArray(data[key]) ? data[key] : []), 'packet-tunnel-provider'])];
+  const groupKey = 'com.apple.security.application-groups';
+  data[groupKey] = [...new Set([...(Array.isArray(data[groupKey]) ? data[groupKey] : []), groupId])];
   writePlist(filename, data);
 }
 
 fs.mkdirSync(vpnDir, { recursive: true });
 fs.copyFileSync(path.join(sourceDir, 'PacketTunnelProvider.swift'), path.join(vpnDir, 'PacketTunnelProvider.swift'));
+for (const file of assetFiles) fs.copyFileSync(path.join(assetDir, file), path.join(vpnDir, file));
 writePlist(path.join(vpnDir, 'Info.plist'), {
   CFBundleDisplayName: '抓包服务',
   CFBundleExecutable: '$(EXECUTABLE_NAME)',
@@ -154,6 +169,7 @@ writePlist(path.join(vpnDir, 'Info.plist'), {
   CFBundlePackageType: 'XPC!',
   CFBundleShortVersionString: '$(MARKETING_VERSION)',
   CFBundleVersion: '$(CURRENT_PROJECT_VERSION)',
+  BuickWidgetAppGroup: groupId,
   NSExtension: {
     NSExtensionPointIdentifier: 'com.apple.networkextension.packet-tunnel',
     NSExtensionPrincipalClass: '$(PRODUCT_MODULE_NAME).PacketTunnelProvider',

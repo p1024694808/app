@@ -4,6 +4,7 @@ import Security
 import UIKit
 import CoreBluetooth
 import NetworkExtension
+import Compression
 
 // 蓝牙数字钥匙的 iOS 侧桥接：
 //  - 钥匙存 Keychain（重装后由账号恢复或备份导入）
@@ -19,6 +20,9 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "startVpn", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopVpn", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "installCa", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "installCaptureCa", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "captureState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "captureImportKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "environment", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openSafari", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
@@ -121,6 +125,152 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             UIApplication.shared.open(url, options: [:], completionHandler: nil)
             call.resolve(["opened": true, "hint": "下载描述文件后到 设置 → 通用 → VPN与设备管理 安装，再到 关于本机 → 证书信任设置 打开完全信任"])
         }
+    }
+
+    private func captureDir() -> URL? {
+        let group = (Bundle.main.object(forInfoDictionaryKey: "BuickWidgetAppGroup") as? String)
+            ?? "group.com.buick.lacrosse3d.widget"
+        guard let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+        let dir = base.appendingPathComponent("captures", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func captureFiles() -> [URL] {
+        guard let dir = captureDir() else { return [] }
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return files.filter { $0.lastPathComponent.hasPrefix("upload-") && $0.pathExtension == "bin" }
+            .sorted { a, b in
+                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date.distantPast
+                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date.distantPast
+                return da > db
+            }
+    }
+
+    @objc func installCaptureCa(_ call: CAPPluginCall) {
+        guard let url = URL(string: "http://127.0.0.1:8899/ca.crt") else {
+            call.reject("证书地址无效")
+            return
+        }
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            call.resolve(["opened": true])
+        }
+    }
+
+    @objc func captureState(_ call: CAPPluginCall) {
+        let files = captureFiles()
+        call.resolve(["count": files.count, "files": files.prefix(10).map { $0.lastPathComponent }])
+    }
+
+    private func gunzipData(_ data: Data) -> Data? {
+        guard data.count > 18, data[0] == 0x1f, data[1] == 0x8b, data[2] == 0x08 else { return nil }
+        let flags = data[3]
+        var offset = 10
+        if flags & 0x01 != 0 {
+            guard offset + 2 <= data.count else { return nil }
+            let xlen = Int(data[offset]) | (Int(data[offset + 1]) << 8)
+            offset += 2 + xlen
+        }
+        if flags & 0x02 != 0 { while offset < data.count && data[offset] != 0 { offset += 1 }; offset += 1 }
+        if flags & 0x04 != 0 { while offset < data.count && data[offset] != 0 { offset += 1 }; offset += 1 }
+        if flags & 0x08 != 0 { offset += 2 }
+        guard offset < data.count else { return nil }
+        let body = data.subdata(in: offset..<data.count)
+        var stream = compression_stream()
+        guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else { return nil }
+        defer { compression_stream_destroy(&stream) }
+        let dstSize = 1 << 16
+        let dst = UnsafeMutablePointer<UInt8>.allocate(capacity: dstSize)
+        defer { dst.deallocate() }
+        var out = Data()
+        body.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Void in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
+            stream.src_ptr = base
+            stream.src_size = body.count
+            while true {
+                stream.dst_ptr = dst
+                stream.dst_size = dstSize
+                let status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                let produced = dstSize - stream.dst_size
+                if produced > 0 { out.append(dst, count: produced) }
+                if status != COMPRESSION_STATUS_OK { break }
+                if stream.src_size == 0 && produced == 0 { break }
+            }
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    private func regexGroup(_ pattern: String, in text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+        let ns = text as NSString
+        guard let match = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)), match.numberOfRanges > 1 else { return nil }
+        let r = match.range(at: 1)
+        return r.location == NSNotFound ? nil : ns.substring(with: r)
+    }
+
+    private func extractMaterial(fromLogText text: String) -> [String: Any]? {
+        var searchEnd = text.endIndex
+        var attempts = 0
+        while attempts < 40, let range = text[..<searchEnd].range(of: "添加钥匙", options: .backwards) {
+            attempts += 1
+            let tail = String(text[range.lowerBound...].prefix(9000))
+            if tail.contains("vkid:"), tail.contains("csk:"), let vk = regexGroup("vk:([0-9A-Fa-f]{512})", in: tail),
+               let vkId = regexGroup("vkid:([0-9a-fA-F]{16})", in: tail),
+               let csk = regexGroup("csk:([0-9A-Fa-f]{64})", in: tail),
+               let guid = regexGroup("guid:([A-Za-z0-9]+)", in: tail) {
+                var material: [String: Any] = [
+                    "source": "ios-capture",
+                    "vkId": vkId,
+                    "vk": vk.uppercased(),
+                    "csk": csk.uppercased(),
+                    "guid": guid,
+                ]
+                if let vin = regexGroup("vin:([A-Z0-9]{17})", in: tail) { material["vin"] = vin }
+                if let validTime = regexGroup("validTime:([0-9]+)", in: tail) { material["validTime"] = validTime }
+                if let cp = regexGroup("consistentParameter:([0-9A-Fa-f]+)", in: tail) { material["consistentParameter"] = cp.uppercased() }
+                if let sha = regexGroup("sha256:([0-9A-Fa-f]{64})", in: tail) { material["sha256"] = sha.uppercased() }
+                if let cp2 = material["consistentParameter"] as? String, cp2.count == 32, cp2.hasPrefix("02") {
+                    // 0201... 前面的 4 字节(8 hex) 之外暂不做推断，保留原始值
+                }
+                return material
+            }
+            searchEnd = range.lowerBound
+        }
+        return nil
+    }
+
+    @objc func captureImportKey(_ call: CAPPluginCall) {
+        let files = captureFiles()
+        guard !files.isEmpty else {
+            call.reject("还没有抓到上传日志，请先在 iBuick 里提交一次日志")
+            return
+        }
+        var lastError = "抓到的文件里没有找到钥匙物料"
+        for file in files.prefix(5) {
+            guard let data = try? Data(contentsOf: file) else { continue }
+            guard let gzStart = data.range(of: Data([0x1f, 0x8b, 0x08]))?.lowerBound else {
+                lastError = "抓到的文件不是 gzip 数据"
+                continue
+            }
+            let gz = data.subdata(in: gzStart..<data.count)
+            guard let raw = gunzipData(gz) else {
+                lastError = "解压失败"
+                continue
+            }
+            guard let text = String(data: raw, encoding: .utf8) ?? String(data: raw, encoding: .isoLatin1) else { continue }
+            if let material = extractMaterial(fromLogText: text) {
+                if let dir = captureDir() {
+                    let jsonURL = dir.appendingPathComponent("imported-material.json")
+                    if let json = try? JSONSerialization.data(withJSONObject: material, options: [.prettyPrinted]) {
+                        try? json.write(to: jsonURL, options: .atomic)
+                    }
+                }
+                call.resolve(["material": material, "file": file.lastPathComponent])
+                return
+            }
+        }
+        call.reject(lastError)
     }
 
     @objc func environment(_ call: CAPPluginCall) {

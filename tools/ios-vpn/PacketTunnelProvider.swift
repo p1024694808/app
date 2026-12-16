@@ -1,11 +1,19 @@
 import Foundation
 import NetworkExtension
+import Security
+import Darwin
 import os.log
 
-// 本地抓包 VPN 扩展：只创建一个虚拟网卡，并通过系统代理配置把日志上传域名指到本机代理，
-// 其他流量直连；后续再把 MITM 代理服务放进扩展里。
+// 本地抓包 VPN 扩展：
+//  - 只在系统代理层把 fileservice.apps.sgmlink.com 导向本机 127.0.0.1:8899，其余直连
+//  - 本机 8899 端口同时充当 HTTPS MITM 代理（内置 CA 签发的 fileservice 证书）和 CA 下载服务
+//  - 拦截 /file/part/upload 的 multipart 请求体，原样落盘到 App Group，交给主 App 解压解析钥匙物料
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let logger = Logger(subsystem: "com.buick.lacrosse3d.capturevpn", category: "PacketTunnel")
+    private let proxyPort: UInt16 = 8899
+    private var listenFD: Int32 = -1
+    private var groupDir: URL?
+    private let workerQueue = DispatchQueue(label: "buick.capturevpn.accept", attributes: .concurrent)
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         logger.info("startTunnel called")
@@ -21,11 +29,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         proxy.autoProxyConfigurationEnabled = true
         proxy.proxyAutoConfigurationJavaScript = """
         function FindProxyForURL(url, host) {
-            if (host === "fileservice.apps.sgmlink.com") return "PROXY 127.0.0.1:8899";
+            if (host === "fileservice.apps.sgmlink.com") return "PROXY 127.0.0.1:\(proxyPort)";
             return "DIRECT";
         }
         """
         settings.proxySettings = proxy
+
+        setupSharedDir()
+        startLocalProxy()
 
         setTunnelNetworkSettings(settings) { error in
             if let error = error {
@@ -37,6 +48,452 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         logger.info("stopTunnel reason=\(reason.rawValue)")
+        if listenFD >= 0 {
+            Darwin.close(listenFD)
+            listenFD = -1
+        }
         completionHandler()
     }
+
+    // MARK: - Setup
+
+    private func setupSharedDir() {
+        let group = (Bundle.main.object(forInfoDictionaryKey: "BuickWidgetAppGroup") as? String)
+            ?? "group.com.buick.lacrosse3d.widget"
+        if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
+            groupDir = url.appendingPathComponent("captures", isDirectory: true)
+            try? FileManager.default.createDirectory(at: groupDir!, withIntermediateDirectories: true)
+        }
+    }
+
+    private func startLocalProxy() {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return }
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = proxyPort.bigEndian
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+
+        let bindResult = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bindResult == 0, listen(fd, 16) == 0 else {
+            logger.error("proxy listen failed errno=\(errno)")
+            Darwin.close(fd)
+            return
+        }
+        listenFD = fd
+        workerQueue.async { [weak self] in
+            guard let self = self else { return }
+            while self.listenFD >= 0 {
+                let client = accept(fd, nil, nil)
+                if client < 0 { break }
+                self.configureSocket(client)
+                self.workerQueue.async { self.handleClient(client) }
+            }
+        }
+    }
+
+    private func configureSocket(_ fd: Int32) {
+        var timeout = timeval(tv_sec: 30, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, socklen_t(MemoryLayout<Int32>.size))
+    }
+
+    // MARK: - Certificate / TLS helpers
+
+    private func loadIdentity() -> SecIdentity? {
+        guard let url = Bundle.main.url(forResource: "leaf", withExtension: "p12"),
+              let data = try? Data(contentsOf: url) else {
+            logger.error("leaf.p12 missing from extension bundle")
+            return nil
+        }
+        let options: [String: Any] = [kSecImportExportPassphrase as String: "buick"]
+        var items: CFArray?
+        let status = SecPKCS12Import(data as CFData, options as CFDictionary, &items)
+        guard status == errSecSuccess,
+              let array = items as? [[String: Any]],
+              let first = array.first,
+              let identity = first[kSecImportItemIdentity as String] else {
+            logger.error("SecPKCS12Import failed status=\(status)")
+            return nil
+        }
+        return (identity as! SecIdentity)
+    }
+
+    private func loadCaDer() -> Data? {
+        guard let url = Bundle.main.url(forResource: "ca", withExtension: "der") else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    private func makeSSL(fd: Int32, server: Bool, host: String? = nil) -> SSLContext? {
+        guard let ctx = SSLCreateContext(nil, server ? .serverSide : .clientSide, .streamType) else { return nil }
+        SSLSetIOFuncs(ctx, sslReadCallback, sslWriteCallback)
+        SSLSetConnection(ctx, UnsafeRawPointer(bitPattern: Int(fd)))
+        SSLSetProtocolVersionMin(ctx, .tlsProtocol12)
+        SSLSetProtocolVersionMax(ctx, .tlsProtocol12)
+        if server {
+            if let identity = loadIdentity() {
+                SSLSetCertificate(ctx, [identity] as CFArray)
+            }
+        } else if let host = host {
+            _ = host.withCString { SSLSetPeerDomainName(ctx, $0, strlen($0)) }
+            SSLSetSessionOption(ctx, .breakOnServerAuth, true)
+        }
+        return ctx
+    }
+
+    private func handshake(_ ssl: SSLContext, isClient: Bool) -> OSStatus {
+        var attempts = 0
+        while attempts < 300 {
+            let status = SSLHandshake(ssl)
+            if status == errSecSuccess { return errSecSuccess }
+            if isClient && status == errSSLServerAuthCompleted {
+                // 仅转发固定日志域名，跳过上游证书校验
+                continue
+            }
+            if status == errSSLWouldBlock {
+                usleep(10000)
+                attempts += 1
+                continue
+            }
+            return status
+        }
+        return errSSLWouldBlock
+    }
+
+    private func sslReadSome(_ ssl: SSLContext, max: Int) -> Data {
+        let size = min(max, 32768)
+        var buf = [UInt8](repeating: 0, count: size)
+        for _ in 0..<250 {
+            var got = 0
+            let status = SSLRead(ssl, &buf, size, &got)
+            if got > 0 { return Data(buf[0..<got]) }
+            if status == errSecSuccess || status == errSSLWouldBlock {
+                usleep(5000)
+                continue
+            }
+            return Data()
+        }
+        return Data()
+    }
+
+    private func sslWriteAll(_ ssl: SSLContext, _ data: Data) -> Bool {
+        guard !data.isEmpty else { return true }
+        var offset = 0
+        let total = data.count
+        return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+            guard let base = raw.baseAddress else { return false }
+            var idle = 0
+            while offset < total {
+                var written = 0
+                let status = SSLWrite(ssl, base + offset, total - offset, &written)
+                offset += written
+                if status == errSecSuccess { idle = 0; continue }
+                if status == errSSLWouldBlock && idle < 300 { idle += 1; usleep(5000); continue }
+                return false
+            }
+            return true
+        }
+    }
+
+    private func readUntil(_ ssl: SSLContext, buffer: inout Data, marker: Data, max: Int) -> Data? {
+        while true {
+            if let range = buffer.range(of: marker) {
+                let out = buffer.subdata(in: 0..<range.upperBound)
+                buffer.removeSubrange(0..<range.upperBound)
+                return out
+            }
+            if buffer.count > max { return nil }
+            let chunk = sslReadSome(ssl, max: 32768)
+            if chunk.isEmpty { return nil }
+            buffer.append(chunk)
+        }
+    }
+
+    private func readExact(_ ssl: SSLContext, buffer: inout Data, count: Int, to file: FileHandle? = nil) -> Data? {
+        var out = Data()
+        out.reserveCapacity(min(count, 1 << 20))
+        while out.count < count {
+            if !buffer.isEmpty {
+                let take = min(buffer.count, count - out.count)
+                let piece = buffer.subdata(in: 0..<take)
+                buffer.removeSubrange(0..<take)
+                out.append(piece)
+                file?.write(piece)
+                continue
+            }
+            let want = min(32768, count - out.count)
+            let chunk = sslReadSome(ssl, max: want)
+            if chunk.isEmpty { return nil }
+            let take = min(chunk.count, count - out.count)
+            let piece = chunk.subdata(in: 0..<take)
+            out.append(piece)
+            file?.write(piece)
+            if chunk.count > take {
+                buffer.append(chunk.subdata(in: take..<chunk.count))
+            }
+        }
+        return out
+    }
+
+    // MARK: - Client handling
+
+    private func handleClient(_ fd: Int32) {
+        defer { Darwin.close(fd) }
+        var plain = Data()
+        var buf = [UInt8](repeating: 0, count: 8192)
+        let marker = Data("\r\n\r\n".utf8)
+        while plain.range(of: marker) == nil && plain.count < 65536 {
+            let n = recv(fd, &buf, buf.count, 0)
+            if n <= 0 { break }
+            plain.append(buf, count: n)
+        }
+        guard let headRange = plain.range(of: marker) else { return }
+        let headText = String(data: plain.subdata(in: 0..<headRange.lowerBound), encoding: .utf8) ?? ""
+        let firstLine = headText.components(separatedBy: "\r\n").first ?? ""
+
+        if firstLine.hasPrefix("CONNECT ") {
+            let resp = Data("HTTP/1.1 200 Connection Established\r\nProxy-Agent: BuickCapture\r\n\r\n".utf8)
+            _ = resp.withUnsafeBytes { send(fd, $0.baseAddress, resp.count, 0) }
+
+            guard let serverSSL = makeSSL(fd: fd, server: true) else { return }
+            let hs = handshake(serverSSL, isClient: false)
+            guard hs == errSecSuccess else {
+                logger.error("server handshake failed status=\(hs)")
+                SSLClose(serverSSL)
+                return
+            }
+            relayHTTP(serverSSL: serverSSL)
+            SSLClose(serverSSL)
+            return
+        }
+
+        let der = loadCaDer() ?? Data()
+        var header = "HTTP/1.1 200 OK\r\nContent-Type: application/x-x509-ca-cert\r\n"
+        header += "Content-Length: \(der.count)\r\nContent-Disposition: attachment; filename=\"buick-ca.crt\"\r\nConnection: close\r\n\r\n"
+        var out = Data(header.utf8)
+        out.append(der)
+        _ = out.withUnsafeBytes { send(fd, $0.baseAddress, out.count, 0) }
+    }
+
+    private final class Upstream {
+        let fd: Int32
+        let ssl: SSLContext
+        init(fd: Int32, ssl: SSLContext) { self.fd = fd; self.ssl = ssl }
+        func close() {
+            SSLClose(ssl)
+            Darwin.close(fd)
+        }
+    }
+
+    private func relayHTTP(serverSSL: SSLContext) {
+        var clientBuf = Data()
+        let headerMarker = Data("\r\n\r\n".utf8)
+        guard let head = readUntil(serverSSL, buffer: &clientBuf, marker: headerMarker, max: 1 << 20) else { return }
+        guard let headText = String(data: head, encoding: .utf8) else { return }
+        let lines = headText.components(separatedBy: "\r\n").filter { !$0.isEmpty }
+        guard let requestLine = lines.first else { return }
+        let parts = requestLine.components(separatedBy: " ")
+        guard parts.count >= 3 else { return }
+        let method = parts[0]
+        let path = parts[1]
+
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            if let colon = line.firstIndex(of: ":") {
+                let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                headers[key] = value
+            }
+        }
+        let contentLength = Int(headers["content-length"] ?? "0") ?? 0
+
+        var savedURL: URL?
+        var bodyFile: FileHandle?
+        if path.contains("/file/part/upload") && contentLength > 0, let dir = groupDir {
+            let url = dir.appendingPathComponent("upload-\(Int(Date().timeIntervalSince1970 * 1000))-\(UInt32.random(in: 0..<65536)).bin")
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            bodyFile = FileHandle(forWritingAtPath: url.path)
+            savedURL = url
+        }
+        defer { bodyFile?.closeFile() }
+
+        var body = Data()
+        if contentLength > 0 {
+            guard let read = readExact(serverSSL, buffer: &clientBuf, count: contentLength, to: bodyFile) else { return }
+            body = read
+        }
+        if let url = savedURL {
+            logger.info("saved upload body \(body.count) bytes -> \(url.lastPathComponent)")
+        }
+
+        guard let up = openUpstream(host: "fileservice.apps.sgmlink.com", port: 443) else {
+            logger.error("open upstream failed")
+            return
+        }
+        defer { up.close() }
+
+        var forwardHead = "\(method) \(path) HTTP/1.1\r\n"
+        for line in lines.dropFirst() {
+            let lower = line.lowercased()
+            if lower.hasPrefix("connection:") || lower.hasPrefix("proxy-connection:") { continue }
+            forwardHead += line + "\r\n"
+        }
+        if headers["host"] == nil { forwardHead += "Host: fileservice.apps.sgmlink.com\r\n" }
+        forwardHead += "Connection: close\r\n\r\n"
+        guard sslWriteAll(up.ssl, Data(forwardHead.utf8)) else { return }
+        if contentLength > 0 {
+            guard sslWriteAll(up.ssl, body) else { return }
+        }
+
+        guard let upstreamHead = readUpstreamHead(up.ssl) else {
+            logger.error("read upstream head failed")
+            return
+        }
+        let rawHead = upstreamHead.0
+        let leftover = upstreamHead.1
+        guard let parsed = parseResponseHead(rawHead) else { return }
+        guard sslWriteAll(serverSSL, parsed.head) else { return }
+
+        if parsed.contentLength >= 0 {
+            var remaining = parsed.contentLength
+            if !leftover.isEmpty && remaining > 0 {
+                let piece = leftover.count > remaining ? leftover.subdata(in: 0..<remaining) : leftover
+                guard sslWriteAll(serverSSL, piece) else { return }
+                remaining -= piece.count
+            }
+            while remaining > 0 {
+                let chunk = sslReadSome(up.ssl, max: min(remaining, 32768))
+                if chunk.isEmpty { break }
+                let piece = chunk.count > remaining ? chunk.subdata(in: 0..<remaining) : chunk
+                guard sslWriteAll(serverSSL, piece) else { break }
+                remaining -= piece.count
+            }
+        } else {
+            if !leftover.isEmpty { guard sslWriteAll(serverSSL, leftover) else { return } }
+            while true {
+                let chunk = sslReadSome(up.ssl, max: 32768)
+                if chunk.isEmpty { break }
+                guard sslWriteAll(serverSSL, chunk) else { break }
+            }
+        }
+    }
+
+    private func readUpstreamHead(_ ssl: SSLContext) -> (Data, Data)? {
+        var buf = Data()
+        let marker = Data("\r\n\r\n".utf8)
+        while buf.range(of: marker) == nil && buf.count < 1 << 20 {
+            let chunk = sslReadSome(ssl, max: 16384)
+            if chunk.isEmpty { return nil }
+            buf.append(chunk)
+        }
+        guard let range = buf.range(of: marker) else { return nil }
+        let head = buf.subdata(in: 0..<range.upperBound)
+        let leftover = buf.subdata(in: range.upperBound..<buf.count)
+        return (head, leftover)
+    }
+
+    private struct ResponseHead {
+        let statusLine: String
+        let headers: [String: String]
+        let head: Data
+        let contentLength: Int
+    }
+
+    private func parseResponseHead(_ raw: Data) -> ResponseHead? {
+        guard let range = raw.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+        guard let text = String(data: raw.subdata(in: 0..<range.lowerBound), encoding: .utf8) else { return nil }
+        let lines = text.components(separatedBy: "\r\n").filter { !$0.isEmpty }
+        guard let status = lines.first else { return nil }
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            if let colon = line.firstIndex(of: ":") {
+                headers[line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            }
+        }
+        let len = Int(headers["content-length"] ?? "") ?? -1
+        return ResponseHead(statusLine: status, headers: headers, head: raw, contentLength: len)
+    }
+
+    // MARK: - Upstream connection
+
+    private func openUpstream(host: String, port: UInt16) -> Upstream? {
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        hints.ai_socktype = SOCK_STREAM
+        var res: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, String(port), &hints, &res) == 0, let first = res else { return nil }
+        defer { freeaddrinfo(res) }
+        var chosen: Int32 = -1
+        var current: UnsafeMutablePointer<addrinfo>? = first
+        while let ai = current {
+            let fd = socket(ai.pointee.ai_family, ai.pointee.ai_socktype, ai.pointee.ai_protocol)
+            if fd >= 0 {
+                configureSocket(fd)
+                if connect(fd, ai.pointee.ai_addr, ai.pointee.ai_addrlen) == 0 {
+                    chosen = fd
+                    break
+                }
+                Darwin.close(fd)
+            }
+            current = ai.pointee.ai_next
+        }
+        guard chosen >= 0, let ssl = makeSSL(fd: chosen, server: false, host: host) else { return nil }
+        let hs = handshake(ssl, isClient: true)
+        guard hs == errSecSuccess else {
+            SSLClose(ssl)
+            Darwin.close(chosen)
+            return nil
+        }
+        return Upstream(fd: chosen, ssl: ssl)
+    }
+}
+
+// MARK: - Secure Transport IO callbacks
+
+private func sslReadCallback(_ connection: SSLConnectionRef, _ data: UnsafeMutableRawPointer, _ dataLength: UnsafeMutablePointer<Int>) -> OSStatus {
+    let fd = Int32(truncatingIfNeeded: Int(bitPattern: connection))
+    let want = dataLength.pointee
+    let n = recv(fd, data, want, 0)
+    if n > 0 {
+        dataLength.pointee = n
+        return errSecSuccess
+    }
+    if n == 0 {
+        dataLength.pointee = 0
+        return errSSLClosedGraceful
+    }
+    if errno == EAGAIN || errno == EWOULDBLOCK {
+        dataLength.pointee = 0
+        return errSSLWouldBlock
+    }
+    dataLength.pointee = 0
+    return errSecIO
+}
+
+private func sslWriteCallback(_ connection: SSLConnectionRef, _ data: UnsafeRawPointer, _ dataLength: UnsafeMutablePointer<Int>) -> OSStatus {
+    let fd = Int32(truncatingIfNeeded: Int(bitPattern: connection))
+    let want = dataLength.pointee
+    let n = send(fd, data, want, 0)
+    if n > 0 {
+        dataLength.pointee = n
+        return errSecSuccess
+    }
+    if n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
+        dataLength.pointee = 0
+        return errSSLWouldBlock
+    }
+    dataLength.pointee = 0
+    return errSecIO
 }

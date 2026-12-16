@@ -98,10 +98,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     signalText: $('dkSignalText'),
     masterSwitch: $('dkMasterSwitch'),
     retryBtn: $('dkRetryBtn'),
+    reimportBtn: $('dkReimportBtn'),
     settingsPanel: $('dkSettingsPanel'),
     freqGroup: $('dkFreqGroup'),
     freqDesc: $('dkFreqDesc'),
     connectRangeRow: $('dkConnectRangeRow'),
+    connectSliderWrap: $('dkConnectSliderWrap'),
     connectRangeVal: $('dkConnectRangeVal'),
     connectRangeHint: $('dkConnectRangeHint'),
     connectRange: $('dkConnectRange'),
@@ -178,6 +180,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let unlockedThisLink = false;
   let weakTicks = 0;
   let missStreak = 0;
+  let authRejectStreak = 0;
+  let keyRevoked = false;
+  let connectSliderOpen = false;
+  let unlockSliderOpen = false;
+  let lockSliderOpen = false;
 
   // 已知车辆回退地址（仅当密钥中无 VIN 且本地从未保存车辆地址时使用）
   const KNOWN_CAR_ADDRESS = '50:98:93:8D:A2:73';
@@ -288,7 +295,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (!norm.cardAuthParam && norm.guid && src.duid) {
       norm.cardAuthParam = toHex(buildCardAuthParam(norm.guid, src.duid));
     }
-    if (norm.csk.length !== 64 || norm.vk.length !== 512 || norm.vkId.length !== 16 || norm.cardAuthParam.length !== 60) return null;
+    if (norm.csk.length !== 64 || norm.vk.length !== 512 || norm.vkId.length !== 16 || (!IS_IOS && norm.cardAuthParam.length !== 60)) return null;
     const mem = String(localStorage.getItem('buick.dk.atc.' + norm.vkId) || '');
     if (/^[0-9a-fA-F]{8}$/.test(mem) && parseInt(mem, 16) > parseInt(norm.atc, 16)) norm.atc = mem.toUpperCase();
     return norm;
@@ -734,7 +741,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       clearTimeout(loopTimer);
       loopTimer = null;
     }
-    if (!keyEnabled || IS_IOS || !loadMaterial()) return;
+    if (!keyEnabled || !loadMaterial()) return;
     loopTimer = setTimeout(() => {
       loopTimer = null;
       void engineTick();
@@ -742,7 +749,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   function wakeEngine(reason = '') {
-    if (!keyEnabled || IS_IOS || !loadMaterial()) return;
+    if (!keyEnabled || !loadMaterial()) return;
     missStreak = 0;
     if (loopTimer) {
       clearTimeout(loopTimer);
@@ -805,7 +812,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   async function engineTick() {
     if (loopRunning) return;
-    if (!keyEnabled || IS_IOS || !loadMaterial()) {
+    if (!keyEnabled || !loadMaterial()) {
       uiPhase = 'off';
       uiStatusDetail = '';
       paintAll();
@@ -987,6 +994,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       }
 
       missStreak = 0;
+      authRejectStreak = 0;
+      keyRevoked = false;
       unlockedThisLink = false;
       weakTicks = 0;
       uiPhase = 'connected';
@@ -1024,6 +1033,25 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         uiStatusDetail = '请授予蓝牙权限，完成后点此重试';
         showToast('请在系统弹窗中授予蓝牙权限');
         nextDelay = 8000;
+      } else if (/车端拒绝认证|s2.*失败|M2 填充无效|认证结果|解密失败/i.test(msg)) {
+        authRejectStreak += 1;
+        authLog(`车端认证被拒（第 ${authRejectStreak} 次）：${msg}`);
+        if (authRejectStreak >= 2) {
+          keyRevoked = true;
+          keyEnabled = false;
+          try {
+            localStorage.setItem(ENABLED_KEY, '0');
+            localStorage.setItem(LEGACY_AUTO_KEY, '0');
+          } catch {}
+          uiPhase = 'expired';
+          uiStatusDetail = '当前蓝牙钥匙已失效（可能已在其他设备重新获取），已停止搜索，请重新获取钥匙';
+          report('蓝牙钥匙已失效，请重新获取', 'error');
+          showToast('蓝牙钥匙已失效（可能已在其他设备重新获取），请重新获取钥匙');
+        } else {
+          uiPhase = 'error';
+          uiStatusDetail = '车端拒绝当前密钥，正在复检一次…';
+          nextDelay = 2500;
+        }
       } else {
         const text = friendlyErr(err);
         uiPhase = 'error';
@@ -1049,6 +1077,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     } catch { /* ignore */ }
 
     if (keyEnabled) {
+      keyRevoked = false;
+      authRejectStreak = 0;
       uiPhase = 'scanning';
       uiStatusDetail = '正在搜索附近车辆…';
       if (!silent) report('蓝牙钥匙已开启', 'info');
@@ -1173,8 +1203,27 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     paintOneSlider(el.unlockRange, el.unlockRangeVal, rangeCfg.unlock, false);
     paintOneSlider(el.lockRange, el.lockRangeVal, rangeCfg.lock, false);
 
-    if (el.unlockRangeRow) el.unlockRangeRow.hidden = !autoUnlock;
-    if (el.lockRangeRow) el.lockRangeRow.hidden = !autoLockAway;
+    if (el.connectSliderWrap) el.connectSliderWrap.hidden = !connectSliderOpen;
+    if (el.connectRangeVal) {
+      el.connectRangeVal.classList.toggle('is-open', connectSliderOpen);
+      el.connectRangeVal.setAttribute('aria-expanded', String(connectSliderOpen));
+    }
+
+    if (!autoUnlock) unlockSliderOpen = false;
+    if (!autoLockAway) lockSliderOpen = false;
+
+    if (el.unlockRangeVal) {
+      el.unlockRangeVal.hidden = !autoUnlock;
+      el.unlockRangeVal.classList.toggle('is-open', unlockSliderOpen);
+      el.unlockRangeVal.setAttribute('aria-expanded', String(unlockSliderOpen));
+    }
+    if (el.lockRangeVal) {
+      el.lockRangeVal.hidden = !autoLockAway;
+      el.lockRangeVal.classList.toggle('is-open', lockSliderOpen);
+      el.lockRangeVal.setAttribute('aria-expanded', String(lockSliderOpen));
+    }
+    if (el.unlockRangeRow) el.unlockRangeRow.hidden = !(autoUnlock && unlockSliderOpen);
+    if (el.lockRangeRow) el.lockRangeRow.hidden = !(autoLockAway && lockSliderOpen);
 
     // 在「蓝牙连接范围」滑条上实时标出车辆当前信号位置（按 40~110 dBm 映射）
     const validRssi = typeof lastRssi === 'number' && lastRssi < 0 && lastRssi !== 127;
@@ -1218,17 +1267,20 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (!hasKey) return;
 
     const up = Boolean(liveSession && linkConnected);
-    const phase = up ? 'connected' : (!keyEnabled ? 'off' : uiPhase);
+    const phase = up ? 'connected' : (keyRevoked ? 'expired' : (!keyEnabled ? 'off' : uiPhase));
 
     if (el.hero) el.hero.dataset.state = phase;
     if (el.masterSwitch) el.masterSwitch.checked = keyEnabled;
     if (el.autoUnlockSwitch) el.autoUnlockSwitch.checked = autoUnlock;
     if (el.autoLockSwitch) el.autoLockSwitch.checked = autoLockAway;
-    if (el.autoCtrlGroup) el.autoCtrlGroup.hidden = !up;
+    if (el.autoCtrlGroup) el.autoCtrlGroup.hidden = false;
     if (el.settingsPanel) el.settingsPanel.classList.toggle('is-muted', !keyEnabled);
 
     if (el.retryBtn) {
-      el.retryBtn.hidden = !keyEnabled || up || phase === 'connecting';
+      el.retryBtn.hidden = !keyEnabled || up || phase === 'connecting' || phase === 'expired';
+    }
+    if (el.reimportBtn) {
+      el.reimportBtn.hidden = up || phase !== 'expired';
     }
 
     const validRssi = typeof lastRssi === 'number' && lastRssi < 0 && lastRssi !== 127;
@@ -1242,6 +1294,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
     if (el.keyMeta) {
       if (up) el.keyMeta.textContent = '已连接';
+      else if (phase === 'expired') el.keyMeta.textContent = '钥匙已失效';
       else if (!keyEnabled) el.keyMeta.textContent = '已关闭';
       else if (phase === 'bt-off') el.keyMeta.textContent = '蓝牙未开启';
       else if (phase === 'connecting') el.keyMeta.textContent = '匹配中…';
@@ -1250,7 +1303,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     }
 
     if (el.step3Status) {
-      const showSub = !up && keyEnabled && Boolean(uiStatusDetail) && (phase === 'bt-off' || phase === 'error');
+      const showSub = !up && Boolean(uiStatusDetail) && (phase === 'expired' || (keyEnabled && (phase === 'bt-off' || phase === 'error')));
       el.step3Status.hidden = !showSub;
       el.step3Status.textContent = showSub ? uiStatusDetail : '';
     }
@@ -1263,11 +1316,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   function paintKeyState() {
     const m = loadMaterial();
     if (IS_IOS) {
-      if (el.iosNotice) el.iosNotice.hidden = false;
+      if (el.iosNotice) el.iosNotice.hidden = Boolean(m);
       if (el.guidePanel) el.guidePanel.hidden = true;
-      if (el.readyPanel) el.readyPanel.hidden = true;
+      if (el.readyPanel) el.readyPanel.hidden = !m;
       setBadge();
-      return false;
+      return Boolean(m);
     }
     if (el.iosNotice) el.iosNotice.hidden = true;
     if (el.guidePanel) el.guidePanel.hidden = Boolean(m);
@@ -1392,25 +1445,80 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   /* ---------------- 事件绑定 ---------------- */
   function bindEvents() {
-    $('dkVpnTestBtn')?.addEventListener('click', async () => {
-      const btn = $('dkVpnTestBtn');
-      const stateEl = $('dkVpnStatus');
-      if (!plugin?.startVpn) { if (stateEl) stateEl.textContent = '当前安装包不含 VPN 桥接'; return; }
-      btn.disabled = true;
-      if (stateEl) stateEl.textContent = '正在请求 VPN 权限…';
+    const vpnBtn = $('dkVpnTestBtn');
+    const vpnStateEl = $('dkVpnStatus');
+    const refreshVpnUi = async () => {
+      if (!vpnBtn || !plugin?.vpnStatus) return;
+      try {
+        const st = await plugin.vpnStatus();
+        vpnBtn.textContent = st?.active ? '关闭抓包 VPN' : '开启抓包 VPN';
+        if (vpnStateEl) vpnStateEl.textContent = st?.active ? '抓包 VPN 已开启' : '';
+      } catch { /* ignore */ }
+    };
+    void refreshVpnUi();
+    vpnBtn?.addEventListener('click', async () => {
+      if (!plugin?.startVpn) { if (vpnStateEl) vpnStateEl.textContent = '当前安装包不含 VPN 桥接'; return; }
+      vpnBtn.disabled = true;
+      if (vpnStateEl) vpnStateEl.textContent = '正在请求 VPN 权限…';
       try {
         const status = await plugin.vpnStatus?.();
         if (status?.active) {
           await plugin.stopVpn?.();
-          if (stateEl) stateEl.textContent = 'VPN 已关闭';
+          if (vpnStateEl) vpnStateEl.textContent = 'VPN 已关闭';
         } else {
           const res = await plugin.startVpn();
-          if (stateEl) stateEl.textContent = res?.active ? 'VPN 已开启（扩展已启动）' : (res?.message || '已发起');
+          if (vpnStateEl) vpnStateEl.textContent = res?.active ? 'VPN 已开启（扩展已启动）' : (res?.message || '已发起');
         }
       } catch (err) {
-        if (stateEl) stateEl.textContent = String(err?.message || err);
+        if (vpnStateEl) vpnStateEl.textContent = String(err?.message || err);
       }
-      btn.disabled = false;
+      vpnBtn.disabled = false;
+      await refreshVpnUi();
+    });
+    $('dkCaptureCaBtn')?.addEventListener('click', async () => {
+      const statusEl = $('dkVpnStatus');
+      try {
+        const st = await plugin?.vpnStatus?.();
+        if (!st?.active) {
+          if (statusEl) statusEl.textContent = '请先开启抓包 VPN，再下载证书';
+          return;
+        }
+        await plugin.installCaptureCa();
+        if (statusEl) statusEl.textContent = '已打开证书下载页：允许下载描述文件 → 设置里安装 → 证书信任设置里打开完全信任';
+      } catch (err) {
+        if (statusEl) statusEl.textContent = String(err?.message || err);
+      }
+    });
+    $('dkIosOpenIbuickBtn')?.addEventListener('click', () => {
+      plugin?.openIbuick?.().catch(() => {});
+    });
+    let captureImporting = false;
+    const importFromCapture = async (silent) => {
+      if (captureImporting || !plugin?.captureImportKey) return false;
+      const statusEl = $('dkCaptureStatus');
+      captureImporting = true;
+      if (!silent && statusEl) { statusEl.hidden = false; statusEl.textContent = '正在从抓包日志里提取钥匙…'; }
+      try {
+        const res = await plugin.captureImportKey();
+        const mat = res?.material;
+        if (!mat || !mat.csk) throw new Error('抓包文件里没有钥匙物料');
+        applyImportedMaterial(mat);
+        if (statusEl) { statusEl.hidden = false; statusEl.textContent = '钥匙导入成功'; }
+        showToast('钥匙已导入');
+        return true;
+      } catch (err) {
+        const msg = String(err?.message || err);
+        if (!silent && statusEl) { statusEl.hidden = false; statusEl.textContent = msg; }
+        return false;
+      } finally {
+        captureImporting = false;
+      }
+    };
+    $('dkCaptureImportBtn')?.addEventListener('click', () => { void importFromCapture(false); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && IS_IOS && !loadMaterial()) {
+        void importFromCapture(true);
+      }
     });
     el.openIbuickBtn3?.addEventListener('click', () => { plugin?.openIbuick?.().catch(() => {}); });
     $('dkInstallShizukuBtn')?.addEventListener('click', () => {
@@ -1451,12 +1559,47 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       wakeEngine('retry');
     };
     el.retryBtn?.addEventListener('click', triggerImmediateRetry);
+    el.reimportBtn?.addEventListener('click', async () => {
+      keyRevoked = false;
+      authRejectStreak = 0;
+      uiPhase = 'off';
+      uiStatusDetail = '';
+      try { await setKeyEnabled(false, true); } catch {}
+      materialCache = { list: [], activeId: '' };
+      persistMaterials();
+      try { localStorage.removeItem(MATERIAL_KEY); } catch {}
+      paintAll();
+      void refreshShizukuState();
+      showToast('已清除失效钥匙，请通过 Shizuku 重新获取');
+    });
 
     // 三档频率切换
     el.freqGroup?.addEventListener('click', (e) => {
       const btn = e.target.closest?.('[data-dk-freq]');
       if (!btn) return;
       setFreqMode(btn.getAttribute('data-dk-freq'));
+    });
+
+    // 信号强度范围拖拽条默认隐藏，点击对应 dBm 标签按需展开/收起
+    el.connectRangeVal?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      connectSliderOpen = !connectSliderOpen;
+      paintRanges();
+    });
+    el.unlockRangeVal?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!autoUnlock) return;
+      unlockSliderOpen = !unlockSliderOpen;
+      paintRanges();
+    });
+    el.lockRangeVal?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!autoLockAway) return;
+      lockSliderOpen = !lockSliderOpen;
+      paintRanges();
     });
 
     // 蓝牙连接范围：拖动过程实时刷新 + 松手立即生效
@@ -1528,7 +1671,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     paintAll();
     if (!loadMaterial()) {
       void refreshShizukuState();
-    } else if (keyEnabled && !IS_IOS) {
+    } else if (keyEnabled) {
       wakeEngine('boot');
     }
   });
@@ -1545,7 +1688,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       return;
     }
     // 切回前台时，如果总开关开着且未连接，立刻退出省电退避恢复高频搜索
-    if (keyEnabled && !IS_IOS && !liveSession) {
+    if (keyEnabled && !liveSession) {
       wakeEngine('foreground');
     }
   });

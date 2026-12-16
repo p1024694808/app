@@ -2664,19 +2664,21 @@
     .dk-key-orb {
       position: relative; width: 34px; height: 34px; border-radius: 11px; flex-shrink: 0;
       display: grid; place-items: center;
-      background: var(--surface-solid); border: 1px solid var(--border-strong); color: var(--text-secondary);
+      color: #ffffff; border: 1px solid rgba(59, 130, 246, 0.35);
+      background: linear-gradient(145deg, #3b82f6 0%, #2563eb 100%);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
       transition: all 0.28s ease;
     }
     .dk-card[data-state="connected"] .dk-key-orb {
-      color: #ffffff; border-color: rgba(16, 185, 129, 0.35);
+      color: #ffffff; border-color: rgba(16, 185, 129, 0.38);
       background: linear-gradient(145deg, #10b981 0%, #059669 100%);
-      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.28);
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.32);
     }
     .dk-card[data-state="scanning"] .dk-key-orb,
     .dk-card[data-state="connecting"] .dk-key-orb {
-      color: #ffffff; border-color: rgba(59, 130, 246, 0.35);
-      background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
-      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28);
+      color: #ffffff; border-color: rgba(59, 130, 246, 0.42);
+      background: linear-gradient(145deg, #3b82f6 0%, #2563eb 100%);
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.34);
     }
     .dk-card[data-state="scanning"] .dk-key-orb::after,
     .dk-card[data-state="connecting"] .dk-key-orb::after {
@@ -2686,7 +2688,40 @@
     }
     .dk-card[data-state="bt-off"] .dk-key-orb,
     .dk-card[data-state="error"] .dk-key-orb {
-      color: var(--warning); border-color: rgba(245, 165, 36, 0.42); background: rgba(245, 165, 36, 0.12);
+      color: #ffffff; border-color: rgba(59, 130, 246, 0.35);
+      background: linear-gradient(145deg, #3b82f6 0%, #2563eb 100%);
+      opacity: 0.78;
+    }
+    .dk-card[data-state="expired"] .dk-key-orb {
+      color: #ffffff; border-color: rgba(245, 158, 11, 0.45);
+      background: linear-gradient(145deg, #f59e0b 0%, #d97706 100%);
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.28);
+    }
+    .dk-range-trigger {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 9px; border-radius: 999px; cursor: pointer;
+      border: 1px solid var(--border-strong); background: var(--surface-solid);
+      color: var(--text-secondary); font-size: 11.5px; font-weight: 600;
+      font-variant-numeric: tabular-nums; transition: all 0.18s ease;
+    }
+    .dk-range-trigger.is-open {
+      color: var(--accent); border-color: rgba(59, 130, 246, 0.48); background: var(--accent-soft);
+    }
+    .dk-range-trigger::after {
+      content: '▾'; font-size: 10px; opacity: 0.75; transition: transform 0.18s ease;
+    }
+    .dk-range-trigger.is-open::after { transform: rotate(180deg); }
+    #aiBentoIco {
+      background: linear-gradient(145deg, #3b82f6 0%, #2563eb 100%);
+      color: #ffffff;
+      border-color: rgba(59, 130, 246, 0.35);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+      transition: all 0.28s ease;
+    }
+    #androidInterconnectCard.is-connected #aiBentoIco {
+      background: linear-gradient(145deg, #10b981 0%, #059669 100%);
+      border-color: rgba(16, 185, 129, 0.38);
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.32);
     }
     @keyframes dkPulseRing {
       0% { transform: scale(0.96); opacity: 0.65; }
@@ -3508,21 +3543,10 @@
       </section>
 
       <section data-panel="me" hidden>
-        <!-- 1. 车主与车辆身份主卡（现代别克新三盾金属徽标） -->
+        <!-- 1. 车主与车辆身份主卡（官方标准别克三盾徽标） -->
         <div class="me-identity-card" id="meIdentityCard">
           <div class="me-brand-emblem" aria-hidden="true">
-            <svg width="26" height="24" viewBox="0 0 36 30" fill="none">
-              <defs>
-                <linearGradient id="buickTriMetal" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stop-color="#f8fafc"/>
-                  <stop offset="45%" stop-color="#cbd5e1"/>
-                  <stop offset="100%" stop-color="#64748b"/>
-                </linearGradient>
-              </defs>
-              <path d="M3 5.5C3 3.8 4.4 2.8 6.2 2.8H8.6C10.4 2.8 11.8 3.8 11.8 5.5V19.2C11.8 23.1 9.5 25.8 7.4 27C5.3 25.8 3 23.1 3 19.2V5.5Z" fill="url(#buickTriMetal)"/>
-              <path d="M13.6 3.5C13.6 1.8 15 0.8 16.8 0.8H19.2C21 0.8 22.4 1.8 22.4 3.5V19.6C22.4 23.8 20.1 26.8 18 28.2C15.9 26.8 13.6 23.8 13.6 19.6V3.5Z" fill="url(#buickTriMetal)"/>
-              <path d="M24.2 5.5C24.2 3.8 25.6 2.8 27.4 2.8H29.8C31.6 2.8 33 3.8 33 5.5V19.2C33 23.1 30.7 25.8 28.6 27C26.5 25.8 24.2 23.1 24.2 19.2V5.5Z" fill="url(#buickTriMetal)"/>
-            </svg>
+            <img src="buick-official-logo.png" alt="别克" style="width:32px;height:32px;object-fit:contain;display:block">
           </div>
           <div class="me-identity-copy">
             <div class="me-identity-top">
@@ -3538,11 +3562,36 @@
         <div class="dk-wrap" id="digitalKeyCard">
           <span id="dkBadge" hidden>未配置</span>
           <div class="dk-notice" id="dkIosNotice" hidden>
-            <div>iOS 版本暂未开放，蓝牙数字钥匙和安卓互联仅支持安卓设备。</div>
-            <div class="dk-btn-row" style="margin-top:8px">
-              <button class="chip-btn active" id="dkVpnTestBtn" type="button">测试抓包 VPN</button>
+            <div class="dk-guide-step">
+              <div class="dk-guide-step-head">
+                <div class="dk-guide-step-title"><span class="dk-guide-num">1</span>开启抓包 VPN</div>
+              </div>
+              <div class="dk-step-status">点击开启，系统弹出「允许 VPN 配置」时点允许。抓包全程只在本机完成，不改 Wi-Fi 代理。</div>
+              <div class="dk-btn-row">
+                <button class="chip-btn active" id="dkVpnTestBtn" type="button">开启抓包 VPN</button>
+              </div>
+              <div class="dk-step-status" id="dkVpnStatus"></div>
             </div>
-            <div class="dk-step-status" id="dkVpnStatus"></div>
+            <div class="dk-guide-step">
+              <div class="dk-guide-step-head">
+                <div class="dk-guide-step-title"><span class="dk-guide-num">2</span>安装并信任抓包证书</div>
+              </div>
+              <div class="dk-step-status">VPN 开启后点下方按钮下载证书 → 设置里安装描述文件 → 设置 → 通用 → 关于本机 → 证书信任设置，打开「Buick Capture CA」的完全信任。</div>
+              <div class="dk-btn-row">
+                <button class="chip-btn active" id="dkCaptureCaBtn" type="button">下载抓包证书</button>
+              </div>
+            </div>
+            <div class="dk-guide-step">
+              <div class="dk-guide-step-head">
+                <div class="dk-guide-step-title"><span class="dk-guide-num">3</span>iBuick 激活钥匙并上传一次日志</div>
+              </div>
+              <div class="dk-step-status">保持 VPN 开启：打开 iBuick 完成 iKey 激活/连接车辆，然后在 iBuick 里「意见反馈/提交日志」上传一次日志，再回来点「从抓包导入钥匙」。</div>
+              <div class="dk-btn-row">
+                <button class="chip-btn active" id="dkIosOpenIbuickBtn" type="button">打开 iBuick</button>
+                <button class="chip-btn active" id="dkCaptureImportBtn" type="button">从抓包导入钥匙</button>
+              </div>
+              <div class="dk-step-status" id="dkCaptureStatus"></div>
+            </div>
           </div>
 
           <!-- 未导入钥匙：首次引导 -->
@@ -3591,10 +3640,10 @@
           <div class="dk-card is-collapsed" id="dkReadyPanel" data-state="off" hidden>
             <div class="dk-head" id="dkHeadToggle">
               <div class="dk-key-orb" aria-hidden="true">
-                <svg width="19" height="17" viewBox="0 0 36 30" fill="currentColor">
-                  <path d="M3 5.5C3 3.8 4.4 2.8 6.2 2.8H8.6C10.4 2.8 11.8 3.8 11.8 5.5V19.2C11.8 23.1 9.5 25.8 7.4 27C5.3 25.8 3 23.1 3 19.2V5.5Z"/>
-                  <path d="M13.6 3.5C13.6 1.8 15 0.8 16.8 0.8H19.2C21 0.8 22.4 1.8 22.4 3.5V19.6C22.4 23.8 20.1 26.8 18 28.2C15.9 26.8 13.6 23.8 13.6 19.6V3.5Z"/>
-                  <path d="M24.2 5.5C24.2 3.8 25.6 2.8 27.4 2.8H29.8C31.6 2.8 33 3.8 33 5.5V19.2C33 23.1 30.7 25.8 28.6 27C26.5 25.8 24.2 23.1 24.2 19.2V5.5Z"/>
+                <svg width="21" height="20" viewBox="0 0 36 32" fill="none">
+                  <path fill-rule="evenodd" clip-rule="evenodd" d="M3.5 3.5C3.5 2.4 4.4 1.5 5.5 1.5H9.3C10.4 1.5 11.3 2.4 11.3 3.5V19.4C11.3 24.2 9.1 27.6 7.4 29.2C5.7 27.6 3.5 24.2 3.5 19.4V3.5ZM5.4 9.5L9.4 13.2V19.2C9.4 22.1 8.2 24.4 7.4 25.4C6.6 24.4 5.4 22.1 5.4 19.2V9.5Z" fill="currentColor"/>
+                  <path fill-rule="evenodd" clip-rule="evenodd" d="M14.1 3.5C14.1 2.4 15 1.5 16.1 1.5H19.9C21 1.5 21.9 2.4 21.9 3.5V19.4C21.9 24.2 19.7 27.6 18 29.2C16.3 27.6 14.1 24.2 14.1 19.4V3.5ZM16 9.5L20 13.2V19.2C20 22.1 18.8 24.4 18 25.4C17.2 24.4 16 22.1 16 19.2V9.5Z" fill="currentColor"/>
+                  <path fill-rule="evenodd" clip-rule="evenodd" d="M24.7 3.5C24.7 2.4 25.6 1.5 26.7 1.5H30.5C31.6 1.5 32.5 2.4 32.5 3.5V19.4C32.5 24.2 30.3 27.6 28.6 29.2C26.9 27.6 24.7 24.2 24.7 19.4V3.5ZM26.6 9.5L30.6 13.2V19.2C30.6 22.1 29.4 24.4 28.6 25.4C27.8 24.4 26.6 22.1 26.6 19.2V9.5Z" fill="currentColor"/>
                 </svg>
               </div>
               <div class="dk-head-copy" id="dkStatusTap" role="button" tabindex="0" aria-expanded="false">
@@ -3630,47 +3679,49 @@
                 <div class="dk-range-wrap" id="dkConnectRangeRow">
                   <div class="dk-inline-row">
                     <span class="dk-row-label">连接范围</span>
-                    <span class="dk-val-pill" id="dkConnectRangeVal">-90 dBm · 较远</span>
+                    <button class="dk-range-trigger" id="dkConnectRangeVal" type="button" aria-expanded="false">-90 dBm · 较远</button>
                   </div>
-                  <div class="dk-slider-stage">
-                    <input class="dk-slider" id="dkConnectRange" type="range" min="40" max="110" step="1" value="90" aria-label="蓝牙连接范围">
-                    <span class="dk-car-marker" id="dkCarSignalMarker" hidden></span>
+                  <div id="dkConnectSliderWrap" hidden>
+                    <div class="dk-slider-stage">
+                      <input class="dk-slider" id="dkConnectRange" type="range" min="40" max="110" step="1" value="90" aria-label="蓝牙连接范围">
+                      <span class="dk-car-marker" id="dkCarSignalMarker" hidden></span>
+                    </div>
                   </div>
                   <div class="dk-live-note" id="dkConnectLiveNote" hidden></div>
                 </div>
               </div>
 
-              <!-- 仅已连接车辆时自动展开：靠近自动解锁 / 离开自动落锁 + 各自细滑条 -->
-              <div class="dk-sec" id="dkAutoCtrlGroup" hidden>
+              <!-- 蓝牙解锁 / 蓝牙落锁独立开关（默认隐藏拖拽滑条，点击强度标签按需展开调节） -->
+              <div class="dk-sec" id="dkAutoCtrlGroup">
                 <div class="dk-auto-item">
-                  <label class="dk-inline-row" style="cursor:pointer">
-                    <span class="dk-row-label">靠近自动解锁</span>
+                  <div class="dk-inline-row">
+                    <span class="dk-row-label">蓝牙解锁（靠近自动解锁）</span>
                     <span class="dk-auto-right">
-                      <span class="dk-auto-val" id="dkUnlockRangeVal">-70 dBm</span>
-                      <span class="dk-toggle dk-toggle-sm">
+                      <button class="dk-range-trigger" id="dkUnlockRangeVal" type="button" aria-expanded="false" hidden>-70 dBm</button>
+                      <label class="dk-toggle dk-toggle-sm" style="cursor:pointer" aria-label="蓝牙解锁开关">
                         <input id="dkAutoUnlockSwitch" type="checkbox" role="switch">
                         <span class="dk-toggle-track" aria-hidden="true"></span>
-                      </span>
+                      </label>
                     </span>
-                  </label>
+                  </div>
                   <div id="dkUnlockRangeRow" hidden>
-                    <input class="dk-slider dk-slider-slim" id="dkUnlockRange" type="range" min="40" max="110" step="1" value="70" aria-label="自动解锁范围">
+                    <input class="dk-slider dk-slider-slim" id="dkUnlockRange" type="range" min="40" max="110" step="1" value="70" aria-label="蓝牙解锁信号强度范围">
                   </div>
                 </div>
 
                 <div class="dk-auto-item">
-                  <label class="dk-inline-row" style="cursor:pointer">
-                    <span class="dk-row-label">离开自动落锁</span>
+                  <div class="dk-inline-row">
+                    <span class="dk-row-label">蓝牙落锁（离开自动落锁）</span>
                     <span class="dk-auto-right">
-                      <span class="dk-auto-val" id="dkLockRangeVal">-100 dBm</span>
-                      <span class="dk-toggle dk-toggle-sm">
+                      <button class="dk-range-trigger" id="dkLockRangeVal" type="button" aria-expanded="false" hidden>-100 dBm</button>
+                      <label class="dk-toggle dk-toggle-sm" style="cursor:pointer" aria-label="蓝牙落锁开关">
                         <input id="dkAutoLockSwitch" type="checkbox" role="switch">
                         <span class="dk-toggle-track" aria-hidden="true"></span>
-                      </span>
+                      </label>
                     </span>
-                  </label>
+                  </div>
                   <div id="dkLockRangeRow" hidden>
-                    <input class="dk-slider dk-slider-slim" id="dkLockRange" type="range" min="40" max="110" step="1" value="100" aria-label="自动落锁范围">
+                    <input class="dk-slider dk-slider-slim" id="dkLockRange" type="range" min="40" max="110" step="1" value="100" aria-label="蓝牙落锁信号强度范围">
                     <div class="dk-live-note" id="dkLockLiveNote" hidden></div>
                   </div>
                 </div>
@@ -3679,6 +3730,7 @@
 
             <div class="dk-foot-bar">
               <button class="dk-retry-inline" id="dkRetryBtn" type="button" hidden>立即刷新重连</button>
+              <button class="dk-retry-inline" id="dkReimportBtn" type="button" hidden style="color:#f59e0b;border-color:rgba(245,158,11,0.45)">重新获取钥匙</button>
               <span style="flex:1"></span>
               <button class="dk-foot-action" id="dkOpenBleSettingsBtnReady" type="button">防 iBuick 抢连 ›</button>
             </div>
@@ -3689,8 +3741,14 @@
         <div class="me-bento-grid">
           <div class="me-bento-tile" id="androidInterconnectCard" hidden>
             <button type="button" class="me-bento-btn" id="androidInterconnectBtn">
-              <span class="me-bento-ico" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+              <span class="me-bento-ico" id="aiBentoIco" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 13l1.6-4.6A2.2 2.2 0 0 1 8.7 7h6.6a2.2 2.2 0 0 1 2.1 1.4L19 13"/>
+                  <rect x="3.5" y="13" width="17" height="5" rx="1.8"/>
+                  <circle cx="7.2" cy="15.5" r="0.9" fill="currentColor" stroke="none"/>
+                  <circle cx="16.8" cy="15.5" r="0.9" fill="currentColor" stroke="none"/>
+                  <path d="M5.5 18v1.5M18.5 18v1.5"/>
+                </svg>
               </span>
               <span class="me-bento-copy">
                 <span class="me-bento-title">安卓互联</span>
