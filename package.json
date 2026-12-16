@@ -1,6 +1,6 @@
 {
   "name": "buick-3d-ios",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "private": true,
   "description": "全新一代君越 3D 智能车控 iOS App (Capacitor + Three.js + OnStar Relay Gateway)",
   "scripts": {
