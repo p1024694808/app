@@ -3,6 +3,7 @@ import Capacitor
 import Security
 import UIKit
 import CoreBluetooth
+import NetworkExtension
 
 // 蓝牙数字钥匙的 iOS 侧桥接：
 //  - 钥匙存 Keychain（重装后由账号恢复或备份导入）
@@ -38,24 +39,77 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     private let keychainService = "com.buick.lacrosse3d.digitalkey"
     private let keychainAccount = "payload"
 
-    private func unsupported(_ call: CAPPluginCall) {
-        call.resolve([
-            "supported": false,
-            "active": false,
-            "message": "iOS 的本地 VPN 需要 Network Extension entitlement；自签包请在 Wi-Fi 里把 HTTP 代理指向抓包电脑。",
-        ])
+    private let vpnProviderBundleId = "com.buick.lacrosse3d.CaptureVPN"
+
+    private func loadCaptureVpn(_ completion: @escaping (NETunnelProviderManager?, Error?) -> Void) {
+        NETunnelProviderManager.loadAllFromPreferences { managers, error in
+            if let error = error {
+                completion(nil, error)
+                return
+            }
+            let matched = (managers ?? []).first {
+                ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == self.vpnProviderBundleId
+            }
+            completion(matched, nil)
+        }
     }
 
     @objc func vpnStatus(_ call: CAPPluginCall) {
-        unsupported(call)
+        loadCaptureVpn { manager, error in
+            if let error = error {
+                call.resolve(["supported": false, "installed": false, "active": false, "message": error.localizedDescription])
+                return
+            }
+            let status = manager?.connection.status
+            let active = status == .connected || status == .connecting || status == .reasserting
+            call.resolve([
+                "supported": true,
+                "installed": manager != nil,
+                "active": active,
+                "status": Int(status?.rawValue ?? 0),
+            ])
+        }
     }
 
     @objc func startVpn(_ call: CAPPluginCall) {
-        unsupported(call)
+        loadCaptureVpn { existing, error in
+            if let error = error {
+                call.reject("读取 VPN 配置失败：\(error.localizedDescription)")
+                return
+            }
+            let manager = existing ?? NETunnelProviderManager()
+            let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
+            proto.providerBundleIdentifier = self.vpnProviderBundleId
+            proto.serverAddress = "Buick Capture"
+            manager.protocolConfiguration = proto
+            manager.localizedDescription = "别克抓包 VPN"
+            manager.isEnabled = true
+            manager.saveToPreferences { saveError in
+                if let saveError = saveError {
+                    call.reject("保存 VPN 配置失败：\(saveError.localizedDescription)")
+                    return
+                }
+                manager.loadFromPreferences { loadError in
+                    if let loadError = loadError {
+                        call.reject("装载 VPN 配置失败：\(loadError.localizedDescription)")
+                        return
+                    }
+                    do {
+                        try manager.connection.startVPNTunnel()
+                        call.resolve(["supported": true, "active": true, "message": "VPN 已发起连接"])
+                    } catch {
+                        call.reject("启动 VPN 失败：\(error.localizedDescription)")
+                    }
+                }
+            }
+        }
     }
 
     @objc func stopVpn(_ call: CAPPluginCall) {
-        call.resolve(["active": false])
+        loadCaptureVpn { manager, _ in
+            manager?.connection.stopVPNTunnel()
+            call.resolve(["active": false])
+        }
     }
 
     @objc func installCa(_ call: CAPPluginCall) {

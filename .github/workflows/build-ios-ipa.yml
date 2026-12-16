@@ -2,7 +2,7 @@ name: Build Unsigned iOS IPA (For WanNengQian / Sideload)
 
 env:
   IOS_VERSION: '2.1.2'
-  IOS_BUILD: '116'
+  IOS_BUILD: '117'
 
 on:
   push:
@@ -62,6 +62,9 @@ jobs:
         env:
           BUICK_WIDGET_APP_GROUP: ${{ vars.BUICK_WIDGET_APP_GROUP }}
         run: node tools/prepare-ios-widget.js
+
+      - name: Add CaptureVPN Packet Tunnel extension
+        run: node tools/prepare-ios-vpn.js
 
       - name: Install the 1024x1024 iOS app icon
         run: |

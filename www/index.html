@@ -3537,7 +3537,13 @@
         <!-- 2. 核心常驻：蓝牙数字钥匙（极简一体化单卡，连接后自动展开解锁/落锁范围） -->
         <div class="dk-wrap" id="digitalKeyCard">
           <span id="dkBadge" hidden>未配置</span>
-          <div class="dk-notice" id="dkIosNotice" hidden>iOS 版本暂未开放，蓝牙数字钥匙和安卓互联仅支持安卓设备。</div>
+          <div class="dk-notice" id="dkIosNotice" hidden>
+            <div>iOS 版本暂未开放，蓝牙数字钥匙和安卓互联仅支持安卓设备。</div>
+            <div class="dk-btn-row" style="margin-top:8px">
+              <button class="chip-btn active" id="dkVpnTestBtn" type="button">测试抓包 VPN</button>
+            </div>
+            <div class="dk-step-status" id="dkVpnStatus"></div>
+          </div>
 
           <!-- 未导入钥匙：首次引导 -->
           <div class="dk-guide-card" id="dkGuidePanel">
@@ -3681,77 +3687,17 @@
 
         <!-- 3. 双列快捷能力 Bento 瓷砖（无线 CarPlay + 桌面小组件） -->
         <div class="me-bento-grid">
-          <details class="me-bento-tile" id="androidInterconnectCard" hidden>
-            <summary>
+          <div class="me-bento-tile" id="androidInterconnectCard" hidden>
+            <button type="button" class="me-bento-btn" id="androidInterconnectBtn">
               <span class="me-bento-ico" aria-hidden="true">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
               </span>
               <span class="me-bento-copy">
-                <span class="me-bento-title">无线 CarPlay</span>
-                <span class="me-bento-sub" id="aiStageBadge">未启动</span>
+                <span class="me-bento-title">安卓互联</span>
+                <span class="me-bento-sub" id="aiStageBadge">别克Car · 未连接</span>
               </span>
-            </summary>
-            <div class="me-fold-content" style="display:flex;flex-direction:column;gap:10px">
-              <div class="section-sub" id="aiSummaryHint">
-                复刻 iPhone BLE/EIR 广播 → L2CAP/iAP2 握手 → Wi-Fi P2P → 本地 CarPlay 服务端（H.264+音频+反向触摸）
-              </div>
-              <div class="diag-list" id="aiPipelineList">
-                <div class="diag-row"><span>1. BLE / EIR 广播 (0x004C)</span><strong id="aiStepBle">待启动</strong></div>
-                <div class="diag-row"><span>2. L2CAP / iAP2 握手</span><strong id="aiStepIap2">待连接</strong></div>
-                <div class="diag-row"><span>3. Wi-Fi P2P 直连参数</span><strong id="aiStepWifi">未建组</strong></div>
-                <div class="diag-row"><span>4. CarPlay 本地服务端</span><strong id="aiStepServer">未监听</strong></div>
-                <div class="diag-row"><span>5. 视频转发</span><strong id="aiStepMedia">待检测</strong></div>
-                <div class="diag-row"><span>6. 触摸回传 / 音画同步</span><strong id="aiStepMetrics">0 fps · 0 ms</strong></div>
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button class="chip-btn active" id="aiToggleBtn" type="button" style="flex:1;min-width:140px;padding:10px;background:linear-gradient(135deg,#2563eb,#0ea5e9);border-color:transparent;font-weight:600">启动无线 CarPlay 桥接</button>
-                <button class="chip-btn" id="aiProjectionBtn" type="button" hidden>授权手机镜像</button>
-                <button class="chip-btn" id="aiPermBtn" type="button">权限检查</button>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)">
-                  <span>画面来源</span>
-                  <select id="aiCaptureSourceSelect" style="padding:8px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-                    <option value="AUTO_CAR_SOURCE">自动检测车机应用</option>
-                    <option value="MEDIA_PROJECTION">手机屏幕镜像</option>
-                    <option value="STATIC_TEST_PATTERN">静态测试图（打通 CarPlay 双向通路）</option>
-                    <option value="CARLIFE_HOOK">CarLife Hook 原生码流（备选 19527）</option>
-                  </select>
-                </label>
-                <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)">
-                  <span>车机分辨率 / 帧率</span>
-                  <select id="aiResolutionSelect" style="padding:8px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-                    <option value="1920x720x30">1920×720 · 30fps（君越宽屏）</option>
-                    <option value="1920x720x60">1920×720 · 60fps（高帧率）</option>
-                    <option value="1280x720x30">1280×720 · 30fps（通用兼容）</option>
-                  </select>
-                </label>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)">
-                  <span>BLE EIR 广播 Hex（btsnoop 导入）</span>
-                  <input id="aiBleEirInput" type="text" value="1005011C6A9B02" placeholder="如 1005011C6A9B02" style="padding:8px 10px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px;font-family:monospace">
-                </label>
-                <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)">
-                  <span>iAP2 MFi 认证模式</span>
-                  <select id="aiMfiModeSelect" style="padding:8px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12px">
-                    <option value="MOCK_DEV">开发调试（协议链路联调）</option>
-                    <option value="CAPTURE_REPLAY">抓包重放（btsnoop / Wireshark）</option>
-                    <option value="EXTERNAL_USB_CP">外接 MFi CP 硬件认证芯片</option>
-                  </select>
-                </label>
-              </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary)">
-                <label style="display:inline-flex;align-items:center;gap:6px"><input id="aiAutoReconnectChk" type="checkbox" checked> 断线自动重连</label>
-                <label style="display:inline-flex;align-items:center;gap:6px"><input id="aiKeepAliveChk" type="checkbox" checked> 前台服务后台保活</label>
-                <button class="mini-pill-btn" id="aiTestTouchBtn" type="button">测试触摸换算</button>
-                <button class="mini-pill-btn" id="aiClearLogBtn" type="button">清空日志</button>
-              </div>
-              <div id="aiTouchEcho" class="section-sub" style="font-family:monospace">最近触摸映射：--</div>
-              <pre id="aiLogBox" style="margin:0;padding:10px;border-radius:10px;background:rgba(0,0,0,0.34);border:1px solid var(--border);color:#cbd5e1;font-size:11px;line-height:1.45;max-height:160px;overflow:auto;white-space:pre-wrap;word-break:break-all">等待启动无线 CarPlay 桥接...</pre>
-            </div>
-          </details>
-
+            </button>
+          </div>
           <div class="me-bento-tile" id="widgetPairCard" hidden>
             <button type="button" class="me-bento-btn" id="widgetPairBtn">
               <span class="me-bento-ico" aria-hidden="true">

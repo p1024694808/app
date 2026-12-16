@@ -1392,6 +1392,26 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   /* ---------------- 事件绑定 ---------------- */
   function bindEvents() {
+    $('dkVpnTestBtn')?.addEventListener('click', async () => {
+      const btn = $('dkVpnTestBtn');
+      const stateEl = $('dkVpnStatus');
+      if (!plugin?.startVpn) { if (stateEl) stateEl.textContent = '当前安装包不含 VPN 桥接'; return; }
+      btn.disabled = true;
+      if (stateEl) stateEl.textContent = '正在请求 VPN 权限…';
+      try {
+        const status = await plugin.vpnStatus?.();
+        if (status?.active) {
+          await plugin.stopVpn?.();
+          if (stateEl) stateEl.textContent = 'VPN 已关闭';
+        } else {
+          const res = await plugin.startVpn();
+          if (stateEl) stateEl.textContent = res?.active ? 'VPN 已开启（扩展已启动）' : (res?.message || '已发起');
+        }
+      } catch (err) {
+        if (stateEl) stateEl.textContent = String(err?.message || err);
+      }
+      btn.disabled = false;
+    });
     el.openIbuickBtn3?.addEventListener('click', () => { plugin?.openIbuick?.().catch(() => {}); });
     $('dkInstallShizukuBtn')?.addEventListener('click', () => {
       plugin?.dkInstallShizuku?.().catch((err) => showToast(err?.message || '无法安装 Shizuku'));
