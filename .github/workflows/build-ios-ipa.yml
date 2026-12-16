@@ -69,7 +69,7 @@ jobs:
       - name: Install the 1024x1024 iOS app icon
         run: |
           ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
-          cp www/icon.png "$ICON_DIR/AppIcon-512@2x.png"
+          sips -s format png -z 1024 1024 www/icon.png --out "$ICON_DIR/AppIcon-512@2x.png"
 
       - name: Build unsigned Release .app with Xcode
         run: |
