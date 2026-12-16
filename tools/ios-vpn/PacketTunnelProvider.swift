@@ -158,8 +158,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         while attempts < 300 {
             let status = SSLHandshake(ssl)
             if status == errSecSuccess { return errSecSuccess }
-            if isClient && status == errSSLServerAuthCompleted {
-                // 仅转发固定日志域名，跳过上游证书校验
+            if isClient && status == OSStatus(-9841) {
+                // errSSLServerAuthCompleted（iOS SDK 未导出该符号）：跳过上游证书校验
                 continue
             }
             if status == errSSLWouldBlock {
