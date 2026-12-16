@@ -1340,12 +1340,55 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   /* ---------------- Shizuku 自动读取钥匙 ---------------- */
+  // [TEMP_DK_DEBUG] 临时屏幕调试日志面板（排查完成后删除此段及 dkTempLog 调用即可）
+  const tempDebugLines = [];
+  function ensureTempDebugBox() {
+    if (!el.guidePanel) return null;
+    let wrap = $('dkTempDebugWrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = 'dkTempDebugWrap';
+      wrap.style.cssText = 'margin-top:10px;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.12);';
+      wrap.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:11px;color:#93c5fd;">'
+        + '<span>临时调试日志（每步执行轨迹）</span>'
+        + '<button id="dkTempDebugCopy" type="button" style="font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid rgba(147,197,253,0.4);background:rgba(59,130,246,0.2);color:#dbeafe;">复制日志</button>'
+        + '</div>'
+        + '<pre id="dkTempDebugPre" style="margin:0;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:10.5px;line-height:1.45;color:#e2e8f0;font-family:monospace;"></pre>';
+      el.guidePanel.appendChild(wrap);
+      $('dkTempDebugCopy')?.addEventListener('click', () => {
+        const text = tempDebugLines.join('\n');
+        navigator.clipboard?.writeText?.(text).then(
+          () => showToast('已复制调试日志'),
+          () => showToast('复制失败，请直接截图'),
+        );
+      });
+    }
+    return $('dkTempDebugPre');
+  }
+  function dkTempLog(step) {
+    const now = new Date();
+    const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+    for (const part of String(step || '').split('\n')) {
+      if (!part) continue;
+      tempDebugLines.push(`[${ts}] ${part}`);
+    }
+    if (tempDebugLines.length > 120) tempDebugLines.splice(0, tempDebugLines.length - 120);
+    const pre = ensureTempDebugBox();
+    if (pre) {
+      pre.textContent = tempDebugLines.join('\n');
+      pre.scrollTop = pre.scrollHeight;
+    }
+    authLog(`[DK_TRACE] ${step}`);
+  }
+  // [/TEMP_DK_DEBUG]
+
   function applyImportedMaterial(mat) {
     const same = (materialCache && materialCache.list || []).find((x) => String(x.vkId) === String(mat && mat.vkId));
     const merged = Object.assign({}, same || {}, mat || {});
+    dkTempLog(`4. 校验钥匙字段: vkId=${String(merged.vkId || '').length} csk=${String(merged.csk || '').length} vk=${String(merged.vk || '').length} guid=${String(merged.guid || '').length} cardAuthParam=${String(merged.cardAuthParam || '').length} duid=${String(merged.duid || '').length}`);
     saveMaterial(merged);
     if (!loadMaterial()) {
-      throw new Error('没有读到完整的钥匙信息（需要 vkId / csk / vk / guid）');
+      throw new Error('没有读到完整的钥匙信息（需要 vkId / csk / vk / guid / cardAuthParam）');
     }
     paintAll();
   }
@@ -1369,8 +1412,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   async function importKeyViaShizuku(manual) {
-    if (!plugin || typeof plugin.dkImportIbuickLogShizuku !== 'function') return false;
-    if (shizukuImporting) return false;
+    if (!plugin || typeof plugin.dkImportIbuickLogShizuku !== 'function') {
+      dkTempLog('2. 跳过读取: DigitalKey 插件不可用');
+      return false;
+    }
+    if (shizukuImporting) {
+      dkTempLog('2. 跳过重复调用: 上一次读取仍在进行中');
+      return false;
+    }
     shizukuImporting = true;
     const line = $('dkShizukuState');
     const status = $('dkImportStatus');
@@ -1378,11 +1427,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     const getBtn = $('dkShizukuBtn');
     const retryBtn = $('dkRetryShizukuBtn');
     const setStatus = (text) => { if (status) { status.textContent = text || ''; status.hidden = !text; } };
+    dkTempLog(`2. 开始读取 iBuick 日志 (manual=${Boolean(manual)})`);
     if (manual) setStatus('正在读取 iBuick 钥匙…');
     try {
       const res = await bridge('dkImportIbuickLogShizuku');
+      if (res?.trace) dkTempLog(`3. 原生扫描轨迹:\n${res.trace}`);
       const mat = res && res.material;
       if (!mat || !mat.csk) throw new Error('no-key');
+      dkTempLog(`3. 原生返回成功 files=${res.files ?? '?'} hasCardAuth=${Boolean(res.hasCardAuthParam)}`);
       applyImportedMaterial(mat);
       if (line) line.textContent = 'Shizuku 已启动，钥匙读取成功';
       setStatus(manual ? '钥匙获取成功' : '');
@@ -1392,14 +1444,16 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       return true;
     } catch (err) {
       const msg = err?.message || String(err);
-      if (/no-permission/.test(msg)) {
+      dkTempLog(`3. 原生返回异常:\n${msg}`);
+      const firstLine = msg.split('\n')[0];
+      if (/no-permission/.test(firstLine)) {
         if (manual) setStatus('等待 Shizuku 授权：请在弹窗里点「允许」，然后再点一次「获取钥匙」');
         authLog('等待 Shizuku 授权');
-      } else if (/no-shizuku/.test(msg)) {
+      } else if (/no-shizuku/.test(firstLine)) {
         if (manual) setStatus('未检测到 Shizuku，请先安装并启动 Shizuku');
         authLog('Shizuku 未就绪，无法自动读取钥匙');
       } else {
-        const noKey = /no-key/.test(msg);
+        const noKey = /no-key/.test(firstLine);
         const ibuickStep = $('dkStepIbuick');
         if (ibuickStep) ibuickStep.hidden = !noKey;
         // 无论是否找到钥匙都保留手动重新读取按钮，避免切回本 App 后无入口重试
@@ -1411,11 +1465,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
             ? 'Shizuku 已就绪，暂未在 iBuick 日志里找到钥匙'
             : 'Shizuku 已就绪，读取日志失败';
         }
-        const metaText = formatNoKeyMeta(msg);
+        const metaText = formatNoKeyMeta(firstLine);
         setStatus(noKey
           ? `iBuick 日志里暂未发现钥匙${metaText ? `（${metaText}）` : ''}。请先在下方打开 iBuick 完成 iKey Care 检测，完成后切回本 App 或点「重新读取钥匙」。`
-          : `读取失败：${msg}`);
-        authLog(`Shizuku 读取钥匙失败：${msg}`);
+          : `读取失败：${firstLine}`);
+        authLog(`Shizuku 读取钥匙失败：${firstLine}`);
       }
       return false;
     } finally {
@@ -1430,6 +1484,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     try {
       const st = await plugin.dkShizukuStatus();
       const shState = st && st.state;
+      dkTempLog(`1. 检测 Shizuku 状态: installed=${st?.installed} state=${shState}`);
       const openBtn = $('dkOpenShizukuBtn');
       const installBtn = $('dkInstallShizukuBtn');
       if (st && st.installed === false) {
@@ -1551,6 +1606,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
               statusEl.textContent = `${msg}｜抓包文件 ${st.count} 个｜${tail}`;
             }
           } catch { /* ignore */ }
+          void runDiagUpload(true);
         }
         return false;
       } finally {
@@ -1558,6 +1614,30 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       }
     };
     $('dkCaptureImportBtn')?.addEventListener('click', () => { void importFromCapture(false); });
+    const diagBtn = $('dkDiagUploadBtn');
+    const diagStatus = $('dkDiagStatus');
+    const setDiag = (t) => { if (diagStatus) { diagStatus.hidden = !t; diagStatus.textContent = t || ''; } };
+    const runDiagUpload = async (silent) => {
+      if (!plugin?.uploadDiag || diagBtn?.disabled) return null;
+      if (diagBtn) diagBtn.disabled = true;
+      if (!silent) setDiag('正在自检代理与证书…');
+      try {
+        const st = await plugin.captureSelfTest?.();
+        const tail = st?.diag ? String(st.diag).split('\n').filter(Boolean).slice(-6).join(' | ') : '';
+        if (!silent) setDiag(`自检：${st?.status ? 'HTTP ' + st.status : (st?.error || '无响应')}｜抓包文件 ${st?.files ?? 0} 个｜${tail}`);
+        if (!silent) setDiag(`${diagStatus?.textContent || ''}｜正在上传到服务器…`);
+        const res = await plugin.uploadDiag({ selfTest: st || {} });
+        const line = `已上传：${(res?.uploaded || []).join(', ') || '无'}${(res?.errors || []).length ? '｜失败：' + res.errors.join('; ') : ''}｜服务器 ${res?.server || ''}`;
+        if (!silent) setDiag(`${st?.status ? '自检 HTTP ' + st.status : '自检 ' + (st?.error || '无响应')}｜${line}`);
+        return { st, res };
+      } catch (err) {
+        if (!silent) setDiag(`诊断上传失败：${String(err?.message || err)}`);
+        return null;
+      } finally {
+        if (diagBtn) diagBtn.disabled = false;
+      }
+    };
+    diagBtn?.addEventListener('click', () => { void runDiagUpload(false); });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && IS_IOS && !loadMaterial()) {
         void importFromCapture(true);

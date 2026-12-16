@@ -23,6 +23,8 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "installCaptureCa", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureImportKey", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "captureSelfTest", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "uploadDiag", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "environment", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openSafari", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
@@ -221,6 +223,106 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let data = httpGetSync("http://127.0.0.1:8899/captures/list", timeout: 3),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
         return arr.sorted().reversed()
+    }
+
+    // MARK: - 远程诊断（上传到自己的服务器，便于不在内网时排查）
+
+    private var diagServerBase: String {
+        UserDefaults.standard.string(forKey: "buick.diag.server") ?? "http://47.97.90.134:8787"
+    }
+
+    private func fullDiagText() -> String {
+        httpGetSync("http://127.0.0.1:8899/diag", timeout: 5).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    }
+
+    private func appVersionLine() -> String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+
+    /// 自检：让本 App 自己走一次系统代理访问 fileservice，验证代理是否生效、证书是否被信任
+    @objc func captureSelfTest(_ call: CAPPluginCall) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var result: [String: Any] = [:]
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 12
+            config.timeoutIntervalForResource = 15
+            let session = URLSession(configuration: config)
+            let sem = DispatchSemaphore(value: 0)
+            var req = URLRequest(url: URL(string: "https://fileservice.apps.sgmlink.com/")!)
+            req.httpMethod = "GET"
+            let task = session.dataTask(with: req) { _, resp, err in
+                if let err = err { result["error"] = err.localizedDescription }
+                if let http = resp as? HTTPURLResponse { result["status"] = http.statusCode }
+                sem.signal()
+            }
+            task.resume()
+            _ = sem.wait(timeout: .now() + 16)
+            session.invalidateAndCancel()
+            sleep(1)
+            result["diag"] = String(self.fullDiagText().suffix(2500))
+            result["version"] = self.appVersionLine()
+            result["files"] = self.remoteCaptureList().count
+            call.resolve(result)
+        }
+    }
+
+    private func httpPostSync(_ urlString: String, body: Data, contentType: String, timeout: TimeInterval) -> (Int, String) {
+        guard let url = URL(string: urlString) else { return (-1, "bad url") }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout + 5
+        let session = URLSession(configuration: config)
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        req.setValue(appVersionLine(), forHTTPHeaderField: "X-Buick-Version")
+        req.httpBody = body
+        let sem = DispatchSemaphore(value: 0)
+        var out: (Int, String) = (-1, "no response")
+        let task = session.dataTask(with: req) { data, resp, err in
+            if let err = err { out = (-1, err.localizedDescription) }
+            else {
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                out = (code, String(data: data ?? Data(), encoding: .utf8) ?? "")
+            }
+            sem.signal()
+        }
+        task.resume()
+        _ = sem.wait(timeout: .now() + timeout + 6)
+        session.invalidateAndCancel()
+        return out
+    }
+
+    @objc func uploadDiag(_ call: CAPPluginCall) {
+        if let server = call.getString("server"), !server.isEmpty {
+            UserDefaults.standard.set(server, forKey: "buick.diag.server")
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let base = self.diagServerBase
+            var payload: [String: Any] = [
+                "version": self.appVersionLine(),
+                "time": ISO8601DateFormatter().string(from: Date()),
+                "diag": self.fullDiagText(),
+                "files": self.remoteCaptureList(),
+            ]
+            if let st = call.getObject("selfTest") { payload["selfTest"] = st }
+            var uploaded: [String] = []
+            var errors: [String] = []
+            if let json = try? JSONSerialization.data(withJSONObject: payload) {
+                let r = self.httpPostSync("\(base)/diag", body: json, contentType: "application/json", timeout: 20)
+                if r.0 == 200 { uploaded.append("diag") } else { errors.append("diag: \(r.0) \(r.1)") }
+            }
+            if let latest = self.remoteCaptureList().first,
+               let tmp = self.httpDownloadToTempSync("http://127.0.0.1:8899/captures/\(latest)", timeout: 60),
+               let data = try? Data(contentsOf: tmp) {
+                defer { try? FileManager.default.removeItem(at: tmp) }
+                let r = self.httpPostSync("\(base)/capture?name=\(latest)", body: data, contentType: "application/octet-stream", timeout: 90)
+                if r.0 == 200 { uploaded.append("capture:\(latest)") } else { errors.append("capture: \(r.0) \(r.1)") }
+            }
+            call.resolve(["server": base, "uploaded": uploaded, "errors": errors])
+        }
     }
 
     private func gzipPayloadOffset(in data: Data, gzStart: Int) -> Int? {
