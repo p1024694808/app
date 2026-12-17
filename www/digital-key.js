@@ -182,6 +182,28 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let connectSliderOpen = false;
   let unlockSliderOpen = false;
   let lockSliderOpen = false;
+  const bleListeners = new Set();
+  const rssiDemands = new Set();
+
+  function getBleSnapshot() {
+    const validRssi = typeof lastRssi === 'number' && lastRssi < 0 && lastRssi !== 127;
+    return {
+      hasKey: Boolean(loadMaterial()),
+      connected: Boolean(liveSession && linkConnected),
+      rssi: validRssi ? lastRssi : null,
+      phase: liveSession && linkConnected ? 'connected' : (keyRevoked ? 'expired' : (!keyEnabled ? 'off' : uiPhase)),
+      keyEnabled: Boolean(keyEnabled),
+      connectDbm: nearDbm(),
+    };
+  }
+
+  function emitBleState() {
+    if (!bleListeners.size) return;
+    const snap = getBleSnapshot();
+    for (const fn of bleListeners) {
+      try { fn(snap); } catch { /* ignore */ }
+    }
+  }
 
   // 已知车辆回退地址（仅当密钥中无 VIN 且本地从未保存车辆地址时使用）
   const KNOWN_CAR_ADDRESS = '50:98:93:8D:A2:73';
@@ -492,7 +514,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   /* ---------------- ICCE 连接 + 完整认证 + 会话建立 ---------------- */
   let connLock = false;
-  async function connectAndAuth(targetAddress) {
+  async function connectAndAuth(targetAddress, { manual = false } = {}) {
     if (connLock) throw new Error('正在连接，请稍候');
     connLock = true;
     try {
@@ -510,10 +532,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       let gd = null;
       const lastErr = [];
       for (let attempt = 1; attempt <= 4 && !gd; attempt += 1) {
-        if (!keyEnabled) throw new Error('USER_CANCELLED');
+        if (!manual && !keyEnabled) throw new Error('USER_CANCELLED');
         try { await bridge('bleDisconnect'); } catch { /* ignore */ }
         await sleepInterruptible(attempt === 1 ? 500 : 3500);
-        if (!keyEnabled) throw new Error('USER_CANCELLED');
+        if (!manual && !keyEnabled) throw new Error('USER_CANCELLED');
 
         serviceUuidCache = null;
         stream = [];
@@ -831,7 +853,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         uiStatusDetail = '';
         missStreak = 0;
 
-        const needRssi = (autoUnlock && !unlockedThisLink) || autoLockAway;
+        const needRssi = (autoUnlock && !unlockedThisLink) || autoLockAway || rssiDemands.size > 0;
         if (needRssi && typeof plugin?.bleRssi === 'function') {
           try {
             const r = await bridge('bleRssi');
@@ -1336,7 +1358,113 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     paintFreq();
     paintRanges();
     paintStatus();
+    emitBleState();
   }
+
+  /* ---------------- 蓝牙创想室统一动作入口（iOS / Android 通用） ---------------- */
+  async function runBleAction(type) {
+    if (type !== 'bleLock' && type !== 'bleUnlock') {
+      throw new Error(`未知蓝牙动作：${type}`);
+    }
+    const m = loadMaterial();
+    if (!m) throw new Error('请先导入蓝牙数字钥匙');
+    if (!plugin || typeof plugin.bleWrite !== 'function') {
+      throw new Error('当前环境不支持蓝牙数字钥匙');
+    }
+
+    // 等待已有 RKE 指令完成，避免并发撞锁
+    let waited = 0;
+    while (rkeBusy && waited < 8000) {
+      await sleep(120);
+      waited += 120;
+    }
+    if (rkeBusy) throw new Error('蓝牙通道正忙，请稍后再试');
+
+    // 若后台正在建链，等待其完成
+    waited = 0;
+    while (connLock && waited < 14000) {
+      await sleep(180);
+      waited += 180;
+    }
+
+    if (!(liveSession && (await linkUp()))) {
+      let targetAddr = state.bleDevice || (lastSeenCar && Date.now() - lastSeenCar.seenAt < 30000 ? lastSeenCar.address : '');
+      if (!targetAddr || IS_IOS) {
+        const scanRes = await bridge('bleScan', {
+          durationMs: 4500,
+          stopOnRssi: -105,
+          scanMode: 'lowLatency',
+          targetAddress: state.bleDevice || '',
+          targetName: expectedCarName(),
+        });
+        const msg = String(scanRes?.message || '');
+        if (/关闭|未开|poweredOff|unauthorized/i.test(msg)) {
+          uiPhase = 'bt-off';
+          paintAll();
+          throw new Error(msg);
+        }
+        const cars = Array.isArray(scanRes?.devices) ? scanRes.devices : [];
+        const picked = pickTargetCar(cars);
+        if (picked && picked.address) {
+          targetAddr = picked.address;
+          state.bleDevice = picked.address;
+          if (typeof picked.rssi === 'number' && picked.rssi < 0 && picked.rssi !== 127) {
+            lastRssi = picked.rssi;
+          }
+          persist();
+        }
+      }
+      if (!targetAddr) {
+        throw new Error('附近未发现车辆蓝牙，请靠近车辆后再试');
+      }
+      uiPhase = 'connecting';
+      paintAll();
+      try {
+        liveSession = await connectAndAuth(targetAddr, { manual: true });
+        uiPhase = 'connected';
+        paintAll();
+      } catch (err) {
+        uiPhase = keyEnabled ? 'scanning' : 'off';
+        paintAll();
+        throw err;
+      }
+    }
+
+    const action = type === 'bleLock' ? 'lock' : 'unlock';
+    const ok = await rke(action, liveSession.atc, liveSession.m);
+    if (ok) {
+      addActionLog(`蓝牙创想室：${action === 'lock' ? '蓝牙上锁' : '蓝牙解锁'}成功`, 'ok');
+    }
+    paintAll();
+    return Boolean(ok);
+  }
+
+  window.BuickDigitalKey = Object.assign(window.BuickDigitalKey || {}, {
+    runBleAction,
+    bleReadyState: getBleSnapshot,
+    subscribeBleState: (fn) => {
+      if (typeof fn !== 'function') return () => {};
+      bleListeners.add(fn);
+      try { fn(getBleSnapshot()); } catch { /* ignore */ }
+      return () => bleListeners.delete(fn);
+    },
+    setRssiDemand: (key, active) => {
+      const prev = rssiDemands.size > 0;
+      if (active) rssiDemands.add(String(key));
+      else rssiDemands.delete(String(key));
+      const next = rssiDemands.size > 0;
+      if (next && !prev && keyEnabled) {
+        if (liveSession) interruptSleep();
+        else wakeEngine('scene-rssi');
+      }
+    },
+    ensureKeyEnabled: async () => {
+      if (!loadMaterial()) return false;
+      if (!keyEnabled) await setKeyEnabled(true);
+      else if (!liveSession) wakeEngine('scene-enable');
+      return true;
+    },
+  });
 
   /* ---------------- 钥匙导入（内置抓包 VPN） ---------------- */
   function applyImportedMaterial(mat) {

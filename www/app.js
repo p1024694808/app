@@ -13,6 +13,7 @@ import { fetchCloudModelCatalog, fetchOrLoadCloudModelGlb, getCloudModelRevision
 import { createVehicleFraming } from './vehicle-framing.js';
 import { mountAndroidInterconnect } from './android-interconnect.js';
 import { mountDigitalKey } from './digital-key.js';
+import { mountBleScenes } from './ble-scenes.js';
 import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments, vehicleMapPoint } from './vehicle-map.mjs';
 import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
 import { dailyFuelEntry, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
@@ -7728,6 +7729,8 @@ if (appleMapsButton) appleMapsButton.hidden = !mobileRelease.appleMaps;
 
 // DIGITAL_KEY_INTEGRATION: 蓝牙数字钥匙（本地拦截 + 钥匙保存/恢复，钥匙只存本机）
 mountDigitalKey({ showToast, addActionLog, getVin: () => (accountBinding && accountBinding.vin) || '' });
+// BLE_SCENES_STUDIO: 蓝牙创想室（iOS / Android 通用蓝牙动作编排 + 实时 RSSI 信号滑动条触发）
+mountBleScenes({ showToast, addActionLog });
 
 // 「我的」页顶部车主身份卡实时同步（兼容 iOS / Android）
 (() => {
