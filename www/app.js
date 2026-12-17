@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { configureStartupMotion } from './startup-motion.js';
 import { createOnStarPasswordProof, gcj02ToWgs84, hasNativeOnStarHttp, nativeOnStarClient as rawNativeOnStarClient } from './onstarChinaNative.js';
 import { createOnStarRecoveryClient } from './onstar-recovery.js';
 import { nativeVehicleWidget, mergeWidgetSnapshot, publishWidgetSnapshot, widgetVehicleAction } from './vehicle-widget.mjs';
@@ -120,20 +121,19 @@ if (barEl) {
   barEl.innerHTML = Array.from({ length: 21 }, () => '<i></i>').join('');
 }
 
-// ---------- Cinematic Front-On Dark-Night Real 3D Welcome Light -> Front Drive-In -> Orbit Sweep to Showroom ----------
-const pageBootAt = performance.now();
+// ---------- Opening Video & Vehicle Arrival ----------
+const startupMotion = configureStartupMotion(document.querySelector('#startupOpeningVideo'));
 const introAnim = {
   started: false,
   active: false,
   done: false,
   startedAt: 0,
-  igniteMs: 2100, // Phase 1: Pitch-dark FRONT-ON view, real 3D DRL sweeps outer->inner + 3D matrix pods ignite bottom->top + optical bloom!
-  driveMs: 2700,  // Phase 2: Car drives forward from head-on while camera smoothly orbits around to side 3/4 showroom pose!
-  startZ: 2.9,
-  prevZ: 2.9,
+  startZ: 8,
+  prevZ: 8,
+  fov: 26,
 };
 
-function finishBootShowroomReveal() {
+function showBootShowroom() {
   document.documentElement.classList.remove('boot-dark');
   applyShowroomTheme();
   rimLight.intensity = 0.95;
@@ -141,62 +141,48 @@ function finishBootShowroomReveal() {
   camera.position.copy(cameraViews.home.pos);
   controls.target.copy(cameraViews.home.target);
   controls.update();
-  if (typeof worldEnvGroup !== 'undefined') {
-    worldEnvGroup.visible = state.sceneMode !== 'studio' && state.activeView !== 'top';
-  }
-  if (typeof enforceStartupLicenseGate === 'function') {
-    enforceStartupLicenseGate();
-  }
+  worldEnvGroup.visible = state.sceneMode !== 'studio' && state.activeView !== 'top';
 }
 
-function startIntroReveal() {
+function finishBootShowroomReveal() {
+  introAnim.active = false;
+  introAnim.done = true;
+  root.position.z = 0;
+  controls.autoRotate = state.autoRotate;
+  renderer.shadowMap.needsUpdate = true;
+  showBootShowroom();
+  enforceStartupLicenseGate();
+}
+
+function startVehicleArrival() {
+  if (!startupMotion.vehicleMs || document.documentElement.dataset.activeTab !== 'home') return false;
+  introAnim.active = true;
+  introAnim.done = false;
+  introAnim.startedAt = performance.now();
+  introAnim.prevZ = introAnim.startZ;
+  controls.autoRotate = false;
+  root.position.z = 0;
+  showBootShowroom();
+  introAnim.fov = vehicleFraming.fitFov(camera, preferredCameraFov, framingDistance - controls.getDistance());
+  root.position.z = introAnim.startZ;
+  return true;
+}
+
+async function startIntroReveal(showVehicle = true) {
+  await startupMotion.opening;
   if (introAnim.started) return;
   introAnim.started = true;
-  if (state.theme === 'light') {
-    introAnim.done = true;
-    root.position.z = 0;
-    controls.autoRotate = state.autoRotate;
-    if (introOverlay) introOverlay.hidden = true;
+  if (!showVehicle || !state.ready || !startVehicleArrival()) {
     finishBootShowroomReveal();
-    return;
   }
   if (introOverlay) {
     introOverlay.classList.add('reveal');
-    setTimeout(() => {
-      if (introOverlay) introOverlay.hidden = true;
-    }, 600);
+    setTimeout(() => { introOverlay.hidden = true; }, 350);
   }
-  introAnim.active = true;
-  introAnim.startedAt = performance.now();
-  introAnim.prevZ = introAnim.startZ;
-  root.position.z = introAnim.startZ;
-  controls.autoRotate = false;
-  // Position camera DEAD FRONT-ON facing the real 3D Buick LaCrosse headlights in true obsidian darkness!
-  camera.position.set(0.0, 1.12, -6.35);
-  controls.target.set(0.0, 0.48, introAnim.startZ * 0.45);
-  controls.update();
-  // True dark night (0 ambient!) so ONLY the real 3D headlights illuminate first!
-  scene.environmentIntensity = 0.0;
-  keyLight.intensity = 0.0;
-  hemiLight.intensity = 0.0;
-  rimLight.intensity = 0.0;
-  fillLight.intensity = 0.0;
-  shadowMat.opacity = 0;
-  renderer.shadowMap.needsUpdate = true;
 }
 
-// Safety fallback so pure-black intro can never get stuck if assets fail
-setTimeout(() => {
-  if (!introAnim.done) {
-    if (introOverlay) {
-      introOverlay.classList.add('reveal');
-      setTimeout(() => {
-        if (introOverlay) introOverlay.hidden = true;
-      }, 950);
-    }
-    finishBootShowroomReveal();
-  }
-}, 9500);
+// Release the startup overlay even when the cached model cannot finish loading.
+setTimeout(() => { void startIntroReveal(state.ready); }, 9500);
 
 // ---------- App & Vehicle State ----------
 const state = {
@@ -2143,6 +2129,7 @@ function isBakedShadowMesh(mesh) {
 }
 
 function mountVehicleObject(obj, rig, isInitialBoot = false) {
+  const firstModel = !state.ready;
   clearMountedVehicle();
   reconfigureRigPivots(rig);
 
@@ -2297,6 +2284,8 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
   syncUIState();
   if (isInitialBoot) {
     setTimeout(() => startIntroReveal(), 120);
+  } else if (firstModel && introAnim.done) {
+    startVehicleArrival();
   }
 }
 
@@ -2462,12 +2451,8 @@ async function autoSelectVehicleModelByOnStar({ modelName: reportedName = '', vi
   syncModelHeaderLabels();
 
   if (await hasCachedModelGlb(targetId) && await loadVehicleModelById(targetId, true)) return;
-  introAnim.started = true;
-  introAnim.done = true;
-  root.position.z = 0;
-  if (introOverlay) introOverlay.hidden = true;
   if (modelLoadPlaceholder) modelLoadPlaceholder.hidden = false;
-  finishBootShowroomReveal();
+  void startIntroReveal(false);
 })();
 
 // ---------- Vehicle Control Actions (Real-Time 3D Linkage) ----------
@@ -8016,117 +8001,22 @@ renderer.setAnimationLoop(() => {
   const dt = prevAnimTime ? Math.min(0.05, Math.max(0.001, (time - prevAnimTime) / 1000)) : 0.016;
   prevAnimTime = time;
 
-  // 0. Cinematic Front-On Dark-Night Real 3D Welcome Light -> Front Drive-In -> Smooth Orbit to Side 3/4 Showroom Pose
-  let introLightsOn = !introAnim.done;
+  // Drive into the existing showroom camera framing.
+  let introLightsOn = false;
   let introLampScale = 1;
   if (introAnim.active) {
-    const elapsedMs = time - introAnim.startedAt;
-    if (elapsedMs < introAnim.igniteMs) {
-      // Phase 1: Pitch-dark FRONT-ON view matching the real LaCrosse garage video!
-      // 1) Upper razor wing-blade DRLs physically sweep across from outer corner -> nose (real drawRange flow!)
-      // 2) Vertical 3-tier Matrix LED projector pods ignite sequentially bottom -> middle -> top with soft optical bloom!
-      const p = elapsedMs / introAnim.igniteMs; // 0..1
-      const sweepP = THREE.MathUtils.clamp((p - 0.05) / 0.45, 0, 1);
-      const sweepEase = sweepP * sweepP * (3 - 2 * sweepP);
-      for (const g of drlUpperTubeGeos) {
-        const total = g.index ? g.index.count : g.attributes.position.count;
-        g.setDrawRange(0, Math.floor(total * sweepEase));
-      }
-      stripMaterial.opacity = Math.min(1, sweepP * 2.2);
-      haloMaterial.opacity = sweepEase * 0.28;
-
-      const botP = THREE.MathUtils.clamp((p - 0.42) / 0.18, 0, 1);
-      const midP = THREE.MathUtils.clamp((p - 0.56) / 0.18, 0, 1);
-      const topP = THREE.MathUtils.clamp((p - 0.70) / 0.18, 0, 1);
-      drlTierMats[0].opacity = botP;
-      drlTierHaloMats[0].opacity = botP * 0.38;
-      drlTierMats[1].opacity = midP;
-      drlTierHaloMats[1].opacity = midP * 0.38;
-      drlTierMats[2].opacity = topP;
-      drlTierHaloMats[2].opacity = topP * 0.38;
-
-      const bloomP = THREE.MathUtils.clamp((p - 0.48) / 0.42, 0, 1);
-      for (const fm of drlOpticalFlares) fm.opacity = bloomP * 0.78;
-      introLampScale = THREE.MathUtils.clamp((p - 0.25) / 0.65, 0, 1);
-
-      // Keep car in deep dark obsidian night so ONLY the real headlights shine vividly until drive-in begins!
-      const nightKiss = THREE.MathUtils.clamp((p - 0.65) / 0.35, 0, 1);
-      scene.environmentIntensity = nightKiss * 0.08;
-      keyLight.intensity = nightKiss * 0.10;
-      hemiLight.intensity = nightKiss * 0.04;
-      rimLight.intensity = nightKiss * 0.14;
-      fillLight.intensity = 0;
-      shadowMat.opacity = 0;
-
-      // Hold steady dead-front camera during ignition
-      camera.position.set(0.0, 1.12, -6.35);
-      controls.target.set(0.0, 0.48, introAnim.startZ * 0.45);
-      introLightsOn = true;
-    } else {
-      // Phase 2: Full welcome lights lit -> Car drives smoothly forward from head-on while camera sweeps smoothly to side 3/4!
-      for (const g of drlUpperTubeGeos) g.setDrawRange(0, Infinity);
-      for (let i = 0; i < 3; i++) {
-        drlTierMats[i].opacity = 1;
-        drlTierHaloMats[i].opacity = 0.34;
-      }
-      stripMaterial.opacity = 1;
-      haloMaterial.opacity = 0.24;
-      introLampScale = 1;
-
-      const rawT = Math.min(1, (elapsedMs - introAnim.igniteMs) / introAnim.driveMs);
-      const easeOut = 1 - Math.pow(1 - rawT, 3.6);
-      const nextZ = introAnim.startZ * (1 - easeOut);
-      const deltaForward = introAnim.prevZ - nextZ;
-      introAnim.prevZ = nextZ;
-      root.position.z = nextZ;
-      if (deltaForward > 0.0001) {
-        const introWheelDelta = deltaForward / (activeRig.wheelRadiusM || WHEEL_RADIUS_M);
-        for (const wp of Object.values(wheelPivots)) {
-          wp.rotation.x -= introWheelDelta;
-        }
-      }
-
-      // Smooth cinematic orbital camera sweep: Dead-Front (theta=PI) -> Showroom Side 3/4 (cameraViews.home)!
-      const camEase = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
-      const startAz = Math.PI; // (0, z < 0) dead front
-      const endAz = Math.atan2(cameraViews.home.pos.x, cameraViews.home.pos.z); // ~ -2.42 rad (front-left 3/4)
-      // Shortest arc from PI to -2.42 is via +PI -> +3.86 (moving to -X side!)
-      const targetAz = endAz < 0 ? endAz + Math.PI * 2 : endAz;
-      const curAz = THREE.MathUtils.lerp(startAz, targetAz, camEase);
-      const startR = 6.35;
-      const endR = Math.hypot(cameraViews.home.pos.x, cameraViews.home.pos.z);
-      const curR = THREE.MathUtils.lerp(startR, endR, camEase);
-      const curY = THREE.MathUtils.lerp(1.12, cameraViews.home.pos.y, camEase);
-      camera.position.set(Math.sin(curAz) * curR, curY, Math.cos(curAz) * curR);
-      controls.target.set(
-        0,
-        THREE.MathUtils.lerp(0.48, cameraViews.home.target.y, camEase),
-        THREE.MathUtils.lerp(introAnim.startZ * 0.45, cameraViews.home.target.z, camEase)
-      );
-
-      // Smoothly ramp studio lighting from dark night -> full obsidian showroom as the car sweeps into view!
-      const litT = Math.min(1, rawT * 1.12);
-      const litEase = litT * litT * (3 - 2 * litT);
-      scene.environmentIntensity = 0.08 + litEase * 0.92;
-      keyLight.intensity = 0.10 + litEase * 1.25;
-      hemiLight.intensity = 0.04 + litEase * 0.24;
-      rimLight.intensity = 0.14 + litEase * 0.81;
-      fillLight.intensity = litEase * 0.24;
-      shadowMat.opacity = litEase * 0.95;
-      for (const fm of drlOpticalFlares) fm.opacity = THREE.MathUtils.lerp(0.75, 0.28, litEase);
-
-      introLightsOn = rawT < 0.95;
-      if (rawT >= 1) {
-        introAnim.active = false;
-        introAnim.done = true;
-        root.position.z = 0;
-        renderer.shadowMap.needsUpdate = true;
-        finishBootShowroomReveal();
-        if (state.ready && state.autoRotate) {
-          controls.autoRotate = true;
-        }
-      }
+    const progress = Math.min(1, (time - introAnim.startedAt) / startupMotion.vehicleMs);
+    const approach = THREE.MathUtils.clamp((progress - 0.09) / 0.85, 0, 1);
+    const nextZ = introAnim.startZ * Math.pow(1 - approach, 3);
+    const distance = introAnim.prevZ - nextZ;
+    introAnim.prevZ = nextZ;
+    root.position.z = nextZ;
+    for (const wheel of Object.values(wheelPivots)) {
+      wheel.rotation.x -= distance / (activeRig.wheelRadiusM || WHEEL_RADIUS_M);
     }
+    introLampScale = THREE.MathUtils.smoothstep(progress, 0.66, 0.93) * 0.65;
+    introLightsOn = introLampScale > 0 && progress < 1;
+    if (progress >= 1) finishBootShowroomReveal();
   }
 
   // 0.5 Auto-finish temporary odometer-delta cruise (continuous telemetryDriving stays active until parked!)
@@ -8303,8 +8193,7 @@ renderer.setAnimationLoop(() => {
   const speedMs = state.currentSpeedKmh / 3.6;
   const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
 
-  // Keep outdoor ground strictly hidden during pure-black intro drive-in & overhead Health TPMS scan!
-  worldEnvGroup.visible = introAnim.done && state.sceneMode !== 'studio' && state.activeView !== 'top';
+  worldEnvGroup.visible = (introAnim.done || introAnim.active) && state.sceneMode !== 'studio' && state.activeView !== 'top';
 
   if (worldEnvGroup.visible && state.sceneMode === 'city') {
     if (worldScrollStep > 0) {
@@ -8420,7 +8309,7 @@ renderer.setAnimationLoop(() => {
   // Fit at the preset distance so manual zoom still changes the visible car size.
   const fittedFov = !state.inCabin && introAnim.done
     ? vehicleFraming.fitFov(camera, preferredCameraFov, framingDistance - controls.getDistance())
-    : preferredCameraFov;
+    : introAnim.active ? introAnim.fov : preferredCameraFov;
   if (Math.abs(camera.fov - fittedFov) > 0.01) {
     camera.fov = fittedFov;
     camera.updateProjectionMatrix();
