@@ -9,8 +9,8 @@ const resources = path.join(app, 'src', 'main', 'res');
 const { appId, appName } = require('../capacitor.config.json');
 const cap = require.resolve('@capacitor/cli/bin/capacitor');
 const shellOptions = { cwd: root, stdio: 'inherit' };
-const nativeBuild = process.env.BUICK_NATIVE_BUILD || '144';
-const nativeVersion = process.env.BUICK_NATIVE_VERSION || '3.2.1';
+const nativeBuild = process.env.BUICK_NATIVE_BUILD || '145';
+const nativeVersion = process.env.BUICK_NATIVE_VERSION || '3.3.1';
 if (!/^[1-9]\d*$/.test(nativeBuild) || Number(nativeBuild) > 2100000000 || !/^\d+\.\d+\.\d+$/.test(nativeVersion)) {
   throw new Error('Invalid Android package build or version');
 }

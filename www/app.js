@@ -17,7 +17,6 @@ import { mountBleScenes } from './ble-scenes.js';
 import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments, vehicleMapPoint } from './vehicle-map.mjs';
 import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
 import { dailyFuelEntry, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
-import { ibuickFeature } from './ibuick-feature.js';
 
 let getLicenseVin = () => '';
 let latestNativeProfile = null;
@@ -4326,9 +4325,6 @@ if (isBound()) {
     if (hasNativeOnStarHttp() && isBound()) {
       refreshNativeVehicleProfile(false, '启动自动刷新档案');
     }
-    try {
-      if (isBound()) ibuickFeature.applyFeaturesForVin(accountBinding.vin);
-    } catch (e) {}
   }, 600);
 } else {
   resetTelemetryDisplayToUnbound();
@@ -4800,12 +4796,6 @@ async function finishPasswordLoginSuccess(data, pin, { phone, password }) {
   setBanner(`安吉星账号登录成功 · VIN ${accountBinding.vin || ''} · 已同步实车数据`);
   showToast('安吉星账号密码登录成功！已自动同步爱车');
   addActionLog(`安吉星账号密码直登成功 (VIN ${accountBinding.vin ? accountBinding.vin.slice(-6) : ''})`, 'ok');
-  // iBuick 车型能力校验：本 VIN 已有缓存则直接应用按钮显隐，否则弹窗让用户走一次 iBuick 登录+滑块拼图
-  try {
-    if (!ibuickFeature.applyFeaturesForVin(accountBinding.vin)) {
-      ibuickFeature.openIbuickAuthModal({ phone, password });
-    }
-  } catch (e) {}
   if (!wantsRecovery || previousAccount !== data.username) void onStarRecovery.forget(previousAccount);
   if (wantsRecovery) {
     const binding = accountBinding;
