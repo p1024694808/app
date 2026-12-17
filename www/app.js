@@ -125,9 +125,10 @@ if (barEl) {
 const startupMotion = configureStartupMotion(document.querySelector('#startupOpeningVideo'));
 const introAnim = {
   started: false,
+  played: false,
   active: false,
   done: false,
-  startedAt: 0,
+  elapsedMs: 0,
   startZ: 8,
   prevZ: 8,
   fov: 26,
@@ -155,26 +156,23 @@ function finishBootShowroomReveal() {
 }
 
 function startVehicleArrival() {
-  if (!startupMotion.vehicleMs || document.documentElement.dataset.activeTab !== 'home') return false;
+  introAnim.played = true;
   introAnim.active = true;
   introAnim.done = false;
-  introAnim.startedAt = performance.now();
+  introAnim.elapsedMs = 0;
   introAnim.prevZ = introAnim.startZ;
   controls.autoRotate = false;
   root.position.z = 0;
   showBootShowroom();
   introAnim.fov = vehicleFraming.fitFov(camera, preferredCameraFov, framingDistance - controls.getDistance());
   root.position.z = introAnim.startZ;
-  return true;
 }
 
-async function startIntroReveal(showVehicle = true) {
+async function startIntroReveal() {
   await startupMotion.opening;
   if (introAnim.started) return;
   introAnim.started = true;
-  if (!showVehicle || !state.ready || !startVehicleArrival()) {
-    finishBootShowroomReveal();
-  }
+  finishBootShowroomReveal();
   if (introOverlay) {
     introOverlay.classList.add('reveal');
     setTimeout(() => { introOverlay.hidden = true; }, 350);
@@ -182,7 +180,7 @@ async function startIntroReveal(showVehicle = true) {
 }
 
 // Release the startup overlay even when the cached model cannot finish loading.
-setTimeout(() => { void startIntroReveal(state.ready); }, 9500);
+setTimeout(() => { void startIntroReveal(); }, 9500);
 
 // ---------- App & Vehicle State ----------
 const state = {
@@ -2129,7 +2127,6 @@ function isBakedShadowMesh(mesh) {
 }
 
 function mountVehicleObject(obj, rig, isInitialBoot = false) {
-  const firstModel = !state.ready;
   clearMountedVehicle();
   reconfigureRigPivots(rig);
 
@@ -2284,8 +2281,6 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
   syncUIState();
   if (isInitialBoot) {
     setTimeout(() => startIntroReveal(), 120);
-  } else if (firstModel && introAnim.done) {
-    startVehicleArrival();
   }
 }
 
@@ -2452,7 +2447,7 @@ async function autoSelectVehicleModelByOnStar({ modelName: reportedName = '', vi
 
   if (await hasCachedModelGlb(targetId) && await loadVehicleModelById(targetId, true)) return;
   if (modelLoadPlaceholder) modelLoadPlaceholder.hidden = false;
-  void startIntroReveal(false);
+  void startIntroReveal();
 })();
 
 // ---------- Vehicle Control Actions (Real-Time 3D Linkage) ----------
@@ -8004,10 +7999,17 @@ renderer.setAnimationLoop(() => {
   // Drive into the existing showroom camera framing.
   let introLightsOn = false;
   let introLampScale = 1;
-  if (introAnim.active) {
-    const progress = Math.min(1, (time - introAnim.startedAt) / startupMotion.vehicleMs);
-    const approach = THREE.MathUtils.clamp((progress - 0.09) / 0.85, 0, 1);
-    const nextZ = introAnim.startZ * Math.pow(1 - approach, 3);
+  const arrivalVisible = introAnim.started && state.ready &&
+    document.documentElement.dataset.activeTab === 'home' && !state.inCabin &&
+    (!garageModal || garageModal.hidden) && (!licenseGateModal || licenseGateModal.hidden);
+  if (arrivalVisible && !introAnim.played && startupMotion.vehicleMs > 0) startVehicleArrival();
+  // WKWebView can stop rendering during opening playback and when the stage is hidden.
+  // Count only frames where the arrival can be seen, so a stall cannot consume the animation.
+  if (introAnim.active && arrivalVisible && (!introOverlay || introOverlay.hidden)) {
+    introAnim.elapsedMs += dt * 1000;
+    const progress = Math.min(1, introAnim.elapsedMs / startupMotion.vehicleMs);
+    const approach = THREE.MathUtils.smoothstep(progress, 0.03, 0.98);
+    const nextZ = introAnim.startZ * (1 - approach);
     const distance = introAnim.prevZ - nextZ;
     introAnim.prevZ = nextZ;
     root.position.z = nextZ;

@@ -1,5 +1,5 @@
 const STORAGE_KEY = 'buick_startup_motion_v1';
-const DEFAULTS = { opening: true, openingSeconds: 5, vehicle: true, vehicleSeconds: 2.4, sound: false };
+const DEFAULTS = { opening: true, openingSeconds: 5, vehicle: true, vehicleSeconds: 3.8, sound: false };
 
 function duration(value, fallback) {
   return Number.isFinite(value) ? Math.min(10, Math.max(0.5, value)) : fallback;
@@ -14,7 +14,10 @@ export function configureStartupMotion(video) {
     opening: typeof saved?.opening === 'boolean' ? saved.opening : DEFAULTS.opening,
     openingSeconds: duration(saved?.openingSeconds, DEFAULTS.openingSeconds),
     vehicle: typeof saved?.vehicle === 'boolean' ? saved.vehicle : DEFAULTS.vehicle,
-    vehicleSeconds: duration(saved?.vehicleSeconds, DEFAULTS.vehicleSeconds),
+    vehicleSeconds: duration(
+      !saved?.pacingVersion && saved?.vehicleSeconds === 2.4 ? undefined : saved?.vehicleSeconds,
+      DEFAULTS.vehicleSeconds,
+    ),
     sound: saved?.sound === true,
   };
 
@@ -42,7 +45,7 @@ export function configureStartupMotion(video) {
         ? input.checked
         : duration(input.valueAsNumber, DEFAULTS[name]);
       updateControls();
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch {}
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, pacingVersion: 1 })); } catch {}
     });
   }
 
