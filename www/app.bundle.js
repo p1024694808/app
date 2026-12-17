@@ -29902,7 +29902,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "3.5.9";
+  var APP_BASE_VERSION = "3.5.10";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31388,7 +31388,7 @@ void main() {
           candUsed = cands[candCursor.idx];
           cap = candUsed.hex;
           authLog(`\u5C1D\u8BD5\u7B2C ${candCursor.idx + 1}/${cands.length} \u79CD cardAuthParam \u7B97\u6CD5\uFF08${candUsed.name}\uFF09\uFF1A${cap}`);
-          if (candCursor.idx === 0) report(`\u6B63\u5728\u5C1D\u8BD5 ${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5`, "info");
+          report(`\u5C1D\u8BD5\u7B2C ${candCursor.idx + 1}/${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\uFF08${candUsed.name}\uFF09`, "info");
         }
         if (!cap) {
           throw new Error("\u7F3A\u5C11 cardAuthParam\uFF08\u94A5\u5319\u7269\u6599\u7F3A\u5C11\u8BA4\u8BC1\u53C2\u6570\uFF0C\u65E5\u5FD7\u91CC\u4E5F\u6CA1\u6709\u8BBE\u5907 ID \u53EF\u4F9B\u63A8\u7B97\uFF09");
@@ -31399,17 +31399,30 @@ void main() {
           k2: session.k2,
           iv: session.iv
         }), false);
-        const st = await waitFrame((f) => (f.encrypted ? f.plain : f.body)[3] === 5, 12e3, "\u8F66\u7AEF\u72B6\u6001");
+        let st = null;
+        try {
+          st = await waitFrame((f) => (f.encrypted ? f.plain : f.body)[3] === 5, 12e3, "\u8F66\u7AEF\u72B6\u6001");
+        } catch (err) {
+          if (candUsed && candCursor.idx < cands.length - 1) {
+            const tried = candCursor.idx + 1;
+            candCursor.idx += 1;
+            report(`\u7B2C ${tried}/${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\uFF08${candUsed.name}\uFF09\u88AB\u8F66\u7AEF\u62D2\u7EDD\uFF08${friendlyErr(err)}\uFF09\uFF0C\u91CD\u8FDE\u8BD5\u4E0B\u4E00\u79CD`, "info");
+            throw new Error(`\u8F66\u7AEF\u62D2\u7EDD\u7B2C ${tried}/${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\uFF0C\u91CD\u8FDE\u5C1D\u8BD5\u4E0B\u4E00\u79CD`);
+          }
+          throw err;
+        }
         if (!parseCarStatus(st.encrypted ? st.plain : st.body)) {
           if (candUsed && candCursor.idx < cands.length - 1) {
             const tried = candCursor.idx + 1;
             candCursor.idx += 1;
+            report(`\u7B2C ${tried}/${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\uFF08${candUsed.name}\uFF09\u88AB\u8F66\u7AEF\u62D2\u7EDD\uFF0C\u91CD\u8FDE\u8BD5\u4E0B\u4E00\u79CD`, "info");
             throw new Error(`\u8F66\u7AEF\u62D2\u7EDD\u7B2C ${tried}/${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\uFF0C\u91CD\u8FDE\u5C1D\u8BD5\u4E0B\u4E00\u79CD`);
           }
           throw new Error("\u8F66\u7AEF\u62D2\u7EDD\u8BA4\u8BC1\uFF1A" + toHex(st.body));
         }
         if (candUsed) {
           m.cardAuthParam = cap;
+          report(`\u7B2C ${candCursor.idx + 1} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\u88AB\u8F66\u8F86\u63A5\u53D7\uFF0C\u5DF2\u4FDD\u5B58`, "ok");
           authLog(`\u2713 \u7B2C ${candCursor.idx + 1} \u79CD cardAuthParam \u7B97\u6CD5\u88AB\u8F66\u8F86\u63A5\u53D7\uFF08${candUsed.name}\uFF09\uFF0C\u5DF2\u4FDD\u5B58`);
         }
         await writeFrame(0, buildPrivateKeyTail(m.vk), false);

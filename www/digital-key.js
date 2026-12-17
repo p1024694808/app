@@ -709,7 +709,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         candUsed = cands[candCursor.idx];
         cap = candUsed.hex;
         authLog(`尝试第 ${candCursor.idx + 1}/${cands.length} 种 cardAuthParam 算法（${candUsed.name}）：${cap}`);
-        if (candCursor.idx === 0) report(`正在尝试 ${cands.length} 种认证算法`, 'info');
+        report(`尝试第 ${candCursor.idx + 1}/${cands.length} 种认证算法（${candUsed.name}）`, 'info');
       }
       if (!cap) {
         throw new Error('缺少 cardAuthParam（钥匙物料缺少认证参数，日志里也没有设备 ID 可供推算）');
@@ -719,17 +719,31 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       }), false);
 
       // 握手第 4 步：等待车端状态 01 01 01 05
-      const st = await waitFrame((f) => (f.encrypted ? f.plain : f.body)[3] === 0x05, 12000, '车端状态');
+      // 车端不认可这个 cardAuthParam 时可能直接断开链路而不回状态帧，这里同样按「拒绝」处理，换下一种重连
+      let st = null;
+      try {
+        st = await waitFrame((f) => (f.encrypted ? f.plain : f.body)[3] === 0x05, 12000, '车端状态');
+      } catch (err) {
+        if (candUsed && candCursor.idx < cands.length - 1) {
+          const tried = candCursor.idx + 1;
+          candCursor.idx += 1;
+          report(`第 ${tried}/${cands.length} 种认证算法（${candUsed.name}）被车端拒绝（${friendlyErr(err)}），重连试下一种`, 'info');
+          throw new Error(`车端拒绝第 ${tried}/${cands.length} 种认证算法，重连尝试下一种`);
+        }
+        throw err;
+      }
       if (!parseCarStatus(st.encrypted ? st.plain : st.body)) {
         if (candUsed && candCursor.idx < cands.length - 1) {
           const tried = candCursor.idx + 1;
           candCursor.idx += 1;
+          report(`第 ${tried}/${cands.length} 种认证算法（${candUsed.name}）被车端拒绝，重连试下一种`, 'info');
           throw new Error(`车端拒绝第 ${tried}/${cands.length} 种认证算法，重连尝试下一种`);
         }
         throw new Error('车端拒绝认证：' + toHex(st.body));
       }
       if (candUsed) {
         m.cardAuthParam = cap;
+        report(`第 ${candCursor.idx + 1} 种认证算法被车辆接受，已保存`, 'ok');
         authLog(`✓ 第 ${candCursor.idx + 1} 种 cardAuthParam 算法被车辆接受（${candUsed.name}），已保存`);
       }
 
