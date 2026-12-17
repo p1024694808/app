@@ -609,8 +609,16 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         if (!linkConnected) throw new Error('车端断开连接，蓝牙链路中断');
         for (let i = 0; i < frameQueue.length; i += 1) {
           const f = frameQueue[i];
-          const b = f.encrypted ? f.plain : f.body;
-          if (!(b[0] === 0x01 && b[1] === 0x01 && b[3] !== 0x05 && b[3] !== 0x20)) continue;
+          let b = f.body;
+          if (f.encrypted) {
+            if (f.plain) b = f.plain;
+            else if (session.k2) {
+              try { b = decryptBody(session.k2, session.iv, f.body); } catch { continue; }
+            } else {
+              continue;
+            }
+          }
+          if (!b || !(b[0] === 0x01 && b[1] === 0x01 && b[3] !== 0x05 && b[3] !== 0x20)) continue;
           frameQueue.splice(i, 1);
           i -= 1;
           try {

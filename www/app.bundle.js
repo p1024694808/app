@@ -31293,8 +31293,20 @@ void main() {
           if (!linkConnected) throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
           for (let i = 0; i < frameQueue.length; i += 1) {
             const f = frameQueue[i];
-            const b = f.encrypted ? f.plain : f.body;
-            if (!(b[0] === 1 && b[1] === 1 && b[3] !== 5 && b[3] !== 32)) continue;
+            let b = f.body;
+            if (f.encrypted) {
+              if (f.plain) b = f.plain;
+              else if (session.k2) {
+                try {
+                  b = decryptBody(session.k2, session.iv, f.body);
+                } catch {
+                  continue;
+                }
+              } else {
+                continue;
+              }
+            }
+            if (!b || !(b[0] === 1 && b[1] === 1 && b[3] !== 5 && b[3] !== 32)) continue;
             frameQueue.splice(i, 1);
             i -= 1;
             try {
