@@ -17,6 +17,7 @@ import { mountBleScenes } from './ble-scenes.js';
 import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments, vehicleMapPoint } from './vehicle-map.mjs';
 import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
 import { dailyFuelEntry, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
+import { ibuickFeature } from './ibuick-feature.js';
 
 let getLicenseVin = () => '';
 let latestNativeProfile = null;
@@ -2142,6 +2143,35 @@ function reconfigureRigPivots(rig) {
   }
 }
 
+function dequantizeVecAttribute(geometry, name, itemSize) {
+  const attr = geometry.getAttribute(name);
+  if (!attr) return;
+  if (attr.array instanceof Float32Array && !attr.normalized && !attr.isInterleavedBufferAttribute) return;
+  const out = new Float32Array(attr.count * itemSize);
+  for (let i = 0; i < attr.count; i++) {
+    out[i * itemSize] = attr.getX(i);
+    if (itemSize > 1) out[i * itemSize + 1] = attr.getY(i);
+    if (itemSize > 2) out[i * itemSize + 2] = attr.getZ(i);
+    if (itemSize > 3) out[i * itemSize + 3] = attr.getW(i);
+  }
+  geometry.setAttribute(name, new THREE.BufferAttribute(out, itemSize, false));
+}
+
+function bakeWorldGeometry(geometry, matrixWorld) {
+  const baked = geometry.clone();
+  dequantizeVecAttribute(baked, 'position', 3);
+  dequantizeVecAttribute(baked, 'normal', 3);
+  dequantizeVecAttribute(baked, 'tangent', 4);
+  return baked.applyMatrix4(matrixWorld);
+}
+
+function isBakedShadowMesh(mesh) {
+  const names = [mesh.name, mesh.parent?.name, ...(Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(m => m?.name)];
+  if (!names.some(n => typeof n === 'string' && /shadow/i.test(n))) return false;
+  const count = mesh.geometry?.getAttribute?.('position')?.count ?? 0;
+  return count > 0 && count <= 64;
+}
+
 function mountVehicleObject(obj, rig, isInitialBoot = false) {
   clearMountedVehicle();
   reconfigureRigPivots(rig);
@@ -2149,11 +2179,13 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
   const meshes = [];
   if (rig.assetPreview) obj.updateWorldMatrix(true, true);
   obj.traverse(o => {
-    if (o.isMesh) meshes.push(o);
+    if (!o.isMesh) return;
+    if (rig.assetPreview && isBakedShadowMesh(o)) return;
+    meshes.push(o);
   });
 
   for (const mesh of meshes) {
-    if (rig.assetPreview) mesh.geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+    if (rig.assetPreview) mesh.geometry = bakeWorldGeometry(mesh.geometry, mesh.matrixWorld);
     const rawName = (rig.useOriginalNodeNames && mesh.userData.name) || mesh.name || (mesh.parent && mesh.parent.name) || '';
     const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
     const id = match ? Number(match[1]) : -1;
@@ -2252,6 +2284,34 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     }
     if (!attached) {
       root.add(mesh);
+    }
+  }
+
+  if (rig.assetPreview && mountedCarMeshes.length) {
+    const previewBox = new THREE.Box3();
+    for (const m of mountedCarMeshes) {
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      if (m.geometry.boundingBox && !m.geometry.boundingBox.isEmpty()) {
+        previewBox.union(m.geometry.boundingBox);
+      }
+    }
+    if (!previewBox.isEmpty()) {
+      const size = previewBox.getSize(new THREE.Vector3());
+      const center = previewBox.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const scaleFactor = (maxDim > 0 && (maxDim < 2.5 || maxDim > 8.0)) ? (4.85 / maxDim) : 1;
+      const offsetY = -baseRootY - previewBox.min.y * scaleFactor;
+      const offsetX = Math.abs(center.x * scaleFactor) > 0.2 ? -center.x * scaleFactor : 0;
+      const offsetZ = Math.abs(center.z * scaleFactor) > 0.4 ? -center.z * scaleFactor : 0;
+      if (scaleFactor !== 1 || Math.abs(offsetY) > 0.05 || offsetX !== 0 || offsetZ !== 0) {
+        const alignMatrix = new THREE.Matrix4().makeTranslation(offsetX, offsetY, offsetZ)
+          .multiply(new THREE.Matrix4().makeScale(scaleFactor, scaleFactor, scaleFactor));
+        for (const m of mountedCarMeshes) {
+          m.geometry.applyMatrix4(alignMatrix);
+          m.geometry.computeBoundingBox();
+          m.geometry.computeBoundingSphere();
+        }
+      }
     }
   }
 
@@ -4266,6 +4326,9 @@ if (isBound()) {
     if (hasNativeOnStarHttp() && isBound()) {
       refreshNativeVehicleProfile(false, '启动自动刷新档案');
     }
+    try {
+      if (isBound()) ibuickFeature.applyFeaturesForVin(accountBinding.vin);
+    } catch (e) {}
   }, 600);
 } else {
   resetTelemetryDisplayToUnbound();
@@ -4737,6 +4800,12 @@ async function finishPasswordLoginSuccess(data, pin, { phone, password }) {
   setBanner(`安吉星账号登录成功 · VIN ${accountBinding.vin || ''} · 已同步实车数据`);
   showToast('安吉星账号密码登录成功！已自动同步爱车');
   addActionLog(`安吉星账号密码直登成功 (VIN ${accountBinding.vin ? accountBinding.vin.slice(-6) : ''})`, 'ok');
+  // iBuick 车型能力校验：本 VIN 已有缓存则直接应用按钮显隐，否则弹窗让用户走一次 iBuick 登录+滑块拼图
+  try {
+    if (!ibuickFeature.applyFeaturesForVin(accountBinding.vin)) {
+      ibuickFeature.openIbuickAuthModal({ phone, password });
+    }
+  } catch (e) {}
   if (!wantsRecovery || previousAccount !== data.username) void onStarRecovery.forget(previousAccount);
   if (wantsRecovery) {
     const binding = accountBinding;
@@ -6722,6 +6791,7 @@ function showGaragePicker() {
   if (stage.parentElement === garageStageSlot) {
     const homeStageAnchor = document.querySelector('#tpmsLeadersSvg');
     stageWrap.insertBefore(stage, homeStageAnchor);
+    refreshStageVisibility();
     resize();
   }
   renderGarageModels();
@@ -6738,6 +6808,7 @@ function showGaragePreview(series = null) {
   garageZone = 'body';
   if (state.activeView !== 'home') flyCameraTo('home', 360);
   syncGaragePreview();
+  refreshStageVisibility();
   resize();
 }
 
@@ -8172,8 +8243,8 @@ window.buickDesktopSession = () => {
   const ttl = Math.min(appLicense.desktopLease(c.vin), c.expiresAt * 1000 - 15000) - Date.now();
   if (!(ttl > 0)) return null;
   return { vin: c.vin, pin: c.pin, ttl, headers: c.desktopHeaders(), commands: {
-    lock: 'lockDoor', windows: state.windowsOpen ? 'closeWindows' : 'openWindows',
-    trunk: state.trunkOpen ? 'lockTrunk' : 'unlockTrunk', start: 'start', find: 'alert'
+    unlock: 'unlockDoor', lock: 'lockDoor', windows: 'openWindows',
+    trunk: 'unlockTrunk', start: 'start', find: 'alert'
   }};
 };
 let widgetStatusRequest = 0;
@@ -8187,9 +8258,9 @@ async function refreshWidgetStatus() {
     const android = typeof installed === 'boolean';
     const button = card.querySelector('#widgetPairBtn');
     const status = card.querySelector('#widgetPairStatus');
-    button.disabled = android || !!paired || !pairing;
+    button.disabled = android ? false : (!!paired || !pairing);
     status.classList.toggle('badge-ok', android ? installed : !!paired);
-    status.textContent = android ? (installed ? '已添加' : '未添加') : paired ? '已配对' : '未配对';
+    status.textContent = android ? (installed ? '已添加 · 点击再添' : '点击添加到桌面') : paired ? '已配对' : '未配对';
     card.hidden = false;
     return !button.disabled;
   } catch { return false; }
@@ -8208,6 +8279,20 @@ if (widgetPlugin?.widgetMode) {
   document.querySelector('[data-jump="me"]')?.addEventListener('click', refreshWidgetStatus);
   document.querySelector('[data-tab="me"]')?.addEventListener('click', refreshWidgetStatus);
   document.querySelector('#widgetPairBtn').addEventListener('click', async () => {
+    if (window.Capacitor?.getPlatform?.() === 'android' && widgetPlugin?.requestPinWidget) {
+      try {
+        const res = await widgetPlugin.requestPinWidget();
+        if (res?.requested) {
+          showToast('已呼出系统添加弹窗，请确认添加到桌面');
+          setTimeout(() => refreshWidgetStatus(), 1500);
+        } else {
+          showToast('请长按桌面 → 添加小部件 → 底部「Android 小部件」→ 别克车况');
+        }
+      } catch {
+        showToast('请长按桌面 → 添加小部件 → 底部「Android 小部件」→ 别克车况');
+      }
+      return;
+    }
     try {
       if (!await refreshWidgetStatus()) return;
       const { status } = await widgetPlugin.pairWidget();
@@ -8262,13 +8347,29 @@ resize();
 
 // Pause WebGL render when stage is scrolled completely out of viewport (0% GPU while browsing lower cards)
 let stageVisible = true;
+let stageObserver = null;
+function refreshStageVisibility() {
+  const rect = stage?.getBoundingClientRect?.();
+  stageVisible = !rect || (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight);
+  if (stageObserver && stage) {
+    stageObserver.unobserve(stage);
+    stageObserver.observe(stage);
+  }
+}
 if (typeof IntersectionObserver !== 'undefined') {
-  new IntersectionObserver(
+  stageObserver = new IntersectionObserver(
     entries => {
-      stageVisible = entries[0] ? entries[0].isIntersecting : true;
+      const latest = entries[entries.length - 1];
+      if (!latest) return;
+      if (garageModal && !garageModal.hidden && garageModal.dataset.page === 'preview' && stage.parentElement === garageStageSlot) {
+        stageVisible = true;
+        return;
+      }
+      stageVisible = latest.isIntersecting;
     },
     { threshold: 0.01 }
-  ).observe(stage);
+  );
+  stageObserver.observe(stage);
 }
 
 // ---------- Main Animation Loop ----------

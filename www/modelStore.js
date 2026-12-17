@@ -82,17 +82,35 @@ export async function hasCachedModelGlb(modelId) {
 }
 
 export async function fetchCloudModelCatalog() {
+  const url = `${LICENSE_SERVER_URL}/api/models/catalog`;
   const abort = new AbortController();
   const timeout = setTimeout(() => abort.abort(), 4000);
   try {
-    const response = await fetch(`${LICENSE_SERVER_URL}/api/models/catalog`, { cache: 'no-store', signal: abort.signal });
-    if (!response.ok) return null;
-    const catalog = await response.json();
-    return catalog.ok && Array.isArray(catalog.models) ? catalog.models : null;
+    const response = await fetch(url, { cache: 'no-store', signal: abort.signal });
+    if (response.ok) {
+      const catalog = await response.json();
+      return catalog.ok && Array.isArray(catalog.models) ? catalog.models : null;
+    }
   } catch {
-    return null;
+    // Fall through to native CapacitorHttp when WebView fetch fails (e.g. stale system proxy).
   } finally {
     clearTimeout(timeout);
+  }
+  const nativeHttp = typeof window !== 'undefined' && window.Capacitor?.Plugins?.CapacitorHttp;
+  if (!nativeHttp) return null;
+  try {
+    const res = await nativeHttp.request({
+      url,
+      method: 'GET',
+      headers: { 'Cache-Control': 'no-store' },
+      connectTimeout: 5000,
+      readTimeout: 8000,
+    });
+    if (Number(res?.status || 0) !== 200) return null;
+    const catalog = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+    return catalog?.ok && Array.isArray(catalog.models) ? catalog.models : null;
+  } catch {
+    return null;
   }
 }
 

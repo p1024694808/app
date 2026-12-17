@@ -1500,33 +1500,66 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       vpnStateEl.textContent = text || '';
       vpnStateEl.hidden = !text;
     };
-    const refreshVpnUi = async () => {
+    const refreshVpnUi = async (clearStatus = false) => {
       if (!vpnBtn || !plugin?.vpnStatus) return;
       try {
         const st = await plugin.vpnStatus();
         vpnBtn.textContent = st?.active ? '关闭 VPN' : '开启 VPN';
-        setVpnStatus('');
+        if (clearStatus) setVpnStatus('');
+        else if (st?.supported === false && st?.message) setVpnStatus(`VPN 不可用：${st.message}`);
       } catch { /* ignore */ }
     };
-    void refreshVpnUi();
+    void refreshVpnUi(true);
+    const isVpnSigningError = (err, rawMsg = '') => {
+      const code = String(err?.code || '');
+      if (err?.signingIssue === true || code === 'VPN_SIGNING_ERROR') return true;
+      if (code === 'VPN_SAVE_FAILED' || code === 'VPN_START_FAILED' || code === 'VPN_LOAD_FAILED') return false;
+      return /VPN_SIGNING_ERROR|签名|CaptureVPN|Network Extension|packet-tunnel|NEVPNErrorDomain\s+(?:1|5)\b|NEConfigurationErrorDomain\s+(?:1|10)\b|entitlement/i.test(rawMsg);
+    };
     vpnBtn?.addEventListener('click', async () => {
-      if (!plugin?.startVpn) { setVpnStatus('当前安装包不含 VPN 桥接'); return; }
+      if (!plugin?.startVpn) {
+        const msg = '当前安装包不含 VPN 桥接';
+        setVpnStatus(msg);
+        report(`开启抓包 VPN 失败：${msg}`, 'err');
+        return;
+      }
       vpnBtn.disabled = true;
       setVpnStatus('正在请求 VPN 权限…');
+      let finalMessage = '';
       try {
         const status = await plugin.vpnStatus?.();
         if (status?.active) {
           await plugin.stopVpn?.();
-          setVpnStatus('VPN 已关闭');
+          finalMessage = 'VPN 已关闭';
         } else {
+          if (status?.supported === false) {
+            const err = new Error(status.message || '当前设备或签名不支持内置抓包 VPN');
+            if (status.signingIssue || status.errorCode === 'VPN_SIGNING_ERROR') err.code = 'VPN_SIGNING_ERROR';
+            else if (status.errorCode) err.code = status.errorCode;
+            throw err;
+          }
           const res = await plugin.startVpn();
-          setVpnStatus(res?.active ? 'VPN 已开启' : (res?.message || '已发起'));
+          finalMessage = res?.active ? 'VPN 已开启，若弹出系统授权请点允许' : (res?.message || '已发起');
         }
       } catch (err) {
-        setVpnStatus(String(err?.message || err));
+        const rawMsg = String(err?.message || err || '未知错误');
+        const signingFailure = isVpnSigningError(err, rawMsg);
+        if (signingFailure) {
+          finalMessage = `开启失败（签名问题）：${rawMsg}`;
+          showToast('开启 VPN 失败：签名/权限问题导致，已记入车控记录');
+          report(`开启抓包 VPN 失败（签名问题导致）：${rawMsg}；请更换支持 Network Extension 权限的证书重签，或更新带内嵌 VPN 权限的新版巨魔 IPA`, 'err');
+        } else {
+          finalMessage = `开启失败：${rawMsg}`;
+          showToast(finalMessage);
+          report(`开启抓包 VPN 失败：${rawMsg}`, 'err');
+        }
       }
       vpnBtn.disabled = false;
-      await refreshVpnUi();
+      try {
+        const st = await plugin.vpnStatus?.();
+        vpnBtn.textContent = st?.active ? '关闭 VPN' : '开启 VPN';
+      } catch { /* ignore */ }
+      setVpnStatus(finalMessage);
     });
     $('dkCaptureCaBtn')?.addEventListener('click', async () => {
       try {

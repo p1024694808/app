@@ -187,10 +187,18 @@ fs.copyFileSync(path.join(sourceDir, 'BuickFallback.png'), path.join(fallback, '
 fs.writeFileSync(path.join(fallback, 'Contents.json'), JSON.stringify({
   images: [{ filename: 'BuickFallback.png', idiom: 'universal', scale: '3x' }], info: iconInfo,
 }));
+const customControlIcons = {
+  unlock: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+    <path d="M8 10V6.8a4 4 0 0 1 7.7-1.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+    <rect x="4.5" y="10" width="15" height="10.5" rx="2.8" fill="currentColor" fill-opacity="0.88"/>
+    <circle cx="12" cy="14.8" r="1.35" fill="#101520"/>
+    <rect x="11.35" y="15.4" width="1.3" height="2.6" rx="0.6" fill="#101520"/>
+  </svg>`,
+};
 for (const [action, button] of Object.entries({
-  lock: 'Lock', windows: 'Win', trunk: 'Trunk', start: 'Start', find: 'Horn',
+  unlock: null, lock: 'Lock', windows: 'Win', trunk: 'Trunk', start: 'Start', find: 'Horn',
 })) {
-  const icon = homePage.match(new RegExp('id="quick' + button + 'Btn">[\\s\\S]*?(<svg[\\s\\S]*?</svg>)'))?.[1];
+  const icon = customControlIcons[action] || homePage.match(new RegExp('id="quick' + button + 'Btn">[\\s\\S]*?(<svg[\\s\\S]*?</svg>)'))?.[1];
   if (!icon) throw new Error('Missing home control icon: ' + action);
   for (const [theme, color, cutout] of [
     ['light', '#172a43', '#e4eefb'],

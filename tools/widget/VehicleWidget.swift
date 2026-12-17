@@ -410,9 +410,9 @@ private struct VehicleWidgetView: View {
 
     private var actionButtons: some View {
         HStack(spacing: 5) {
-            control("lock", "锁车")
-            control("windows", "车窗")
-            control("trunk", "后备箱")
+            control("unlock", "解锁")
+            control("windows", "降车窗")
+            control("trunk", "开后备箱")
             control("start", "远程启动")
             control("find", "寻车")
         }

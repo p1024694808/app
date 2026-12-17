@@ -9,14 +9,22 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.util.TypedValue;
+import android.view.View;
 import android.widget.RemoteViews;
+import java.text.NumberFormat;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 import java.util.UUID;
 
 public class VehicleWidgetProvider extends AppWidgetProvider {
-    static final String[] ACTIONS = {"lock", "windows", "trunk", "start", "find"};
+    static final String[] ACTIONS = {"unlock", "windows", "trunk", "start", "find"};
+    static final String ACTION_TOGGLE_MILEAGE = "com.buick.lacrosse3d.ACTION_TOGGLE_MILEAGE";
     private static final int[] BUTTONS = {R.id.buick_action0, R.id.buick_action1,
         R.id.buick_action2, R.id.buick_action3, R.id.buick_action4};
 
@@ -46,6 +54,72 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
         if (ids.length > 0) new VehicleWidgetProvider().onUpdate(c, manager, ids);
     }
 
+    @Override public void onReceive(Context context, Intent intent) {
+        super.onReceive(context, intent);
+        if (intent != null && ACTION_TOGGLE_MILEAGE.equals(intent.getAction())) {
+            SharedPreferences p = prefs(context);
+            p.edit().putBoolean("showMileage", !p.getBoolean("showMileage", false)).apply();
+            refresh(context);
+        }
+    }
+
+    private static String formatNumber(String raw) {
+        if (raw == null) return "—";
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || "—".equals(trimmed) || "null".equalsIgnoreCase(trimmed)) return "—";
+        try {
+            long val = Math.round(Double.parseDouble(trimmed));
+            return NumberFormat.getIntegerInstance(Locale.US).format(val);
+        } catch (NumberFormatException ignored) {
+            return trimmed;
+        }
+    }
+
+    private static int parseFuelPercent(String raw) {
+        if (raw == null) return -1;
+        try {
+            int pct = (int) Math.round(Double.parseDouble(raw.trim()));
+            return Math.max(0, Math.min(100, pct));
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
+    private static Bitmap drawFuelGauge(int percent) {
+        final int cells = 10;
+        final int cellW = 14;
+        final int gap = 7;
+        final int cellH = 26;
+        final int totalW = cells * cellW + (cells - 1) * gap;
+        final int totalH = 30;
+        final float top = (totalH - cellH) / 2f;
+        final float radius = 4f;
+
+        Bitmap bmp = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bgPaint.setColor(Color.argb(56, 255, 255, 255));
+        Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fillPaint.setColor(percent <= 15 ? Color.parseColor("#FF9F43") : Color.parseColor("#67C3FF"));
+
+        RectF rect = new RectF();
+        for (int i = 0; i < cells; i++) {
+            float x = i * (cellW + gap);
+            rect.set(x, top, x + cellW, top + cellH);
+            canvas.drawRoundRect(rect, radius, radius, bgPaint);
+
+            int cellFill = Math.max(0, Math.min(10, percent - i * 10));
+            if (cellFill > 0) {
+                float w = cellW * (cellFill / 10f);
+                canvas.save();
+                canvas.clipRect(x, top, x + w, top + cellH);
+                canvas.drawRoundRect(rect, radius, radius, fillPaint);
+                canvas.restore();
+            }
+        }
+        return bmp;
+    }
+
     @Override public void onUpdate(Context c, AppWidgetManager manager, int[] ids) {
         SharedPreferences p = prefs(c);
         RemoteViews views = new RemoteViews(c.getPackageName(), R.layout.buick_widget);
@@ -54,25 +128,57 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
             views.setTextViewText(R.id.buick_name, p.getString("name", "别克 Control"));
             String time = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(updated));
             views.setTextViewText(R.id.buick_time, time);
-            views.setTextViewText(R.id.buick_range, p.getString("range", "—") + " km");
-            views.setTextViewText(R.id.buick_fuel, "油量 " + p.getString("fuel", "—") + "%  " + p.getString("lock", ""));
+
+            String rangeRaw = p.getString("range", "—");
+            String odoRaw = p.getString("odometer", "");
+            boolean hasOdo = !formatNumber(odoRaw).equals("—");
+            boolean hasRange = !formatNumber(rangeRaw).equals("—");
+            boolean showMileage = p.getBoolean("showMileage", false) && hasOdo;
+
+            String label = (showMileage ? "总里程" : "预计续航") + ((hasOdo && hasRange) ? " ⇄" : "");
+            views.setTextViewText(R.id.buick_metric_label, label);
+            views.setTextViewText(R.id.buick_range, showMileage ? formatNumber(odoRaw) : formatNumber(rangeRaw));
+            views.setTextViewTextSize(R.id.buick_range, TypedValue.COMPLEX_UNIT_SP, showMileage ? 21f : 25f);
+            views.setViewVisibility(R.id.buick_range_unit, View.VISIBLE);
+
+            int fuelPct = parseFuelPercent(p.getString("fuel", ""));
+            String lockText = p.getString("lock", "");
+            if ("已上锁".equals(lockText)) lockText = "已锁车";
+            else if ("未上锁".equals(lockText)) lockText = "未锁车";
+
+            if (fuelPct >= 0) {
+                views.setImageViewBitmap(R.id.buick_fuel_bars, drawFuelGauge(fuelPct));
+                views.setViewVisibility(R.id.buick_fuel_bars, View.VISIBLE);
+                views.setTextViewText(R.id.buick_fuel, lockText.isEmpty() ? "" : ("  " + lockText));
+                views.setTextColor(R.id.buick_fuel, "未锁车".equals(lockText)
+                    ? Color.parseColor("#FF9F43") : Color.parseColor("#67C3FF"));
+            } else {
+                views.setViewVisibility(R.id.buick_fuel_bars, View.GONE);
+                views.setTextViewText(R.id.buick_fuel, lockText);
+                views.setTextColor(R.id.buick_fuel, Color.parseColor("#C1E5FF"));
+            }
         } else {
             views.setTextViewText(R.id.buick_name, "别克 Control");
             views.setTextViewText(R.id.buick_time, "");
-            views.setTextViewText(R.id.buick_range, "— km");
+            views.setTextViewText(R.id.buick_metric_label, "预计续航");
+            views.setTextViewText(R.id.buick_range, "—");
+            views.setTextViewTextSize(R.id.buick_range, TypedValue.COMPLEX_UNIT_SP, 25f);
+            views.setViewVisibility(R.id.buick_range_unit, View.VISIBLE);
+            views.setViewVisibility(R.id.buick_fuel_bars, View.GONE);
             views.setTextViewText(R.id.buick_fuel, "打开应用同步车况");
+            views.setTextColor(R.id.buick_fuel, Color.parseColor("#C1E5FF"));
         }
         if (status != null && android.os.SystemClock.elapsedRealtime() < expiry) {
             if (pending == null) views.setTextViewText(R.id.buick_time, status);
             for (int j = 0; j < ACTIONS.length; j++) {
                 boolean working = ACTIONS[j].equals(pending);
-                views.setViewVisibility(BUTTONS[j], working ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
-                views.setViewVisibility(SPIN[j], working ? android.view.View.VISIBLE : android.view.View.GONE);
+                views.setViewVisibility(BUTTONS[j], working ? View.INVISIBLE : View.VISIBLE);
+                views.setViewVisibility(SPIN[j], working ? View.VISIBLE : View.GONE);
             }
         } else {
             for (int j = 0; j < ACTIONS.length; j++) {
-                views.setViewVisibility(BUTTONS[j], android.view.View.VISIBLE);
-                views.setViewVisibility(SPIN[j], android.view.View.GONE);
+                views.setViewVisibility(BUTTONS[j], View.VISIBLE);
+                views.setViewVisibility(SPIN[j], View.GONE);
             }
         }
         Bitmap car = BitmapFactory.decodeFile(c.getNoBackupFilesDir() + "/widget-car.png");
@@ -89,6 +195,9 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
             views.setOnClickPendingIntent(i < 0 ? R.id.buick_root : BUTTONS[i],
                 PendingIntent.getActivity(c, 4100 + i, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         }
+        Intent toggleIntent = new Intent(c, VehicleWidgetProvider.class).setAction(ACTION_TOGGLE_MILEAGE);
+        views.setOnClickPendingIntent(R.id.buick_metric_box,
+            PendingIntent.getBroadcast(c, 4199, toggleIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         manager.updateAppWidget(ids, views);
     }
 }

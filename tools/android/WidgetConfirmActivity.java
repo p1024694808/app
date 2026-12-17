@@ -37,11 +37,12 @@ public final class WidgetConfirmActivity extends Activity {
     }
     private String label(String cmd) {
         switch(cmd) {
+            case "unlockDoor": return "解锁";
             case "lockDoor": return "锁车";
-            case "openWindows": return "打开车窗";
+            case "openWindows": return "降车窗";
             case "closeWindows": return "关闭车窗";
             case "lockTrunk": return "锁定后备箱";
-            case "unlockTrunk": return "解锁后备箱";
+            case "unlockTrunk": return "打开后备箱";
             case "start": return "远程启动";
             case "alert": return "闪灯鸣笛";
             default: return null;

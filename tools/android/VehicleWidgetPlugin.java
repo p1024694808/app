@@ -40,7 +40,41 @@ public class VehicleWidgetPlugin extends Plugin {
         int[] widgets = manager.getAppWidgetIds(new android.content.ComponentName(getContext(), VehicleWidgetProvider.class));
         JSObject status = new JSObject();
         status.put("installed", widgets.length > 0);
+        boolean pinSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+            && manager.isRequestPinAppWidgetSupported();
+        status.put("pinSupported", pinSupported);
         call.resolve(status);
+    }
+
+    @PluginMethod public void requestPinWidget(PluginCall call) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) {
+            JSObject res = new JSObject();
+            res.put("supported", false);
+            res.put("requested", false);
+            call.resolve(res);
+            return;
+        }
+        getBridge().executeOnMainThread(() -> {
+            JSObject res = new JSObject();
+            try {
+                android.appwidget.AppWidgetManager manager = android.appwidget.AppWidgetManager.getInstance(getContext());
+                boolean supported = manager.isRequestPinAppWidgetSupported();
+                res.put("supported", supported);
+                if (!supported) {
+                    res.put("requested", false);
+                    call.resolve(res);
+                    return;
+                }
+                android.content.ComponentName provider = new android.content.ComponentName(getContext(), VehicleWidgetProvider.class);
+                boolean requested = manager.requestPinAppWidget(provider, null, null);
+                res.put("requested", requested);
+                call.resolve(res);
+            } catch (Exception e) {
+                res.put("supported", false);
+                res.put("requested", false);
+                call.resolve(res);
+            }
+        });
     }
 
     @PluginMethod public void setSnapshot(PluginCall call) {
@@ -49,8 +83,9 @@ public class VehicleWidgetPlugin extends Plugin {
         Boolean locked = call.getBoolean("locked");
         prefs().edit().putLong("updated", time).putString("name", call.getString("name", "别克 Control"))
             .putString("range", call.getData().optString("rangeKm", "—"))
+            .putString("odometer", call.getData().optString("odometerKm", ""))
             .putString("fuel", call.getData().optString("fuelPercent", "—"))
-            .putString("lock", locked == null ? "" : locked ? "已上锁" : "未上锁").apply();
+            .putString("lock", locked == null ? "" : locked ? "已锁车" : "未锁车").apply();
         VehicleWidgetProvider.refresh(getContext());
         call.resolve();
     }

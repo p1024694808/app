@@ -102,23 +102,134 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private let vpnProviderBundleId = "com.buick.lacrosse3d.CaptureVPN"
 
-    private func loadCaptureVpn(_ completion: @escaping (NETunnelProviderManager?, Error?) -> Void) {
+    private struct EmbeddedVpnProvider {
+        let bundleId: String
+        let url: URL
+    }
+
+    private func embeddedProviderInfo() -> EmbeddedVpnProvider? {
+        guard let pluginsURL = Bundle.main.builtInPlugInsURL,
+              let urls = try? FileManager.default.contentsOfDirectory(at: pluginsURL, includingPropertiesForKeys: nil) else { return nil }
+        for url in urls where url.pathExtension == "appex" {
+            guard let info = NSDictionary(contentsOf: url.appendingPathComponent("Info.plist")),
+                  let ext = info["NSExtension"] as? [String: Any],
+                  (ext["NSExtensionPointIdentifier"] as? String) == "com.apple.networkextension.packet-tunnel",
+                  let bundleId = info["CFBundleIdentifier"] as? String,
+                  !bundleId.isEmpty else { continue }
+            return EmbeddedVpnProvider(bundleId: bundleId, url: url)
+        }
+        return nil
+    }
+
+    private func mobileProvisionHasPacketTunnel(in bundleURL: URL) -> Bool? {
+        let provURL = bundleURL.appendingPathComponent("embedded.mobileprovision")
+        guard let data = try? Data(contentsOf: provURL),
+              let startTag = "<plist".data(using: .ascii),
+              let endTag = "</plist>".data(using: .ascii),
+              let startRange = data.range(of: startTag),
+              let endRange = data.range(of: endTag, options: [], in: startRange.lowerBound..<data.endIndex) else {
+            return nil
+        }
+        let plistData = data.subdata(in: startRange.lowerBound..<endRange.upperBound)
+        guard let root = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
+              let entitlements = root["Entitlements"] as? [String: Any] else {
+            return nil
+        }
+        if let list = entitlements["com.apple.developer.networking.networkextension"] as? [String] {
+            return list.contains { $0.hasPrefix("packet-tunnel-provider") }
+        }
+        if let single = entitlements["com.apple.developer.networking.networkextension"] as? String {
+            return single.hasPrefix("packet-tunnel-provider")
+        }
+        return false
+    }
+
+    private func vpnSigningIssue(provider: EmbeddedVpnProvider?) -> String? {
+        guard let provider = provider else {
+            return "安装包缺少 CaptureVPN 扩展，可能被签名工具剥离"
+        }
+        if let mainId = Bundle.main.bundleIdentifier, !mainId.isEmpty,
+           !provider.bundleId.hasPrefix(mainId + ".") {
+            return "签名修改了主包 Bundle ID（\(mainId)），与 CaptureVPN 扩展（\(provider.bundleId)）不匹配"
+        }
+        if mobileProvisionHasPacketTunnel(in: Bundle.main.bundleURL) == false {
+            return "当前签名证书/描述文件缺少 Network Extension（packet-tunnel-provider）权限"
+        }
+        if mobileProvisionHasPacketTunnel(in: provider.url) == false {
+            return "CaptureVPN 扩展签名描述文件缺少 Network Extension（packet-tunnel-provider）权限"
+        }
+        return nil
+    }
+
+    private func isLikelyVpnSigningError(_ error: Error, stage: String, elapsedSec: TimeInterval? = nil, signingIssue: String?) -> Bool {
+        if signingIssue != nil { return true }
+        let ns = error as NSError
+        let desc = ns.localizedDescription.lowercased()
+        if desc.contains("entitlement") || desc.contains("code sign") || desc.contains("signing") {
+            return true
+        }
+        if ns.domain == NEVPNErrorDomain {
+            if ns.code == NEVPNError.configurationInvalid.rawValue {
+                return true
+            }
+            if ns.code == NEVPNError.configurationReadWriteFailed.rawValue {
+                if stage == "loadAll" { return true }
+                if stage == "save", let elapsed = elapsedSec, elapsed < 0.35 { return true }
+            }
+        }
+        if ns.domain == "NEConfigurationErrorDomain", (ns.code == 1 || ns.code == 10) {
+            if stage == "loadAll" { return true }
+            if stage == "save", let elapsed = elapsedSec, elapsed < 0.35 { return true }
+        }
+        return false
+    }
+
+    private func vpnErrorText(_ prefix: String, _ error: Error, hint: String = "") -> String {
+        let ns = error as NSError
+        var text = "\(prefix)：\(ns.localizedDescription)"
+        if !ns.domain.isEmpty { text += "（\(ns.domain) \(ns.code)）" }
+        if !hint.isEmpty { text += "；\(hint)" }
+        return text
+    }
+
+    private func loadCaptureVpn(providerId: String, _ completion: @escaping (NETunnelProviderManager?, Error?) -> Void) {
         NETunnelProviderManager.loadAllFromPreferences { managers, error in
             if let error = error {
                 completion(nil, error)
                 return
             }
             let matched = (managers ?? []).first {
-                ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == self.vpnProviderBundleId
+                ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerId
             }
             completion(matched, nil)
         }
     }
 
     @objc func vpnStatus(_ call: CAPPluginCall) {
-        loadCaptureVpn { manager, error in
+        guard let provider = embeddedProviderInfo() else {
+            call.resolve([
+                "supported": false,
+                "installed": false,
+                "active": false,
+                "signingIssue": true,
+                "errorCode": "VPN_SIGNING_ERROR",
+                "message": "安装包缺少 CaptureVPN 扩展，可能被签名工具剥离",
+            ])
+            return
+        }
+        loadCaptureVpn(providerId: provider.bundleId) { manager, error in
             if let error = error {
-                call.resolve(["supported": false, "installed": false, "active": false, "message": error.localizedDescription])
+                let signingIssue = self.vpnSigningIssue(provider: provider)
+                let isSigning = self.isLikelyVpnSigningError(error, stage: "loadAll", signingIssue: signingIssue)
+                let hint = signingIssue ?? (isSigning ? "当前签名/巨魔安装包缺少 Network Extension 权限" : "")
+                call.resolve([
+                    "supported": false,
+                    "installed": false,
+                    "active": false,
+                    "signingIssue": isSigning,
+                    "errorCode": isSigning ? "VPN_SIGNING_ERROR" : "VPN_LOAD_FAILED",
+                    "message": self.vpnErrorText("读取 VPN 配置失败", error, hint: hint),
+                ])
                 return
             }
             let status = manager?.connection.status
@@ -133,41 +244,97 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func startVpn(_ call: CAPPluginCall) {
-        loadCaptureVpn { existing, error in
-            if let error = error {
-                call.reject("读取 VPN 配置失败：\(error.localizedDescription)")
+        DispatchQueue.main.async {
+            guard let provider = self.embeddedProviderInfo() else {
+                call.reject("安装包缺少 CaptureVPN 扩展，可能被签名工具剥离", "VPN_SIGNING_ERROR")
                 return
             }
-            let manager = existing ?? NETunnelProviderManager()
-            let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
-            proto.providerBundleIdentifier = self.vpnProviderBundleId
-            proto.serverAddress = "Buick Capture"
-            manager.protocolConfiguration = proto
-            manager.localizedDescription = "别克抓包 VPN"
-            manager.isEnabled = true
-            manager.saveToPreferences { saveError in
-                if let saveError = saveError {
-                    call.reject("保存 VPN 配置失败：\(saveError.localizedDescription)")
+            self.loadCaptureVpn(providerId: provider.bundleId) { existing, error in
+                if let error = error {
+                    let signingIssue = self.vpnSigningIssue(provider: provider)
+                    let isSigning = self.isLikelyVpnSigningError(error, stage: "loadAll", signingIssue: signingIssue)
+                    let hint = signingIssue ?? (isSigning ? "当前签名/巨魔安装包缺少 Network Extension 权限，或 CaptureVPN 扩展未正确签名" : "")
+                    call.reject(
+                        self.vpnErrorText("读取 VPN 配置失败", error, hint: hint),
+                        isSigning ? "VPN_SIGNING_ERROR" : "VPN_LOAD_FAILED",
+                        error
+                    )
                     return
                 }
-                manager.loadFromPreferences { loadError in
-                    if let loadError = loadError {
-                        call.reject("装载 VPN 配置失败：\(loadError.localizedDescription)")
-                        return
+                DispatchQueue.main.async {
+                    self.saveAndStartVpn(manager: existing, provider: provider, allowRecreate: true, call: call)
+                }
+            }
+        }
+    }
+
+    private func saveAndStartVpn(manager existing: NETunnelProviderManager?, provider: EmbeddedVpnProvider, allowRecreate: Bool, call: CAPPluginCall) {
+        let manager = existing ?? NETunnelProviderManager()
+        let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = provider.bundleId
+        proto.serverAddress = "Buick Capture"
+        manager.protocolConfiguration = proto
+        manager.localizedDescription = "别克抓包 VPN"
+        manager.isEnabled = true
+        let saveStart = Date()
+        manager.saveToPreferences { saveError in
+            if let saveError = saveError {
+                if allowRecreate, let existing = existing {
+                    existing.removeFromPreferences { _ in
+                        DispatchQueue.main.async {
+                            self.saveAndStartVpn(manager: nil, provider: provider, allowRecreate: false, call: call)
+                        }
                     }
-                    do {
-                        try manager.connection.startVPNTunnel()
-                        call.resolve(["supported": true, "active": true, "message": "VPN 已发起连接"])
-                    } catch {
-                        call.reject("启动 VPN 失败：\(error.localizedDescription)")
-                    }
+                    return
+                }
+                let elapsed = Date().timeIntervalSince(saveStart)
+                let signingIssue = self.vpnSigningIssue(provider: provider)
+                let isSigning = self.isLikelyVpnSigningError(saveError, stage: "save", elapsedSec: elapsed, signingIssue: signingIssue)
+                let hint = signingIssue ?? (isSigning
+                    ? "当前签名证书或巨魔安装包缺少 Network Extension 权限（或 CaptureVPN 扩展被剥离）"
+                    : "若未点允许请重试；若未弹出授权框，请检查签名/巨魔安装包是否带 Network Extension 权限及屏幕使用时间 VPN 限制")
+                call.reject(
+                    self.vpnErrorText("保存 VPN 配置失败", saveError, hint: hint),
+                    isSigning ? "VPN_SIGNING_ERROR" : "VPN_SAVE_FAILED",
+                    saveError
+                )
+                return
+            }
+            manager.loadFromPreferences { loadError in
+                if let loadError = loadError {
+                    let signingIssue = self.vpnSigningIssue(provider: provider)
+                    let isSigning = self.isLikelyVpnSigningError(loadError, stage: "load", signingIssue: signingIssue)
+                    let hint = signingIssue ?? "请到 设置→通用→VPN与设备管理→VPN 删除旧的「别克抓包 VPN」后重试"
+                    call.reject(
+                        self.vpnErrorText("装载 VPN 配置失败", loadError, hint: hint),
+                        isSigning ? "VPN_SIGNING_ERROR" : "VPN_LOAD_FAILED",
+                        loadError
+                    )
+                    return
+                }
+                do {
+                    try manager.connection.startVPNTunnel()
+                    call.resolve(["supported": true, "active": true, "message": "VPN 已发起连接"])
+                } catch {
+                    let signingIssue = self.vpnSigningIssue(provider: provider)
+                    let isSigning = self.isLikelyVpnSigningError(error, stage: "start", signingIssue: signingIssue)
+                    let hint = signingIssue ?? "请到 设置→通用→VPN与设备管理→VPN 删除旧配置后重试"
+                    call.reject(
+                        self.vpnErrorText("启动 VPN 失败", error, hint: hint),
+                        isSigning ? "VPN_SIGNING_ERROR" : "VPN_START_FAILED",
+                        error
+                    )
                 }
             }
         }
     }
 
     @objc func stopVpn(_ call: CAPPluginCall) {
-        loadCaptureVpn { manager, _ in
+        guard let provider = embeddedProviderInfo() else {
+            call.resolve(["active": false, "message": "安装包缺少 CaptureVPN 扩展"])
+            return
+        }
+        loadCaptureVpn(providerId: provider.bundleId) { manager, _ in
             manager?.connection.stopVPNTunnel()
             call.resolve(["active": false])
         }

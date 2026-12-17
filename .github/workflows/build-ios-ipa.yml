@@ -1,8 +1,8 @@
 name: Build Unsigned iOS IPA (For WanNengQian / Sideload)
 
 env:
-  IOS_VERSION: '3.1.0'
-  IOS_BUILD: '143'
+  IOS_VERSION: '3.2.1'
+  IOS_BUILD: '144'
 
 on:
   push:
@@ -114,9 +114,47 @@ jobs:
             echo "ERROR: WidgetKit extension was not embedded"
             exit 1
           fi
-          mkdir -p dist/Payload
+          if [ ! -d "$APP_PATH/PlugIns/CaptureVPN.appex" ]; then
+            echo "ERROR: CaptureVPN packet tunnel extension was not embedded"
+            exit 1
+          fi
+          mkdir -p dist/Payload dist/entitlements
           cp -R "$APP_PATH" dist/Payload/
-          cp ios/App/App/BuickWidget.entitlements ios/App/VehicleWidget/VehicleWidget.entitlements dist/
+          STAGE_APP="dist/Payload/$(basename "$APP_PATH")"
+
+          # Embed entitlements via ad-hoc codesign so TrollStore preserves Network Extension,
+          # App Group, and Keychain permissions out of the box (WanNengQian/ESign still re-signs cleanly).
+          node -e '
+            const fs = require("node:fs");
+            const plist = require("plist");
+            const { appId } = require("./capacitor.config.json");
+            const targets = [
+              { src: "ios/App/App/BuickWidget.entitlements", dst: "dist/entitlements/App.entitlements", id: appId },
+              { src: "ios/App/CaptureVPN/CaptureVPN.entitlements", dst: "dist/entitlements/CaptureVPN.entitlements", id: `${appId}.CaptureVPN` },
+              { src: "ios/App/VehicleWidget/VehicleWidget.entitlements", dst: "dist/entitlements/VehicleWidget.entitlements", id: `${appId}.VehicleWidget` },
+            ];
+            for (const t of targets) {
+              const data = plist.parse(fs.readFileSync(t.src, "utf8"));
+              data["application-identifier"] = `TROLLTROLL.${t.id}`;
+              data["com.apple.developer.team-identifier"] = "TROLLTROLL";
+              data["keychain-access-groups"] = ["TROLLTROLL.*", "com.apple.token"];
+              fs.writeFileSync(t.dst, plist.build(data) + "\n");
+            }
+          '
+
+          if [ -d "$STAGE_APP/Frameworks" ]; then
+            find "$STAGE_APP/Frameworks" -maxdepth 2 \( -name '*.dylib' -o -name '*.framework' \) -print0 | while IFS= read -r -d '' fw; do
+              codesign --force --sign - --timestamp=none "$fw"
+            done
+          fi
+          codesign --force --sign - --timestamp=none --entitlements dist/entitlements/VehicleWidget.entitlements "$STAGE_APP/PlugIns/VehicleWidget.appex"
+          codesign --force --sign - --timestamp=none --entitlements dist/entitlements/CaptureVPN.entitlements "$STAGE_APP/PlugIns/CaptureVPN.appex"
+          codesign --force --sign - --timestamp=none --entitlements dist/entitlements/App.entitlements "$STAGE_APP"
+
+          codesign -d --entitlements - --xml "$STAGE_APP" 2>&1 | grep -q "packet-tunnel-provider"
+          codesign -d --entitlements - --xml "$STAGE_APP/PlugIns/CaptureVPN.appex" 2>&1 | grep -q "packet-tunnel-provider"
+
+          cp ios/App/App/BuickWidget.entitlements ios/App/VehicleWidget/VehicleWidget.entitlements ios/App/CaptureVPN/CaptureVPN.entitlements dist/
           cd dist
           zip -qry "BuickControl-${IOS_VERSION}-unsigned.ipa" Payload
           ls -lh "BuickControl-${IOS_VERSION}-unsigned.ipa"
@@ -129,4 +167,5 @@ jobs:
             dist/BuickControl-${{ env.IOS_VERSION }}-unsigned.ipa
             dist/BuickWidget.entitlements
             dist/VehicleWidget.entitlements
+            dist/CaptureVPN.entitlements
           retention-days: 30

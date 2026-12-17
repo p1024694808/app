@@ -9,8 +9,8 @@ const resources = path.join(app, 'src', 'main', 'res');
 const { appId, appName } = require('../capacitor.config.json');
 const cap = require.resolve('@capacitor/cli/bin/capacitor');
 const shellOptions = { cwd: root, stdio: 'inherit' };
-const nativeBuild = process.env.BUICK_NATIVE_BUILD || '143';
-const nativeVersion = process.env.BUICK_NATIVE_VERSION || '3.1.0';
+const nativeBuild = process.env.BUICK_NATIVE_BUILD || '144';
+const nativeVersion = process.env.BUICK_NATIVE_VERSION || '3.2.1';
 if (!/^[1-9]\d*$/.test(nativeBuild) || Number(nativeBuild) > 2100000000 || !/^\d+\.\d+\.\d+$/.test(nativeVersion)) {
   throw new Error('Invalid Android package build or version');
 }
@@ -45,8 +45,12 @@ update('src/main/AndroidManifest.xml', source => {
   if (!manifest.includes('android:name=".WidgetConfirmActivity"')) {
     manifest = manifest.replace('</application>', '<activity android:name=".WidgetConfirmActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" /></application>');
   }
+  manifest = manifest.replace(
+    /(<receiver[^>]*android:name="\.VehicleWidgetProvider"[^>]*?)android:exported="false"/,
+    '$1android:exported="true"'
+  );
   if (!manifest.includes('android:name=".VehicleWidgetProvider"')) {
-    manifest = manifest.replace('</application>', `  <receiver android:name=".VehicleWidgetProvider" android:exported="false" android:label="别克车况">
+    manifest = manifest.replace('</application>', `  <receiver android:name=".VehicleWidgetProvider" android:exported="true" android:label="别克车况">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/buick_widget_info" />
         </receiver>

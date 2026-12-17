@@ -27,3 +27,14 @@ test('partial and stale updates neither erase existing metrics nor claim a fresh
   assert.equal(mergeWidgetSnapshot(null, { fuelRangeKm: 30 }, '别克君越', null), null);
 });
 
+test('widget actions map to unlock, lower windows, open trunk, remote start, and find', async () => {
+  const { widgetVehicleAction } = await import('../www/vehicle-widget.mjs');
+  assert.equal(widgetVehicleAction('unlock'), 'unlock');
+  assert.equal(widgetVehicleAction('windows'), 'openWindows');
+  assert.equal(widgetVehicleAction('trunk'), 'openTrunk');
+  assert.equal(widgetVehicleAction('start'), 'start');
+  assert.equal(widgetVehicleAction('find'), 'horn');
+  assert.equal(widgetVehicleAction('unknown'), null);
+});
+
+

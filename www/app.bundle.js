@@ -666,16 +666,16 @@
       }
     }
     set(n11, n12, n13, n21, n22, n23, n31, n32, n33) {
-      const te = this.elements;
-      te[0] = n11;
-      te[1] = n21;
-      te[2] = n31;
-      te[3] = n12;
-      te[4] = n22;
-      te[5] = n32;
-      te[6] = n13;
-      te[7] = n23;
-      te[8] = n33;
+      const te2 = this.elements;
+      te2[0] = n11;
+      te2[1] = n21;
+      te2[2] = n31;
+      te2[3] = n12;
+      te2[4] = n22;
+      te2[5] = n32;
+      te2[6] = n13;
+      te2[7] = n23;
+      te2[8] = n33;
       return this;
     }
     identity() {
@@ -693,17 +693,17 @@
       return this;
     }
     copy(m) {
-      const te = this.elements;
+      const te2 = this.elements;
       const me = m.elements;
-      te[0] = me[0];
-      te[1] = me[1];
-      te[2] = me[2];
-      te[3] = me[3];
-      te[4] = me[4];
-      te[5] = me[5];
-      te[6] = me[6];
-      te[7] = me[7];
-      te[8] = me[8];
+      te2[0] = me[0];
+      te2[1] = me[1];
+      te2[2] = me[2];
+      te2[3] = me[3];
+      te2[4] = me[4];
+      te2[5] = me[5];
+      te2[6] = me[6];
+      te2[7] = me[7];
+      te2[8] = me[8];
       return this;
     }
     extractBasis(xAxis, yAxis, zAxis) {
@@ -736,55 +736,55 @@
     multiplyMatrices(a, b) {
       const ae = a.elements;
       const be = b.elements;
-      const te = this.elements;
+      const te2 = this.elements;
       const a11 = ae[0], a12 = ae[3], a13 = ae[6];
       const a21 = ae[1], a22 = ae[4], a23 = ae[7];
       const a31 = ae[2], a32 = ae[5], a33 = ae[8];
       const b11 = be[0], b12 = be[3], b13 = be[6];
       const b21 = be[1], b22 = be[4], b23 = be[7];
       const b31 = be[2], b32 = be[5], b33 = be[8];
-      te[0] = a11 * b11 + a12 * b21 + a13 * b31;
-      te[3] = a11 * b12 + a12 * b22 + a13 * b32;
-      te[6] = a11 * b13 + a12 * b23 + a13 * b33;
-      te[1] = a21 * b11 + a22 * b21 + a23 * b31;
-      te[4] = a21 * b12 + a22 * b22 + a23 * b32;
-      te[7] = a21 * b13 + a22 * b23 + a23 * b33;
-      te[2] = a31 * b11 + a32 * b21 + a33 * b31;
-      te[5] = a31 * b12 + a32 * b22 + a33 * b32;
-      te[8] = a31 * b13 + a32 * b23 + a33 * b33;
+      te2[0] = a11 * b11 + a12 * b21 + a13 * b31;
+      te2[3] = a11 * b12 + a12 * b22 + a13 * b32;
+      te2[6] = a11 * b13 + a12 * b23 + a13 * b33;
+      te2[1] = a21 * b11 + a22 * b21 + a23 * b31;
+      te2[4] = a21 * b12 + a22 * b22 + a23 * b32;
+      te2[7] = a21 * b13 + a22 * b23 + a23 * b33;
+      te2[2] = a31 * b11 + a32 * b21 + a33 * b31;
+      te2[5] = a31 * b12 + a32 * b22 + a33 * b32;
+      te2[8] = a31 * b13 + a32 * b23 + a33 * b33;
       return this;
     }
     multiplyScalar(s) {
-      const te = this.elements;
-      te[0] *= s;
-      te[3] *= s;
-      te[6] *= s;
-      te[1] *= s;
-      te[4] *= s;
-      te[7] *= s;
-      te[2] *= s;
-      te[5] *= s;
-      te[8] *= s;
+      const te2 = this.elements;
+      te2[0] *= s;
+      te2[3] *= s;
+      te2[6] *= s;
+      te2[1] *= s;
+      te2[4] *= s;
+      te2[7] *= s;
+      te2[2] *= s;
+      te2[5] *= s;
+      te2[8] *= s;
       return this;
     }
     determinant() {
-      const te = this.elements;
-      const a = te[0], b = te[1], c = te[2], d = te[3], e = te[4], f = te[5], g = te[6], h = te[7], i = te[8];
+      const te2 = this.elements;
+      const a = te2[0], b = te2[1], c = te2[2], d = te2[3], e = te2[4], f = te2[5], g = te2[6], h = te2[7], i = te2[8];
       return a * e * i - a * f * h - b * d * i + b * f * g + c * d * h - c * e * g;
     }
     invert() {
-      const te = this.elements, n11 = te[0], n21 = te[1], n31 = te[2], n12 = te[3], n22 = te[4], n32 = te[5], n13 = te[6], n23 = te[7], n33 = te[8], t11 = n33 * n22 - n32 * n23, t12 = n32 * n13 - n33 * n12, t13 = n23 * n12 - n22 * n13, det = n11 * t11 + n21 * t12 + n31 * t13;
+      const te2 = this.elements, n11 = te2[0], n21 = te2[1], n31 = te2[2], n12 = te2[3], n22 = te2[4], n32 = te2[5], n13 = te2[6], n23 = te2[7], n33 = te2[8], t11 = n33 * n22 - n32 * n23, t12 = n32 * n13 - n33 * n12, t13 = n23 * n12 - n22 * n13, det = n11 * t11 + n21 * t12 + n31 * t13;
       if (det === 0) return this.set(0, 0, 0, 0, 0, 0, 0, 0, 0);
       const detInv = 1 / det;
-      te[0] = t11 * detInv;
-      te[1] = (n31 * n23 - n33 * n21) * detInv;
-      te[2] = (n32 * n21 - n31 * n22) * detInv;
-      te[3] = t12 * detInv;
-      te[4] = (n33 * n11 - n31 * n13) * detInv;
-      te[5] = (n31 * n12 - n32 * n11) * detInv;
-      te[6] = t13 * detInv;
-      te[7] = (n21 * n13 - n23 * n11) * detInv;
-      te[8] = (n22 * n11 - n21 * n12) * detInv;
+      te2[0] = t11 * detInv;
+      te2[1] = (n31 * n23 - n33 * n21) * detInv;
+      te2[2] = (n32 * n21 - n31 * n22) * detInv;
+      te2[3] = t12 * detInv;
+      te2[4] = (n33 * n11 - n31 * n13) * detInv;
+      te2[5] = (n31 * n12 - n32 * n11) * detInv;
+      te2[6] = t13 * detInv;
+      te2[7] = (n21 * n13 - n23 * n11) * detInv;
+      te2[8] = (n22 * n11 - n21 * n12) * detInv;
       return this;
     }
     transpose() {
@@ -907,10 +907,10 @@
     }
     //
     equals(matrix) {
-      const te = this.elements;
+      const te2 = this.elements;
       const me = matrix.elements;
       for (let i = 0; i < 9; i++) {
-        if (te[i] !== me[i]) return false;
+        if (te2[i] !== me[i]) return false;
       }
       return true;
     }
@@ -921,16 +921,16 @@
       return this;
     }
     toArray(array = [], offset = 0) {
-      const te = this.elements;
-      array[offset] = te[0];
-      array[offset + 1] = te[1];
-      array[offset + 2] = te[2];
-      array[offset + 3] = te[3];
-      array[offset + 4] = te[4];
-      array[offset + 5] = te[5];
-      array[offset + 6] = te[6];
-      array[offset + 7] = te[7];
-      array[offset + 8] = te[8];
+      const te2 = this.elements;
+      array[offset] = te2[0];
+      array[offset + 1] = te2[1];
+      array[offset + 2] = te2[2];
+      array[offset + 3] = te2[3];
+      array[offset + 4] = te2[4];
+      array[offset + 5] = te2[5];
+      array[offset + 6] = te2[6];
+      array[offset + 7] = te2[7];
+      array[offset + 8] = te2[8];
       return array;
     }
     clone() {
@@ -1612,7 +1612,7 @@
     }
     setAxisAngleFromRotationMatrix(m) {
       let angle, x, y, z;
-      const epsilon = 0.01, epsilon2 = 0.1, te = m.elements, m11 = te[0], m12 = te[4], m13 = te[8], m21 = te[1], m22 = te[5], m23 = te[9], m31 = te[2], m32 = te[6], m33 = te[10];
+      const epsilon = 0.01, epsilon2 = 0.1, te2 = m.elements, m11 = te2[0], m12 = te2[4], m13 = te2[8], m21 = te2[1], m22 = te2[5], m23 = te2[9], m31 = te2[2], m32 = te2[6], m33 = te2[10];
       if (Math.abs(m12 - m21) < epsilon && Math.abs(m13 - m31) < epsilon && Math.abs(m23 - m32) < epsilon) {
         if (Math.abs(m12 + m21) < epsilon2 && Math.abs(m13 + m31) < epsilon2 && Math.abs(m23 + m32) < epsilon2 && Math.abs(m11 + m22 + m33 - 3) < epsilon2) {
           this.set(1, 0, 0, 0);
@@ -2117,7 +2117,7 @@
       return this;
     }
     setFromRotationMatrix(m) {
-      const te = m.elements, m11 = te[0], m12 = te[4], m13 = te[8], m21 = te[1], m22 = te[5], m23 = te[9], m31 = te[2], m32 = te[6], m33 = te[10], trace = m11 + m22 + m33;
+      const te2 = m.elements, m11 = te2[0], m12 = te2[4], m13 = te2[8], m21 = te2[1], m22 = te2[5], m23 = te2[9], m31 = te2[2], m32 = te2[6], m33 = te2[10], trace = m11 + m22 + m33;
       if (trace > 0) {
         const s = 0.5 / Math.sqrt(trace + 1);
         this._w = 0.25 / s;
@@ -3433,23 +3433,23 @@
       }
     }
     set(n11, n12, n13, n14, n21, n22, n23, n24, n31, n32, n33, n34, n41, n42, n43, n44) {
-      const te = this.elements;
-      te[0] = n11;
-      te[4] = n12;
-      te[8] = n13;
-      te[12] = n14;
-      te[1] = n21;
-      te[5] = n22;
-      te[9] = n23;
-      te[13] = n24;
-      te[2] = n31;
-      te[6] = n32;
-      te[10] = n33;
-      te[14] = n34;
-      te[3] = n41;
-      te[7] = n42;
-      te[11] = n43;
-      te[15] = n44;
+      const te2 = this.elements;
+      te2[0] = n11;
+      te2[4] = n12;
+      te2[8] = n13;
+      te2[12] = n14;
+      te2[1] = n21;
+      te2[5] = n22;
+      te2[9] = n23;
+      te2[13] = n24;
+      te2[2] = n31;
+      te2[6] = n32;
+      te2[10] = n33;
+      te2[14] = n34;
+      te2[3] = n41;
+      te2[7] = n42;
+      te2[11] = n43;
+      te2[15] = n44;
       return this;
     }
     identity() {
@@ -3477,31 +3477,31 @@
       return new _Matrix4().fromArray(this.elements);
     }
     copy(m) {
-      const te = this.elements;
+      const te2 = this.elements;
       const me = m.elements;
-      te[0] = me[0];
-      te[1] = me[1];
-      te[2] = me[2];
-      te[3] = me[3];
-      te[4] = me[4];
-      te[5] = me[5];
-      te[6] = me[6];
-      te[7] = me[7];
-      te[8] = me[8];
-      te[9] = me[9];
-      te[10] = me[10];
-      te[11] = me[11];
-      te[12] = me[12];
-      te[13] = me[13];
-      te[14] = me[14];
-      te[15] = me[15];
+      te2[0] = me[0];
+      te2[1] = me[1];
+      te2[2] = me[2];
+      te2[3] = me[3];
+      te2[4] = me[4];
+      te2[5] = me[5];
+      te2[6] = me[6];
+      te2[7] = me[7];
+      te2[8] = me[8];
+      te2[9] = me[9];
+      te2[10] = me[10];
+      te2[11] = me[11];
+      te2[12] = me[12];
+      te2[13] = me[13];
+      te2[14] = me[14];
+      te2[15] = me[15];
       return this;
     }
     copyPosition(m) {
-      const te = this.elements, me = m.elements;
-      te[12] = me[12];
-      te[13] = me[13];
-      te[14] = me[14];
+      const te2 = this.elements, me = m.elements;
+      te2[12] = me[12];
+      te2[13] = me[13];
+      te2[14] = me[14];
       return this;
     }
     setFromMatrix3(m) {
@@ -3554,116 +3554,116 @@
       return this;
     }
     extractRotation(m) {
-      const te = this.elements;
+      const te2 = this.elements;
       const me = m.elements;
       const scaleX = 1 / _v1$5.setFromMatrixColumn(m, 0).length();
       const scaleY = 1 / _v1$5.setFromMatrixColumn(m, 1).length();
       const scaleZ = 1 / _v1$5.setFromMatrixColumn(m, 2).length();
-      te[0] = me[0] * scaleX;
-      te[1] = me[1] * scaleX;
-      te[2] = me[2] * scaleX;
-      te[3] = 0;
-      te[4] = me[4] * scaleY;
-      te[5] = me[5] * scaleY;
-      te[6] = me[6] * scaleY;
-      te[7] = 0;
-      te[8] = me[8] * scaleZ;
-      te[9] = me[9] * scaleZ;
-      te[10] = me[10] * scaleZ;
-      te[11] = 0;
-      te[12] = 0;
-      te[13] = 0;
-      te[14] = 0;
-      te[15] = 1;
+      te2[0] = me[0] * scaleX;
+      te2[1] = me[1] * scaleX;
+      te2[2] = me[2] * scaleX;
+      te2[3] = 0;
+      te2[4] = me[4] * scaleY;
+      te2[5] = me[5] * scaleY;
+      te2[6] = me[6] * scaleY;
+      te2[7] = 0;
+      te2[8] = me[8] * scaleZ;
+      te2[9] = me[9] * scaleZ;
+      te2[10] = me[10] * scaleZ;
+      te2[11] = 0;
+      te2[12] = 0;
+      te2[13] = 0;
+      te2[14] = 0;
+      te2[15] = 1;
       return this;
     }
     makeRotationFromEuler(euler) {
-      const te = this.elements;
+      const te2 = this.elements;
       const x = euler.x, y = euler.y, z = euler.z;
       const a = Math.cos(x), b = Math.sin(x);
       const c = Math.cos(y), d = Math.sin(y);
       const e = Math.cos(z), f = Math.sin(z);
       if (euler.order === "XYZ") {
         const ae = a * e, af = a * f, be = b * e, bf = b * f;
-        te[0] = c * e;
-        te[4] = -c * f;
-        te[8] = d;
-        te[1] = af + be * d;
-        te[5] = ae - bf * d;
-        te[9] = -b * c;
-        te[2] = bf - ae * d;
-        te[6] = be + af * d;
-        te[10] = a * c;
+        te2[0] = c * e;
+        te2[4] = -c * f;
+        te2[8] = d;
+        te2[1] = af + be * d;
+        te2[5] = ae - bf * d;
+        te2[9] = -b * c;
+        te2[2] = bf - ae * d;
+        te2[6] = be + af * d;
+        te2[10] = a * c;
       } else if (euler.order === "YXZ") {
         const ce = c * e, cf = c * f, de = d * e, df = d * f;
-        te[0] = ce + df * b;
-        te[4] = de * b - cf;
-        te[8] = a * d;
-        te[1] = a * f;
-        te[5] = a * e;
-        te[9] = -b;
-        te[2] = cf * b - de;
-        te[6] = df + ce * b;
-        te[10] = a * c;
+        te2[0] = ce + df * b;
+        te2[4] = de * b - cf;
+        te2[8] = a * d;
+        te2[1] = a * f;
+        te2[5] = a * e;
+        te2[9] = -b;
+        te2[2] = cf * b - de;
+        te2[6] = df + ce * b;
+        te2[10] = a * c;
       } else if (euler.order === "ZXY") {
         const ce = c * e, cf = c * f, de = d * e, df = d * f;
-        te[0] = ce - df * b;
-        te[4] = -a * f;
-        te[8] = de + cf * b;
-        te[1] = cf + de * b;
-        te[5] = a * e;
-        te[9] = df - ce * b;
-        te[2] = -a * d;
-        te[6] = b;
-        te[10] = a * c;
+        te2[0] = ce - df * b;
+        te2[4] = -a * f;
+        te2[8] = de + cf * b;
+        te2[1] = cf + de * b;
+        te2[5] = a * e;
+        te2[9] = df - ce * b;
+        te2[2] = -a * d;
+        te2[6] = b;
+        te2[10] = a * c;
       } else if (euler.order === "ZYX") {
         const ae = a * e, af = a * f, be = b * e, bf = b * f;
-        te[0] = c * e;
-        te[4] = be * d - af;
-        te[8] = ae * d + bf;
-        te[1] = c * f;
-        te[5] = bf * d + ae;
-        te[9] = af * d - be;
-        te[2] = -d;
-        te[6] = b * c;
-        te[10] = a * c;
+        te2[0] = c * e;
+        te2[4] = be * d - af;
+        te2[8] = ae * d + bf;
+        te2[1] = c * f;
+        te2[5] = bf * d + ae;
+        te2[9] = af * d - be;
+        te2[2] = -d;
+        te2[6] = b * c;
+        te2[10] = a * c;
       } else if (euler.order === "YZX") {
         const ac = a * c, ad = a * d, bc = b * c, bd = b * d;
-        te[0] = c * e;
-        te[4] = bd - ac * f;
-        te[8] = bc * f + ad;
-        te[1] = f;
-        te[5] = a * e;
-        te[9] = -b * e;
-        te[2] = -d * e;
-        te[6] = ad * f + bc;
-        te[10] = ac - bd * f;
+        te2[0] = c * e;
+        te2[4] = bd - ac * f;
+        te2[8] = bc * f + ad;
+        te2[1] = f;
+        te2[5] = a * e;
+        te2[9] = -b * e;
+        te2[2] = -d * e;
+        te2[6] = ad * f + bc;
+        te2[10] = ac - bd * f;
       } else if (euler.order === "XZY") {
         const ac = a * c, ad = a * d, bc = b * c, bd = b * d;
-        te[0] = c * e;
-        te[4] = -f;
-        te[8] = d * e;
-        te[1] = ac * f + bd;
-        te[5] = a * e;
-        te[9] = ad * f - bc;
-        te[2] = bc * f - ad;
-        te[6] = b * e;
-        te[10] = bd * f + ac;
+        te2[0] = c * e;
+        te2[4] = -f;
+        te2[8] = d * e;
+        te2[1] = ac * f + bd;
+        te2[5] = a * e;
+        te2[9] = ad * f - bc;
+        te2[2] = bc * f - ad;
+        te2[6] = b * e;
+        te2[10] = bd * f + ac;
       }
-      te[3] = 0;
-      te[7] = 0;
-      te[11] = 0;
-      te[12] = 0;
-      te[13] = 0;
-      te[14] = 0;
-      te[15] = 1;
+      te2[3] = 0;
+      te2[7] = 0;
+      te2[11] = 0;
+      te2[12] = 0;
+      te2[13] = 0;
+      te2[14] = 0;
+      te2[15] = 1;
       return this;
     }
     makeRotationFromQuaternion(q) {
       return this.compose(_zero, q, _one);
     }
     lookAt(eye, target, up) {
-      const te = this.elements;
+      const te2 = this.elements;
       _z.subVectors(eye, target);
       if (_z.lengthSq() === 0) {
         _z.z = 1;
@@ -3681,15 +3681,15 @@
       }
       _x.normalize();
       _y.crossVectors(_z, _x);
-      te[0] = _x.x;
-      te[4] = _y.x;
-      te[8] = _z.x;
-      te[1] = _x.y;
-      te[5] = _y.y;
-      te[9] = _z.y;
-      te[2] = _x.z;
-      te[6] = _y.z;
-      te[10] = _z.z;
+      te2[0] = _x.x;
+      te2[4] = _y.x;
+      te2[8] = _z.x;
+      te2[1] = _x.y;
+      te2[5] = _y.y;
+      te2[9] = _z.y;
+      te2[2] = _x.z;
+      te2[6] = _y.z;
+      te2[10] = _z.z;
       return this;
     }
     multiply(m) {
@@ -3701,7 +3701,7 @@
     multiplyMatrices(a, b) {
       const ae = a.elements;
       const be = b.elements;
-      const te = this.elements;
+      const te2 = this.elements;
       const a11 = ae[0], a12 = ae[4], a13 = ae[8], a14 = ae[12];
       const a21 = ae[1], a22 = ae[5], a23 = ae[9], a24 = ae[13];
       const a31 = ae[2], a32 = ae[6], a33 = ae[10], a34 = ae[14];
@@ -3710,133 +3710,133 @@
       const b21 = be[1], b22 = be[5], b23 = be[9], b24 = be[13];
       const b31 = be[2], b32 = be[6], b33 = be[10], b34 = be[14];
       const b41 = be[3], b42 = be[7], b43 = be[11], b44 = be[15];
-      te[0] = a11 * b11 + a12 * b21 + a13 * b31 + a14 * b41;
-      te[4] = a11 * b12 + a12 * b22 + a13 * b32 + a14 * b42;
-      te[8] = a11 * b13 + a12 * b23 + a13 * b33 + a14 * b43;
-      te[12] = a11 * b14 + a12 * b24 + a13 * b34 + a14 * b44;
-      te[1] = a21 * b11 + a22 * b21 + a23 * b31 + a24 * b41;
-      te[5] = a21 * b12 + a22 * b22 + a23 * b32 + a24 * b42;
-      te[9] = a21 * b13 + a22 * b23 + a23 * b33 + a24 * b43;
-      te[13] = a21 * b14 + a22 * b24 + a23 * b34 + a24 * b44;
-      te[2] = a31 * b11 + a32 * b21 + a33 * b31 + a34 * b41;
-      te[6] = a31 * b12 + a32 * b22 + a33 * b32 + a34 * b42;
-      te[10] = a31 * b13 + a32 * b23 + a33 * b33 + a34 * b43;
-      te[14] = a31 * b14 + a32 * b24 + a33 * b34 + a34 * b44;
-      te[3] = a41 * b11 + a42 * b21 + a43 * b31 + a44 * b41;
-      te[7] = a41 * b12 + a42 * b22 + a43 * b32 + a44 * b42;
-      te[11] = a41 * b13 + a42 * b23 + a43 * b33 + a44 * b43;
-      te[15] = a41 * b14 + a42 * b24 + a43 * b34 + a44 * b44;
+      te2[0] = a11 * b11 + a12 * b21 + a13 * b31 + a14 * b41;
+      te2[4] = a11 * b12 + a12 * b22 + a13 * b32 + a14 * b42;
+      te2[8] = a11 * b13 + a12 * b23 + a13 * b33 + a14 * b43;
+      te2[12] = a11 * b14 + a12 * b24 + a13 * b34 + a14 * b44;
+      te2[1] = a21 * b11 + a22 * b21 + a23 * b31 + a24 * b41;
+      te2[5] = a21 * b12 + a22 * b22 + a23 * b32 + a24 * b42;
+      te2[9] = a21 * b13 + a22 * b23 + a23 * b33 + a24 * b43;
+      te2[13] = a21 * b14 + a22 * b24 + a23 * b34 + a24 * b44;
+      te2[2] = a31 * b11 + a32 * b21 + a33 * b31 + a34 * b41;
+      te2[6] = a31 * b12 + a32 * b22 + a33 * b32 + a34 * b42;
+      te2[10] = a31 * b13 + a32 * b23 + a33 * b33 + a34 * b43;
+      te2[14] = a31 * b14 + a32 * b24 + a33 * b34 + a34 * b44;
+      te2[3] = a41 * b11 + a42 * b21 + a43 * b31 + a44 * b41;
+      te2[7] = a41 * b12 + a42 * b22 + a43 * b32 + a44 * b42;
+      te2[11] = a41 * b13 + a42 * b23 + a43 * b33 + a44 * b43;
+      te2[15] = a41 * b14 + a42 * b24 + a43 * b34 + a44 * b44;
       return this;
     }
     multiplyScalar(s) {
-      const te = this.elements;
-      te[0] *= s;
-      te[4] *= s;
-      te[8] *= s;
-      te[12] *= s;
-      te[1] *= s;
-      te[5] *= s;
-      te[9] *= s;
-      te[13] *= s;
-      te[2] *= s;
-      te[6] *= s;
-      te[10] *= s;
-      te[14] *= s;
-      te[3] *= s;
-      te[7] *= s;
-      te[11] *= s;
-      te[15] *= s;
+      const te2 = this.elements;
+      te2[0] *= s;
+      te2[4] *= s;
+      te2[8] *= s;
+      te2[12] *= s;
+      te2[1] *= s;
+      te2[5] *= s;
+      te2[9] *= s;
+      te2[13] *= s;
+      te2[2] *= s;
+      te2[6] *= s;
+      te2[10] *= s;
+      te2[14] *= s;
+      te2[3] *= s;
+      te2[7] *= s;
+      te2[11] *= s;
+      te2[15] *= s;
       return this;
     }
     determinant() {
-      const te = this.elements;
-      const n11 = te[0], n12 = te[4], n13 = te[8], n14 = te[12];
-      const n21 = te[1], n22 = te[5], n23 = te[9], n24 = te[13];
-      const n31 = te[2], n32 = te[6], n33 = te[10], n34 = te[14];
-      const n41 = te[3], n42 = te[7], n43 = te[11], n44 = te[15];
+      const te2 = this.elements;
+      const n11 = te2[0], n12 = te2[4], n13 = te2[8], n14 = te2[12];
+      const n21 = te2[1], n22 = te2[5], n23 = te2[9], n24 = te2[13];
+      const n31 = te2[2], n32 = te2[6], n33 = te2[10], n34 = te2[14];
+      const n41 = te2[3], n42 = te2[7], n43 = te2[11], n44 = te2[15];
       return n41 * (+n14 * n23 * n32 - n13 * n24 * n32 - n14 * n22 * n33 + n12 * n24 * n33 + n13 * n22 * n34 - n12 * n23 * n34) + n42 * (+n11 * n23 * n34 - n11 * n24 * n33 + n14 * n21 * n33 - n13 * n21 * n34 + n13 * n24 * n31 - n14 * n23 * n31) + n43 * (+n11 * n24 * n32 - n11 * n22 * n34 - n14 * n21 * n32 + n12 * n21 * n34 + n14 * n22 * n31 - n12 * n24 * n31) + n44 * (-n13 * n22 * n31 - n11 * n23 * n32 + n11 * n22 * n33 + n13 * n21 * n32 - n12 * n21 * n33 + n12 * n23 * n31);
     }
     transpose() {
-      const te = this.elements;
+      const te2 = this.elements;
       let tmp2;
-      tmp2 = te[1];
-      te[1] = te[4];
-      te[4] = tmp2;
-      tmp2 = te[2];
-      te[2] = te[8];
-      te[8] = tmp2;
-      tmp2 = te[6];
-      te[6] = te[9];
-      te[9] = tmp2;
-      tmp2 = te[3];
-      te[3] = te[12];
-      te[12] = tmp2;
-      tmp2 = te[7];
-      te[7] = te[13];
-      te[13] = tmp2;
-      tmp2 = te[11];
-      te[11] = te[14];
-      te[14] = tmp2;
+      tmp2 = te2[1];
+      te2[1] = te2[4];
+      te2[4] = tmp2;
+      tmp2 = te2[2];
+      te2[2] = te2[8];
+      te2[8] = tmp2;
+      tmp2 = te2[6];
+      te2[6] = te2[9];
+      te2[9] = tmp2;
+      tmp2 = te2[3];
+      te2[3] = te2[12];
+      te2[12] = tmp2;
+      tmp2 = te2[7];
+      te2[7] = te2[13];
+      te2[13] = tmp2;
+      tmp2 = te2[11];
+      te2[11] = te2[14];
+      te2[14] = tmp2;
       return this;
     }
     setPosition(x, y, z) {
-      const te = this.elements;
+      const te2 = this.elements;
       if (x.isVector3) {
-        te[12] = x.x;
-        te[13] = x.y;
-        te[14] = x.z;
+        te2[12] = x.x;
+        te2[13] = x.y;
+        te2[14] = x.z;
       } else {
-        te[12] = x;
-        te[13] = y;
-        te[14] = z;
+        te2[12] = x;
+        te2[13] = y;
+        te2[14] = z;
       }
       return this;
     }
     invert() {
-      const te = this.elements, n11 = te[0], n21 = te[1], n31 = te[2], n41 = te[3], n12 = te[4], n22 = te[5], n32 = te[6], n42 = te[7], n13 = te[8], n23 = te[9], n33 = te[10], n43 = te[11], n14 = te[12], n24 = te[13], n34 = te[14], n44 = te[15], t11 = n23 * n34 * n42 - n24 * n33 * n42 + n24 * n32 * n43 - n22 * n34 * n43 - n23 * n32 * n44 + n22 * n33 * n44, t12 = n14 * n33 * n42 - n13 * n34 * n42 - n14 * n32 * n43 + n12 * n34 * n43 + n13 * n32 * n44 - n12 * n33 * n44, t13 = n13 * n24 * n42 - n14 * n23 * n42 + n14 * n22 * n43 - n12 * n24 * n43 - n13 * n22 * n44 + n12 * n23 * n44, t14 = n14 * n23 * n32 - n13 * n24 * n32 - n14 * n22 * n33 + n12 * n24 * n33 + n13 * n22 * n34 - n12 * n23 * n34;
+      const te2 = this.elements, n11 = te2[0], n21 = te2[1], n31 = te2[2], n41 = te2[3], n12 = te2[4], n22 = te2[5], n32 = te2[6], n42 = te2[7], n13 = te2[8], n23 = te2[9], n33 = te2[10], n43 = te2[11], n14 = te2[12], n24 = te2[13], n34 = te2[14], n44 = te2[15], t11 = n23 * n34 * n42 - n24 * n33 * n42 + n24 * n32 * n43 - n22 * n34 * n43 - n23 * n32 * n44 + n22 * n33 * n44, t12 = n14 * n33 * n42 - n13 * n34 * n42 - n14 * n32 * n43 + n12 * n34 * n43 + n13 * n32 * n44 - n12 * n33 * n44, t13 = n13 * n24 * n42 - n14 * n23 * n42 + n14 * n22 * n43 - n12 * n24 * n43 - n13 * n22 * n44 + n12 * n23 * n44, t14 = n14 * n23 * n32 - n13 * n24 * n32 - n14 * n22 * n33 + n12 * n24 * n33 + n13 * n22 * n34 - n12 * n23 * n34;
       const det = n11 * t11 + n21 * t12 + n31 * t13 + n41 * t14;
       if (det === 0) return this.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
       const detInv = 1 / det;
-      te[0] = t11 * detInv;
-      te[1] = (n24 * n33 * n41 - n23 * n34 * n41 - n24 * n31 * n43 + n21 * n34 * n43 + n23 * n31 * n44 - n21 * n33 * n44) * detInv;
-      te[2] = (n22 * n34 * n41 - n24 * n32 * n41 + n24 * n31 * n42 - n21 * n34 * n42 - n22 * n31 * n44 + n21 * n32 * n44) * detInv;
-      te[3] = (n23 * n32 * n41 - n22 * n33 * n41 - n23 * n31 * n42 + n21 * n33 * n42 + n22 * n31 * n43 - n21 * n32 * n43) * detInv;
-      te[4] = t12 * detInv;
-      te[5] = (n13 * n34 * n41 - n14 * n33 * n41 + n14 * n31 * n43 - n11 * n34 * n43 - n13 * n31 * n44 + n11 * n33 * n44) * detInv;
-      te[6] = (n14 * n32 * n41 - n12 * n34 * n41 - n14 * n31 * n42 + n11 * n34 * n42 + n12 * n31 * n44 - n11 * n32 * n44) * detInv;
-      te[7] = (n12 * n33 * n41 - n13 * n32 * n41 + n13 * n31 * n42 - n11 * n33 * n42 - n12 * n31 * n43 + n11 * n32 * n43) * detInv;
-      te[8] = t13 * detInv;
-      te[9] = (n14 * n23 * n41 - n13 * n24 * n41 - n14 * n21 * n43 + n11 * n24 * n43 + n13 * n21 * n44 - n11 * n23 * n44) * detInv;
-      te[10] = (n12 * n24 * n41 - n14 * n22 * n41 + n14 * n21 * n42 - n11 * n24 * n42 - n12 * n21 * n44 + n11 * n22 * n44) * detInv;
-      te[11] = (n13 * n22 * n41 - n12 * n23 * n41 - n13 * n21 * n42 + n11 * n23 * n42 + n12 * n21 * n43 - n11 * n22 * n43) * detInv;
-      te[12] = t14 * detInv;
-      te[13] = (n13 * n24 * n31 - n14 * n23 * n31 + n14 * n21 * n33 - n11 * n24 * n33 - n13 * n21 * n34 + n11 * n23 * n34) * detInv;
-      te[14] = (n14 * n22 * n31 - n12 * n24 * n31 - n14 * n21 * n32 + n11 * n24 * n32 + n12 * n21 * n34 - n11 * n22 * n34) * detInv;
-      te[15] = (n12 * n23 * n31 - n13 * n22 * n31 + n13 * n21 * n32 - n11 * n23 * n32 - n12 * n21 * n33 + n11 * n22 * n33) * detInv;
+      te2[0] = t11 * detInv;
+      te2[1] = (n24 * n33 * n41 - n23 * n34 * n41 - n24 * n31 * n43 + n21 * n34 * n43 + n23 * n31 * n44 - n21 * n33 * n44) * detInv;
+      te2[2] = (n22 * n34 * n41 - n24 * n32 * n41 + n24 * n31 * n42 - n21 * n34 * n42 - n22 * n31 * n44 + n21 * n32 * n44) * detInv;
+      te2[3] = (n23 * n32 * n41 - n22 * n33 * n41 - n23 * n31 * n42 + n21 * n33 * n42 + n22 * n31 * n43 - n21 * n32 * n43) * detInv;
+      te2[4] = t12 * detInv;
+      te2[5] = (n13 * n34 * n41 - n14 * n33 * n41 + n14 * n31 * n43 - n11 * n34 * n43 - n13 * n31 * n44 + n11 * n33 * n44) * detInv;
+      te2[6] = (n14 * n32 * n41 - n12 * n34 * n41 - n14 * n31 * n42 + n11 * n34 * n42 + n12 * n31 * n44 - n11 * n32 * n44) * detInv;
+      te2[7] = (n12 * n33 * n41 - n13 * n32 * n41 + n13 * n31 * n42 - n11 * n33 * n42 - n12 * n31 * n43 + n11 * n32 * n43) * detInv;
+      te2[8] = t13 * detInv;
+      te2[9] = (n14 * n23 * n41 - n13 * n24 * n41 - n14 * n21 * n43 + n11 * n24 * n43 + n13 * n21 * n44 - n11 * n23 * n44) * detInv;
+      te2[10] = (n12 * n24 * n41 - n14 * n22 * n41 + n14 * n21 * n42 - n11 * n24 * n42 - n12 * n21 * n44 + n11 * n22 * n44) * detInv;
+      te2[11] = (n13 * n22 * n41 - n12 * n23 * n41 - n13 * n21 * n42 + n11 * n23 * n42 + n12 * n21 * n43 - n11 * n22 * n43) * detInv;
+      te2[12] = t14 * detInv;
+      te2[13] = (n13 * n24 * n31 - n14 * n23 * n31 + n14 * n21 * n33 - n11 * n24 * n33 - n13 * n21 * n34 + n11 * n23 * n34) * detInv;
+      te2[14] = (n14 * n22 * n31 - n12 * n24 * n31 - n14 * n21 * n32 + n11 * n24 * n32 + n12 * n21 * n34 - n11 * n22 * n34) * detInv;
+      te2[15] = (n12 * n23 * n31 - n13 * n22 * n31 + n13 * n21 * n32 - n11 * n23 * n32 - n12 * n21 * n33 + n11 * n22 * n33) * detInv;
       return this;
     }
     scale(v) {
-      const te = this.elements;
+      const te2 = this.elements;
       const x = v.x, y = v.y, z = v.z;
-      te[0] *= x;
-      te[4] *= y;
-      te[8] *= z;
-      te[1] *= x;
-      te[5] *= y;
-      te[9] *= z;
-      te[2] *= x;
-      te[6] *= y;
-      te[10] *= z;
-      te[3] *= x;
-      te[7] *= y;
-      te[11] *= z;
+      te2[0] *= x;
+      te2[4] *= y;
+      te2[8] *= z;
+      te2[1] *= x;
+      te2[5] *= y;
+      te2[9] *= z;
+      te2[2] *= x;
+      te2[6] *= y;
+      te2[10] *= z;
+      te2[3] *= x;
+      te2[7] *= y;
+      te2[11] *= z;
       return this;
     }
     getMaxScaleOnAxis() {
-      const te = this.elements;
-      const scaleXSq = te[0] * te[0] + te[1] * te[1] + te[2] * te[2];
-      const scaleYSq = te[4] * te[4] + te[5] * te[5] + te[6] * te[6];
-      const scaleZSq = te[8] * te[8] + te[9] * te[9] + te[10] * te[10];
+      const te2 = this.elements;
+      const scaleXSq = te2[0] * te2[0] + te2[1] * te2[1] + te2[2] * te2[2];
+      const scaleYSq = te2[4] * te2[4] + te2[5] * te2[5] + te2[6] * te2[6];
+      const scaleZSq = te2[8] * te2[8] + te2[9] * te2[9] + te2[10] * te2[10];
       return Math.sqrt(Math.max(scaleXSq, scaleYSq, scaleZSq));
     }
     makeTranslation(x, y, z) {
@@ -4016,41 +4016,41 @@
       return this;
     }
     compose(position, quaternion, scale) {
-      const te = this.elements;
+      const te2 = this.elements;
       const x = quaternion._x, y = quaternion._y, z = quaternion._z, w = quaternion._w;
       const x2 = x + x, y2 = y + y, z2 = z + z;
       const xx = x * x2, xy = x * y2, xz = x * z2;
       const yy = y * y2, yz = y * z2, zz = z * z2;
       const wx = w * x2, wy = w * y2, wz = w * z2;
       const sx = scale.x, sy = scale.y, sz = scale.z;
-      te[0] = (1 - (yy + zz)) * sx;
-      te[1] = (xy + wz) * sx;
-      te[2] = (xz - wy) * sx;
-      te[3] = 0;
-      te[4] = (xy - wz) * sy;
-      te[5] = (1 - (xx + zz)) * sy;
-      te[6] = (yz + wx) * sy;
-      te[7] = 0;
-      te[8] = (xz + wy) * sz;
-      te[9] = (yz - wx) * sz;
-      te[10] = (1 - (xx + yy)) * sz;
-      te[11] = 0;
-      te[12] = position.x;
-      te[13] = position.y;
-      te[14] = position.z;
-      te[15] = 1;
+      te2[0] = (1 - (yy + zz)) * sx;
+      te2[1] = (xy + wz) * sx;
+      te2[2] = (xz - wy) * sx;
+      te2[3] = 0;
+      te2[4] = (xy - wz) * sy;
+      te2[5] = (1 - (xx + zz)) * sy;
+      te2[6] = (yz + wx) * sy;
+      te2[7] = 0;
+      te2[8] = (xz + wy) * sz;
+      te2[9] = (yz - wx) * sz;
+      te2[10] = (1 - (xx + yy)) * sz;
+      te2[11] = 0;
+      te2[12] = position.x;
+      te2[13] = position.y;
+      te2[14] = position.z;
+      te2[15] = 1;
       return this;
     }
     decompose(position, quaternion, scale) {
-      const te = this.elements;
-      let sx = _v1$5.set(te[0], te[1], te[2]).length();
-      const sy = _v1$5.set(te[4], te[5], te[6]).length();
-      const sz = _v1$5.set(te[8], te[9], te[10]).length();
+      const te2 = this.elements;
+      let sx = _v1$5.set(te2[0], te2[1], te2[2]).length();
+      const sy = _v1$5.set(te2[4], te2[5], te2[6]).length();
+      const sz = _v1$5.set(te2[8], te2[9], te2[10]).length();
       const det = this.determinant();
       if (det < 0) sx = -sx;
-      position.x = te[12];
-      position.y = te[13];
-      position.z = te[14];
+      position.x = te2[12];
+      position.y = te2[13];
+      position.z = te2[14];
       _m1$4.copy(this);
       const invSX = 1 / sx;
       const invSY = 1 / sy;
@@ -4071,7 +4071,7 @@
       return this;
     }
     makePerspective(left, right, top, bottom, near, far, coordinateSystem = WebGLCoordinateSystem) {
-      const te = this.elements;
+      const te2 = this.elements;
       const x = 2 * near / (right - left);
       const y = 2 * near / (top - bottom);
       const a = (right + left) / (right - left);
@@ -4086,26 +4086,26 @@
       } else {
         throw new Error("THREE.Matrix4.makePerspective(): Invalid coordinate system: " + coordinateSystem);
       }
-      te[0] = x;
-      te[4] = 0;
-      te[8] = a;
-      te[12] = 0;
-      te[1] = 0;
-      te[5] = y;
-      te[9] = b;
-      te[13] = 0;
-      te[2] = 0;
-      te[6] = 0;
-      te[10] = c;
-      te[14] = d;
-      te[3] = 0;
-      te[7] = 0;
-      te[11] = -1;
-      te[15] = 0;
+      te2[0] = x;
+      te2[4] = 0;
+      te2[8] = a;
+      te2[12] = 0;
+      te2[1] = 0;
+      te2[5] = y;
+      te2[9] = b;
+      te2[13] = 0;
+      te2[2] = 0;
+      te2[6] = 0;
+      te2[10] = c;
+      te2[14] = d;
+      te2[3] = 0;
+      te2[7] = 0;
+      te2[11] = -1;
+      te2[15] = 0;
       return this;
     }
     makeOrthographic(left, right, top, bottom, near, far, coordinateSystem = WebGLCoordinateSystem) {
-      const te = this.elements;
+      const te2 = this.elements;
       const w = 1 / (right - left);
       const h = 1 / (top - bottom);
       const p = 1 / (far - near);
@@ -4121,29 +4121,29 @@
       } else {
         throw new Error("THREE.Matrix4.makeOrthographic(): Invalid coordinate system: " + coordinateSystem);
       }
-      te[0] = 2 * w;
-      te[4] = 0;
-      te[8] = 0;
-      te[12] = -x;
-      te[1] = 0;
-      te[5] = 2 * h;
-      te[9] = 0;
-      te[13] = -y;
-      te[2] = 0;
-      te[6] = 0;
-      te[10] = zInv;
-      te[14] = -z;
-      te[3] = 0;
-      te[7] = 0;
-      te[11] = 0;
-      te[15] = 1;
+      te2[0] = 2 * w;
+      te2[4] = 0;
+      te2[8] = 0;
+      te2[12] = -x;
+      te2[1] = 0;
+      te2[5] = 2 * h;
+      te2[9] = 0;
+      te2[13] = -y;
+      te2[2] = 0;
+      te2[6] = 0;
+      te2[10] = zInv;
+      te2[14] = -z;
+      te2[3] = 0;
+      te2[7] = 0;
+      te2[11] = 0;
+      te2[15] = 1;
       return this;
     }
     equals(matrix) {
-      const te = this.elements;
+      const te2 = this.elements;
       const me = matrix.elements;
       for (let i = 0; i < 16; i++) {
-        if (te[i] !== me[i]) return false;
+        if (te2[i] !== me[i]) return false;
       }
       return true;
     }
@@ -4154,23 +4154,23 @@
       return this;
     }
     toArray(array = [], offset = 0) {
-      const te = this.elements;
-      array[offset] = te[0];
-      array[offset + 1] = te[1];
-      array[offset + 2] = te[2];
-      array[offset + 3] = te[3];
-      array[offset + 4] = te[4];
-      array[offset + 5] = te[5];
-      array[offset + 6] = te[6];
-      array[offset + 7] = te[7];
-      array[offset + 8] = te[8];
-      array[offset + 9] = te[9];
-      array[offset + 10] = te[10];
-      array[offset + 11] = te[11];
-      array[offset + 12] = te[12];
-      array[offset + 13] = te[13];
-      array[offset + 14] = te[14];
-      array[offset + 15] = te[15];
+      const te2 = this.elements;
+      array[offset] = te2[0];
+      array[offset + 1] = te2[1];
+      array[offset + 2] = te2[2];
+      array[offset + 3] = te2[3];
+      array[offset + 4] = te2[4];
+      array[offset + 5] = te2[5];
+      array[offset + 6] = te2[6];
+      array[offset + 7] = te2[7];
+      array[offset + 8] = te2[8];
+      array[offset + 9] = te2[9];
+      array[offset + 10] = te2[10];
+      array[offset + 11] = te2[11];
+      array[offset + 12] = te2[12];
+      array[offset + 13] = te2[13];
+      array[offset + 14] = te2[14];
+      array[offset + 15] = te2[15];
       return array;
     }
   };
@@ -4239,10 +4239,10 @@
       return this;
     }
     setFromRotationMatrix(m, order = this._order, update = true) {
-      const te = m.elements;
-      const m11 = te[0], m12 = te[4], m13 = te[8];
-      const m21 = te[1], m22 = te[5], m23 = te[9];
-      const m31 = te[2], m32 = te[6], m33 = te[10];
+      const te2 = m.elements;
+      const m11 = te2[0], m12 = te2[4], m13 = te2[8];
+      const m21 = te2[1], m22 = te2[5], m23 = te2[9];
+      const m31 = te2[2], m32 = te2[6], m33 = te2[10];
       switch (order) {
         case "XYZ":
           this._y = Math.asin(clamp(m13, -1, 1));
@@ -24859,8 +24859,8 @@ void main() {
       const stride = this.valueSize;
       const stride2 = stride * 2;
       const stride3 = stride * 3;
-      const td = t1 - t0;
-      const p = (t - t0) / td;
+      const td2 = t1 - t0;
+      const p = (t - t0) / td2;
       const pp = p * p;
       const ppp = pp * p;
       const offset1 = i1 * stride3;
@@ -24871,9 +24871,9 @@ void main() {
       const s1 = s3 - pp + p;
       for (let i = 0; i !== stride; i++) {
         const p0 = values[offset0 + i + stride];
-        const m0 = values[offset0 + i + stride2] * td;
+        const m0 = values[offset0 + i + stride2] * td2;
         const p1 = values[offset1 + i + stride];
-        const m1 = values[offset1 + i] * td;
+        const m1 = values[offset1 + i] * td2;
         result[i] = s0 * p0 + s1 * m0 + s2 * p1 + s3 * m1;
       }
       return result;
@@ -29900,9 +29900,10 @@ void main() {
     });
   }
   var widgetActions = /* @__PURE__ */ new Map([
+    ["unlock", "unlock"],
     ["lock", "lock"],
-    ["windows", "toggleWindows"],
-    ["trunk", "toggleTrunk"],
+    ["windows", "openWindows"],
+    ["trunk", "openTrunk"],
     ["start", "start"],
     ["find", "horn"]
   ]);
@@ -30028,7 +30029,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "2.1.2";
+  var APP_BASE_VERSION = "3.2.1";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30320,17 +30321,34 @@ void main() {
     return Boolean(buf);
   }
   async function fetchCloudModelCatalog() {
+    const url = `${LICENSE_SERVER_URL}/api/models/catalog`;
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), 4e3);
     try {
-      const response = await fetch(`${LICENSE_SERVER_URL}/api/models/catalog`, { cache: "no-store", signal: abort.signal });
-      if (!response.ok) return null;
-      const catalog = await response.json();
-      return catalog.ok && Array.isArray(catalog.models) ? catalog.models : null;
+      const response = await fetch(url, { cache: "no-store", signal: abort.signal });
+      if (response.ok) {
+        const catalog = await response.json();
+        return catalog.ok && Array.isArray(catalog.models) ? catalog.models : null;
+      }
     } catch {
-      return null;
     } finally {
       clearTimeout(timeout);
+    }
+    const nativeHttp = typeof window !== "undefined" && window.Capacitor?.Plugins?.CapacitorHttp;
+    if (!nativeHttp) return null;
+    try {
+      const res = await nativeHttp.request({
+        url,
+        method: "GET",
+        headers: { "Cache-Control": "no-store" },
+        connectTimeout: 5e3,
+        readTimeout: 8e3
+      });
+      if (Number(res?.status || 0) !== 200) return null;
+      const catalog = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+      return catalog?.ok && Array.isArray(catalog.models) ? catalog.models : null;
+    } catch {
+      return null;
     }
   }
   function getCloudModelRevision(model) {
@@ -31113,6 +31131,29 @@ void main() {
     let connectSliderOpen = false;
     let unlockSliderOpen = false;
     let lockSliderOpen = false;
+    const bleListeners = /* @__PURE__ */ new Set();
+    const rssiDemands = /* @__PURE__ */ new Set();
+    function getBleSnapshot() {
+      const validRssi = typeof lastRssi === "number" && lastRssi < 0 && lastRssi !== 127;
+      return {
+        hasKey: Boolean(loadMaterial()),
+        connected: Boolean(liveSession && linkConnected),
+        rssi: validRssi ? lastRssi : null,
+        phase: liveSession && linkConnected ? "connected" : keyRevoked ? "expired" : !keyEnabled ? "off" : uiPhase,
+        keyEnabled: Boolean(keyEnabled),
+        connectDbm: nearDbm()
+      };
+    }
+    function emitBleState() {
+      if (!bleListeners.size) return;
+      const snap = getBleSnapshot();
+      for (const fn of bleListeners) {
+        try {
+          fn(snap);
+        } catch {
+        }
+      }
+    }
     const KNOWN_CAR_ADDRESS = "50:98:93:8D:A2:73";
     const DK_WRITE_CHAR = "0000fffd-0000-1000-8000-00805f9b34fb";
     const CAPABILITY_8002 = "8002010101020101030101040101050f000000000000000000000000000000060101071c03ffffffffffffffffffffffffffffffffffffffffffffffffffffff080100";
@@ -31415,7 +31456,7 @@ void main() {
       return linkConnected ? "connected" : "timeout";
     }
     let connLock = false;
-    async function connectAndAuth(targetAddress) {
+    async function connectAndAuth(targetAddress, { manual = false } = {}) {
       if (connLock) throw new Error("\u6B63\u5728\u8FDE\u63A5\uFF0C\u8BF7\u7A0D\u5019");
       connLock = true;
       try {
@@ -31431,13 +31472,13 @@ void main() {
         let gd = null;
         const lastErr = [];
         for (let attempt = 1; attempt <= 4 && !gd; attempt += 1) {
-          if (!keyEnabled) throw new Error("USER_CANCELLED");
+          if (!manual && !keyEnabled) throw new Error("USER_CANCELLED");
           try {
             await bridge("bleDisconnect");
           } catch {
           }
           await sleepInterruptible(attempt === 1 ? 500 : 3500);
-          if (!keyEnabled) throw new Error("USER_CANCELLED");
+          if (!manual && !keyEnabled) throw new Error("USER_CANCELLED");
           serviceUuidCache = null;
           stream = [];
           frameQueue = [];
@@ -31739,7 +31780,7 @@ void main() {
           uiPhase = "connected";
           uiStatusDetail = "";
           missStreak = 0;
-          const needRssi = autoUnlock && !unlockedThisLink || autoLockAway;
+          const needRssi = autoUnlock && !unlockedThisLink || autoLockAway || rssiDemands.size > 0;
           if (needRssi && typeof plugin?.bleRssi === "function") {
             try {
               const r = await bridge("bleRssi");
@@ -32194,7 +32235,108 @@ void main() {
       paintFreq();
       paintRanges();
       paintStatus();
+      emitBleState();
     }
+    async function runBleAction(type) {
+      if (type !== "bleLock" && type !== "bleUnlock") {
+        throw new Error(`\u672A\u77E5\u84DD\u7259\u52A8\u4F5C\uFF1A${type}`);
+      }
+      const m = loadMaterial();
+      if (!m) throw new Error("\u8BF7\u5148\u5BFC\u5165\u84DD\u7259\u6570\u5B57\u94A5\u5319");
+      if (!plugin || typeof plugin.bleWrite !== "function") {
+        throw new Error("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u84DD\u7259\u6570\u5B57\u94A5\u5319");
+      }
+      let waited = 0;
+      while (rkeBusy && waited < 8e3) {
+        await sleep2(120);
+        waited += 120;
+      }
+      if (rkeBusy) throw new Error("\u84DD\u7259\u901A\u9053\u6B63\u5FD9\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5");
+      waited = 0;
+      while (connLock && waited < 14e3) {
+        await sleep2(180);
+        waited += 180;
+      }
+      if (!(liveSession && await linkUp())) {
+        let targetAddr = state2.bleDevice || (lastSeenCar && Date.now() - lastSeenCar.seenAt < 3e4 ? lastSeenCar.address : "");
+        if (!targetAddr || IS_IOS) {
+          const scanRes = await bridge("bleScan", {
+            durationMs: 4500,
+            stopOnRssi: -105,
+            scanMode: "lowLatency",
+            targetAddress: state2.bleDevice || "",
+            targetName: expectedCarName()
+          });
+          const msg = String(scanRes?.message || "");
+          if (/关闭|未开|poweredOff|unauthorized/i.test(msg)) {
+            uiPhase = "bt-off";
+            paintAll();
+            throw new Error(msg);
+          }
+          const cars = Array.isArray(scanRes?.devices) ? scanRes.devices : [];
+          const picked = pickTargetCar(cars);
+          if (picked && picked.address) {
+            targetAddr = picked.address;
+            state2.bleDevice = picked.address;
+            if (typeof picked.rssi === "number" && picked.rssi < 0 && picked.rssi !== 127) {
+              lastRssi = picked.rssi;
+            }
+            persist();
+          }
+        }
+        if (!targetAddr) {
+          throw new Error("\u9644\u8FD1\u672A\u53D1\u73B0\u8F66\u8F86\u84DD\u7259\uFF0C\u8BF7\u9760\u8FD1\u8F66\u8F86\u540E\u518D\u8BD5");
+        }
+        uiPhase = "connecting";
+        paintAll();
+        try {
+          liveSession = await connectAndAuth(targetAddr, { manual: true });
+          uiPhase = "connected";
+          paintAll();
+        } catch (err) {
+          uiPhase = keyEnabled ? "scanning" : "off";
+          paintAll();
+          throw err;
+        }
+      }
+      const action = type === "bleLock" ? "lock" : "unlock";
+      const ok = await rke(action, liveSession.atc, liveSession.m);
+      if (ok) {
+        addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\uFF1A${action === "lock" ? "\u84DD\u7259\u4E0A\u9501" : "\u84DD\u7259\u89E3\u9501"}\u6210\u529F`, "ok");
+      }
+      paintAll();
+      return Boolean(ok);
+    }
+    window.BuickDigitalKey = Object.assign(window.BuickDigitalKey || {}, {
+      runBleAction,
+      bleReadyState: getBleSnapshot,
+      subscribeBleState: (fn) => {
+        if (typeof fn !== "function") return () => {
+        };
+        bleListeners.add(fn);
+        try {
+          fn(getBleSnapshot());
+        } catch {
+        }
+        return () => bleListeners.delete(fn);
+      },
+      setRssiDemand: (key, active) => {
+        const prev = rssiDemands.size > 0;
+        if (active) rssiDemands.add(String(key));
+        else rssiDemands.delete(String(key));
+        const next = rssiDemands.size > 0;
+        if (next && !prev && keyEnabled) {
+          if (liveSession) interruptSleep();
+          else wakeEngine("scene-rssi");
+        }
+      },
+      ensureKeyEnabled: async () => {
+        if (!loadMaterial()) return false;
+        if (!keyEnabled) await setKeyEnabled(true);
+        else if (!liveSession) wakeEngine("scene-enable");
+        return true;
+      }
+    });
     function applyImportedMaterial(mat) {
       const same = (materialCache && materialCache.list || []).find((x) => String(x.vkId) === String(mat && mat.vkId));
       const merged = Object.assign({}, same || {}, mat || {});
@@ -32225,37 +32367,68 @@ void main() {
         vpnStateEl.textContent = text || "";
         vpnStateEl.hidden = !text;
       };
-      const refreshVpnUi = async () => {
+      const refreshVpnUi = async (clearStatus = false) => {
         if (!vpnBtn || !plugin?.vpnStatus) return;
         try {
           const st = await plugin.vpnStatus();
           vpnBtn.textContent = st?.active ? "\u5173\u95ED VPN" : "\u5F00\u542F VPN";
-          setVpnStatus("");
+          if (clearStatus) setVpnStatus("");
+          else if (st?.supported === false && st?.message) setVpnStatus(`VPN \u4E0D\u53EF\u7528\uFF1A${st.message}`);
         } catch {
         }
       };
-      void refreshVpnUi();
+      void refreshVpnUi(true);
+      const isVpnSigningError = (err, rawMsg = "") => {
+        const code = String(err?.code || "");
+        if (err?.signingIssue === true || code === "VPN_SIGNING_ERROR") return true;
+        if (code === "VPN_SAVE_FAILED" || code === "VPN_START_FAILED" || code === "VPN_LOAD_FAILED") return false;
+        return /VPN_SIGNING_ERROR|签名|CaptureVPN|Network Extension|packet-tunnel|NEVPNErrorDomain\s+(?:1|5)\b|NEConfigurationErrorDomain\s+(?:1|10)\b|entitlement/i.test(rawMsg);
+      };
       vpnBtn?.addEventListener("click", async () => {
         if (!plugin?.startVpn) {
-          setVpnStatus("\u5F53\u524D\u5B89\u88C5\u5305\u4E0D\u542B VPN \u6865\u63A5");
+          const msg = "\u5F53\u524D\u5B89\u88C5\u5305\u4E0D\u542B VPN \u6865\u63A5";
+          setVpnStatus(msg);
+          report(`\u5F00\u542F\u6293\u5305 VPN \u5931\u8D25\uFF1A${msg}`, "err");
           return;
         }
         vpnBtn.disabled = true;
         setVpnStatus("\u6B63\u5728\u8BF7\u6C42 VPN \u6743\u9650\u2026");
+        let finalMessage = "";
         try {
           const status = await plugin.vpnStatus?.();
           if (status?.active) {
             await plugin.stopVpn?.();
-            setVpnStatus("VPN \u5DF2\u5173\u95ED");
+            finalMessage = "VPN \u5DF2\u5173\u95ED";
           } else {
+            if (status?.supported === false) {
+              const err = new Error(status.message || "\u5F53\u524D\u8BBE\u5907\u6216\u7B7E\u540D\u4E0D\u652F\u6301\u5185\u7F6E\u6293\u5305 VPN");
+              if (status.signingIssue || status.errorCode === "VPN_SIGNING_ERROR") err.code = "VPN_SIGNING_ERROR";
+              else if (status.errorCode) err.code = status.errorCode;
+              throw err;
+            }
             const res = await plugin.startVpn();
-            setVpnStatus(res?.active ? "VPN \u5DF2\u5F00\u542F" : res?.message || "\u5DF2\u53D1\u8D77");
+            finalMessage = res?.active ? "VPN \u5DF2\u5F00\u542F\uFF0C\u82E5\u5F39\u51FA\u7CFB\u7EDF\u6388\u6743\u8BF7\u70B9\u5141\u8BB8" : res?.message || "\u5DF2\u53D1\u8D77";
           }
         } catch (err) {
-          setVpnStatus(String(err?.message || err));
+          const rawMsg = String(err?.message || err || "\u672A\u77E5\u9519\u8BEF");
+          const signingFailure = isVpnSigningError(err, rawMsg);
+          if (signingFailure) {
+            finalMessage = `\u5F00\u542F\u5931\u8D25\uFF08\u7B7E\u540D\u95EE\u9898\uFF09\uFF1A${rawMsg}`;
+            showToast2("\u5F00\u542F VPN \u5931\u8D25\uFF1A\u7B7E\u540D/\u6743\u9650\u95EE\u9898\u5BFC\u81F4\uFF0C\u5DF2\u8BB0\u5165\u8F66\u63A7\u8BB0\u5F55");
+            report(`\u5F00\u542F\u6293\u5305 VPN \u5931\u8D25\uFF08\u7B7E\u540D\u95EE\u9898\u5BFC\u81F4\uFF09\uFF1A${rawMsg}\uFF1B\u8BF7\u66F4\u6362\u652F\u6301 Network Extension \u6743\u9650\u7684\u8BC1\u4E66\u91CD\u7B7E\uFF0C\u6216\u66F4\u65B0\u5E26\u5185\u5D4C VPN \u6743\u9650\u7684\u65B0\u7248\u5DE8\u9B54 IPA`, "err");
+          } else {
+            finalMessage = `\u5F00\u542F\u5931\u8D25\uFF1A${rawMsg}`;
+            showToast2(finalMessage);
+            report(`\u5F00\u542F\u6293\u5305 VPN \u5931\u8D25\uFF1A${rawMsg}`, "err");
+          }
         }
         vpnBtn.disabled = false;
-        await refreshVpnUi();
+        try {
+          const st = await plugin.vpnStatus?.();
+          vpnBtn.textContent = st?.active ? "\u5173\u95ED VPN" : "\u5F00\u542F VPN";
+        } catch {
+        }
+        setVpnStatus(finalMessage);
       });
       $("dkCaptureCaBtn")?.addEventListener("click", async () => {
         try {
@@ -32533,6 +32706,1198 @@ void main() {
     };
   }
 
+  // www/ble-scenes.js
+  var STORAGE_KEY = "buick.bleScenes";
+  var INIT_FLAG_KEY = "buick.bleScenes.init";
+  var RSSI_ABS_MIN = 40;
+  var RSSI_ABS_MAX = 110;
+  var RSSI_ABS_SPAN = RSSI_ABS_MAX - RSSI_ABS_MIN;
+  var MAX_STEPS = 10;
+  var DELAY_PRESETS = [3, 10, 30, 60];
+  var AUTO_COOLDOWN_MS = 15e3;
+  var HYSTERESIS_DBM = 8;
+  var AWAY_TICKS_REQUIRED = 3;
+  var DEFAULT_SCENES = [
+    {
+      id: "scene_preset_welcome",
+      name: "\u9760\u8FD1\u81EA\u52A8\u8FCE\u5BBE",
+      trigger: { mode: "near", rssiDbm: -68, enabled: false },
+      steps: [{ type: "bleUnlock" }],
+      lastRun: "",
+      lastResult: ""
+    },
+    {
+      id: "scene_preset_away_lock",
+      name: "\u79BB\u8F66\u5B89\u5FC3\u8865\u9501",
+      trigger: { mode: "away", rssiDbm: -95, enabled: false },
+      steps: [{ type: "delay", seconds: 5 }, { type: "bleLock" }],
+      lastRun: "",
+      lastResult: ""
+    },
+    {
+      id: "scene_preset_temp_stop",
+      name: "\u4E34\u65F6\u4E0B\u8F66",
+      trigger: { mode: "manual", rssiDbm: -68, enabled: false },
+      steps: [{ type: "bleUnlock" }, { type: "delay", seconds: 30 }, { type: "bleLock" }],
+      lastRun: "",
+      lastResult: ""
+    }
+  ];
+  function escHtml(text) {
+    return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function clamp2(val, min, max, fallback) {
+    const n = Math.round(Number(val));
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  }
+  function clampRssiDbm(dbm, fallback = -68) {
+    const n = Math.round(Number(dbm));
+    if (!Number.isFinite(n)) return fallback;
+    const neg = n > 0 ? -n : n;
+    return Math.max(-RSSI_ABS_MAX, Math.min(-RSSI_ABS_MIN, neg));
+  }
+  function rssiToPercent(dbm) {
+    const abs = Math.max(RSSI_ABS_MIN, Math.min(RSSI_ABS_MAX, Math.round(Math.abs(Number(dbm) || 68))));
+    return (abs - RSSI_ABS_MIN) / RSSI_ABS_SPAN * 100;
+  }
+  function describeDistance(dbm) {
+    const abs = Math.round(Math.abs(Number(dbm) || 68));
+    if (abs <= 55) return "\u7EA6 1 \u7C73 \xB7 \u8D34\u8FD1";
+    if (abs <= 70) return "\u7EA6 2 \u7C73 \xB7 \u8F83\u8FD1";
+    if (abs <= 85) return "\u7EA6 5 \u7C73 \xB7 \u9002\u4E2D";
+    if (abs <= 98) return "\u7EA6 8 \u7C73 \xB7 \u8F83\u8FDC";
+    return "\u7EA6 12 \u7C73+ \xB7 \u6781\u8FDC";
+  }
+  function normalizeStep(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    if (raw.type === "bleUnlock" || raw.type === "bleLock") {
+      return { type: raw.type };
+    }
+    if (raw.type === "delay") {
+      return { type: "delay", seconds: clamp2(raw.seconds, 1, 600, 10) };
+    }
+    return null;
+  }
+  function normalizeTrigger(raw) {
+    const mode = raw && (raw.mode === "near" || raw.mode === "away" || raw.mode === "manual") ? raw.mode : "manual";
+    const defaultDbm = mode === "away" ? -95 : -68;
+    return {
+      mode,
+      rssiDbm: clampRssiDbm(raw?.rssiDbm, defaultDbm),
+      enabled: mode !== "manual" && Boolean(raw?.enabled)
+    };
+  }
+  function normalizeScene(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const steps = (Array.isArray(raw.steps) ? raw.steps : []).map(normalizeStep).filter(Boolean).slice(0, MAX_STEPS);
+    if (!steps.length) return null;
+    const name = String(raw.name || "").trim().slice(0, 24) || "\u672A\u547D\u540D\u573A\u666F";
+    return {
+      id: String(raw.id || `scene_${Date.now()}_${Math.floor(Math.random() * 1e4)}`),
+      name,
+      trigger: normalizeTrigger(raw.trigger),
+      steps,
+      lastRun: typeof raw.lastRun === "string" ? raw.lastRun : "",
+      lastResult: typeof raw.lastResult === "string" ? raw.lastResult : ""
+    };
+  }
+  function formatLastRun(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const now = /* @__PURE__ */ new Date();
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    if (sameDay) return `\u4ECA\u5929 ${hh}:${mm}`;
+    const yest = new Date(now.getTime() - 864e5);
+    const isYest = d.getFullYear() === yest.getFullYear() && d.getMonth() === yest.getMonth() && d.getDate() === yest.getDate();
+    if (isYest) return `\u6628\u5929 ${hh}:${mm}`;
+    return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+  }
+  function formatResultLabel(res) {
+    if (!res) return "";
+    if (res === "ok") return "\u6210\u529F";
+    const mFail = /^failed@(\d+)$/.exec(res);
+    if (mFail) return `\u7B2C ${mFail[1]} \u6B65\u5931\u8D25`;
+    const mStop = /^stopped@(\d+)$/.exec(res);
+    if (mStop) return `\u7B2C ${mStop[1]} \u6B65\u5DF2\u505C\u6B62`;
+    return res;
+  }
+  function stepLabel(step) {
+    if (step.type === "bleUnlock") return "\u84DD\u7259\u89E3\u9501";
+    if (step.type === "bleLock") return "\u84DD\u7259\u4E0A\u9501";
+    return `\u7B49\u5F85 ${step.seconds}s`;
+  }
+  function stepSubLabel(step) {
+    if (step.type === "bleUnlock") return "\u84DD\u7259\u76F4\u8FDE\u53D1\u9001\u89E3\u9501\u6307\u4EE4";
+    if (step.type === "bleLock") return "\u84DD\u7259\u76F4\u8FDE\u53D1\u9001\u4E0A\u9501\u6307\u4EE4";
+    return `\u987A\u5E8F\u5EF6\u65F6 ${step.seconds} \u79D2\u540E\u6267\u884C\u4E0B\u4E00\u6B65`;
+  }
+  var ICONS = {
+    unlock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.4"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.7-1.4"/></svg>',
+    lock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.4"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg>',
+    delay: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.8"/><path d="M9.5 3h5"/></svg>',
+    check: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 12.5 10 17.5 19 7.5"/></svg>',
+    play: '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5.2v13.6c0 .9 1 1.4 1.8.9l10.6-6.8c.7-.4.7-1.4 0-1.8L8.8 4.3C8 3.8 7 4.3 7 5.2z"/></svg>',
+    stop: '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>',
+    grip: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>',
+    signal: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11L12 22V2l5.5 4.5-11 11"/></svg>'
+  };
+  function stepIcon(type) {
+    if (type === "bleUnlock") return ICONS.unlock;
+    if (type === "bleLock") return ICONS.lock;
+    return ICONS.delay;
+  }
+  function mountBleScenes({ showToast: showToast2 = () => {
+  }, addActionLog: addActionLog2 = () => {
+  } } = {}) {
+    const $ = (id) => document.getElementById(id);
+    let scenes = loadScenes();
+    let bleState = { hasKey: false, connected: false, rssi: null, phase: "off", keyEnabled: false, connectDbm: -90 };
+    let sheetOpen = false;
+    let sheetMode = "list";
+    let editDraft = null;
+    let expandedDelayIdx = -1;
+    let customDelayOpen = false;
+    let runCtx = null;
+    const triggerRuntime = /* @__PURE__ */ new Map();
+    function loadScenes() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw !== null) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return parsed.map(normalizeScene).filter(Boolean);
+          }
+        }
+        if (localStorage.getItem(INIT_FLAG_KEY) !== "1") {
+          const starters = DEFAULT_SCENES.map((s) => normalizeScene(JSON.parse(JSON.stringify(s)))).filter(Boolean);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(starters));
+          localStorage.setItem(INIT_FLAG_KEY, "1");
+          return starters;
+        }
+      } catch {
+      }
+      return [];
+    }
+    function persistScenes() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(scenes));
+        localStorage.setItem(INIT_FLAG_KEY, "1");
+      } catch {
+      }
+    }
+    function getDkApi() {
+      return window.BuickDigitalKey || null;
+    }
+    function syncRssiDemand() {
+      const dk2 = getDkApi();
+      if (!dk2 || typeof dk2.setRssiDemand !== "function") return;
+      const hasAuto = scenes.some((s) => s.trigger && s.trigger.mode !== "manual" && s.trigger.enabled);
+      dk2.setRssiDemand("ble-scenes-auto", hasAuto);
+      dk2.setRssiDemand("ble-scenes-ui", sheetOpen);
+    }
+    function list() {
+      return scenes.map((s) => JSON.parse(JSON.stringify(s)));
+    }
+    function save(sceneInput) {
+      const clean = normalizeScene(sceneInput);
+      if (!clean) throw new Error("\u573A\u666F\u81F3\u5C11\u9700\u8981 1 \u4E2A\u6709\u6548\u6B65\u9AA4");
+      const idx = scenes.findIndex((s) => s.id === clean.id);
+      if (idx >= 0) {
+        clean.lastRun = clean.lastRun || scenes[idx].lastRun || "";
+        clean.lastResult = clean.lastResult || scenes[idx].lastResult || "";
+        scenes[idx] = clean;
+      } else {
+        scenes.unshift(clean);
+      }
+      triggerRuntime.delete(clean.id);
+      persistScenes();
+      syncRssiDemand();
+      renderAll();
+      return JSON.parse(JSON.stringify(clean));
+    }
+    function remove(id) {
+      const before = scenes.length;
+      if (runCtx && runCtx.sceneId === id) stop();
+      scenes = scenes.filter((s) => s.id !== id);
+      triggerRuntime.delete(id);
+      if (scenes.length !== before) {
+        persistScenes();
+        syncRssiDemand();
+        renderAll();
+        return true;
+      }
+      return false;
+    }
+    function stop() {
+      if (!runCtx) return false;
+      const ctx = runCtx;
+      ctx.aborted = true;
+      if (ctx.timerId) {
+        clearTimeout(ctx.timerId);
+        ctx.timerId = null;
+      }
+      if (ctx.intervalId) {
+        clearInterval(ctx.intervalId);
+        ctx.intervalId = null;
+      }
+      if (typeof ctx.resolveWait === "function") {
+        const fn = ctx.resolveWait;
+        ctx.resolveWait = null;
+        fn();
+      }
+      renderAll();
+      return true;
+    }
+    function cancellableDelay(ctx, seconds) {
+      return new Promise((resolve) => {
+        const total = clamp2(seconds, 1, 600, 1);
+        ctx.delayTotal = total;
+        ctx.delayLeft = total;
+        renderAll();
+        const startedAt = Date.now();
+        const finish = () => {
+          if (ctx.timerId) {
+            clearTimeout(ctx.timerId);
+            ctx.timerId = null;
+          }
+          if (ctx.intervalId) {
+            clearInterval(ctx.intervalId);
+            ctx.intervalId = null;
+          }
+          ctx.resolveWait = null;
+          resolve();
+        };
+        ctx.resolveWait = finish;
+        ctx.intervalId = setInterval(() => {
+          if (ctx.aborted) {
+            finish();
+            return;
+          }
+          const elapsed = Math.floor((Date.now() - startedAt) / 1e3);
+          const left = Math.max(0, total - elapsed);
+          if (left !== ctx.delayLeft) {
+            ctx.delayLeft = left;
+            renderAll();
+          }
+        }, 250);
+        ctx.timerId = setTimeout(finish, total * 1e3);
+      });
+    }
+    async function run(id, { onStep, auto = false } = {}) {
+      if (runCtx) {
+        if (!auto) showToast2("\u5DF2\u6709\u573A\u666F\u6B63\u5728\u6267\u884C\uFF0C\u8BF7\u5148\u505C\u6B62");
+        return false;
+      }
+      const scene2 = scenes.find((s) => s.id === id);
+      if (!scene2) return false;
+      const dk2 = getDkApi();
+      const ready = dk2 && typeof dk2.bleReadyState === "function" ? dk2.bleReadyState() : bleState;
+      if (!ready.hasKey) {
+        if (!auto) showToast2("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u5BFC\u5165\u84DD\u7259\u6570\u5B57\u94A5\u5319");
+        return false;
+      }
+      if (ready.phase === "bt-off") {
+        if (!auto) showToast2("\u624B\u673A\u84DD\u7259\u672A\u5F00\u542F\uFF0C\u8BF7\u5148\u524D\u5F80\u7CFB\u7EDF\u8BBE\u7F6E\u6253\u5F00\u84DD\u7259");
+        return false;
+      }
+      const ctx = {
+        sceneId: scene2.id,
+        stepIndex: 0,
+        totalSteps: scene2.steps.length,
+        delayLeft: 0,
+        delayTotal: 0,
+        aborted: false,
+        timerId: null,
+        intervalId: null,
+        resolveWait: null,
+        auto
+      };
+      runCtx = ctx;
+      if (auto) {
+        addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\u81EA\u52A8\u89E6\u53D1\u300C${scene2.name}\u300D(${bleState.rssi} dBm)`, "info");
+      }
+      renderAll();
+      let finalResult = "ok";
+      try {
+        for (let i = 0; i < scene2.steps.length; i += 1) {
+          if (ctx.aborted) {
+            finalResult = `stopped@${i + 1}`;
+            break;
+          }
+          const step = scene2.steps[i];
+          ctx.stepIndex = i;
+          ctx.delayLeft = 0;
+          ctx.delayTotal = 0;
+          if (typeof onStep === "function") {
+            try {
+              onStep(i, step);
+            } catch {
+            }
+          }
+          renderAll();
+          if (step.type === "delay") {
+            await cancellableDelay(ctx, step.seconds);
+            if (ctx.aborted) {
+              finalResult = `stopped@${i + 1}`;
+              break;
+            }
+          } else if (step.type === "bleUnlock" || step.type === "bleLock") {
+            let ok = false;
+            let errMsg = "";
+            try {
+              if (!dk2 || typeof dk2.runBleAction !== "function") {
+                throw new Error("\u84DD\u7259\u5F15\u64CE\u672A\u5C31\u7EEA");
+              }
+              ok = await dk2.runBleAction(step.type);
+            } catch (err) {
+              errMsg = String(err?.message || err || "");
+              ok = false;
+            }
+            if (ctx.aborted) {
+              finalResult = `stopped@${i + 1}`;
+              break;
+            }
+            if (!ok) {
+              finalResult = `failed@${i + 1}`;
+              const hint = errMsg ? `\uFF1A${errMsg}` : "";
+              showToast2(`\u7B2C ${i + 1} \u6B65\u5931\u8D25${hint}`);
+              addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\u300C${scene2.name}\u300D\u7B2C ${i + 1} \u6B65\u5931\u8D25${hint}`, "error");
+              break;
+            }
+          }
+        }
+      } finally {
+        scene2.lastRun = (/* @__PURE__ */ new Date()).toISOString();
+        scene2.lastResult = finalResult;
+        persistScenes();
+        runCtx = null;
+        renderAll();
+      }
+      if (finalResult === "ok") {
+        showToast2(`${auto ? "\u81EA\u52A8\u89E6\u53D1\u5B8C\u6210" : "\u573A\u666F\u6267\u884C\u5B8C\u6210"}\uFF1A${scene2.name}`);
+        addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\u300C${scene2.name}\u300D\u6267\u884C\u6210\u529F`, "ok");
+        return true;
+      }
+      if (finalResult.startsWith("stopped@")) {
+        showToast2(`\u5DF2\u505C\u6B62\u300C${scene2.name}\u300D`);
+      }
+      return false;
+    }
+    function evaluateAutoTriggers(snap) {
+      if (!snap.hasKey) return;
+      const now = Date.now();
+      const validRssi = snap.connected && typeof snap.rssi === "number" && snap.rssi < 0 && snap.rssi !== 127;
+      for (const scene2 of scenes) {
+        const tr = scene2.trigger;
+        if (!tr || tr.mode === "manual" || !tr.enabled) continue;
+        let rt = triggerRuntime.get(scene2.id);
+        if (!rt) {
+          rt = { armed: true, awayStreak: 0, lastFiredAt: 0 };
+          triggerRuntime.set(scene2.id, rt);
+        }
+        if (!validRssi) {
+          rt.awayStreak = 0;
+          if (!snap.connected && tr.mode === "near") {
+            rt.armed = true;
+          }
+          continue;
+        }
+        const rssi = snap.rssi;
+        const threshold = tr.rssiDbm;
+        if (tr.mode === "near") {
+          if (rssi <= threshold - HYSTERESIS_DBM) {
+            rt.armed = true;
+          } else if (rssi >= threshold && rt.armed && !runCtx && now - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
+            rt.armed = false;
+            rt.lastFiredAt = now;
+            void run(scene2.id, { auto: true });
+            break;
+          }
+        } else if (tr.mode === "away") {
+          if (rssi >= threshold + HYSTERESIS_DBM) {
+            rt.armed = true;
+            rt.awayStreak = 0;
+          } else if (rssi <= threshold) {
+            rt.awayStreak += 1;
+            if (rt.awayStreak >= AWAY_TICKS_REQUIRED && rt.armed && !runCtx && now - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
+              rt.armed = false;
+              rt.awayStreak = 0;
+              rt.lastFiredAt = now;
+              void run(scene2.id, { auto: true });
+              break;
+            }
+          } else {
+            rt.awayStreak = 0;
+          }
+        }
+      }
+    }
+    function open(mode = "list", sceneToEdit = null) {
+      const backdrop = $("bleSceneBackdrop");
+      if (!backdrop) return;
+      sheetOpen = true;
+      if (mode === "edit") {
+        startEdit(sceneToEdit);
+      } else {
+        sheetMode = "list";
+        editDraft = null;
+        expandedDelayIdx = -1;
+        customDelayOpen = false;
+      }
+      backdrop.hidden = false;
+      requestAnimationFrame(() => backdrop.classList.add("is-open"));
+      syncRssiDemand();
+      renderAll();
+    }
+    function close() {
+      const backdrop = $("bleSceneBackdrop");
+      if (!backdrop) return;
+      sheetOpen = false;
+      backdrop.classList.remove("is-open");
+      setTimeout(() => {
+        if (!sheetOpen) backdrop.hidden = true;
+      }, 220);
+      syncRssiDemand();
+    }
+    function startEdit(scene2 = null) {
+      sheetMode = "edit";
+      expandedDelayIdx = -1;
+      customDelayOpen = false;
+      if (scene2) {
+        editDraft = JSON.parse(JSON.stringify(scene2));
+        editDraft._isNew = false;
+      } else {
+        editDraft = {
+          id: `scene_${Date.now()}_${Math.floor(Math.random() * 1e4)}`,
+          name: "",
+          trigger: { mode: "manual", rssiDbm: -68, enabled: false },
+          steps: [{ type: "bleUnlock" }],
+          lastRun: "",
+          lastResult: "",
+          _isNew: true
+        };
+      }
+      renderSheet();
+    }
+    function renderEntries() {
+      const rail = $("bleSceneRail");
+      const railStatus = $("bleSceneRailStatus");
+      const bentoSub = $("bleStudioBentoSub");
+      const validRssi = bleState.connected && typeof bleState.rssi === "number";
+      if (railStatus) {
+        if (!bleState.hasKey) {
+          railStatus.textContent = "\u5F85\u5BFC\u5165\u94A5\u5319";
+          railStatus.className = "bs-rail-ble";
+        } else if (validRssi) {
+          railStatus.textContent = `\u84DD\u7259\u76F4\u8FDE ${bleState.rssi} dBm`;
+          railStatus.className = "bs-rail-ble is-on";
+        } else if (bleState.connected) {
+          railStatus.textContent = "\u84DD\u7259\u5DF2\u8FDE";
+          railStatus.className = "bs-rail-ble is-on";
+        } else {
+          railStatus.textContent = "\u84DD\u7259\u5F85\u673A";
+          railStatus.className = "bs-rail-ble";
+        }
+      }
+      if (bentoSub) {
+        const autoCount = scenes.filter((s) => s.trigger && s.trigger.mode !== "manual" && s.trigger.enabled).length;
+        if (runCtx) {
+          const runningScene = scenes.find((s) => s.id === runCtx.sceneId);
+          bentoSub.textContent = `\u6267\u884C\u4E2D \xB7 ${runningScene ? runningScene.name : ""}`;
+        } else if (autoCount > 0) {
+          bentoSub.textContent = `${scenes.length} \u4E2A\u573A\u666F \xB7 ${autoCount} \u4E2A\u81EA\u52A8\u76D1\u542C`;
+        } else {
+          bentoSub.textContent = `${scenes.length} \u4E2A\u84DD\u7259\u573A\u666F`;
+        }
+      }
+      if (!rail) return;
+      const pills = scenes.slice(0, 8).map((s) => {
+        const isRunning = Boolean(runCtx && runCtx.sceneId === s.id);
+        const isAutoOn = s.trigger.mode !== "manual" && s.trigger.enabled;
+        const firstType = s.steps[0]?.type || "bleUnlock";
+        let badgeHtml = "";
+        let progressPct = 0;
+        if (isRunning) {
+          if (runCtx.delayTotal > 0) {
+            badgeHtml = `<span class="bs-pill-badge is-live">${runCtx.delayLeft}s</span>`;
+            progressPct = Math.round((runCtx.delayTotal - runCtx.delayLeft) / runCtx.delayTotal * 100);
+          } else {
+            badgeHtml = `<span class="bs-pill-badge is-live">${runCtx.stepIndex + 1}/${runCtx.totalSteps}</span>`;
+            progressPct = Math.round((runCtx.stepIndex + 0.5) / Math.max(1, runCtx.totalSteps) * 100);
+          }
+        } else if (s.trigger.mode !== "manual") {
+          const sym = s.trigger.mode === "near" ? "\u2265" : "\u2264";
+          badgeHtml = `<span class="bs-pill-badge${isAutoOn ? " is-auto" : ""}">${sym}${s.trigger.rssiDbm}</span>`;
+        }
+        return `
+        <button type="button" class="bs-rail-pill${isRunning ? " is-running" : ""}${isAutoOn ? " is-auto-on" : ""}" data-bs-rail-id="${escHtml(s.id)}">
+          <span class="bs-pill-ico">${s.trigger.mode !== "manual" ? ICONS.signal : stepIcon(firstType)}</span>
+          <span class="bs-pill-name">${escHtml(s.name)}</span>
+          ${badgeHtml}
+          ${isRunning ? `<span class="bs-pill-prog" style="width:${Math.max(10, progressPct)}%"></span>` : ""}
+        </button>`;
+      }).join("");
+      rail.innerHTML = `${pills}
+      <button type="button" class="bs-rail-pill bs-rail-add" data-bs-open-edit="1">
+        <span>+ \u7F16\u6392</span>
+      </button>`;
+    }
+    function renderSheetTelemetry() {
+      const validRssi = bleState.connected && typeof bleState.rssi === "number";
+      if (!bleState.hasKey) {
+        return '<div class="bs-telemetry is-warn"><span class="bs-dot"></span><span>\u5C1A\u672A\u5BFC\u5165\u84DD\u7259\u6570\u5B57\u94A5\u5319 \xB7 \u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u5B8C\u6210\u5BFC\u5165</span></div>';
+      }
+      if (validRssi) {
+        return `<div class="bs-telemetry is-ok"><span class="bs-dot"></span><span>\u84DD\u7259\u94A5\u5319\u5DF2\u8FDE\u63A5 \xB7 \u5B9E\u65F6\u4FE1\u53F7 ${bleState.rssi} dBm \xB7 \u672C\u5730\u96F6\u5EF6\u8FDF</span></div>`;
+      }
+      if (bleState.connected) {
+        return '<div class="bs-telemetry is-ok"><span class="bs-dot"></span><span>\u84DD\u7259\u94A5\u5319\u5DF2\u8FDE\u63A5 \xB7 \u672C\u5730\u534F\u8BAE\u5C31\u7EEA</span></div>';
+      }
+      if (bleState.phase === "bt-off") {
+        return '<div class="bs-telemetry is-warn"><span class="bs-dot"></span><span>\u7CFB\u7EDF\u84DD\u7259\u5DF2\u5173\u95ED \xB7 \u8BF7\u5148\u5F00\u542F\u84DD\u7259</span></div>';
+      }
+      return '<div class="bs-telemetry"><span class="bs-dot"></span><span>\u84DD\u7259\u5F85\u547D \xB7 \u9760\u8FD1\u8F66\u8F86\u81EA\u52A8\u5EFA\u94FE\u6216\u70B9\u51FB\u573A\u666F\u76F4\u8FDE</span></div>';
+    }
+    function renderGaugeBar(scene2) {
+      const tr = scene2.trigger;
+      const threshPct = rssiToPercent(tr.rssiDbm);
+      const hasLive = bleState.connected && typeof bleState.rssi === "number";
+      const livePct = hasLive ? rssiToPercent(bleState.rssi) : null;
+      const isNear = tr.mode === "near";
+      let deltaText = `${describeDistance(tr.rssiDbm)}`;
+      let inZone = false;
+      if (hasLive) {
+        if (isNear) {
+          if (bleState.rssi >= tr.rssiDbm) {
+            inZone = true;
+            deltaText = "\u5DF2\u5728\u89E6\u53D1\u8303\u56F4\u5185";
+          } else {
+            deltaText = `\u5DEE ${tr.rssiDbm - bleState.rssi} dBm \u89E6\u53D1`;
+          }
+        } else {
+          if (bleState.rssi <= tr.rssiDbm) {
+            inZone = true;
+            deltaText = "\u5DF2\u4F4E\u4E8E\u79BB\u5F00\u9608\u503C";
+          } else {
+            deltaText = `\u518D\u8FDC\u79BB ${bleState.rssi - tr.rssiDbm} dBm \u89E6\u53D1`;
+          }
+        }
+      }
+      const fillStyle = isNear ? `left:0;width:${threshPct}%` : `left:${threshPct}%;width:${100 - threshPct}%`;
+      return `
+      <div class="bs-gauge-box">
+        <div class="bs-gauge-track">
+          <div class="bs-gauge-zone ${isNear ? "is-near" : "is-away"}" style="${fillStyle}"></div>
+          <span class="bs-gauge-tick" style="left:${threshPct}%">
+            <em class="bs-gauge-tick-label">${tr.rssiDbm} dBm</em>
+          </span>
+          ${livePct !== null ? `<span class="bs-gauge-car${inZone ? " is-in" : ""}" style="left:${livePct}%"><em class="bs-gauge-car-label">${bleState.rssi} dBm</em></span>` : ""}
+        </div>
+        <span class="bs-gauge-delta${inZone ? " is-in" : ""}">${escHtml(deltaText)}</span>
+      </div>`;
+    }
+    function renderNodePipeline(scene2, isRunning) {
+      return scene2.steps.map((step, idx) => {
+        let cls = "bs-node";
+        let ico = stepIcon(step.type);
+        let label = stepLabel(step);
+        if (isRunning) {
+          if (idx < runCtx.stepIndex) {
+            cls += " is-done";
+            ico = ICONS.check;
+          } else if (idx === runCtx.stepIndex) {
+            cls += " is-active";
+            if (step.type === "delay" && runCtx.delayTotal > 0) {
+              label = `\u7B49\u5F85 ${runCtx.delayLeft}s / ${runCtx.delayTotal}s`;
+            }
+          } else {
+            cls += " is-pending";
+          }
+        }
+        const lineCls = isRunning && idx < runCtx.stepIndex ? "bs-arrow is-done" : "bs-arrow";
+        const connector = idx < scene2.steps.length - 1 ? `<span class="${lineCls}" aria-hidden="true">\u2192</span>` : "";
+        return `<span class="${cls}"><span class="bs-node-ico">${ico}</span><span>${escHtml(label)}</span></span>${connector}`;
+      }).join("");
+    }
+    function renderListView() {
+      const cardsHtml = scenes.length ? scenes.map((s) => {
+        const isRunning = Boolean(runCtx && runCtx.sceneId === s.id);
+        const isAuto = s.trigger.mode !== "manual";
+        const isAutoOn = isAuto && s.trigger.enabled;
+        const trigBadge = isAuto ? `<span class="bs-trig-pill ${s.trigger.mode === "near" ? "is-near" : "is-away"}">${s.trigger.mode === "near" ? "\u9760\u8FD1 \u2265" : "\u79BB\u5F00 \u2264"} ${s.trigger.rssiDbm} dBm</span>` : "";
+        const runBadge = isRunning ? '<span class="bs-run-pill">\u6267\u884C\u4E2D</span>' : "";
+        let rightCtrl = "";
+        if (isRunning) {
+          rightCtrl = `<button type="button" class="bs-stop-btn" data-bs-stop="1">${ICONS.stop}<span>\u505C\u6B62</span></button>`;
+        } else if (isAuto) {
+          rightCtrl = `
+              <label class="dk-toggle dk-toggle-sm bs-auto-toggle" aria-label="\u542F\u7528\u81EA\u52A8\u89E6\u53D1">
+                <input type="checkbox" data-bs-toggle-auto="${escHtml(s.id)}" ${isAutoOn ? "checked" : ""}>
+                <span class="dk-toggle-track" aria-hidden="true"></span>
+              </label>`;
+        } else {
+          rightCtrl = `<button type="button" class="bs-play-btn" data-bs-run="${escHtml(s.id)}">${ICONS.play}<span>\u8FD0\u884C</span></button>`;
+        }
+        let footHtml = "";
+        if (isRunning) {
+          const cur = s.steps[runCtx.stepIndex];
+          const desc = cur && cur.type === "delay" ? `\u6B63\u5728\u6267\u884C\u7B2C ${runCtx.stepIndex + 1} \u6B65 \xB7 \u5012\u8BA1\u65F6 ${runCtx.delayLeft}s \u540E\u81EA\u52A8\u7EE7\u7EED` : `\u6B63\u5728\u6267\u884C\u7B2C ${runCtx.stepIndex + 1} \u6B65 \xB7 ${cur ? stepLabel(cur) : ""}`;
+          footHtml = `<div class="bs-card-foot is-live">${escHtml(desc)}</div>`;
+        } else {
+          const lastTime = formatLastRun(s.lastRun);
+          const lastRes = formatResultLabel(s.lastResult);
+          const dotCls = s.lastResult === "ok" ? "is-ok" : s.lastResult.startsWith("failed") ? "is-err" : "";
+          const meta = lastTime ? `<span class="bs-meta-txt"><i class="bs-meta-dot ${dotCls}"></i>\u4E0A\u6B21${isAuto ? "\u89E6\u53D1" : "\u8FD0\u884C"} ${escHtml(lastTime)} \xB7 ${escHtml(lastRes)}</span>` : `<span class="bs-meta-txt">\u70B9\u51FB\u5361\u7247\u7F16\u8F91 \xB7 \u957F\u6309\u53EF\u5220\u9664</span>`;
+          const testBtn = isAuto ? `<button type="button" class="bs-test-btn" data-bs-run="${escHtml(s.id)}">\u8BD5\u8DD1</button>` : "";
+          footHtml = `<div class="bs-card-foot">${meta}${testBtn}</div>`;
+        }
+        return `
+            <div class="bs-card${isRunning ? " is-running" : ""}${isAutoOn ? " is-auto-on" : ""}" data-bs-card="${escHtml(s.id)}">
+              <div class="bs-card-head">
+                <div class="bs-card-title-wrap">
+                  <span class="bs-card-title">${escHtml(s.name)}</span>
+                  ${trigBadge}${runBadge}
+                </div>
+                ${rightCtrl}
+              </div>
+              ${isAuto ? renderGaugeBar(s) : ""}
+              <div class="bs-pipeline">${renderNodePipeline(s, isRunning)}</div>
+              ${footHtml}
+            </div>`;
+      }).join("") : `<div class="bs-empty">
+          <div class="bs-empty-title">\u8FD8\u6CA1\u6709\u84DD\u7259\u573A\u666F</div>
+          <div class="bs-empty-sub">\u70B9\u51FB\u53F3\u4E0A\u89D2\u300C+ \u65B0\u5EFA\u300D\uFF0C\u81EA\u7531\u7F16\u6392\u84DD\u7259\u89E3\u9501\u3001\u5EF6\u65F6\u4E0E\u4FE1\u53F7\u8DDD\u79BB\u81EA\u52A8\u89E6\u53D1</div>
+        </div>`;
+      return `
+      <div class="bs-sheet-head">
+        <div class="bs-title-block">
+          <div class="bs-title-row">
+            <span class="bs-brand-ico" aria-hidden="true">${ICONS.signal}</span>
+            <span class="bs-sheet-title">\u84DD\u7259\u521B\u60F3\u5BA4</span>
+          </div>
+          ${renderSheetTelemetry()}
+        </div>
+        <div class="bs-head-actions">
+          <button type="button" class="bs-new-btn" data-bs-new="1">+ \u65B0\u5EFA</button>
+          <button type="button" class="bs-close-btn" data-bs-close="1" aria-label="\u5173\u95ED">\xD7</button>
+        </div>
+      </div>
+      <div class="bs-sheet-body">${cardsHtml}</div>
+      <div class="bs-sheet-hint">\u6ED1\u52A8\u8BBE\u5B9A\u84DD\u7259\u4FE1\u53F7\u8DDD\u79BB \xB7 \u7EAF\u672C\u5730 BLE \u534F\u8BAE\u987A\u5E8F\u6267\u884C \xB7 \u957F\u6309\u5361\u7247\u53EF\u5220\u9664</div>
+    `;
+    }
+    function renderEditorView() {
+      const d = editDraft;
+      if (!d) return "";
+      const tr = d.trigger;
+      const isSignal = tr.mode !== "manual";
+      const absDbm = Math.round(Math.abs(tr.rssiDbm));
+      const pct = rssiToPercent(tr.rssiDbm);
+      const hasLive = bleState.connected && typeof bleState.rssi === "number";
+      const livePct = hasLive ? rssiToPercent(bleState.rssi) : null;
+      const liveInZone = hasLive && (tr.mode === "near" ? bleState.rssi >= tr.rssiDbm : bleState.rssi <= tr.rssiDbm);
+      const sliderBlock = isSignal ? `
+      <div class="bs-rssi-readout">
+        <div class="bs-rssi-main">
+          <span class="bs-rssi-num" id="bsEditorDbmVal">${tr.rssiDbm}</span>
+          <span class="bs-rssi-unit">dBm</span>
+          <span class="bs-rssi-dist" id="bsEditorDistVal">${escHtml(describeDistance(tr.rssiDbm))}</span>
+        </div>
+        <span class="bs-live-car-chip${hasLive ? " is-on" : ""}" id="bsEditorLiveChip">
+          <i></i>${hasLive ? `\u5F53\u524D\u8F66\u4FE1\u53F7 ${bleState.rssi} dBm` : "\u7B49\u5F85\u8F66\u8F86\u4FE1\u53F7"}
+        </span>
+      </div>
+      <div class="bs-slider-labels">
+        <span>\u8FD1 -40</span>
+        <span>\u8FDC -110</span>
+      </div>
+      <div class="bs-slider-stage">
+        <input type="range" class="dk-slider bs-rssi-slider ${tr.mode === "away" ? "is-away" : "is-near"}" id="bsEditorRssiSlider"
+          min="${RSSI_ABS_MIN}" max="${RSSI_ABS_MAX}" step="1" value="${absDbm}" style="--fill:${pct}%"
+          aria-label="\u84DD\u7259\u4FE1\u53F7\u89E6\u53D1\u8DDD\u79BB">
+        <span class="bs-editor-car-dot${liveInZone ? " is-in" : ""}" id="bsEditorCarDot" ${livePct === null ? "hidden" : `style="left:${livePct}%"`}>
+          <em>\u8F66</em>
+        </span>
+      </div>
+      <div class="bs-rssi-caption" id="bsEditorRssiCaption">
+        ${tr.mode === "near" ? `\u5F53\u624B\u673A\u9760\u8FD1\u8F66\u8F86\u3001\u4FE1\u53F7\u5F3A\u4E8E ${tr.rssiDbm} dBm \u65F6\u81EA\u52A8\u6309\u5E8F\u6267\u884C` : `\u5F53\u624B\u673A\u79BB\u5F00\u8F66\u8F86\u3001\u4FE1\u53F7\u8FDE\u7EED\u5F31\u4E8E ${tr.rssiDbm} dBm \u65F6\u81EA\u52A8\u6309\u5E8F\u6267\u884C`}
+      </div>` : `
+      <div class="bs-rssi-caption">\u70B9\u51FB\u8F66\u63A7\u9875\u5FEB\u6377\u80F6\u56CA\u6216\u521B\u60F3\u5BA4\u300C\u8FD0\u884C\u300D\u6309\u94AE\u65F6\u7ACB\u5373\u987A\u5E8F\u6267\u884C</div>`;
+      const stepsHtml = d.steps.map((step, idx) => {
+        const isDelay = step.type === "delay";
+        const isExpanded = isDelay && expandedDelayIdx === idx;
+        const delayEditor = isExpanded ? `
+        <div class="bs-delay-presets">
+          ${DELAY_PRESETS.map((sec) => `<button type="button" class="bs-sec-pill${step.seconds === sec && !customDelayOpen ? " is-active" : ""}" data-bs-delay-set="${idx}:${sec}">${sec}\u79D2</button>`).join("")}
+          <button type="button" class="bs-sec-pill${customDelayOpen || !DELAY_PRESETS.includes(step.seconds) ? " is-active" : ""}" data-bs-delay-custom="${idx}">\u81EA\u5B9A\u4E49</button>
+        </div>
+        ${customDelayOpen || !DELAY_PRESETS.includes(step.seconds) ? `
+          <div class="bs-delay-custom-row">
+            <input type="number" class="bs-delay-input" data-bs-delay-input="${idx}" min="1" max="600" inputmode="numeric" value="${step.seconds}" placeholder="1-600 \u79D2">
+            <span class="bs-delay-unit">\u79D2\uFF081\u2013600\uFF09</span>
+          </div>` : ""}` : "";
+        const connector = idx < d.steps.length - 1 ? '<div class="bs-step-link" aria-hidden="true"><span>\u2193</span></div>' : "";
+        return `
+        <div class="bs-step-card${isExpanded ? " is-selected" : ""}" data-bs-step-idx="${idx}">
+          <div class="bs-step-row">
+            <span class="bs-drag-handle" data-bs-drag="${idx}" title="\u62D6\u52A8\u6392\u5E8F" aria-label="\u62D6\u52A8\u6392\u5E8F">${ICONS.grip}</span>
+            <span class="bs-step-num">${idx + 1}</span>
+            <span class="bs-step-ico is-${step.type}">${stepIcon(step.type)}</span>
+            <div class="bs-step-copy" ${isDelay ? `data-bs-toggle-delay="${idx}"` : ""}>
+              <div class="bs-step-title-line">
+                <span class="bs-step-name">${step.type === "delay" ? "\u7B49\u5F85\u5EF6\u65F6" : stepLabel(step)}</span>
+                ${isDelay ? `<span class="bs-step-sec-tag">${step.seconds} \u79D2</span>` : ""}
+              </div>
+              <div class="bs-step-sub">${stepSubLabel(step)}</div>
+            </div>
+            <button type="button" class="bs-step-del" data-bs-del-step="${idx}" aria-label="\u5220\u9664\u6B65\u9AA4">\xD7</button>
+          </div>
+          ${delayEditor}
+        </div>
+        ${connector}`;
+      }).join("");
+      return `
+      <div class="bs-edit-head">
+        <button type="button" class="bs-txt-btn" data-bs-edit-cancel="1">\u53D6\u6D88</button>
+        <span class="bs-edit-title">${d._isNew ? "\u65B0\u5EFA\u573A\u666F" : "\u7F16\u8F91\u573A\u666F"}</span>
+        <button type="button" class="bs-save-btn" data-bs-edit-save="1">\u4FDD\u5B58</button>
+      </div>
+      <div class="bs-sheet-body bs-edit-body">
+        <div class="bs-field-label">\u573A\u666F\u540D\u79F0</div>
+        <div class="bs-name-box">
+          <input type="text" id="bsEditorName" class="bs-name-input" maxlength="24" placeholder="\u4F8B\u5982\uFF1A\u9760\u8FD1\u81EA\u52A8\u8FCE\u5BBE / \u4E34\u65F6\u4E0B\u8F66" value="${escHtml(d.name)}">
+          ${d.name ? '<button type="button" class="bs-name-clear" data-bs-clear-name="1" aria-label="\u6E05\u7A7A">\xD7</button>' : ""}
+        </div>
+
+        <div class="bs-trigger-box${isSignal ? " is-signal" : ""}">
+          <div class="bs-trigger-head">
+            <span class="bs-trigger-title">\u89E6\u53D1\u65B9\u5F0F \xB7 \u84DD\u7259\u4FE1\u53F7\u8DDD\u79BB</span>
+            ${isSignal ? `<button type="button" class="bs-snap-btn" data-bs-snap-rssi="1"${hasLive ? "" : " disabled"}>\u8BBE\u4E3A\u5F53\u524D\u8DDD\u79BB</button>` : ""}
+          </div>
+          <div class="bs-seg-row" role="tablist">
+            <button type="button" class="bs-seg-btn${tr.mode === "manual" ? " is-active" : ""}" data-bs-trig-mode="manual">\u624B\u52A8\u89E6\u53D1</button>
+            <button type="button" class="bs-seg-btn${tr.mode === "near" ? " is-active" : ""}" data-bs-trig-mode="near">\u9760\u8FD1\u89E6\u53D1</button>
+            <button type="button" class="bs-seg-btn${tr.mode === "away" ? " is-active" : ""}" data-bs-trig-mode="away">\u79BB\u5F00\u89E6\u53D1</button>
+          </div>
+          ${sliderBlock}
+        </div>
+
+        <div class="bs-flow-head">
+          <span class="bs-flow-title">\u52A8\u4F5C\u6D41\u7A0B \xB7 ${d.steps.length}/${MAX_STEPS} \u6B65</span>
+          <span class="bs-flow-hint">\u2195 \u62D6\u52A8\u6392\u5E8F</span>
+        </div>
+        <div class="bs-step-list" id="bsStepList">${stepsHtml}</div>
+
+        ${!d._isNew ? `<button type="button" class="bs-delete-scene-btn" data-bs-delete-scene="${escHtml(d.id)}">\u5220\u9664\u8BE5\u573A\u666F</button>` : ""}
+      </div>
+
+      <div class="bs-tray">
+        <div class="bs-tray-label">\u6DFB\u52A0\u52A8\u4F5C\u79EF\u6728</div>
+        <div class="bs-tray-grid">
+          <button type="button" class="bs-tray-btn" data-bs-add-step="bleUnlock">${ICONS.unlock}<span>+ \u84DD\u7259\u89E3\u9501</span></button>
+          <button type="button" class="bs-tray-btn" data-bs-add-step="delay">${ICONS.delay}<span>+ \u7B49\u5F85\u5EF6\u65F6</span></button>
+          <button type="button" class="bs-tray-btn" data-bs-add-step="bleLock">${ICONS.lock}<span>+ \u84DD\u7259\u4E0A\u9501</span></button>
+        </div>
+      </div>
+    `;
+    }
+    function renderSheet() {
+      const sheet = $("bleSceneSheet");
+      if (!sheet || !sheetOpen) return;
+      const active = document.activeElement;
+      if (sheetMode === "edit" && active && (active.id === "bsEditorName" || active.classList.contains("bs-delay-input"))) {
+        updateEditorLiveRssiOnly();
+        return;
+      }
+      sheet.innerHTML = `<div class="bs-handle" aria-hidden="true"></div>${sheetMode === "edit" ? renderEditorView() : renderListView()}`;
+    }
+    function updateEditorLiveRssiOnly() {
+      if (!editDraft || editDraft.trigger.mode === "manual") return;
+      const hasLive = bleState.connected && typeof bleState.rssi === "number";
+      const chip = $("bsEditorLiveChip");
+      const dot = $("bsEditorCarDot");
+      if (chip) {
+        chip.classList.toggle("is-on", hasLive);
+        chip.innerHTML = `<i></i>${hasLive ? `\u5F53\u524D\u8F66\u4FE1\u53F7 ${bleState.rssi} dBm` : "\u7B49\u5F85\u8F66\u8F86\u4FE1\u53F7"}`;
+      }
+      if (dot) {
+        if (hasLive) {
+          const liveInZone = editDraft.trigger.mode === "near" ? bleState.rssi >= editDraft.trigger.rssiDbm : bleState.rssi <= editDraft.trigger.rssiDbm;
+          dot.hidden = false;
+          dot.style.left = `${rssiToPercent(bleState.rssi)}%`;
+          dot.classList.toggle("is-in", liveInZone);
+        } else {
+          dot.hidden = true;
+        }
+      }
+    }
+    function renderAll() {
+      renderEntries();
+      renderSheet();
+    }
+    let dragState = null;
+    function beginStepDrag(e, handle) {
+      const idx = Number(handle.getAttribute("data-bs-drag"));
+      const listEl = $("bsStepList");
+      if (!editDraft || !listEl || !Number.isInteger(idx)) return;
+      e.preventDefault();
+      const cards = Array.from(listEl.querySelectorAll(".bs-step-card"));
+      const card = cards[idx];
+      if (!card) return;
+      card.classList.add("is-dragging");
+      dragState = { idx, startY: e.clientY, curIdx: idx };
+      const onMove = (ev) => {
+        if (!dragState) return;
+        ev.preventDefault();
+        const y = ev.clientY;
+        const freshCards = Array.from(listEl.querySelectorAll(".bs-step-card"));
+        let targetIdx = dragState.curIdx;
+        for (let i = 0; i < freshCards.length; i += 1) {
+          const r = freshCards[i].getBoundingClientRect();
+          if (y >= r.top && y <= r.bottom) {
+            targetIdx = i;
+            break;
+          }
+        }
+        if (targetIdx !== dragState.curIdx) {
+          const [moved] = editDraft.steps.splice(dragState.curIdx, 1);
+          editDraft.steps.splice(targetIdx, 0, moved);
+          if (expandedDelayIdx === dragState.curIdx) expandedDelayIdx = targetIdx;
+          dragState.curIdx = targetIdx;
+          renderSheet();
+          const newCards = Array.from($("bsStepList")?.querySelectorAll(".bs-step-card") || []);
+          newCards[targetIdx]?.classList.add("is-dragging");
+        }
+      };
+      const onEnd = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onEnd);
+        window.removeEventListener("pointercancel", onEnd);
+        dragState = null;
+        renderSheet();
+      };
+      window.addEventListener("pointermove", onMove, { passive: false });
+      window.addEventListener("pointerup", onEnd);
+      window.addEventListener("pointercancel", onEnd);
+    }
+    let longPressTimer = null;
+    let longPressTriggered = false;
+    let longPressOrigin = null;
+    function cancelLongPress() {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+      longPressOrigin = null;
+    }
+    function bindEvents() {
+      $("bleSceneManageBtn")?.addEventListener("click", () => open("list"));
+      $("bleStudioBentoBtn")?.addEventListener("click", () => open("list"));
+      $("bleSceneRail")?.addEventListener("click", (e) => {
+        const addBtn = e.target.closest("[data-bs-open-edit]");
+        if (addBtn) {
+          open("edit", null);
+          return;
+        }
+        const pill = e.target.closest("[data-bs-rail-id]");
+        if (!pill) return;
+        const id = pill.getAttribute("data-bs-rail-id");
+        if (runCtx && runCtx.sceneId === id) {
+          stop();
+          return;
+        }
+        const scene2 = scenes.find((s) => s.id === id);
+        if (!scene2) return;
+        if (scene2.trigger.mode !== "manual") {
+          open("list");
+        } else {
+          void run(id);
+        }
+      });
+      const backdrop = $("bleSceneBackdrop");
+      backdrop?.addEventListener("click", (e) => {
+        if (e.target === backdrop) close();
+      });
+      const sheet = $("bleSceneSheet");
+      if (!sheet) return;
+      sheet.addEventListener("pointerdown", (e) => {
+        const handle = e.target.closest("[data-bs-drag]");
+        if (handle && sheetMode === "edit") {
+          beginStepDrag(e, handle);
+          return;
+        }
+        if (sheetMode !== "list") return;
+        if (e.target.closest("button, label, input")) return;
+        const card = e.target.closest("[data-bs-card]");
+        if (!card) return;
+        const id = card.getAttribute("data-bs-card");
+        longPressTriggered = false;
+        longPressOrigin = { x: e.clientX, y: e.clientY };
+        longPressTimer = setTimeout(() => {
+          longPressTriggered = true;
+          const target = scenes.find((s) => s.id === id);
+          if (!target) return;
+          if (window.confirm(`\u786E\u5B9A\u5220\u9664\u84DD\u7259\u573A\u666F\u300C${target.name}\u300D\u5417\uFF1F`)) {
+            remove(id);
+            showToast2(`\u5DF2\u5220\u9664\u300C${target.name}\u300D`);
+          }
+        }, 620);
+      });
+      sheet.addEventListener("pointermove", (e) => {
+        if (!longPressOrigin) return;
+        if (Math.hypot(e.clientX - longPressOrigin.x, e.clientY - longPressOrigin.y) > 10) {
+          cancelLongPress();
+        }
+      });
+      sheet.addEventListener("pointerup", cancelLongPress);
+      sheet.addEventListener("pointercancel", cancelLongPress);
+      sheet.addEventListener("input", (e) => {
+        if (!editDraft) return;
+        if (e.target.id === "bsEditorName") {
+          editDraft.name = e.target.value;
+          return;
+        }
+        if (e.target.id === "bsEditorRssiSlider") {
+          const abs = clamp2(e.target.value, RSSI_ABS_MIN, RSSI_ABS_MAX, 68);
+          editDraft.trigger.rssiDbm = -abs;
+          const pct = rssiToPercent(-abs);
+          e.target.style.setProperty("--fill", `${pct}%`);
+          const numEl = $("bsEditorDbmVal");
+          const distEl = $("bsEditorDistVal");
+          const capEl = $("bsEditorRssiCaption");
+          if (numEl) numEl.textContent = String(-abs);
+          if (distEl) distEl.textContent = describeDistance(-abs);
+          if (capEl) {
+            capEl.textContent = editDraft.trigger.mode === "near" ? `\u5F53\u624B\u673A\u9760\u8FD1\u8F66\u8F86\u3001\u4FE1\u53F7\u5F3A\u4E8E ${-abs} dBm \u65F6\u81EA\u52A8\u6309\u5E8F\u6267\u884C` : `\u5F53\u624B\u673A\u79BB\u5F00\u8F66\u8F86\u3001\u4FE1\u53F7\u8FDE\u7EED\u5F31\u4E8E ${-abs} dBm \u65F6\u81EA\u52A8\u6309\u5E8F\u6267\u884C`;
+          }
+          updateEditorLiveRssiOnly();
+          return;
+        }
+        const delayIdx = e.target.getAttribute("data-bs-delay-input");
+        if (delayIdx !== null) {
+          const idx = Number(delayIdx);
+          const step = editDraft.steps[idx];
+          if (step && step.type === "delay") {
+            const val = clamp2(e.target.value, 1, 600, step.seconds);
+            step.seconds = val;
+            const card = e.target.closest(".bs-step-card");
+            const tag = card?.querySelector(".bs-step-sec-tag");
+            const sub = card?.querySelector(".bs-step-sub");
+            if (tag) tag.textContent = `${val} \u79D2`;
+            if (sub) sub.textContent = stepSubLabel(step);
+          }
+        }
+      });
+      sheet.addEventListener("change", async (e) => {
+        const id = e.target.getAttribute("data-bs-toggle-auto");
+        if (!id) return;
+        const scene2 = scenes.find((s) => s.id === id);
+        if (!scene2) return;
+        const wantOn = Boolean(e.target.checked);
+        const dk2 = getDkApi();
+        const ready = dk2 && typeof dk2.bleReadyState === "function" ? dk2.bleReadyState() : bleState;
+        if (wantOn && !ready.hasKey) {
+          e.target.checked = false;
+          showToast2("\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u5BFC\u5165\u84DD\u7259\u6570\u5B57\u94A5\u5319");
+          return;
+        }
+        scene2.trigger.enabled = wantOn;
+        triggerRuntime.delete(scene2.id);
+        persistScenes();
+        if (wantOn && dk2 && typeof dk2.ensureKeyEnabled === "function") {
+          await dk2.ensureKeyEnabled().catch(() => {
+          });
+        }
+        syncRssiDemand();
+        renderAll();
+        showToast2(wantOn ? `\u5DF2\u5F00\u542F\u300C${scene2.name}\u300D\uFF08${scene2.trigger.mode === "near" ? "\u9760\u8FD1 \u2265" : "\u79BB\u5F00 \u2264"} ${scene2.trigger.rssiDbm} dBm\uFF09` : `\u5DF2\u5173\u95ED\u300C${scene2.name}\u300D\u81EA\u52A8\u89E6\u53D1`);
+      });
+      sheet.addEventListener("click", (e) => {
+        if (e.target.closest("[data-bs-close]")) {
+          close();
+          return;
+        }
+        if (e.target.closest("[data-bs-new]")) {
+          startEdit(null);
+          return;
+        }
+        if (e.target.closest("[data-bs-stop]")) {
+          stop();
+          return;
+        }
+        const runBtn = e.target.closest("[data-bs-run]");
+        if (runBtn) {
+          e.stopPropagation();
+          void run(runBtn.getAttribute("data-bs-run"));
+          return;
+        }
+        if (e.target.closest("[data-bs-edit-cancel]")) {
+          sheetMode = "list";
+          editDraft = null;
+          renderSheet();
+          return;
+        }
+        if (e.target.closest("[data-bs-edit-save]")) {
+          if (!editDraft) return;
+          const nameInput = $("bsEditorName");
+          const name = String(nameInput ? nameInput.value : editDraft.name).trim();
+          if (!name) {
+            showToast2("\u8BF7\u8F93\u5165\u573A\u666F\u540D\u79F0");
+            nameInput?.focus();
+            return;
+          }
+          if (!editDraft.steps.length) {
+            showToast2("\u8BF7\u81F3\u5C11\u6DFB\u52A0 1 \u4E2A\u84DD\u7259\u52A8\u4F5C\u6B65\u9AA4");
+            return;
+          }
+          editDraft.name = name;
+          if (editDraft._isNew && editDraft.trigger.mode !== "manual" && bleState.hasKey) {
+            editDraft.trigger.enabled = true;
+            void getDkApi()?.ensureKeyEnabled?.().catch(() => {
+            });
+          }
+          try {
+            save(editDraft);
+            sheetMode = "list";
+            editDraft = null;
+            renderSheet();
+            showToast2(`\u5DF2\u4FDD\u5B58\u573A\u666F\u300C${name}\u300D`);
+          } catch (err) {
+            showToast2(String(err?.message || err));
+          }
+          return;
+        }
+        if (e.target.closest("[data-bs-clear-name]")) {
+          if (!editDraft) return;
+          editDraft.name = "";
+          renderSheet();
+          $("bsEditorName")?.focus();
+          return;
+        }
+        const trigBtn = e.target.closest("[data-bs-trig-mode]");
+        if (trigBtn && editDraft) {
+          const mode = trigBtn.getAttribute("data-bs-trig-mode");
+          editDraft.trigger.mode = mode;
+          if (mode === "near" && editDraft.trigger.rssiDbm < -85) editDraft.trigger.rssiDbm = -68;
+          if (mode === "away" && editDraft.trigger.rssiDbm > -80) editDraft.trigger.rssiDbm = -95;
+          if (mode === "manual") editDraft.trigger.enabled = false;
+          renderSheet();
+          return;
+        }
+        if (e.target.closest("[data-bs-snap-rssi]") && editDraft) {
+          if (bleState.connected && typeof bleState.rssi === "number") {
+            editDraft.trigger.rssiDbm = clampRssiDbm(bleState.rssi, editDraft.trigger.rssiDbm);
+            renderSheet();
+            showToast2(`\u5DF2\u5C06\u89E6\u53D1\u8DDD\u79BB\u8BBE\u4E3A\u5F53\u524D\u5B9E\u6D4B ${editDraft.trigger.rssiDbm} dBm`);
+          } else {
+            showToast2("\u5C1A\u672A\u83B7\u53D6\u5230\u5B9E\u65F6\u8F66\u8F86\u4FE1\u53F7\uFF0C\u8BF7\u9760\u8FD1\u8F66\u8F86");
+          }
+          return;
+        }
+        const addStepBtn = e.target.closest("[data-bs-add-step]");
+        if (addStepBtn && editDraft) {
+          if (editDraft.steps.length >= MAX_STEPS) {
+            showToast2(`\u6BCF\u4E2A\u573A\u666F\u6700\u591A\u6DFB\u52A0 ${MAX_STEPS} \u6B65`);
+            return;
+          }
+          const type = addStepBtn.getAttribute("data-bs-add-step");
+          const step = type === "delay" ? { type: "delay", seconds: 30 } : { type };
+          editDraft.steps.push(step);
+          if (type === "delay") {
+            expandedDelayIdx = editDraft.steps.length - 1;
+            customDelayOpen = false;
+          }
+          renderSheet();
+          return;
+        }
+        const delStepBtn = e.target.closest("[data-bs-del-step]");
+        if (delStepBtn && editDraft) {
+          const idx = Number(delStepBtn.getAttribute("data-bs-del-step"));
+          if (editDraft.steps.length <= 1) {
+            showToast2("\u81F3\u5C11\u4FDD\u7559 1 \u4E2A\u6B65\u9AA4");
+            return;
+          }
+          editDraft.steps.splice(idx, 1);
+          if (expandedDelayIdx === idx) expandedDelayIdx = -1;
+          else if (expandedDelayIdx > idx) expandedDelayIdx -= 1;
+          renderSheet();
+          return;
+        }
+        const toggleDelay = e.target.closest("[data-bs-toggle-delay]");
+        if (toggleDelay && editDraft) {
+          const idx = Number(toggleDelay.getAttribute("data-bs-toggle-delay"));
+          expandedDelayIdx = expandedDelayIdx === idx ? -1 : idx;
+          customDelayOpen = false;
+          renderSheet();
+          return;
+        }
+        const delaySet = e.target.closest("[data-bs-delay-set]");
+        if (delaySet && editDraft) {
+          const [idxStr, secStr] = delaySet.getAttribute("data-bs-delay-set").split(":");
+          const step = editDraft.steps[Number(idxStr)];
+          if (step && step.type === "delay") {
+            step.seconds = clamp2(secStr, 1, 600, 30);
+            customDelayOpen = false;
+            renderSheet();
+          }
+          return;
+        }
+        const delayCustom = e.target.closest("[data-bs-delay-custom]");
+        if (delayCustom && editDraft) {
+          expandedDelayIdx = Number(delayCustom.getAttribute("data-bs-delay-custom"));
+          customDelayOpen = true;
+          renderSheet();
+          sheet.querySelector(`[data-bs-delay-input="${expandedDelayIdx}"]`)?.focus();
+          return;
+        }
+        const delSceneBtn = e.target.closest("[data-bs-delete-scene]");
+        if (delSceneBtn && editDraft) {
+          const id = delSceneBtn.getAttribute("data-bs-delete-scene");
+          const name = editDraft.name || "\u8BE5\u573A\u666F";
+          if (window.confirm(`\u786E\u5B9A\u5220\u9664\u84DD\u7259\u573A\u666F\u300C${name}\u300D\u5417\uFF1F`)) {
+            remove(id);
+            sheetMode = "list";
+            editDraft = null;
+            renderSheet();
+            showToast2(`\u5DF2\u5220\u9664\u300C${name}\u300D`);
+          }
+          return;
+        }
+        if (sheetMode === "list") {
+          if (longPressTriggered) {
+            longPressTriggered = false;
+            return;
+          }
+          if (e.target.closest("button, label, input")) return;
+          const card = e.target.closest("[data-bs-card]");
+          if (!card) return;
+          const id = card.getAttribute("data-bs-card");
+          if (runCtx && runCtx.sceneId === id) return;
+          const target = scenes.find((s) => s.id === id);
+          if (target) startEdit(target);
+        }
+      });
+    }
+    const dk = getDkApi();
+    if (dk && typeof dk.subscribeBleState === "function") {
+      dk.subscribeBleState((snap) => {
+        bleState = snap;
+        evaluateAutoTriggers(snap);
+        renderAll();
+      });
+    }
+    bindEvents();
+    syncRssiDemand();
+    renderAll();
+    const api = { list, save, remove, run, stop, open, close };
+    window.BleScenes = api;
+    return api;
+  }
+
   // www/vehicle-map.mjs
   var TILE_SIZE = 256;
   var MAX_LATITUDE = 85.05112878;
@@ -32765,6 +34130,582 @@ void main() {
     const rows = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
     const total = (key) => rows.reduce((sum, row) => row[key] == null ? sum : (sum ?? 0) + row[key], null);
     return { rows, distance: total("distance"), cost: total("cost"), trips: total("count") ?? 0 };
+  }
+
+  // www/ibuick-feature.js
+  var IB_BASE = "https://ibuick.apps.sgmsonline.com/service/ibuick/rest/api/";
+  var VCVV_BASE = "https://vcvv.apps.sgmlink.com/vcvv/";
+  var IB_CLIENT_ID = "AqI2q9elt9p5aATgE33ucUAao0c5D7wgH07a1vNUd7VTH1xj7d06YNEP414";
+  var VCVV_CLIENT_ID = "VCVV0dy35IFELg9kfsT5885FCi3c5wWALR0oshem4r6A9PZ001BBO0vNVIh";
+  var IB_UA = "Xiaomi;22127RK46C;Android 13";
+  var IB_RSA_N_HEX = "c6e1470e4cb8ffb61851aab7c1ab6eff10c677697cae99ece3dddf2ba810326e86463eb982f076b9bd81dd2d2c9ae177c1e68e890ef85dcb2c54d5e17ae3ea0abc91c30bd1f9d4efac588cc43f12fd84ecef3ac6cd51b97a7317967d0a9665fa7d7a431232c355e64936a1720ce655c7df4fbdd76390d524716d8ff2d649f77b06cee995fc5d38e1d6be0993495fd1ce4ce409599d7c052ae2a8addbcc956b6cceb9e310d26742b2edc1c56285d05ee424a56ee13ae1108be197ed7bf957dd38f2f1f7c5afd12c49e06126f6f13d309054d5f051a3066b5b089ac26734bf2b103c10af74a1f01054baa9cf9b85a624ca5891680500ec8c16c936cedbe1f7631b";
+  var IB_RSA_E = 65537n;
+  var IB_RSA_N = BigInt("0x" + IB_RSA_N_HEX);
+  var FEATURE_KEY_PREFIX = "buick.features.";
+  var IB_DEVICE_ID_KEY = "buick_ibuick_device_id_v1";
+  var BINDING_KEY = "buick_onstar_gateway_cfg_v2";
+  var te = new TextEncoder();
+  var td = new TextDecoder();
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function bytesToB64(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s);
+  }
+  function bytesToBigInt(bytes) {
+    let hex = "";
+    for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, "0");
+    return BigInt("0x" + hex);
+  }
+  function bigIntToBytes(n, len) {
+    let hex = n.toString(16);
+    if (hex.length % 2) hex = "0" + hex;
+    if (hex.length > len * 2) hex = hex.slice(-len * 2);
+    while (hex.length < len * 2) hex = "0" + hex;
+    const out = new Uint8Array(len);
+    for (let i = 0; i < len; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    return out;
+  }
+  function modPow2(base, exp, mod2) {
+    let result = 1n;
+    base %= mod2;
+    let e = exp;
+    while (e > 0n) {
+      if (e & 1n) result = result * base % mod2;
+      base = base * base % mod2;
+      e >>= 1n;
+    }
+    return result;
+  }
+  function randomK() {
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const buf = new Uint8Array(16);
+    crypto.getRandomValues(buf);
+    let out = "";
+    for (let i = 0; i < 16; i++) out += chars[buf[i] % chars.length];
+    return out;
+  }
+  function rsaEncryptK(kStr) {
+    const k = 256;
+    const msg = te.encode(kStr);
+    const psLen = k - msg.length - 3;
+    const em = new Uint8Array(k);
+    em[0] = 0;
+    em[1] = 2;
+    const rand = new Uint8Array(psLen);
+    crypto.getRandomValues(rand);
+    for (let i = 0; i < psLen; i++) {
+      let v = rand[i];
+      while (v === 0) {
+        crypto.getRandomValues(rand.subarray(i, i + 1));
+        v = rand[i];
+      }
+      em[2 + i] = v;
+    }
+    em[2 + psLen] = 0;
+    em.set(msg, 3 + psLen);
+    const m = bytesToBigInt(em);
+    const c = modPow2(m, IB_RSA_E, IB_RSA_N);
+    return bytesToB64(bigIntToBytes(c, k));
+  }
+  async function aesEncryptBytes(keyBytes, plainBytes) {
+    const key = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-CBC" }, false, ["encrypt"]);
+    const ct = await crypto.subtle.encrypt({ name: "AES-CBC", iv: keyBytes }, key, plainBytes);
+    return new Uint8Array(ct);
+  }
+  async function aesDecryptBytes(keyBytes, cipherBytes) {
+    const key = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-CBC" }, false, ["decrypt"]);
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-CBC", iv: keyBytes }, key, cipherBytes));
+  }
+  function getDeviceId() {
+    let id = "";
+    try {
+      id = localStorage.getItem(IB_DEVICE_ID_KEY) || "";
+    } catch (e) {
+    }
+    if (!id) {
+      if (crypto.randomUUID) id = crypto.randomUUID();
+      else {
+        const b = new Uint8Array(16);
+        crypto.getRandomValues(b);
+        b[6] = b[6] & 15 | 64;
+        b[8] = b[8] & 63 | 128;
+        const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+        id = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+      }
+      try {
+        localStorage.setItem(IB_DEVICE_ID_KEY, id);
+      } catch (e) {
+      }
+    }
+    return id;
+  }
+  function baseHeaders() {
+    const dev = getDeviceId();
+    return {
+      client_id: IB_CLIENT_ID,
+      appId: "iBuick",
+      app_version: "12.12.1",
+      uuId: dev,
+      deviceId: dev,
+      "Content-Type": "application/json;charset=utf-8",
+      "User-Agent": IB_UA
+    };
+  }
+  async function httpGetJson(url, headers) {
+    const Cap = window.Capacitor?.Plugins?.CapacitorHttp;
+    if (Cap?.get) {
+      const r2 = await Cap.get({ url, headers, connectTimeout: 1e4, readTimeout: 2e4 });
+      let d = r2.data;
+      if (typeof d === "string") d = d ? JSON.parse(d) : {};
+      return d;
+    }
+    const r = await fetch(url, { headers });
+    return r.json();
+  }
+  async function httpPostJson(url, headers, body) {
+    const Cap = window.Capacitor?.Plugins?.CapacitorHttp;
+    if (Cap?.post) {
+      const r2 = await Cap.post({ url, headers, data: body, connectTimeout: 1e4, readTimeout: 2e4 });
+      let d = r2.data;
+      if (typeof d === "string") d = d ? JSON.parse(d) : {};
+      return d;
+    }
+    const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+    return r.json();
+  }
+  function makeCipher() {
+    const k = randomK();
+    return { k, kBytes: te.encode(k), cipher: rsaEncryptK(k) };
+  }
+  async function ibGetEncrypted(path, extraHeaders = {}) {
+    const { kBytes, cipher } = makeCipher();
+    const json = await httpGetJson(IB_BASE + path, { ...baseHeaders(), ...extraHeaders, cipher });
+    if (!json || !json.data) return { json, data: null };
+    try {
+      const pt = await aesDecryptBytes(kBytes, b64ToBytes(json.data));
+      json.plain = JSON.parse(td.decode(pt));
+    } catch (e) {
+      json.plain = null;
+    }
+    return json;
+  }
+  async function ibPostEnvelope(path, obj, extraHeaders = {}) {
+    const { kBytes, cipher } = makeCipher();
+    const ct = await aesEncryptBytes(kBytes, te.encode(JSON.stringify(obj)));
+    const body = { data: bytesToB64(ct), cipher };
+    const json = await httpPostJson(IB_BASE + path, { ...baseHeaders(), ...extraHeaders }, body);
+    if (!json || !json.data) return json;
+    try {
+      const pt = await aesDecryptBytes(kBytes, b64ToBytes(json.data));
+      json.plain = JSON.parse(td.decode(pt));
+    } catch (e) {
+      json.plain = null;
+    }
+    return json;
+  }
+  async function ibGetCaptcha() {
+    const r1 = await ibGetEncrypted("public/common/getVerifyPicId");
+    const sid = r1?.plain?.picSourceId;
+    if (!sid) throw new Error(r1?.message || "\u83B7\u53D6\u9A8C\u8BC1\u7801ID\u5931\u8D25");
+    const r2 = await httpPostJson(IB_BASE + "public/common/getBlockPicInfo", baseHeaders(), { picSourceId: sid });
+    if (r2?.resultCode !== "0000" || !r2.data) throw new Error(r2?.message || "\u83B7\u53D6\u62FC\u56FE\u5931\u8D25");
+    return {
+      picSourceId: sid,
+      bgPicString: r2.data.bgPicString,
+      blockPicString: r2.data.blockPicString,
+      blockPicY: Number(r2.data.blockPicY || 0),
+      bgPicWidth: Number(r2.data.bgPicWidth || 600),
+      bgPicHeight: Number(r2.data.bgPicHeight || 338)
+    };
+  }
+  async function ibLoginByPassword({ phone, password, picSourceId, x, y }) {
+    const json = await ibPostEnvelope("public/userAuth/loginByPassword/v2", {
+      loginName: phone,
+      password,
+      picSourceId,
+      picLocationX: String(Math.round(x)),
+      picLocationY: String(Math.round(y)),
+      checkUserFlag: "1"
+    });
+    if (json?.resultCode !== "0000") {
+      const msg = `${json?.message || "iBuick \u767B\u5F55\u5931\u8D25"} [${json?.resultCode || ""}]`;
+      const err = new Error(msg);
+      err.resultCode = json?.resultCode;
+      throw err;
+    }
+    const d = json.plain || {};
+    return {
+      accessToken: d.accessToken || d.access_token || d.token || "",
+      refreshToken: d.refreshToken || d.refresh_token || "",
+      userId: d.userId || d.userid || d.user_id || "",
+      idpUserId: d.idpUserId || d.idpUserID || d.buId || d.buId || "",
+      raw: d
+    };
+  }
+  async function ibGetTicket({ accessToken, idpUserId, userId }) {
+    const headers = {
+      access_token: accessToken,
+      idpUserId,
+      buId: idpUserId,
+      userId: String(userId || "")
+    };
+    const json = await ibGetEncrypted("private/userInfo/getTicket", headers);
+    const ticket = json?.plain?.ticket;
+    if (!ticket) throw new Error(json?.message || "\u83B7\u53D6 ticket \u5931\u8D25");
+    return ticket;
+  }
+  async function vcvvExchangeTicket(ticket, idpUserId) {
+    const json = await httpPostJson(VCVV_BASE + "am/auth/token/exchangeTokenByTicket", {
+      "Content-Type": "application/json",
+      client_Id: VCVV_CLIENT_ID,
+      idpUserId
+    }, { ticket });
+    const d = json?.data || {};
+    if (!d.accessToken) throw new Error(json?.message || "\u5151\u6362 vcvv token \u5931\u8D25");
+    return d;
+  }
+  async function vcvvSearchList(accessToken, idpUserId) {
+    const platform = String(window.Capacitor?.getPlatform?.() || "").toLowerCase();
+    const mobileOs = platform === "ios" ? "IOS" : "ANDROID";
+    const json = await httpGetJson(VCVV_BASE + "private/vcvc/vehicle/searchList", {
+      client_Id: VCVV_CLIENT_ID,
+      idpUserId,
+      channel: "BUICK",
+      mobileOs,
+      access_token: accessToken,
+      funVersion: "3.3.0"
+    });
+    const list = json?.data?.vehicleList || [];
+    return list;
+  }
+  function saveFeatures(vin, entry) {
+    if (!vin) return;
+    try {
+      localStorage.setItem(FEATURE_KEY_PREFIX + vin, JSON.stringify({
+        bindBle: entry.bindBle === true,
+        vehicleFeatureList: entry.vehicleFeatureList || [],
+        updatedAt: Date.now()
+      }));
+    } catch (e) {
+    }
+  }
+  function loadFeatures(vin) {
+    if (!vin) return null;
+    try {
+      const raw = localStorage.getItem(FEATURE_KEY_PREFIX + vin);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || !Array.isArray(obj.vehicleFeatureList) || !obj.vehicleFeatureList.length) return null;
+      return obj;
+    } catch (e) {
+      return null;
+    }
+  }
+  var ID_FEATURE_MAP = {
+    quickLockBtn: ["VK_All_Door_Ctrl"],
+    quickWinBtn: ["VK_All_Win_Ctrl"],
+    quickTrunkBtn: ["VK_Power_Rear_Closure_Ctrl"],
+    quickStartBtn: ["VK_Engine_Ctrl"],
+    quickHornBtn: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
+    cabinSunroofBtn: ["VK_Sunroof_Ctrl"]
+  };
+  var ACT_FEATURE_MAP = {
+    start: ["VK_Engine_Ctrl"],
+    cancelStart: ["VK_Engine_Ctrl"],
+    unlock: ["VK_All_Door_Ctrl"],
+    lock: ["VK_All_Door_Ctrl"],
+    openWindows: ["VK_All_Win_Ctrl"],
+    closeWindows: ["VK_All_Win_Ctrl"],
+    openTrunk: ["VK_Power_Rear_Closure_Ctrl"],
+    closeTrunk: ["VK_Power_Rear_Closure_Ctrl"],
+    horn: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
+    stopHorn: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"]
+  };
+  var currentFeatures = null;
+  function featureHas(code) {
+    const list = currentFeatures?.list;
+    if (!list) return true;
+    const item = list.find((f) => f && f.featureCode === code);
+    if (!item) return false;
+    const v = item.featureValue;
+    if (v === null || v === void 0) return false;
+    const s = String(v).trim().toLowerCase();
+    return s !== "" && s !== "no" && s !== "false";
+  }
+  function featureHasAny(codes) {
+    return codes.some((c) => featureHas(c));
+  }
+  function applyVehicleFeatureVisibility() {
+    const hasData = !!(currentFeatures && currentFeatures.list);
+    for (const [id, codes] of Object.entries(ID_FEATURE_MAP)) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.hidden = hasData ? !featureHasAny(codes) : false;
+    }
+    document.querySelectorAll(".onstar-grid [data-act]").forEach((el) => {
+      const act = el.getAttribute("data-act");
+      const codes = ACT_FEATURE_MAP[act];
+      if (!codes) return;
+      el.hidden = hasData ? !featureHasAny(codes) : false;
+    });
+    const dk = document.getElementById("digitalKeyCard");
+    if (dk) {
+      if (hasData) {
+        dk.hidden = !(featureHas("BLUETOOTH_VERSION") && currentFeatures.bindBle === true);
+      } else {
+        dk.hidden = false;
+      }
+    }
+  }
+  function getCurrentVin() {
+    try {
+      const raw = localStorage.getItem(BINDING_KEY);
+      if (!raw) return "";
+      const b = JSON.parse(raw);
+      return b?.vin || "";
+    } catch (e) {
+      return "";
+    }
+  }
+  function applyFeaturesForVin(vin) {
+    const f = loadFeatures(vin);
+    currentFeatures = f ? { vin, list: f.vehicleFeatureList, bindBle: f.bindBle === true } : null;
+    applyVehicleFeatureVisibility();
+    return !!f;
+  }
+  function hasVehicleFeature(code) {
+    return featureHas(code);
+  }
+  var ibModal = null;
+  var ibState = {
+    picSourceId: "",
+    blockPicY: 0,
+    bgPicWidth: 600,
+    bgPicHeight: 338,
+    dragging: false,
+    submitting: false,
+    thumbOffset: 0,
+    maxThumbOffset: 240,
+    ready: false
+  };
+  function buildModal() {
+    if (ibModal) return ibModal;
+    const wrap = document.createElement("div");
+    wrap.id = "ibuickAuthModal";
+    wrap.className = "wizard-backdrop";
+    wrap.hidden = true;
+    wrap.innerHTML = `
+    <div class="wizard-sheet" style="gap:10px">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="section-title" style="font-size:15.5px">iBuick \u8F66\u578B\u80FD\u529B\u6821\u9A8C</span>
+        <div style="display:flex;gap:6px">
+          <button class="mini-pill-btn" id="ibRefreshBtn" type="button">\u6362\u4E00\u5F20</button>
+          <button class="mini-pill-btn" id="ibCloseBtn" type="button">\u8DF3\u8FC7</button>
+        </div>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.5">
+        \u7528\u4E8E\u6309\u8F66\u578B\u80FD\u529B\u9690\u85CF\u672C\u8F66\u6CA1\u6709\u7684\u63A7\u8F66\u6309\u94AE\uFF08\u5982\u65E0\u7535\u52A8\u5C3E\u95E8\uFF09\u3002\u9700\u518D\u901A\u8FC7\u4E00\u6B21 iBuick \u8D26\u53F7\u6821\u9A8C\uFF08\u6ED1\u5757\u62FC\u56FE\uFF09\u3002
+      </div>
+      <input id="ibPhone" type="tel" inputmode="numeric" placeholder="iBuick \u6CE8\u518C\u624B\u673A\u53F7" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
+      <input id="ibPassword" type="password" placeholder="iBuick \u767B\u5F55\u5BC6\u7801" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-solid);color:var(--text-primary);font-size:12.5px">
+      <button class="chip-btn active" id="ibStartBtn" type="button" style="padding:11px">\u83B7\u53D6\u62FC\u56FE\u5E76\u6821\u9A8C</button>
+      <div id="ibStage" hidden style="position:relative;width:100%;aspect-ratio:600/338;border-radius:12px;overflow:hidden;background:#0d121d;border:1px solid var(--border-strong);user-select:none;-webkit-user-select:none">
+        <img id="ibBgImg" alt="\u62FC\u56FE\u80CC\u666F" draggable="false" style="width:100%;height:100%;display:block;pointer-events:none;user-select:none;-webkit-user-drag:none">
+        <img id="ibBlockImg" alt="\u62FC\u56FE\u5757" draggable="false" style="position:absolute;left:0;top:0;width:16.6667%;height:29.5858%;pointer-events:none;user-select:none;-webkit-user-drag:none;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.75))">
+      </div>
+      <div id="ibTrack" hidden style="position:relative;height:44px;border-radius:22px;background:var(--surface-elevated);border:1px solid var(--border-strong);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none">
+        <div id="ibFill" style="position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,rgba(37,99,235,0.45),rgba(14,165,233,0.45));pointer-events:none"></div>
+        <div id="ibHint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12.5px;color:var(--text-secondary);pointer-events:none">\u5411\u53F3\u62D6\u52A8\u6ED1\u5757\u5BF9\u9F50\u62FC\u56FE</div>
+        <div id="ibThumb" style="position:absolute;left:2px;top:2px;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#3b82f6,#0ea5e9);color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;box-shadow:0 3px 10px rgba(37,99,235,0.45);cursor:grab;touch-action:none">\u279C</div>
+      </div>
+      <div id="ibStatus" style="font-size:11.5px;color:var(--text-secondary);text-align:center;min-height:16px"></div>
+    </div>`;
+    document.body.appendChild(wrap);
+    ibModal = wrap;
+    bindModalEvents();
+    return wrap;
+  }
+  function setTrackOffset(px2) {
+    const track = document.getElementById("ibTrack");
+    const thumb = document.getElementById("ibThumb");
+    const fill = document.getElementById("ibFill");
+    const hint = document.getElementById("ibHint");
+    const stage2 = document.getElementById("ibStage");
+    const block = document.getElementById("ibBlockImg");
+    if (!track || !thumb) return;
+    const max = ibState.maxThumbOffset;
+    const clamped = Math.max(0, Math.min(max, px2));
+    ibState.thumbOffset = clamped;
+    const ratio = max > 0 ? clamped / max : 0;
+    thumb.style.left = `${2 + clamped}px`;
+    if (fill) fill.style.width = `${Math.round(clamped + 22)}px`;
+    if (hint) hint.style.opacity = ratio > 0.08 ? "0.15" : "1";
+    if (stage2 && block) {
+      const stageW = stage2.clientWidth || 300;
+      const blockW = block.clientWidth || stageW * (100 / ibState.bgPicWidth);
+      const maxBlockLeft = Math.max(0, stageW - blockW);
+      block.style.left = `${ratio * maxBlockLeft}px`;
+    }
+  }
+  function setIbStatus(text, color) {
+    const el = document.getElementById("ibStatus");
+    if (!el) return;
+    el.textContent = text || "";
+    el.style.color = color || "var(--text-secondary)";
+  }
+  async function ibLoadCaptcha() {
+    const stage2 = document.getElementById("ibStage");
+    const track = document.getElementById("ibTrack");
+    const bg = document.getElementById("ibBgImg");
+    const block = document.getElementById("ibBlockImg");
+    ibState.ready = false;
+    ibState.picSourceId = "";
+    setIbStatus("\u6B63\u5728\u83B7\u53D6 iBuick \u5B89\u5168\u62FC\u56FE\u2026");
+    try {
+      const cap = await ibGetCaptcha();
+      ibState.picSourceId = cap.picSourceId;
+      ibState.blockPicY = cap.blockPicY;
+      ibState.bgPicWidth = cap.bgPicWidth;
+      ibState.bgPicHeight = cap.bgPicHeight;
+      if (stage2) stage2.hidden = false;
+      if (track) track.hidden = false;
+      if (bg) bg.src = cap.bgPicString;
+      if (block) {
+        block.src = cap.blockPicString;
+        block.style.top = `${cap.blockPicY / cap.bgPicHeight * 100}%`;
+      }
+      ibState.maxThumbOffset = Math.max(80, (track?.clientWidth || 260) - (document.getElementById("ibThumb")?.clientWidth || 40) - 4);
+      setTrackOffset(0);
+      ibState.ready = true;
+      setIbStatus("\u8BF7\u62D6\u52A8\u6ED1\u5757\uFF0C\u5C06\u62FC\u56FE\u5757\u5BF9\u9F50\u7F3A\u53E3\u540E\u677E\u624B\uFF08\u677E\u624B\u5373\u63D0\u4EA4\u6821\u9A8C\uFF09");
+    } catch (err) {
+      setIbStatus(`\u83B7\u53D6\u62FC\u56FE\u5931\u8D25\uFF1A${err.message || err}`, "var(--danger)");
+    }
+  }
+  async function ibSubmit() {
+    if (!ibState.ready || ibState.submitting) return;
+    const phone = (document.getElementById("ibPhone")?.value || "").trim();
+    const password = document.getElementById("ibPassword")?.value || "";
+    if (!phone || !password) {
+      setIbStatus("\u8BF7\u5148\u586B\u5199 iBuick \u624B\u673A\u53F7\u4E0E\u5BC6\u7801", "var(--danger)");
+      return;
+    }
+    ibState.submitting = true;
+    const stage2 = document.getElementById("ibStage");
+    const block = document.getElementById("ibBlockImg");
+    const stageW = stage2 && stage2.clientWidth || 300;
+    const blockW = block && block.clientWidth || stageW * (100 / ibState.bgPicWidth);
+    const maxBlockLeft = Math.max(1, stageW - blockW);
+    const ratio = ibState.maxThumbOffset > 0 ? ibState.thumbOffset / ibState.maxThumbOffset : 0;
+    const xCoord = ratio * maxBlockLeft / stageW * ibState.bgPicWidth;
+    const yCoord = ibState.blockPicY;
+    setIbStatus("\u6B63\u5728\u6821\u9A8C\u62FC\u56FE\u5E76\u767B\u5F55 iBuick\u2026", "var(--accent)");
+    try {
+      const login = await ibLoginByPassword({ phone, password, picSourceId: ibState.picSourceId, x: xCoord, y: yCoord });
+      if (!login.accessToken) throw new Error("\u767B\u5F55\u6210\u529F\u4F46\u672A\u8FD4\u56DE access_token");
+      const vin = getCurrentVin();
+      let idpUserId = login.idpUserId || "";
+      try {
+        const b = JSON.parse(localStorage.getItem(BINDING_KEY) || "{}");
+        if (!idpUserId) idpUserId = b.username || "";
+      } catch (e) {
+      }
+      setIbStatus("\u6B63\u5728\u83B7\u53D6\u8F66\u8F86\u80FD\u529B ticket\u2026", "var(--accent)");
+      const ticket = await ibGetTicket({ accessToken: login.accessToken, idpUserId, userId: login.userId });
+      const vcvv = await vcvvExchangeTicket(ticket, idpUserId);
+      const list = await vcvvSearchList(vcvv.accessToken, idpUserId);
+      const target = list.find((v) => v && v.vin === vin) || list[0];
+      if (!target || !Array.isArray(target.vehicleFeatureList)) throw new Error("\u672A\u83B7\u53D6\u5230\u8F66\u578B\u80FD\u529B\u5217\u8868");
+      saveFeatures(target.vin || vin, { bindBle: target.bindBle, vehicleFeatureList: target.vehicleFeatureList });
+      currentFeatures = { vin: target.vin || vin, list: target.vehicleFeatureList, bindBle: target.bindBle === true };
+      applyVehicleFeatureVisibility();
+      try {
+        localStorage.setItem("buick_ibuick_session_v1", JSON.stringify({ idpUserId, userId: login.userId, ts: Date.now() }));
+      } catch (e) {
+      }
+      setIbStatus(`\u8F66\u578B\u80FD\u529B\u5DF2\u540C\u6B65\uFF08${target.vehicleFeatureList.length} \u9879\uFF09\uFF0C\u5DF2\u6309\u672C\u8F66\u80FD\u529B\u66F4\u65B0\u6309\u94AE\u663E\u9690`, "var(--ok, #22c55e)");
+      try {
+        window.dispatchEvent(new CustomEvent("buick:features-updated"));
+      } catch (e) {
+      }
+      setTimeout(() => {
+        if (ibModal) ibModal.hidden = true;
+      }, 1200);
+    } catch (err) {
+      setIbStatus(`\u6821\u9A8C\u5931\u8D25\uFF1A${err.message || err}`, "var(--danger)");
+    } finally {
+      ibState.submitting = false;
+    }
+  }
+  function bindModalEvents() {
+    const track = document.getElementById("ibTrack");
+    const thumb = document.getElementById("ibThumb");
+    document.getElementById("ibCloseBtn")?.addEventListener("click", () => {
+      ibModal.hidden = true;
+    });
+    document.getElementById("ibRefreshBtn")?.addEventListener("click", () => {
+      ibLoadCaptcha();
+    });
+    document.getElementById("ibStartBtn")?.addEventListener("click", () => {
+      ibLoadCaptcha();
+    });
+    const getX = (ev) => ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX;
+    let startClientX = 0;
+    const onStart = (ev) => {
+      if (!ibState.ready || ibState.submitting) return;
+      const trackEl = document.getElementById("ibTrack");
+      const thumbEl = document.getElementById("ibThumb");
+      ibState.maxThumbOffset = Math.max(80, (trackEl?.clientWidth || 260) - (thumbEl?.clientWidth || 40) - 4);
+      ibState.dragging = true;
+      startClientX = getX(ev) - ibState.thumbOffset;
+      ev.preventDefault?.();
+    };
+    const onMove = (ev) => {
+      if (!ibState.dragging) return;
+      setTrackOffset(getX(ev) - startClientX);
+      ev.preventDefault?.();
+    };
+    const onEnd = () => {
+      if (!ibState.dragging) return;
+      ibState.dragging = false;
+      if (ibState.thumbOffset <= 0) return;
+      ibSubmit();
+    };
+    [track, thumb].forEach((el) => {
+      if (!el) return;
+      el.addEventListener("touchstart", onStart, { passive: false });
+      el.addEventListener("mousedown", onStart);
+    });
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("touchend", onEnd);
+    window.addEventListener("mouseup", onEnd);
+  }
+  function openIbuickAuthModal({ phone = "", password = "" } = {}) {
+    buildModal();
+    const p = document.getElementById("ibPhone");
+    const w = document.getElementById("ibPassword");
+    if (p && phone) p.value = phone;
+    if (w && password) w.value = password;
+    ibModal.hidden = false;
+    setIbStatus("\u586B\u5199 iBuick \u8D26\u53F7\u540E\u70B9\u51FB\u300C\u83B7\u53D6\u62FC\u56FE\u5E76\u6821\u9A8C\u300D");
+  }
+  var ibuickFeature = {
+    openIbuickAuthModal,
+    applyFeaturesForVin,
+    hasVehicleFeature,
+    applyVehicleFeatureVisibility,
+    ibGetCaptcha
+  };
+  try {
+    window.__ibuickFeature = ibuickFeature;
+  } catch (e) {
   }
 
   // www/app.js
@@ -34718,16 +36659,44 @@ void main() {
       if (wp) t.pos.set(wp[0] * 1.04, wp[1] + 0.1, wp[2]);
     }
   }
+  function dequantizeVecAttribute(geometry, name, itemSize) {
+    const attr = geometry.getAttribute(name);
+    if (!attr) return;
+    if (attr.array instanceof Float32Array && !attr.normalized && !attr.isInterleavedBufferAttribute) return;
+    const out = new Float32Array(attr.count * itemSize);
+    for (let i = 0; i < attr.count; i++) {
+      out[i * itemSize] = attr.getX(i);
+      if (itemSize > 1) out[i * itemSize + 1] = attr.getY(i);
+      if (itemSize > 2) out[i * itemSize + 2] = attr.getZ(i);
+      if (itemSize > 3) out[i * itemSize + 3] = attr.getW(i);
+    }
+    geometry.setAttribute(name, new BufferAttribute(out, itemSize, false));
+  }
+  function bakeWorldGeometry(geometry, matrixWorld) {
+    const baked = geometry.clone();
+    dequantizeVecAttribute(baked, "position", 3);
+    dequantizeVecAttribute(baked, "normal", 3);
+    dequantizeVecAttribute(baked, "tangent", 4);
+    return baked.applyMatrix4(matrixWorld);
+  }
+  function isBakedShadowMesh(mesh) {
+    const names = [mesh.name, mesh.parent?.name, ...(Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => m?.name)];
+    if (!names.some((n) => typeof n === "string" && /shadow/i.test(n))) return false;
+    const count = mesh.geometry?.getAttribute?.("position")?.count ?? 0;
+    return count > 0 && count <= 64;
+  }
   function mountVehicleObject(obj, rig, isInitialBoot = false) {
     clearMountedVehicle();
     reconfigureRigPivots(rig);
     const meshes = [];
     if (rig.assetPreview) obj.updateWorldMatrix(true, true);
     obj.traverse((o) => {
-      if (o.isMesh) meshes.push(o);
+      if (!o.isMesh) return;
+      if (rig.assetPreview && isBakedShadowMesh(o)) return;
+      meshes.push(o);
     });
     for (const mesh of meshes) {
-      if (rig.assetPreview) mesh.geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+      if (rig.assetPreview) mesh.geometry = bakeWorldGeometry(mesh.geometry, mesh.matrixWorld);
       const rawName = rig.useOriginalNodeNames && mesh.userData.name || mesh.name || mesh.parent && mesh.parent.name || "";
       const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
       const id = match ? Number(match[1]) : -1;
@@ -34811,6 +36780,32 @@ void main() {
       }
       if (!attached) {
         root.add(mesh);
+      }
+    }
+    if (rig.assetPreview && mountedCarMeshes.length) {
+      const previewBox = new Box3();
+      for (const m of mountedCarMeshes) {
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        if (m.geometry.boundingBox && !m.geometry.boundingBox.isEmpty()) {
+          previewBox.union(m.geometry.boundingBox);
+        }
+      }
+      if (!previewBox.isEmpty()) {
+        const size = previewBox.getSize(new Vector3());
+        const center = previewBox.getCenter(new Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z);
+        const scaleFactor = maxDim > 0 && (maxDim < 2.5 || maxDim > 8) ? 4.85 / maxDim : 1;
+        const offsetY = -baseRootY - previewBox.min.y * scaleFactor;
+        const offsetX = Math.abs(center.x * scaleFactor) > 0.2 ? -center.x * scaleFactor : 0;
+        const offsetZ = Math.abs(center.z * scaleFactor) > 0.4 ? -center.z * scaleFactor : 0;
+        if (scaleFactor !== 1 || Math.abs(offsetY) > 0.05 || offsetX !== 0 || offsetZ !== 0) {
+          const alignMatrix = new Matrix4().makeTranslation(offsetX, offsetY, offsetZ).multiply(new Matrix4().makeScale(scaleFactor, scaleFactor, scaleFactor));
+          for (const m of mountedCarMeshes) {
+            m.geometry.applyMatrix4(alignMatrix);
+            m.geometry.computeBoundingBox();
+            m.geometry.computeBoundingSphere();
+          }
+        }
       }
     }
     vehicleFraming.capture(mountedCarMeshes);
@@ -36701,6 +38696,10 @@ void main() {
       if (hasNativeOnStarHttp() && isBound()) {
         refreshNativeVehicleProfile(false, "\u542F\u52A8\u81EA\u52A8\u5237\u65B0\u6863\u6848");
       }
+      try {
+        if (isBound()) ibuickFeature.applyFeaturesForVin(accountBinding.vin);
+      } catch (e) {
+      }
     }, 600);
   } else {
     resetTelemetryDisplayToUnbound();
@@ -37136,6 +39135,12 @@ void main() {
     setBanner(`\u5B89\u5409\u661F\u8D26\u53F7\u767B\u5F55\u6210\u529F \xB7 VIN ${accountBinding.vin || ""} \xB7 \u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E`);
     showToast("\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u6210\u529F\uFF01\u5DF2\u81EA\u52A8\u540C\u6B65\u7231\u8F66");
     addActionLog(`\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u76F4\u767B\u6210\u529F (VIN ${accountBinding.vin ? accountBinding.vin.slice(-6) : ""})`, "ok");
+    try {
+      if (!ibuickFeature.applyFeaturesForVin(accountBinding.vin)) {
+        ibuickFeature.openIbuickAuthModal({ phone, password });
+      }
+    } catch (e) {
+    }
     if (!wantsRecovery || previousAccount !== data.username) void onStarRecovery.forget(previousAccount);
     if (wantsRecovery) {
       const binding = accountBinding;
@@ -38028,7 +40033,7 @@ void main() {
     behaviorError: null
   };
   var fuelReportState;
-  function escHtml(s) {
+  function escHtml2(s) {
     return String(s ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]);
   }
   function formatDurationMs(ms) {
@@ -38126,7 +40131,7 @@ void main() {
     }
     if (!flatTrips.length) {
       if (cloudReportState.tripsError && tripHistoryList && !tripHistory.length) {
-        tripHistoryList.innerHTML = `<div style="font-size:11.5px;color:var(--text-secondary);text-align:center;padding:10px 6px">\u4E91\u7AEF\u8FD1\u671F\u884C\u7A0B\u62C9\u53D6\u5931\u8D25\uFF1A${escHtml(cloudReportState.tripsError)}</div>`;
+        tripHistoryList.innerHTML = `<div style="font-size:11.5px;color:var(--text-secondary);text-align:center;padding:10px 6px">\u4E91\u7AEF\u8FD1\u671F\u884C\u7A0B\u62C9\u53D6\u5931\u8D25\uFF1A${escHtml2(cloudReportState.tripsError)}</div>`;
       } else {
         renderTripHistory();
       }
@@ -38151,8 +40156,8 @@ void main() {
       const max = t.speedMaximum != null ? Number(t.speedMaximum).toFixed(0) : "--";
       const ha = Number(t.haCounter || 0);
       const hb = Number(t.hbCounter || 0);
-      const timeRange = `${escHtml(t._date)} ${formatTripClock(t.firstRecordTimstm)}-${formatTripClock(t.lastRecordTimstm)}`;
-      return `<div class="cloud-trip-card" data-cloud-track-idx="${idx}"><div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)"><span>${timeRange}</span><button class="mini-pill-btn active" type="button" style="padding:3px 9px;font-size:10.5px">\u884C\u7A0B\u8BE6\u60C5 \u203A</button></div><div class="cloud-trip-poi"><span class="poi-dot start"></span><span>${escHtml(t.ignitionPOI || t.ignitionPOIAddress || "\u51FA\u53D1\u5730")}</span></div><div class="cloud-trip-poi"><span class="poi-dot end"></span><span>${escHtml(t.parkPOI || t.parkPOIAddress || "\u76EE\u7684\u5730")}</span></div><div style="font-size:10.5px;color:var(--text-muted)">${escHtml(t.ignitionPOIAddress || "")}${t.parkPOIAddress ? ` \u2192 ${escHtml(t.parkPOIAddress)}` : ""}</div><div class="cloud-trip-metrics"><div><strong>${km} km</strong>\u91CC\u7A0B</div><div><strong>${dur}</strong>\u8017\u65F6</div><div><strong>${avg}/${max}</strong>\u5747/\u6781\u901F</div><div><strong>${ha}/${hb}</strong>\u6025\u52A0/\u6025\u5239</div></div></div>`;
+      const timeRange = `${escHtml2(t._date)} ${formatTripClock(t.firstRecordTimstm)}-${formatTripClock(t.lastRecordTimstm)}`;
+      return `<div class="cloud-trip-card" data-cloud-track-idx="${idx}"><div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)"><span>${timeRange}</span><button class="mini-pill-btn active" type="button" style="padding:3px 9px;font-size:10.5px">\u884C\u7A0B\u8BE6\u60C5 \u203A</button></div><div class="cloud-trip-poi"><span class="poi-dot start"></span><span>${escHtml2(t.ignitionPOI || t.ignitionPOIAddress || "\u51FA\u53D1\u5730")}</span></div><div class="cloud-trip-poi"><span class="poi-dot end"></span><span>${escHtml2(t.parkPOI || t.parkPOIAddress || "\u76EE\u7684\u5730")}</span></div><div style="font-size:10.5px;color:var(--text-muted)">${escHtml2(t.ignitionPOIAddress || "")}${t.parkPOIAddress ? ` \u2192 ${escHtml2(t.parkPOIAddress)}` : ""}</div><div class="cloud-trip-metrics"><div><strong>${km} km</strong>\u91CC\u7A0B</div><div><strong>${dur}</strong>\u8017\u65F6</div><div><strong>${avg}/${max}</strong>\u5747/\u6781\u901F</div><div><strong>${ha}/${hb}</strong>\u6025\u52A0/\u6025\u5239</div></div></div>`;
     }).join("");
     tripHistoryList.querySelectorAll("[data-cloud-track-idx]").forEach((card) => {
       card.addEventListener("click", () => openTripDetails(flatTrips[Number(card.dataset.cloudTrackIdx)]));
@@ -38442,7 +40447,7 @@ void main() {
     openBehavior.disabled = true;
     const b = cloudReportState.behavior || {};
     if (!b.daily && !b.report && !cloudReportState.fuel?.tips?.length && !Object.values(cloudReportState.fuel?.driving || {}).some((value) => value != null)) {
-      drivingBehaviorContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.behaviorError ? `\u9A7E\u9A76\u8BC4\u4EF7\u62C9\u53D6\u63D0\u793A\uFF1A${escHtml(cloudReportState.behaviorError)}` : "\u6682\u65E0\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7\u6570\u636E"}</div>`;
+      drivingBehaviorContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.behaviorError ? `\u9A7E\u9A76\u8BC4\u4EF7\u62C9\u53D6\u63D0\u793A\uFF1A${escHtml2(cloudReportState.behaviorError)}` : "\u6682\u65E0\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7\u6570\u636E"}</div>`;
       openBehavior.textContent = drivingBehaviorContent.textContent;
       return;
     }
@@ -38454,12 +40459,12 @@ void main() {
     const scoreColor = Number.isFinite(scoreNum) ? scoreNum >= 80 ? "var(--success)" : scoreNum >= 60 ? "var(--accent)" : "var(--warning)" : "var(--accent)";
     const periodTxt = rep.reportStartTime && rep.reportEndTime ? `${rep.reportStartTime} ~ ${rep.reportEndTime}` : b.daily && b.daily.callDate ? `\u7EDF\u8BA1\u65E5 ${b.daily.callDate}` : "";
     openBehavior.disabled = false;
-    openBehavior.innerHTML = (score === "--" ? "" : '<strong class="score-badge-ring" style="font-size:22px;color:' + scoreColor + ";border-color:" + scoreColor + '">' + escHtml(score) + "</strong>") + '<span style="flex:1"><b>\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7</b><br><small style="color:var(--text-secondary)">' + escHtml(periodTxt) + '</small></span><span class="fuel-open-label">\u67E5\u770B\u8BE6\u60C5 \u203A</span>';
+    openBehavior.innerHTML = (score === "--" ? "" : '<strong class="score-badge-ring" style="font-size:22px;color:' + scoreColor + ";border-color:" + scoreColor + '">' + escHtml2(score) + "</strong>") + '<span style="flex:1"><b>\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7</b><br><small style="color:var(--text-secondary)">' + escHtml2(periodTxt) + '</small></span><span class="fuel-open-label">\u67E5\u770B\u8BE6\u60C5 \u203A</span>';
     const personalTips = b.tips && Array.isArray(b.tips.personalTips) ? b.tips.personalTips : [];
     const commonTips = b.tips && Array.isArray(b.tips.commonTips) ? b.tips.commonTips : [];
-    const tipHtml = personalTips.length || commonTips.length ? `<div class="tip-pill-row">${personalTips.map((t) => `<span class="tip-pill warn">\u26A0 ${escHtml(t.keyWord)}</span>`).join("")}${commonTips.slice(0, 4).map((t) => `<span class="tip-pill">${escHtml(t.keyWord)}</span>`).join("")}</div>` : "";
+    const tipHtml = personalTips.length || commonTips.length ? `<div class="tip-pill-row">${personalTips.map((t) => `<span class="tip-pill warn">\u26A0 ${escHtml2(t.keyWord)}</span>`).join("")}${commonTips.slice(0, 4).map((t) => `<span class="tip-pill">${escHtml2(t.keyWord)}</span>`).join("")}</div>` : "";
     const fuel = cloudReportState.fuelOwner === fuelAccount() ? cloudReportState.fuel : null;
-    const formatDay = (value) => escHtml(String(value || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"));
+    const formatDay = (value) => escHtml2(String(value || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"));
     const merged = fuel?.driving || {};
     const extras = [
       ["\u884C\u9A76\u91CC\u7A0B", fuelNumber(merged.dailyMileage), "km"],
@@ -38470,14 +40475,14 @@ void main() {
     ].filter(([, value]) => value != null);
     const mergedHtml = extras.length ? '<div class="cloud-trip-card"><strong>\u6CB9\u8017\u4E0E\u9A7E\u9A76 \xB7 ' + formatDay(fuel.date) + '</strong><div class="fuel-summary-metrics">' + fuelMetricTiles(extras.map(([name, value, unit]) => [name, value + " " + unit])) + "</div></div>" : "";
     const advice = Array.isArray(fuel?.tips) ? fuel.tips.find((t) => t?.earmWords) : null;
-    const adviceHtml = advice ? '<div class="cloud-trip-card fuel-advice"><strong>\u8282\u6CB9\u5EFA\u8BAE \xB7 ' + formatDay(fuel.day?.date) + "</strong><div>" + escHtml(advice.earmWords) + "</div></div>" : "";
+    const adviceHtml = advice ? '<div class="cloud-trip-card fuel-advice"><strong>\u8282\u6CB9\u5EFA\u8BAE \xB7 ' + formatDay(fuel.day?.date) + "</strong><div>" + escHtml2(advice.earmWords) + "</div></div>" : "";
     const dailyGridHtml = b.daily && b.daily.DailyBehaviorStatistic ? `<div class="cloud-trip-card"><div style="font-size:11.5px;font-weight:600;color:var(--text-primary)">\u884C\u8F66\u7EDF\u8BA1 (${formatDay(b.daily.callDate)})</div><div class="cloud-trip-metrics"><div><strong>${st.drv_dist ?? "--"} km</strong>\u884C\u9A76\u91CC\u7A0B</div><div><strong>${st.drv_time ?? "--"} \u5206</strong>\u884C\u9A76\u65F6\u957F</div><div><strong>${st.speed_avg ?? "--"}/${st.speed_max ?? "--"}</strong>\u5747/\u6781\u901F</div><div><strong>${st.idling_time ?? 0} \u5206</strong>\u6020\u901F\u65F6\u957F</div></div><div style="font-size:11px;color:var(--text-secondary)">\u6025\u52A0\u901F ${st.ha_times ?? 0} \u6B21 \xB7 \u6025\u5239\u8F66 ${st.hb_times ?? 0} \u6B21</div></div>` : "";
     const analysisRows = Array.isArray(rep.dataList) ? rep.dataList.map((item) => {
       const cmp = Number(item.compareData);
       const cmpStr = Number.isFinite(cmp) ? `${cmp > 0 ? "+" : ""}${cmp}%` : "";
-      return `<div class="diag-row" style="flex-direction:column;align-items:stretch;gap:3px"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;color:var(--text-primary)">${escHtml(item.dataTitle)}</span><strong style="color:var(--accent)">${escHtml(item.ownerData)} <small style="font-weight:500;color:var(--text-muted)">(\u5747\u503C ${escHtml(item.avgData)}${cmpStr ? ` \xB7 ${cmpStr}` : ""})</small></strong></div>${item.message ? `<div style="font-size:10.5px;color:var(--text-muted);line-height:1.4">${escHtml(item.message)}</div>` : ""}</div>`;
+      return `<div class="diag-row" style="flex-direction:column;align-items:stretch;gap:3px"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;color:var(--text-primary)">${escHtml2(item.dataTitle)}</span><strong style="color:var(--accent)">${escHtml2(item.ownerData)} <small style="font-weight:500;color:var(--text-muted)">(\u5747\u503C ${escHtml2(item.avgData)}${cmpStr ? ` \xB7 ${cmpStr}` : ""})</small></strong></div>${item.message ? `<div style="font-size:10.5px;color:var(--text-muted);line-height:1.4">${escHtml2(item.message)}</div>` : ""}</div>`;
     }).join("") : "";
-    drivingBehaviorContent.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px">` + (b.daily || b.report ? `<div class="score-hero-row"><div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">\u9A7E\u9A76\u8BC4\u5206</span></div><div style="min-width:0;flex:1"><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u4EF7</div><div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || "\u5468\u671F\u884C\u8F66\u5206\u6790\u62A5\u544A")}</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || accountBinding.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A")}</div></div></div>` : "") + tipHtml + dailyGridHtml + mergedHtml + adviceHtml + `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ""}</div>`;
+    drivingBehaviorContent.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px">` + (b.daily || b.report ? `<div class="score-hero-row"><div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml2(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">\u9A7E\u9A76\u8BC4\u5206</span></div><div style="min-width:0;flex:1"><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u4EF7</div><div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml2(periodTxt || "\u5468\u671F\u884C\u8F66\u5206\u6790\u62A5\u544A")}</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml2(rep.model || accountBinding.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A")}</div></div></div>` : "") + tipHtml + dailyGridHtml + mergedHtml + adviceHtml + `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ""}</div>`;
   }
   async function loadCloudDrivingReports(silent = false) {
     if (vehicleSwitching || passwordLoginBusy) return;
@@ -38912,6 +40917,7 @@ void main() {
     if (stage.parentElement === garageStageSlot) {
       const homeStageAnchor = document.querySelector("#tpmsLeadersSvg");
       stageWrap.insertBefore(stage, homeStageAnchor);
+      refreshStageVisibility();
       resize();
     }
     renderGarageModels();
@@ -38927,6 +40933,7 @@ void main() {
     garageZone = "body";
     if (state.activeView !== "home") flyCameraTo("home", 360);
     syncGaragePreview();
+    refreshStageVisibility();
     resize();
   }
   garageSearch?.addEventListener("input", renderGarageModels);
@@ -39840,6 +41847,7 @@ void main() {
   var appleMapsButton = document.querySelector("#openAppleMapLink");
   if (appleMapsButton) appleMapsButton.hidden = !mobileRelease.appleMaps;
   mountDigitalKey({ showToast, addActionLog, getVin: () => accountBinding && accountBinding.vin || "" });
+  mountBleScenes({ showToast, addActionLog });
   (() => {
     const heroModel = document.querySelector("#meHeroModel");
     const heroPlate = document.querySelector("#meHeroPlate");
@@ -40264,9 +42272,10 @@ void main() {
     const ttl = Math.min(appLicense.desktopLease(c.vin), c.expiresAt * 1e3 - 15e3) - Date.now();
     if (!(ttl > 0)) return null;
     return { vin: c.vin, pin: c.pin, ttl, headers: c.desktopHeaders(), commands: {
+      unlock: "unlockDoor",
       lock: "lockDoor",
-      windows: state.windowsOpen ? "closeWindows" : "openWindows",
-      trunk: state.trunkOpen ? "lockTrunk" : "unlockTrunk",
+      windows: "openWindows",
+      trunk: "unlockTrunk",
       start: "start",
       find: "alert"
     } };
@@ -40282,9 +42291,9 @@ void main() {
       const android = typeof installed === "boolean";
       const button = card.querySelector("#widgetPairBtn");
       const status = card.querySelector("#widgetPairStatus");
-      button.disabled = android || !!paired || !pairing;
+      button.disabled = android ? false : !!paired || !pairing;
       status.classList.toggle("badge-ok", android ? installed : !!paired);
-      status.textContent = android ? installed ? "\u5DF2\u6DFB\u52A0" : "\u672A\u6DFB\u52A0" : paired ? "\u5DF2\u914D\u5BF9" : "\u672A\u914D\u5BF9";
+      status.textContent = android ? installed ? "\u5DF2\u6DFB\u52A0 \xB7 \u70B9\u51FB\u518D\u6DFB" : "\u70B9\u51FB\u6DFB\u52A0\u5230\u684C\u9762" : paired ? "\u5DF2\u914D\u5BF9" : "\u672A\u914D\u5BF9";
       card.hidden = false;
       return !button.disabled;
     } catch {
@@ -40305,6 +42314,20 @@ void main() {
     document.querySelector('[data-jump="me"]')?.addEventListener("click", refreshWidgetStatus);
     document.querySelector('[data-tab="me"]')?.addEventListener("click", refreshWidgetStatus);
     document.querySelector("#widgetPairBtn").addEventListener("click", async () => {
+      if (window.Capacitor?.getPlatform?.() === "android" && widgetPlugin?.requestPinWidget) {
+        try {
+          const res = await widgetPlugin.requestPinWidget();
+          if (res?.requested) {
+            showToast("\u5DF2\u547C\u51FA\u7CFB\u7EDF\u6DFB\u52A0\u5F39\u7A97\uFF0C\u8BF7\u786E\u8BA4\u6DFB\u52A0\u5230\u684C\u9762");
+            setTimeout(() => refreshWidgetStatus(), 1500);
+          } else {
+            showToast("\u8BF7\u957F\u6309\u684C\u9762 \u2192 \u6DFB\u52A0\u5C0F\u90E8\u4EF6 \u2192 \u5E95\u90E8\u300CAndroid \u5C0F\u90E8\u4EF6\u300D\u2192 \u522B\u514B\u8F66\u51B5");
+          }
+        } catch {
+          showToast("\u8BF7\u957F\u6309\u684C\u9762 \u2192 \u6DFB\u52A0\u5C0F\u90E8\u4EF6 \u2192 \u5E95\u90E8\u300CAndroid \u5C0F\u90E8\u4EF6\u300D\u2192 \u522B\u514B\u8F66\u51B5");
+        }
+        return;
+      }
       try {
         if (!await refreshWidgetStatus()) return;
         const { status } = await widgetPlugin.pairWidget();
@@ -40358,13 +42381,29 @@ void main() {
   new ResizeObserver(resize).observe(stage);
   resize();
   var stageVisible = true;
+  var stageObserver = null;
+  function refreshStageVisibility() {
+    const rect = stage?.getBoundingClientRect?.();
+    stageVisible = !rect || rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+    if (stageObserver && stage) {
+      stageObserver.unobserve(stage);
+      stageObserver.observe(stage);
+    }
+  }
   if (typeof IntersectionObserver !== "undefined") {
-    new IntersectionObserver(
+    stageObserver = new IntersectionObserver(
       (entries) => {
-        stageVisible = entries[0] ? entries[0].isIntersecting : true;
+        const latest = entries[entries.length - 1];
+        if (!latest) return;
+        if (garageModal && !garageModal.hidden && garageModal.dataset.page === "preview" && stage.parentElement === garageStageSlot) {
+          stageVisible = true;
+          return;
+        }
+        stageVisible = latest.isIntersecting;
       },
       { threshold: 0.01 }
-    ).observe(stage);
+    );
+    stageObserver.observe(stage);
   }
   var hotspotTmpVec = new Vector3();
   var hotspotTmpDir = new Vector3();
