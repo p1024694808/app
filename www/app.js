@@ -6302,11 +6302,41 @@ async function refreshGarageCatalog() {
   return garageCatalogRequest;
 }
 
+let garageBrandFilter = '';
+const GARAGE_BRAND_EN = { '别克': 'BUICK', '凯迪拉克': 'CADILLAC', '雪佛兰': 'CHEVROLET' };
+
+function renderGarageBrandTabs(allBrands) {
+  const host = document.querySelector('#garageBrandTabs');
+  if (!host) return;
+  if (garageBrandFilter && !allBrands.includes(garageBrandFilter)) garageBrandFilter = '';
+  host.hidden = allBrands.length <= 1;
+  if (host.hidden) { host.replaceChildren(); return; }
+  const items = ['', ...allBrands];
+  host.replaceChildren(...items.map(brand => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `garage-brand-tab${garageBrandFilter === brand ? ' active' : ''}`;
+    btn.textContent = brand || '全部车型';
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(garageBrandFilter === brand));
+    btn.addEventListener('click', () => {
+      garageBrandFilter = brand;
+      renderGarageModels();
+    });
+    return btn;
+  }));
+}
+
 function renderGarageModels() {
   if (!garageModelList) return;
+  const countPill = document.querySelector('#garageCatalogCount');
+  if (countPill) countPill.textContent = garageCatalog.length ? `已上架 ${garageCatalog.length} 款` : '云端同步中';
+  const allBrands = [...new Set(garageCatalog.map(m => m.brand))];
+  renderGarageBrandTabs(allBrands);
   const terms = garageSearch?.value.trim().toLowerCase().split(/\s+/).filter(Boolean) || [];
   const brands = new Map();
   for (const model of garageCatalog) {
+    if (garageBrandFilter && model.brand !== garageBrandFilter && terms.length === 0) continue;
     const description = `${model.brand} ${model.series} ${model.year}款 ${model.trim}`.toLowerCase();
     if (!terms.every(term => description.includes(term) || modelName(model).toLowerCase().includes(term))) continue;
     if (!brands.has(model.brand)) brands.set(model.brand, new Map());
@@ -6320,7 +6350,7 @@ function renderGarageModels() {
     section.className = 'garage-brand-group';
     section.open = terms.length > 0 || !collapsedGarageBrands.has(brand);
     const title = document.createElement('summary');
-    title.textContent = brand;
+    title.textContent = `${brand} · ${series.size} 车系`;
     title.addEventListener('click', () => {
       if (terms.length) return;
       if (section.open) collapsedGarageBrands.add(brand);
@@ -6330,24 +6360,44 @@ function renderGarageModels() {
     const rows = document.createElement('div');
     rows.className = 'garage-series-list';
     for (const [name, models] of series) {
-      const current = models.find(item => item.id === currentModelId);
-      const model = current || models.sort((a, b) => b.year - a.year)[0];
+      const sorted = [...models].sort((a, b) => b.year - a.year);
+      const current = sorted.find(item => item.id === currentModelId);
+      const model = current || sorted[0];
       const button = document.createElement('button');
       const active = currentModelId === model.id;
       button.type = 'button';
       button.className = `garage-series-row${active ? ' active' : ''}`;
       if (active) button.setAttribute('aria-current', 'true');
-      const seriesName = document.createElement('strong');
-      seriesName.textContent = name;
+
+      const topRow = document.createElement('div');
+      topRow.className = 'garage-card-top';
+      const brandTag = document.createElement('span');
+      brandTag.className = 'garage-card-brand';
+      brandTag.textContent = GARAGE_BRAND_EN[brand] || brand;
       const status = document.createElement('span');
       status.className = 'garage-model-state';
-      status.textContent = active ? '当前' : models.length > 1 ? '选版本' : model.cloud ? '下载' : '内置';
-      if (model.cloud && !active && models.length === 1) void hasCachedModelGlb(model.id).then(cached => {
-        if (cached) status.textContent = '已缓存';
+      status.textContent = active ? '当前' : sorted.length > 1 ? `${sorted.length} 年款` : model.cloud ? '云端' : '内置';
+      if (model.cloud && !active && sorted.length === 1) void hasCachedModelGlb(model.id).then(cached => {
+        if (cached) {
+          status.textContent = '已缓存';
+          status.dataset.cached = '1';
+        }
       });
-      button.append(seriesName, status);
+      topRow.append(brandTag, status);
+
+      const body = document.createElement('div');
+      const seriesName = document.createElement('strong');
+      seriesName.textContent = name;
+      const meta = document.createElement('span');
+      meta.className = 'garage-card-meta';
+      meta.textContent = sorted.length > 1
+        ? `${sorted[sorted.length - 1].year}–${sorted[0].year}款 · 点击选版`
+        : `${model.year}款${model.trim ? ` · ${model.trim}` : ''}`;
+      body.append(seriesName, meta);
+
+      button.append(topRow, body);
       button.addEventListener('click', () => {
-        if (models.length > 1 && !current) {
+        if (sorted.length > 1 && !current) {
           showGaragePreview(model);
           return;
         }
@@ -6761,7 +6811,7 @@ function buildPlateCanvasTexture(cfg) {
 function updatePlateLabelsUI(cfg) {
   const label = cfg.text || '君越白金款';
   if (mePlateText) mePlateText.textContent = label;
-  if (garagePlateSub) garagePlateSub.textContent = `展示车牌 · ${label}`;
+  if (garagePlateSub) garagePlateSub.textContent = label;
 }
 
 function applyCustomPlate(cfg, save = true) {
@@ -7146,6 +7196,8 @@ function applyShowroomTheme() {
   }
   const meThemeLabel = document.querySelector('#meThemeLabel');
   if (meThemeLabel) meThemeLabel.textContent = isLight ? '深色' : '浅色';
+  const garageThemeBtn = document.querySelector('#garageThemeBtn');
+  if (garageThemeBtn) garageThemeBtn.textContent = isLight ? '☾ 暗夜' : '☀ 日光';
   scene.environment = envTextures[state.theme];
   scene.environmentIntensity = isLight ? 1.05 : 1.0;
   renderer.toneMappingExposure = isLight ? 1.0 : 0.96;
@@ -7172,6 +7224,8 @@ themeToggle?.addEventListener('click', () => {
   showToast(state.theme === 'light' ? '已切换为白色主题' : '已切换为黑色主题');
 });
 document.querySelector('#meThemeBtn')?.addEventListener('click', () => themeToggle?.click());
+document.querySelector('#garageThemeBtn')?.addEventListener('click', () => themeToggle?.click());
+document.querySelector('#garageResetViewBtn')?.addEventListener('click', () => flyCameraTo('home', 360));
 
 // Sound toggle
 const soundToggle = document.querySelector('#soundToggle');

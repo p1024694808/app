@@ -334,8 +334,9 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     try { localStorage.setItem(DKLOG_KEY, JSON.stringify(dkLogBuf)); } catch { /* ignore */ }
     try { plugin?.bleLog?.({ line }).catch(() => {}); } catch { /* ignore */ }
   }
-  function report(text, level) {
-    try { addActionLog(`数字钥匙 · ${text}`, level); } catch { /* ignore */ }
+  function report(text, level = 'info') {
+    const normLevel = level === 'error' ? 'err' : level;
+    try { addActionLog(`数字钥匙 · ${text}`, normLevel); } catch { /* ignore */ }
     authLog(text);
   }
 
@@ -647,6 +648,9 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       authLog('车端 s2 校验通过');
 
       // 握手第 3 步（此前被误删的必发步骤！）：发送 AuthResponse
+      if (!m.cardAuthParam || m.cardAuthParam.length !== 60) {
+        throw new Error('缺少 cardAuthParam（钥匙物料缺少认证参数，需在 iBuick 日志中补齐）');
+      }
       await writeFrame(0x00, await buildAuthResponse({
         cardAuthParam: m.cardAuthParam, readerRnd, k2: session.k2, iv: session.iv,
       }), false);
@@ -754,6 +758,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let loopTimer = null;
   let scanningNow = false;
   let lockAutoNudged = false;
+  let lastScanLogKey = '';
 
   function scheduleNextTick(delayMs) {
     if (loopTimer) {
@@ -807,24 +812,29 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     };
   }
 
+  function isSgmCarDevice(d) {
+    const name = String(d?.name || '').toUpperCase();
+    return name.startsWith('SGM');
+  }
+
   function pickTargetCar(cars) {
     if (!Array.isArray(cars) || !cars.length) return null;
+    if (state.bleDevice) {
+      const byAddr = cars.find((d) => String(d.address || '').toUpperCase() === String(state.bleDevice).toUpperCase());
+      if (byAddr) return byAddr;
+    }
     const wantName = expectedCarName();
     if (wantName) {
       const byName = cars.find((d) => String(d.name || '').toUpperCase() === wantName);
       if (byName) return byName;
     }
-    if (state.bleDevice) {
-      const byAddr = cars.find((d) => String(d.address || '').toUpperCase() === String(state.bleDevice).toUpperCase());
-      if (byAddr) return byAddr;
-    }
-    if (!wantName) {
-      const byKnown = cars.find((d) => String(d.address || '').toUpperCase() === KNOWN_CAR_ADDRESS);
-      if (byKnown) return byKnown;
-    }
-    // 只有尚未绑定特定车且无 VIN 时，才选信号最强的 SGM* 车，避免停车场误连别人车
-    if (!wantName && !state.bleDevice) {
-      return cars.slice().sort((a, b) => (Number(b.rssi) || -127) - (Number(a.rssi) || -127))[0];
+    const byKnown = cars.find((d) => String(d.address || '').toUpperCase() === KNOWN_CAR_ADDRESS);
+    if (byKnown) return byKnown;
+    // 真车广播名通常是 SGM + 蓝牙 MAC 后 6 位（如 SGM3dee8e），不一定等于 VIN 后 6 位；
+    // 只在 SGM* 车辆候选里挑信号最强的，绝不误连周围耳机/手表/未知设备
+    const sgmCars = cars.filter((d) => isSgmCarDevice(d) && typeof d.rssi === 'number' && d.rssi < 0 && d.rssi !== 127);
+    if (sgmCars.length) {
+      return sgmCars.slice().sort((a, b) => (Number(b.rssi) || -127) - (Number(a.rssi) || -127))[0];
     }
     return null;
   }
@@ -948,13 +958,28 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
             stopOnRssi: nearDbm(),
             scanMode: plan.scanMode,
             targetAddress: state.bleDevice || '',
-            targetName: expectedCarName(),
+            targetName: '',
           });
         } finally {
           scanningNow = false;
         }
 
         if (!keyEnabled) return;
+
+        if (res && res.message && (!Array.isArray(res.devices) || !res.devices.length)) {
+          const scanErr = String(res.message);
+          const isOff = /关闭|poweredOff|蓝牙未开/i.test(scanErr);
+          btEnabled = !isOff;
+          uiPhase = isOff ? 'bt-off' : 'error';
+          uiStatusDetail = scanErr;
+          if (lastScanLogKey !== `msg:${scanErr}`) {
+            lastScanLogKey = `msg:${scanErr}`;
+            report(`蓝牙扫描异常：${scanErr}`, 'err');
+          }
+          paintAll();
+          nextDelay = isOff ? 4000 : 8000;
+          return;
+        }
 
         const cars = (res && Array.isArray(res.devices)) ? res.devices : [];
         const picked = pickTargetCar(cars);
@@ -967,12 +992,18 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           };
           lastRssi = picked.rssi;
           if (picked.rssi >= nearDbm()) {
+            lastScanLogKey = '';
             targetCar = lastSeenCar;
           } else {
             // 扫到了车，但超出当前设置的蓝牙连接范围（比如设了 -50 dBm，车在 -78 dBm）
             missStreak = Math.min(missStreak + 1, 2);
             uiPhase = 'scanning';
             uiStatusDetail = `已发现车辆 ${picked.rssi} dBm，超出连接范围（${nearDbm()} dBm）`;
+            const rangeKey = `out:${picked.name || picked.address}:${nearDbm()}`;
+            if (lastScanLogKey !== rangeKey) {
+              lastScanLogKey = rangeKey;
+              report(`蓝牙搜索：已发现车辆 ${picked.name || picked.address}（${picked.rssi} dBm），超出连接范围（${nearDbm()} dBm），请靠近车辆或调大连接范围`, 'info');
+            }
             paintAll();
             nextDelay = Math.min(plan.gapMs, 6500);
             return;
@@ -986,6 +1017,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           missStreak += 1;
           uiPhase = 'scanning';
           uiStatusDetail = '附近暂未发现车辆信号，持续待命中';
+          if (lastScanLogKey !== 'none') {
+            lastScanLogKey = 'none';
+            report('蓝牙搜索：附近暂未发现车辆信号（SGM*），请靠近车辆并确认已关闭 iBuick 蓝牙权限', 'info');
+          }
           paintAll();
           nextDelay = plan.gapMs;
           return;
@@ -1001,7 +1036,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
       state.bleDevice = targetCar.address;
       persist();
-      authLog(`发现车辆 ${targetCar.name || targetCar.address}（${targetCar.rssi} dBm），发起连接认证`);
+      report(`发现车辆 ${targetCar.name || targetCar.address}（${targetCar.rssi} dBm），开始蓝牙匹配`, 'info');
 
       liveSession = await connectAndAuth(targetCar.address).catch((err) => {
         if (!/M2 填充无效/.test(err?.message || '')) throw err;
@@ -1079,7 +1114,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         uiPhase = 'error';
         uiStatusDetail = `${text}，即将自动重试`;
         authLog(`连接周期异常：${msg}`);
-        report(text, 'error');
+        const detail = msg && msg !== text ? `（${msg.slice(0, 90)}）` : '';
+        report(`蓝牙匹配失败：${text}${detail}`, 'err');
         nextDelay = 3500;
       }
       paintAll();
@@ -1101,6 +1137,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (keyEnabled) {
       keyRevoked = false;
       authRejectStreak = 0;
+      lastScanLogKey = '';
       uiPhase = 'scanning';
       uiStatusDetail = '正在搜索附近车辆…';
       if (!silent) report('蓝牙钥匙已开启', 'info');

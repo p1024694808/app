@@ -29902,7 +29902,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "3.3.1";
+  var APP_BASE_VERSION = "3.5.3";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31027,9 +31027,10 @@ void main() {
       } catch {
       }
     }
-    function report(text, level) {
+    function report(text, level = "info") {
+      const normLevel = level === "error" ? "err" : level;
       try {
-        addActionLog2(`\u6570\u5B57\u94A5\u5319 \xB7 ${text}`, level);
+        addActionLog2(`\u6570\u5B57\u94A5\u5319 \xB7 ${text}`, normLevel);
       } catch {
       }
       authLog(text);
@@ -31327,6 +31328,9 @@ void main() {
           report("\u8BA1\u6570\u5668\u5DF2\u81EA\u52A8\u5BF9\u9F50", "info");
         }
         authLog("\u8F66\u7AEF s2 \u6821\u9A8C\u901A\u8FC7");
+        if (!m.cardAuthParam || m.cardAuthParam.length !== 60) {
+          throw new Error("\u7F3A\u5C11 cardAuthParam\uFF08\u94A5\u5319\u7269\u6599\u7F3A\u5C11\u8BA4\u8BC1\u53C2\u6570\uFF0C\u9700\u5728 iBuick \u65E5\u5FD7\u4E2D\u8865\u9F50\uFF09");
+        }
         await writeFrame(0, await buildAuthResponse({
           cardAuthParam: m.cardAuthParam,
           readerRnd,
@@ -31427,6 +31431,7 @@ void main() {
     let loopTimer = null;
     let scanningNow = false;
     let lockAutoNudged = false;
+    let lastScanLogKey = "";
     function scheduleNextTick(delayMs) {
       if (loopTimer) {
         clearTimeout(loopTimer);
@@ -31476,23 +31481,26 @@ void main() {
         gapMs: Math.min(26e3, 1e4 + (missStreak - 2) * 5e3)
       };
     }
+    function isSgmCarDevice(d) {
+      const name = String(d?.name || "").toUpperCase();
+      return name.startsWith("SGM");
+    }
     function pickTargetCar(cars) {
       if (!Array.isArray(cars) || !cars.length) return null;
+      if (state2.bleDevice) {
+        const byAddr = cars.find((d) => String(d.address || "").toUpperCase() === String(state2.bleDevice).toUpperCase());
+        if (byAddr) return byAddr;
+      }
       const wantName = expectedCarName();
       if (wantName) {
         const byName = cars.find((d) => String(d.name || "").toUpperCase() === wantName);
         if (byName) return byName;
       }
-      if (state2.bleDevice) {
-        const byAddr = cars.find((d) => String(d.address || "").toUpperCase() === String(state2.bleDevice).toUpperCase());
-        if (byAddr) return byAddr;
-      }
-      if (!wantName) {
-        const byKnown = cars.find((d) => String(d.address || "").toUpperCase() === KNOWN_CAR_ADDRESS);
-        if (byKnown) return byKnown;
-      }
-      if (!wantName && !state2.bleDevice) {
-        return cars.slice().sort((a, b) => (Number(b.rssi) || -127) - (Number(a.rssi) || -127))[0];
+      const byKnown = cars.find((d) => String(d.address || "").toUpperCase() === KNOWN_CAR_ADDRESS);
+      if (byKnown) return byKnown;
+      const sgmCars = cars.filter((d) => isSgmCarDevice(d) && typeof d.rssi === "number" && d.rssi < 0 && d.rssi !== 127);
+      if (sgmCars.length) {
+        return sgmCars.slice().sort((a, b) => (Number(b.rssi) || -127) - (Number(a.rssi) || -127))[0];
       }
       return null;
     }
@@ -31600,12 +31608,26 @@ void main() {
               stopOnRssi: nearDbm(),
               scanMode: plan.scanMode,
               targetAddress: state2.bleDevice || "",
-              targetName: expectedCarName()
+              targetName: ""
             });
           } finally {
             scanningNow = false;
           }
           if (!keyEnabled) return;
+          if (res && res.message && (!Array.isArray(res.devices) || !res.devices.length)) {
+            const scanErr = String(res.message);
+            const isOff = /关闭|poweredOff|蓝牙未开/i.test(scanErr);
+            btEnabled = !isOff;
+            uiPhase = isOff ? "bt-off" : "error";
+            uiStatusDetail = scanErr;
+            if (lastScanLogKey !== `msg:${scanErr}`) {
+              lastScanLogKey = `msg:${scanErr}`;
+              report(`\u84DD\u7259\u626B\u63CF\u5F02\u5E38\uFF1A${scanErr}`, "err");
+            }
+            paintAll();
+            nextDelay = isOff ? 4e3 : 8e3;
+            return;
+          }
           const cars = res && Array.isArray(res.devices) ? res.devices : [];
           const picked = pickTargetCar(cars);
           if (picked && typeof picked.rssi === "number") {
@@ -31617,11 +31639,17 @@ void main() {
             };
             lastRssi = picked.rssi;
             if (picked.rssi >= nearDbm()) {
+              lastScanLogKey = "";
               targetCar = lastSeenCar;
             } else {
               missStreak = Math.min(missStreak + 1, 2);
               uiPhase = "scanning";
               uiStatusDetail = `\u5DF2\u53D1\u73B0\u8F66\u8F86 ${picked.rssi} dBm\uFF0C\u8D85\u51FA\u8FDE\u63A5\u8303\u56F4\uFF08${nearDbm()} dBm\uFF09`;
+              const rangeKey = `out:${picked.name || picked.address}:${nearDbm()}`;
+              if (lastScanLogKey !== rangeKey) {
+                lastScanLogKey = rangeKey;
+                report(`\u84DD\u7259\u641C\u7D22\uFF1A\u5DF2\u53D1\u73B0\u8F66\u8F86 ${picked.name || picked.address}\uFF08${picked.rssi} dBm\uFF09\uFF0C\u8D85\u51FA\u8FDE\u63A5\u8303\u56F4\uFF08${nearDbm()} dBm\uFF09\uFF0C\u8BF7\u9760\u8FD1\u8F66\u8F86\u6216\u8C03\u5927\u8FDE\u63A5\u8303\u56F4`, "info");
+              }
               paintAll();
               nextDelay = Math.min(plan.gapMs, 6500);
               return;
@@ -31634,6 +31662,10 @@ void main() {
             missStreak += 1;
             uiPhase = "scanning";
             uiStatusDetail = "\u9644\u8FD1\u6682\u672A\u53D1\u73B0\u8F66\u8F86\u4FE1\u53F7\uFF0C\u6301\u7EED\u5F85\u547D\u4E2D";
+            if (lastScanLogKey !== "none") {
+              lastScanLogKey = "none";
+              report("\u84DD\u7259\u641C\u7D22\uFF1A\u9644\u8FD1\u6682\u672A\u53D1\u73B0\u8F66\u8F86\u4FE1\u53F7\uFF08SGM*\uFF09\uFF0C\u8BF7\u9760\u8FD1\u8F66\u8F86\u5E76\u786E\u8BA4\u5DF2\u5173\u95ED iBuick \u84DD\u7259\u6743\u9650", "info");
+            }
             paintAll();
             nextDelay = plan.gapMs;
             return;
@@ -31645,7 +31677,7 @@ void main() {
         paintAll();
         state2.bleDevice = targetCar.address;
         persist();
-        authLog(`\u53D1\u73B0\u8F66\u8F86 ${targetCar.name || targetCar.address}\uFF08${targetCar.rssi} dBm\uFF09\uFF0C\u53D1\u8D77\u8FDE\u63A5\u8BA4\u8BC1`);
+        report(`\u53D1\u73B0\u8F66\u8F86 ${targetCar.name || targetCar.address}\uFF08${targetCar.rssi} dBm\uFF09\uFF0C\u5F00\u59CB\u84DD\u7259\u5339\u914D`, "info");
         liveSession = await connectAndAuth(targetCar.address).catch((err) => {
           if (!/M2 填充无效/.test(err?.message || "")) throw err;
           authLog("M2 \u6821\u9A8C\u5076\u53D1\u5931\u8D25\uFF0C\u91CD\u8FDE\u91CD\u8BD5\u4E00\u6B21");
@@ -31721,7 +31753,8 @@ void main() {
           uiPhase = "error";
           uiStatusDetail = `${text}\uFF0C\u5373\u5C06\u81EA\u52A8\u91CD\u8BD5`;
           authLog(`\u8FDE\u63A5\u5468\u671F\u5F02\u5E38\uFF1A${msg}`);
-          report(text, "error");
+          const detail = msg && msg !== text ? `\uFF08${msg.slice(0, 90)}\uFF09` : "";
+          report(`\u84DD\u7259\u5339\u914D\u5931\u8D25\uFF1A${text}${detail}`, "err");
           nextDelay = 3500;
         }
         paintAll();
@@ -31741,6 +31774,7 @@ void main() {
       if (keyEnabled) {
         keyRevoked = false;
         authRejectStreak = 0;
+        lastScanLogKey = "";
         uiPhase = "scanning";
         uiStatusDetail = "\u6B63\u5728\u641C\u7D22\u9644\u8FD1\u8F66\u8F86\u2026";
         if (!silent) report("\u84DD\u7259\u94A5\u5319\u5DF2\u5F00\u542F", "info");
@@ -39654,11 +39688,42 @@ void main() {
     }
     return garageCatalogRequest;
   }
+  var garageBrandFilter = "";
+  var GARAGE_BRAND_EN = { "\u522B\u514B": "BUICK", "\u51EF\u8FEA\u62C9\u514B": "CADILLAC", "\u96EA\u4F5B\u5170": "CHEVROLET" };
+  function renderGarageBrandTabs(allBrands) {
+    const host = document.querySelector("#garageBrandTabs");
+    if (!host) return;
+    if (garageBrandFilter && !allBrands.includes(garageBrandFilter)) garageBrandFilter = "";
+    host.hidden = allBrands.length <= 1;
+    if (host.hidden) {
+      host.replaceChildren();
+      return;
+    }
+    const items = ["", ...allBrands];
+    host.replaceChildren(...items.map((brand) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `garage-brand-tab${garageBrandFilter === brand ? " active" : ""}`;
+      btn.textContent = brand || "\u5168\u90E8\u8F66\u578B";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", String(garageBrandFilter === brand));
+      btn.addEventListener("click", () => {
+        garageBrandFilter = brand;
+        renderGarageModels();
+      });
+      return btn;
+    }));
+  }
   function renderGarageModels() {
     if (!garageModelList) return;
+    const countPill = document.querySelector("#garageCatalogCount");
+    if (countPill) countPill.textContent = garageCatalog.length ? `\u5DF2\u4E0A\u67B6 ${garageCatalog.length} \u6B3E` : "\u4E91\u7AEF\u540C\u6B65\u4E2D";
+    const allBrands = [...new Set(garageCatalog.map((m) => m.brand))];
+    renderGarageBrandTabs(allBrands);
     const terms = garageSearch?.value.trim().toLowerCase().split(/\s+/).filter(Boolean) || [];
     const brands = /* @__PURE__ */ new Map();
     for (const model of garageCatalog) {
+      if (garageBrandFilter && model.brand !== garageBrandFilter && terms.length === 0) continue;
       const description = `${model.brand} ${model.series} ${model.year}\u6B3E ${model.trim}`.toLowerCase();
       if (!terms.every((term) => description.includes(term) || modelName(model).toLowerCase().includes(term))) continue;
       if (!brands.has(model.brand)) brands.set(model.brand, /* @__PURE__ */ new Map());
@@ -39672,7 +39737,7 @@ void main() {
       section.className = "garage-brand-group";
       section.open = terms.length > 0 || !collapsedGarageBrands.has(brand);
       const title = document.createElement("summary");
-      title.textContent = brand;
+      title.textContent = `${brand} \xB7 ${series.size} \u8F66\u7CFB`;
       title.addEventListener("click", () => {
         if (terms.length) return;
         if (section.open) collapsedGarageBrands.add(brand);
@@ -39682,24 +39747,39 @@ void main() {
       const rows = document.createElement("div");
       rows.className = "garage-series-list";
       for (const [name, models] of series) {
-        const current = models.find((item) => item.id === currentModelId);
-        const model = current || models.sort((a, b) => b.year - a.year)[0];
+        const sorted = [...models].sort((a, b) => b.year - a.year);
+        const current = sorted.find((item) => item.id === currentModelId);
+        const model = current || sorted[0];
         const button = document.createElement("button");
         const active = currentModelId === model.id;
         button.type = "button";
         button.className = `garage-series-row${active ? " active" : ""}`;
         if (active) button.setAttribute("aria-current", "true");
-        const seriesName = document.createElement("strong");
-        seriesName.textContent = name;
+        const topRow = document.createElement("div");
+        topRow.className = "garage-card-top";
+        const brandTag = document.createElement("span");
+        brandTag.className = "garage-card-brand";
+        brandTag.textContent = GARAGE_BRAND_EN[brand] || brand;
         const status = document.createElement("span");
         status.className = "garage-model-state";
-        status.textContent = active ? "\u5F53\u524D" : models.length > 1 ? "\u9009\u7248\u672C" : model.cloud ? "\u4E0B\u8F7D" : "\u5185\u7F6E";
-        if (model.cloud && !active && models.length === 1) void hasCachedModelGlb(model.id).then((cached) => {
-          if (cached) status.textContent = "\u5DF2\u7F13\u5B58";
+        status.textContent = active ? "\u5F53\u524D" : sorted.length > 1 ? `${sorted.length} \u5E74\u6B3E` : model.cloud ? "\u4E91\u7AEF" : "\u5185\u7F6E";
+        if (model.cloud && !active && sorted.length === 1) void hasCachedModelGlb(model.id).then((cached) => {
+          if (cached) {
+            status.textContent = "\u5DF2\u7F13\u5B58";
+            status.dataset.cached = "1";
+          }
         });
-        button.append(seriesName, status);
+        topRow.append(brandTag, status);
+        const body = document.createElement("div");
+        const seriesName = document.createElement("strong");
+        seriesName.textContent = name;
+        const meta = document.createElement("span");
+        meta.className = "garage-card-meta";
+        meta.textContent = sorted.length > 1 ? `${sorted[sorted.length - 1].year}\u2013${sorted[0].year}\u6B3E \xB7 \u70B9\u51FB\u9009\u7248` : `${model.year}\u6B3E${model.trim ? ` \xB7 ${model.trim}` : ""}`;
+        body.append(seriesName, meta);
+        button.append(topRow, body);
         button.addEventListener("click", () => {
-          if (models.length > 1 && !current) {
+          if (sorted.length > 1 && !current) {
             showGaragePreview(model);
             return;
           }
@@ -40097,7 +40177,7 @@ void main() {
   function updatePlateLabelsUI(cfg) {
     const label = cfg.text || "\u541B\u8D8A\u767D\u91D1\u6B3E";
     if (mePlateText) mePlateText.textContent = label;
-    if (garagePlateSub) garagePlateSub.textContent = `\u5C55\u793A\u8F66\u724C \xB7 ${label}`;
+    if (garagePlateSub) garagePlateSub.textContent = label;
   }
   function applyCustomPlate(cfg, save = true) {
     const next = {
@@ -40451,6 +40531,8 @@ void main() {
     }
     const meThemeLabel = document.querySelector("#meThemeLabel");
     if (meThemeLabel) meThemeLabel.textContent = isLight ? "\u6DF1\u8272" : "\u6D45\u8272";
+    const garageThemeBtn = document.querySelector("#garageThemeBtn");
+    if (garageThemeBtn) garageThemeBtn.textContent = isLight ? "\u263E \u6697\u591C" : "\u2600 \u65E5\u5149";
     scene.environment = envTextures[state.theme];
     scene.environmentIntensity = isLight ? 1.05 : 1;
     renderer.toneMappingExposure = isLight ? 1 : 0.96;
@@ -40476,6 +40558,8 @@ void main() {
     showToast(state.theme === "light" ? "\u5DF2\u5207\u6362\u4E3A\u767D\u8272\u4E3B\u9898" : "\u5DF2\u5207\u6362\u4E3A\u9ED1\u8272\u4E3B\u9898");
   });
   document.querySelector("#meThemeBtn")?.addEventListener("click", () => themeToggle?.click());
+  document.querySelector("#garageThemeBtn")?.addEventListener("click", () => themeToggle?.click());
+  document.querySelector("#garageResetViewBtn")?.addEventListener("click", () => flyCameraTo("home", 360));
   var soundToggle = document.querySelector("#soundToggle");
   soundToggle?.addEventListener("click", () => {
     state.soundEnabled = !state.soundEnabled;

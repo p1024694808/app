@@ -205,3 +205,106 @@ test('iOS IPA workflow embeds Network Extension entitlements for TrollStore', ()
   assert.match(wf, /application-identifier/);
   assert.match(wf, /keychain-access-groups/);
 });
+
+test('iOS BLE matches SGM3dee8e despite VIN tail mismatch and logs out-of-range / no-signal to command log', async () => {
+  const material = {
+    vkId: '1D7930FA78A4503C',
+    csk: 'A'.repeat(64),
+    vk: 'B'.repeat(512),
+    guid: 'IDPCE244F161',
+    vin: 'LSGZJ55L9SS006962',
+    cardAuthParam: 'C'.repeat(60),
+  };
+  let scanCall = 0;
+  const mockPlugin = {
+    async vpnStatus() { return { supported: true, installed: false, active: false }; },
+    async dkSecureGet() {
+      return { value: JSON.stringify({ activeId: material.vkId, list: [material] }) };
+    },
+    async dkSecureSet() {},
+    async bleWrite() { return { ok: true }; },
+    async bleScan() {
+      scanCall += 1;
+      if (scanCall === 1) {
+        return {
+          devices: [
+            { address: 'AIRPODS-UUID', name: 'AirPods Pro', rssi: -42 },
+            { address: 'CAR-UUID-1', name: 'SGM3dee8e', rssi: -88 },
+          ],
+        };
+      }
+      return { devices: [] };
+    },
+    async bleStopScan() {},
+    async bleDisconnect() {},
+  };
+
+  const els = new Map();
+  const reg = (id, tag = 'div') => { const e = makeElement(id, tag); els.set(id, e); return e; };
+  const card = reg('digitalKeyCard', 'details');
+  reg('dkVpnTestBtn', 'button');
+  reg('dkVpnStatus', 'div');
+  const masterSwitch = reg('dkMasterSwitch', 'input');
+
+  const storage = new Map([
+    ['buick.dk.enabled', '1'],
+    ['buick.dk.range', JSON.stringify({ connect: 70, unlock: 65, lock: 85 })],
+  ]);
+  const timers = [];
+  const sandbox = {
+    console, Date, Math, JSON, Promise, Error, RegExp, String, Number, Boolean, Array, Object, Map, Set, Uint8Array,
+    TextEncoder, TextDecoder, setTimeout, clearTimeout,
+    setInterval(fn, ms) { const id = setInterval(fn, ms); timers.push(id); return id; },
+    clearInterval,
+    localStorage: {
+      getItem(k) { return storage.has(k) ? storage.get(k) : null; },
+      setItem(k, v) { storage.set(k, String(v)); },
+      removeItem(k) { storage.delete(k); },
+    },
+    document: {
+      visibilityState: 'visible',
+      getElementById(id) { return els.get(id) || null; },
+      querySelector(sel) { return sel === '#digitalKeyCard' ? card : null; },
+      addEventListener() {},
+    },
+    window: {
+      addEventListener() {},
+      Capacitor: { getPlatform: () => 'ios', Plugins: { DigitalKey: mockPlugin } },
+    },
+  };
+  sandbox.globalThis = sandbox;
+  const { code, mod } = loadDigitalKeyModule();
+  vm.runInNewContext(code, { ...sandbox, module: mod, exports: mod.exports });
+
+  const actionLogs = [];
+  const api = mod.exports.mountDigitalKey({
+    showToast() {},
+    addActionLog(text, level) { actionLogs.push({ text, level }); },
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(
+      actionLogs.some((l) => /SGM3dee8e/.test(l.text) && /超出连接范围/.test(l.text)),
+      `expected SGM3dee8e out-of-range log, got: ${JSON.stringify(actionLogs)}`
+    );
+    assert.ok(
+      !actionLogs.some((l) => /AirPods/.test(l.text)),
+      'must never select non-SGM devices like AirPods'
+    );
+    // Trigger a second scan with no devices -> logs no-signal message
+    masterSwitch.checked = false;
+    masterSwitch.dispatch('change');
+    await new Promise((r) => setTimeout(r, 20));
+    masterSwitch.checked = true;
+    masterSwitch.dispatch('change');
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(
+      actionLogs.some((l) => /附近暂未发现车辆信号/.test(l.text)),
+      `expected no-signal log, got: ${JSON.stringify(actionLogs)}`
+    );
+  } finally {
+    api?.stop?.();
+    for (const id of timers) clearInterval(id);
+  }
+});
+
