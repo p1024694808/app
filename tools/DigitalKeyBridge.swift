@@ -19,7 +19,9 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "startVpn", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopVpn", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "installCaptureCa", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "checkCaptureCaTrusted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureImportKey", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearCaptures", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dkSecureSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dkSecureGet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dkSecureRemove", returnType: CAPPluginReturnPromise),
@@ -211,6 +213,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                 "supported": false,
                 "installed": false,
                 "active": false,
+                "caTrusted": self.isCaptureCaTrusted(),
                 "signingIssue": true,
                 "errorCode": "VPN_SIGNING_ERROR",
                 "message": "安装包缺少 CaptureVPN 扩展，可能被签名工具剥离",
@@ -238,6 +241,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                 "supported": true,
                 "installed": manager != nil,
                 "active": active,
+                "caTrusted": self.isCaptureCaTrusted(),
                 "status": Int(status?.rawValue ?? 0),
             ])
         }
@@ -358,6 +362,26 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                 let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date.distantPast
                 return da > db
             }
+    }
+
+    private func isCaptureCaTrusted() -> Bool {
+        guard let plugIns = Bundle.main.builtInPlugInsURL else { return false }
+        let derURL = plugIns.appendingPathComponent("CaptureVPN.appex").appendingPathComponent("ca.der")
+        guard let derData = try? Data(contentsOf: derURL),
+              let cert = SecCertificateCreateWithData(nil, derData as CFData) else {
+            return false
+        }
+        var trust: SecTrust?
+        let policy = SecPolicyCreateSSL(true, nil)
+        guard SecTrustCreateWithCertificates(cert, policy, &trust) == errSecSuccess,
+              let secTrust = trust else {
+            return false
+        }
+        return SecTrustEvaluateWithError(secTrust, nil)
+    }
+
+    @objc func checkCaptureCaTrusted(_ call: CAPPluginCall) {
+        call.resolve(["trusted": isCaptureCaTrusted()])
     }
 
     @objc func installCaptureCa(_ call: CAPPluginCall) {
@@ -616,6 +640,19 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         return (nil, "日志里没有找到钥匙物料（日志大小 \(totalBytes) 字节）")
     }
 
+    private func clearLocalCaptureFiles() {
+        for file in captureFiles() {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    @objc func clearCaptures(_ call: CAPPluginCall) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            self.clearLocalCaptureFiles()
+            call.resolve(["cleared": true])
+        }
+    }
+
     @objc func captureImportKey(_ call: CAPPluginCall) {
         DispatchQueue.global(qos: .userInitiated).async {
             var sources: [(name: String, url: URL, cleanup: Bool)] = []
@@ -643,6 +680,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             for src in sources {
                 let (material, err) = self.parseUploadFile(src.url)
                 if let material = material {
+                    self.clearLocalCaptureFiles()
                     call.resolve(["material": material, "file": src.name])
                     return
                 }

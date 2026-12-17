@@ -2151,6 +2151,22 @@
       background: var(--tile-active-bg); border-color: var(--tile-active-border);
       color: var(--text-primary); box-shadow: 0 4px 12px var(--accent-soft);
     }
+    .garage-variant-drawer {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
+      margin: -2px 0 10px; padding: 10px; border-radius: 14px;
+      border: 1px solid var(--border-strong); background: var(--surface);
+    }
+    .garage-variant-drawer[hidden] { display: none; }
+    .garage-variant-drawer-item {
+      padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface-elevated); color: var(--text-secondary);
+      font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .garage-variant-drawer-item[aria-pressed="true"] {
+      border-color: var(--tile-active-border); background: var(--tile-active-bg); color: var(--text-primary);
+    }
+    #dkIosOpenIbuickBtn:disabled { opacity: 0.45; cursor: not-allowed; filter: grayscale(0.4); }
     .garage-stage-frame {
       position: relative;
       height: clamp(210px, 38vh, 340px);
@@ -4812,6 +4828,20 @@
     </div>
   </div>
 
+  <div class="wizard-backdrop" id="dkReimportConfirmModal" hidden>
+    <div class="wizard-sheet" style="gap:10px" role="dialog" aria-modal="true" aria-labelledby="dkReimportConfirmTitle">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="section-title" id="dkReimportConfirmTitle" style="font-size:15.5px">重新获取蓝牙钥匙确认</span>
+      </div>
+      <div style="font-size:13.5px;color:var(--text-primary);line-height:1.58">确定清除当前本地蓝牙数字钥匙并重新获取吗？</div>
+      <div style="font-size:12px;color:var(--text-secondary);line-height:1.6">继续后将清除已保存的钥匙物料，您需要重新开启抓包 VPN、确认已信任抓包证书，并在 iBuick 内点击「重新获取钥匙」及上传日志完成重新导入。请谨慎操作，避免影响正常控车。</div>
+      <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:9px;margin-top:4px">
+        <button class="chip-btn" id="dkReimportCancelBtn" type="button" style="padding:11px">取消</button>
+        <button class="chip-btn active" id="dkReimportOkBtn" type="button" style="padding:11px">确认重新获取</button>
+      </div>
+    </div>
+  </div>
+
   <div class="wizard-backdrop" id="homeNameModal" role="dialog" aria-modal="true" aria-labelledby="homeNameLabel" hidden>
     <form class="wizard-sheet" id="homeNameForm">
       <label class="section-title" id="homeNameLabel" for="homeNameInput">修改车辆名称</label>
@@ -4864,6 +4894,7 @@
           <span id="garageVariantLabel">年款</span>
           <div class="garage-variant-options" id="garageVariantOptions" role="group" aria-labelledby="garageVariantLabel"></div>
         </div>
+        <div class="garage-variant-drawer" id="garageVariantDrawer" hidden></div>
         <div id="garagePreviewControls">
           <div class="garage-stage-frame">
             <div class="garage-preview-stage" id="garageStageSlot"></div>
@@ -5095,7 +5126,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '3.5.5';
+      var BASE_VER = '3.5.6';
       var DB_NAME = 'buick_ota_db_v1';
       var STORE = 'bundles';
       var FAILS_KEY = 'buick_ota_pending_fails';

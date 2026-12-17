@@ -29902,7 +29902,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "3.5.5";
+  var APP_BASE_VERSION = "3.5.6";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -32154,6 +32154,38 @@ void main() {
     function bindEvents() {
       const vpnBtn = $("dkVpnTestBtn");
       const vpnStateEl = $("dkVpnStatus");
+      const caBtn = $("dkCaptureCaBtn");
+      const caDesc = $("dkCaptureCaDesc");
+      const openIbuickBtn = $("dkIosOpenIbuickBtn");
+      let caTrusted = false;
+      const applyCaTrustUi = (trusted) => {
+        caTrusted = Boolean(trusted);
+        if (caDesc) {
+          caDesc.textContent = caTrusted ? "\u2713 \u5DF2\u68C0\u6D4B\u5230\u7CFB\u7EDF\u4FE1\u4EFB\u6293\u5305\u8BC1\u4E66\uFF0C\u53EF\u4EE5\u8FDB\u884C\u7B2C 3 \u6B65" : IS_IOS ? "\u672A\u68C0\u6D4B\u5230\u4FE1\u4EFB\u8BC1\u4E66\uFF1A\u8BF7\u5B89\u88C5\u63CF\u8FF0\u6587\u4EF6\u5E76\u5728\u300C\u8BC1\u4E66\u4FE1\u4EFB\u8BBE\u7F6E\u300D\u5F00\u542F\u5B8C\u5168\u4FE1\u4EFB" : "\u672A\u68C0\u6D4B\u5230\u4FE1\u4EFB\u8BC1\u4E66\uFF1A\u8BF7\u5B89\u88C5 Download/buick-capture-ca.crt \u5E76\u4FE1\u4EFB\u4E3A CA \u8BC1\u4E66";
+          caDesc.style.color = caTrusted ? "var(--success)" : "var(--warning)";
+        }
+        if (caBtn) {
+          caBtn.textContent = caTrusted ? "\u5DF2\u4FE1\u4EFB \u2713" : "\u5B89\u88C5\u8BC1\u4E66";
+          caBtn.classList.toggle("active", !caTrusted);
+        }
+        if (openIbuickBtn) {
+          openIbuickBtn.disabled = !caTrusted;
+          openIbuickBtn.classList.toggle("active", caTrusted);
+          openIbuickBtn.textContent = caTrusted ? "\u6253\u5F00 iBuick" : "\u9700\u5148\u4FE1\u4EFB\u8BC1\u4E66";
+        }
+      };
+      const refreshCaTrust = async () => {
+        if (!plugin?.checkCaptureCaTrusted) return false;
+        try {
+          const res = await plugin.checkCaptureCaTrusted();
+          applyCaTrustUi(Boolean(res?.trusted));
+          return Boolean(res?.trusted);
+        } catch {
+          applyCaTrustUi(false);
+          return false;
+        }
+      };
+      applyCaTrustUi(false);
       const setVpnStatus = (text) => {
         if (!vpnStateEl) return;
         vpnStateEl.textContent = text || "";
@@ -32169,6 +32201,8 @@ void main() {
         try {
           const st = await plugin.vpnStatus();
           vpnBtn.textContent = st?.active ? "\u5173\u95ED VPN" : "\u5F00\u542F VPN";
+          if (typeof st?.caTrusted === "boolean") applyCaTrustUi(st.caTrusted);
+          else void refreshCaTrust();
           syncVpnPolling(st?.active);
           if (clearStatus) setVpnStatus("");
           else if (st?.supported === false && st?.message) setVpnStatus(`VPN \u4E0D\u53EF\u7528\uFF1A${st.message}`);
@@ -32240,6 +32274,9 @@ void main() {
           }
           const res = await plugin.installCaptureCa();
           setVpnStatus(IS_IOS ? "\u5DF2\u6253\u5F00\u8BC1\u4E66\u4E0B\u8F7D\u9875\uFF1A\u5141\u8BB8\u4E0B\u8F7D\u63CF\u8FF0\u6587\u4EF6 \u2192 \u8BBE\u7F6E\u91CC\u5B89\u88C5 \u2192 \u8BC1\u4E66\u4FE1\u4EFB\u8BBE\u7F6E\u6253\u5F00\u5B8C\u5168\u4FE1\u4EFB" : `\u8BC1\u4E66\u5DF2\u4FDD\u5B58\u5230 ${res?.path || "Download/buick-capture-ca.crt"}\uFF1A\u5728\u5B89\u88C5\u5668\u9009\u300CCA \u8BC1\u4E66\u300D\u2192 \u4ECD\u7136\u5B89\u88C5 \u2192 \u9009\u4E2D\u8BE5\u6587\u4EF6`);
+          setTimeout(() => {
+            void refreshCaTrust();
+          }, 1500);
         } catch (err) {
           setVpnStatus(String(err?.message || err));
         }
@@ -32296,7 +32333,14 @@ void main() {
       tutModal?.addEventListener("click", (e) => {
         if (e.target === tutModal) closeTutorialModal();
       });
-      $("dkIosOpenIbuickBtn")?.addEventListener("click", () => {
+      $("dkIosOpenIbuickBtn")?.addEventListener("click", async () => {
+        const trusted = await refreshCaTrust();
+        if (!trusted) {
+          const msg = IS_IOS ? "\u672A\u68C0\u6D4B\u5230\u53D7\u4FE1\u4EFB\u7684\u6293\u5305\u8BC1\u4E66\uFF0C\u8BF7\u5148\u5B8C\u6210\u7B2C 2 \u6B65\u5E76\u5728\u7CFB\u7EDF\u300C\u8BC1\u4E66\u4FE1\u4EFB\u8BBE\u7F6E\u300D\u5F00\u542F\u5B8C\u5168\u4FE1\u4EFB" : "\u672A\u68C0\u6D4B\u5230\u53D7\u4FE1\u4EFB\u7684\u6293\u5305\u8BC1\u4E66\uFF0C\u8BF7\u5148\u5B8C\u6210\u7B2C 2 \u6B65\u5B89\u88C5\u5E76\u4FE1\u4EFB CA \u8BC1\u4E66";
+          setVpnStatus(msg);
+          showToast2("\u8BF7\u5148\u5B8C\u6210\u7B2C 2 \u6B65\u4FE1\u4EFB\u8BC1\u4E66");
+          return;
+        }
         plugin?.openIbuick?.().catch(() => {
         });
       });
@@ -32357,6 +32401,7 @@ void main() {
       }
       ;
       tryCaptureOnResume = () => {
+        void refreshCaTrust();
         if (vpnActiveHint && !loadMaterial()) void importFromCapture(true);
       };
       $("dkOpenBleSettingsBtnVpn")?.addEventListener("click", openIbuickBleSettings);
@@ -32388,7 +32433,12 @@ void main() {
         wakeEngine("retry");
       };
       el.retryBtn?.addEventListener("click", triggerImmediateRetry);
-      el.reimportBtn?.addEventListener("click", async () => {
+      const reimportModal = $("dkReimportConfirmModal");
+      const closeReimportModal = () => {
+        if (reimportModal) reimportModal.hidden = true;
+      };
+      const performReimportReset = async () => {
+        closeReimportModal();
         keyRevoked = false;
         authRejectStreak = 0;
         uiPhase = "off";
@@ -32403,8 +32453,27 @@ void main() {
           localStorage.removeItem(MATERIAL_KEY);
         } catch {
         }
+        try {
+          await plugin?.clearCaptures?.();
+        } catch {
+        }
         paintAll();
-        showToast2("\u5DF2\u6E05\u9664\u5931\u6548\u94A5\u5319\uFF0C\u8BF7\u5F00\u542F\u6293\u5305 VPN \u91CD\u65B0\u83B7\u53D6");
+        void refreshCaTrust();
+        showToast2("\u5DF2\u6E05\u9664\u5F53\u524D\u94A5\u5319\uFF0C\u8BF7\u6309 3 \u6B65\u6D41\u7A0B\u5728 iBuick \u91CD\u65B0\u83B7\u53D6");
+      };
+      el.reimportBtn?.addEventListener("click", () => {
+        if (reimportModal) {
+          reimportModal.hidden = false;
+        } else {
+          void performReimportReset();
+        }
+      });
+      $("dkReimportCancelBtn")?.addEventListener("click", closeReimportModal);
+      $("dkReimportOkBtn")?.addEventListener("click", () => {
+        void performReimportReset();
+      });
+      reimportModal?.addEventListener("click", (e) => {
+        if (e.target === reimportModal) closeReimportModal();
       });
       el.freqGroup?.addEventListener("click", (e) => {
         const btn = e.target.closest?.("[data-dk-freq]");
@@ -36544,7 +36613,7 @@ void main() {
         break;
       }
       case "lights": {
-        if (!lamps.length && !activeRig.customLightBars) {
+        if (!state.lightsOn && !lamps.length && !activeRig.customLightBars) {
           showToast("\u5F53\u524D\u8F66\u6A21\u6682\u65E0\u72EC\u7ACB\u8F66\u706F");
           break;
         }
@@ -36558,8 +36627,7 @@ void main() {
       case "lr":
       case "rr": {
         const next = !state.doors[action];
-        if (next && state.locked) {
-          state.locked = false;
+        if (next) {
           setMirrorsFolded(false);
         }
         updateDoorTarget(action, next);
@@ -36608,9 +36676,10 @@ void main() {
         break;
       }
       case "demoAllOpen": {
+        const alreadyAllOpen = state.doors.lf && state.doors.rf && state.doors.lr && state.doors.rr && state.hoodOpen && state.trunkOpen && state.sunroofOpen && state.windowsOpen;
+        if (alreadyAllOpen) return executeAction("demoAllClose", fromRemote);
         doorStaggerTimers.forEach((t) => clearTimeout(t));
         doorStaggerTimers = [];
-        state.locked = false;
         state.hoodOpen = true;
         state.trunkOpen = true;
         state.sunroofOpen = true;
@@ -36630,6 +36699,7 @@ void main() {
         state.trunkOpen = false;
         state.sunroofOpen = false;
         setAllWindows(false);
+        state.lightsOn = false;
         setMirrorsFolded(true);
         Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
         flyCameraTo("home");
@@ -39791,10 +39861,6 @@ void main() {
         body.append(seriesName, meta);
         button.append(topRow, body);
         button.addEventListener("click", () => {
-          if (sorted.length > 1 && !current) {
-            showGaragePreview(model);
-            return;
-          }
           void selectGarageModel(model);
         });
         rows.append(button);
@@ -39837,13 +39903,15 @@ void main() {
     const title = document.querySelector("#garagePreviewTitle");
     if (title) title.textContent = `${model.brand} ${model.series}`;
     const selector = document.querySelector("#garageVariantOptions");
+    const drawer = document.querySelector("#garageVariantDrawer");
     if (selector) {
       const variants = garageCatalog.filter((item) => item.brand === model.brand && item.series === model.series);
       if (!pending && !variants.some((item) => item.id === current.id)) variants.unshift(current);
-      const options = variants.sort((a, b) => b.year - a.year).map((item) => {
+      const sortedVariants = variants.sort((a, b) => b.year - a.year);
+      const makeOption = (item, inDrawer = false) => {
         const selected = !pending && item.id === current.id;
-        const option = document.createElement(selected && variants.length === 1 ? "span" : "button");
-        option.className = "garage-variant-option";
+        const option = document.createElement(selected && sortedVariants.length === 1 ? "span" : "button");
+        option.className = inDrawer ? "garage-variant-drawer-item" : "garage-variant-option";
         option.textContent = `${item.year}\u6B3E \xB7 ${item.trim || "\u6807\u51C6\u7248"}`;
         option.setAttribute("aria-pressed", String(selected));
         if (option instanceof HTMLButtonElement) {
@@ -39853,8 +39921,28 @@ void main() {
           option.removeAttribute("aria-pressed");
         }
         return option;
-      });
-      selector.replaceChildren(...options);
+      };
+      if (sortedVariants.length >= 3 && drawer) {
+        const activeItem = sortedVariants.find((item) => !pending && item.id === current.id) || sortedVariants[0];
+        const trigger = document.createElement("button");
+        trigger.type = "button";
+        trigger.className = "garage-variant-option garage-variant-dropdown-btn";
+        trigger.setAttribute("aria-pressed", "true");
+        trigger.setAttribute("aria-expanded", String(!drawer.hidden));
+        trigger.textContent = `${activeItem.year}\u6B3E \xB7 ${activeItem.trim || "\u6807\u51C6\u7248"}  (${sortedVariants.length}\u6B3E) \u25BE`;
+        trigger.addEventListener("click", () => {
+          drawer.hidden = !drawer.hidden;
+          trigger.setAttribute("aria-expanded", String(!drawer.hidden));
+        });
+        selector.replaceChildren(trigger);
+        drawer.replaceChildren(...sortedVariants.map((item) => makeOption(item, true)));
+      } else {
+        if (drawer) {
+          drawer.hidden = true;
+          drawer.replaceChildren();
+        }
+        selector.replaceChildren(...sortedVariants.map((item) => makeOption(item, false)));
+      }
     }
     const controls2 = document.querySelector("#garagePreviewControls");
     if (controls2) controls2.hidden = pending;
@@ -39892,12 +39980,16 @@ void main() {
   }
   garageSearch?.addEventListener("input", renderGarageModels);
   document.querySelector("#garageBackToModels")?.addEventListener("click", showGaragePicker);
-  document.querySelector("#garageVariantOptions")?.addEventListener("click", (event) => {
+  var onVariantPick = (event) => {
     const button = event.target.closest("button[data-model-id]");
     if (!button || button.getAttribute("aria-pressed") === "true") return;
+    const drawer = document.querySelector("#garageVariantDrawer");
+    if (drawer) drawer.hidden = true;
     const model = garageCatalog.find((item) => item.id === button.dataset.modelId);
     if (model) void selectGarageModel(model);
-  });
+  };
+  document.querySelector("#garageVariantOptions")?.addEventListener("click", onVariantPick);
+  document.querySelector("#garageVariantDrawer")?.addEventListener("click", onVariantPick);
   syncModelHeaderLabels();
   var GARAGE_COLORS = {
     body: [

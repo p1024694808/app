@@ -221,10 +221,38 @@ public class DigitalKeyPlugin extends Plugin {
 
     /* --------------------------- 内置抓包 VPN 取钥匙（免 Root） --------------------------- */
 
+    private boolean isCaptureCaTrusted() {
+        try {
+            byte[] expectedDer;
+            try (java.io.InputStream is = getContext().getAssets().open("capture/ca.crt")) {
+                java.security.cert.CertificateFactory cf = java.security.cert.CertificateFactory.getInstance("X.509");
+                java.security.cert.X509Certificate expected = (java.security.cert.X509Certificate) cf.generateCertificate(is);
+                expectedDer = expected.getEncoded();
+            }
+            java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidCAStore");
+            ks.load(null);
+            java.util.Enumeration<String> aliases = ks.aliases();
+            while (aliases.hasMoreElements()) {
+                String alias = aliases.nextElement();
+                java.security.cert.Certificate cert = ks.getCertificate(alias);
+                if (cert != null && java.util.Arrays.equals(expectedDer, cert.getEncoded())) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    @PluginMethod
+    public void checkCaptureCaTrusted(PluginCall call) {
+        call.resolve(new JSObject().put("trusted", isCaptureCaTrusted()));
+    }
+
     @PluginMethod
     public void vpnStatus(PluginCall call) {
         JSObject out = new JSObject();
         out.put("active", CaptureVpnService.isRunning());
+        out.put("caTrusted", isCaptureCaTrusted());
         call.resolve(out);
     }
 

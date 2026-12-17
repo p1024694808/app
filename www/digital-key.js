@@ -1547,6 +1547,42 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   function bindEvents() {
     const vpnBtn = $('dkVpnTestBtn');
     const vpnStateEl = $('dkVpnStatus');
+    const caBtn = $('dkCaptureCaBtn');
+    const caDesc = $('dkCaptureCaDesc');
+    const openIbuickBtn = $('dkIosOpenIbuickBtn');
+    let caTrusted = false;
+    const applyCaTrustUi = (trusted) => {
+      caTrusted = Boolean(trusted);
+      if (caDesc) {
+        caDesc.textContent = caTrusted
+          ? '✓ 已检测到系统信任抓包证书，可以进行第 3 步'
+          : (IS_IOS
+            ? '未检测到信任证书：请安装描述文件并在「证书信任设置」开启完全信任'
+            : '未检测到信任证书：请安装 Download/buick-capture-ca.crt 并信任为 CA 证书');
+        caDesc.style.color = caTrusted ? 'var(--success)' : 'var(--warning)';
+      }
+      if (caBtn) {
+        caBtn.textContent = caTrusted ? '已信任 ✓' : '安装证书';
+        caBtn.classList.toggle('active', !caTrusted);
+      }
+      if (openIbuickBtn) {
+        openIbuickBtn.disabled = !caTrusted;
+        openIbuickBtn.classList.toggle('active', caTrusted);
+        openIbuickBtn.textContent = caTrusted ? '打开 iBuick' : '需先信任证书';
+      }
+    };
+    const refreshCaTrust = async () => {
+      if (!plugin?.checkCaptureCaTrusted) return false;
+      try {
+        const res = await plugin.checkCaptureCaTrusted();
+        applyCaTrustUi(Boolean(res?.trusted));
+        return Boolean(res?.trusted);
+      } catch {
+        applyCaTrustUi(false);
+        return false;
+      }
+    };
+    applyCaTrustUi(false);
     const setVpnStatus = (text) => {
       if (!vpnStateEl) return;
       vpnStateEl.textContent = text || '';
@@ -1562,6 +1598,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       try {
         const st = await plugin.vpnStatus();
         vpnBtn.textContent = st?.active ? '关闭 VPN' : '开启 VPN';
+        if (typeof st?.caTrusted === 'boolean') applyCaTrustUi(st.caTrusted);
+        else void refreshCaTrust();
         syncVpnPolling(st?.active);
         if (clearStatus) setVpnStatus('');
         else if (st?.supported === false && st?.message) setVpnStatus(`VPN 不可用：${st.message}`);
@@ -1633,6 +1671,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         setVpnStatus(IS_IOS
           ? '已打开证书下载页：允许下载描述文件 → 设置里安装 → 证书信任设置打开完全信任'
           : `证书已保存到 ${res?.path || 'Download/buick-capture-ca.crt'}：在安装器选「CA 证书」→ 仍然安装 → 选中该文件`);
+        setTimeout(() => { void refreshCaTrust(); }, 1500);
       } catch (err) {
         setVpnStatus(String(err?.message || err));
       }
@@ -1689,7 +1728,16 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     $('dkTutorialOpenBtn')?.addEventListener('click', openTutorialModal);
     $('dkTutorialCloseBtn')?.addEventListener('click', closeTutorialModal);
     tutModal?.addEventListener('click', (e) => { if (e.target === tutModal) closeTutorialModal(); });
-    $('dkIosOpenIbuickBtn')?.addEventListener('click', () => {
+    $('dkIosOpenIbuickBtn')?.addEventListener('click', async () => {
+      const trusted = await refreshCaTrust();
+      if (!trusted) {
+        const msg = IS_IOS
+          ? '未检测到受信任的抓包证书，请先完成第 2 步并在系统「证书信任设置」开启完全信任'
+          : '未检测到受信任的抓包证书，请先完成第 2 步安装并信任 CA 证书';
+        setVpnStatus(msg);
+        showToast('请先完成第 2 步信任证书');
+        return;
+      }
       plugin?.openIbuick?.().catch(() => {});
     });
     let captureImporting = false;
@@ -1734,6 +1782,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       }, 3000);
     };
     tryCaptureOnResume = () => {
+      void refreshCaTrust();
       if (vpnActiveHint && !loadMaterial()) void importFromCapture(true);
     };
     $('dkOpenBleSettingsBtnVpn')?.addEventListener('click', openIbuickBleSettings);
@@ -1765,7 +1814,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       wakeEngine('retry');
     };
     el.retryBtn?.addEventListener('click', triggerImmediateRetry);
-    el.reimportBtn?.addEventListener('click', async () => {
+    const reimportModal = $('dkReimportConfirmModal');
+    const closeReimportModal = () => { if (reimportModal) reimportModal.hidden = true; };
+    const performReimportReset = async () => {
+      closeReimportModal();
       keyRevoked = false;
       authRejectStreak = 0;
       uiPhase = 'off';
@@ -1774,9 +1826,21 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       materialCache = { list: [], activeId: '' };
       persistMaterials();
       try { localStorage.removeItem(MATERIAL_KEY); } catch {}
+      try { await plugin?.clearCaptures?.(); } catch {}
       paintAll();
-      showToast('已清除失效钥匙，请开启抓包 VPN 重新获取');
+      void refreshCaTrust();
+      showToast('已清除当前钥匙，请按 3 步流程在 iBuick 重新获取');
+    };
+    el.reimportBtn?.addEventListener('click', () => {
+      if (reimportModal) {
+        reimportModal.hidden = false;
+      } else {
+        void performReimportReset();
+      }
     });
+    $('dkReimportCancelBtn')?.addEventListener('click', closeReimportModal);
+    $('dkReimportOkBtn')?.addEventListener('click', () => { void performReimportReset(); });
+    reimportModal?.addEventListener('click', (e) => { if (e.target === reimportModal) closeReimportModal(); });
 
     // 三档频率切换
     el.freqGroup?.addEventListener('click', (e) => {

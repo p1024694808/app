@@ -2839,7 +2839,7 @@ function executeAction(action, fromRemote = false) {
       break;
     }
     case 'lights': {
-      if (!lamps.length && !activeRig.customLightBars) {
+      if (!state.lightsOn && !lamps.length && !activeRig.customLightBars) {
         showToast('当前车模暂无独立车灯');
         break;
       }
@@ -2853,8 +2853,7 @@ function executeAction(action, fromRemote = false) {
     case 'lr':
     case 'rr': {
       const next = !state.doors[action];
-      if (next && state.locked) {
-        state.locked = false;
+      if (next) {
         setMirrorsFolded(false);
       }
       updateDoorTarget(action, next);
@@ -2903,9 +2902,12 @@ function executeAction(action, fromRemote = false) {
       break;
     }
     case 'demoAllOpen': {
+      const alreadyAllOpen =
+        state.doors.lf && state.doors.rf && state.doors.lr && state.doors.rr &&
+        state.hoodOpen && state.trunkOpen && state.sunroofOpen && state.windowsOpen;
+      if (alreadyAllOpen) return executeAction('demoAllClose', fromRemote);
       doorStaggerTimers.forEach(t => clearTimeout(t));
       doorStaggerTimers = [];
-      state.locked = false;
       state.hoodOpen = true;
       state.trunkOpen = true;
       state.sunroofOpen = true;
@@ -2925,6 +2927,7 @@ function executeAction(action, fromRemote = false) {
       state.trunkOpen = false;
       state.sunroofOpen = false;
       setAllWindows(false);
+      state.lightsOn = false;
       setMirrorsFolded(true);
       Object.keys(doors).forEach(k => updateDoorTarget(k, false));
       flyCameraTo('home');
@@ -6397,10 +6400,6 @@ function renderGarageModels() {
 
       button.append(topRow, body);
       button.addEventListener('click', () => {
-        if (sorted.length > 1 && !current) {
-          showGaragePreview(model);
-          return;
-        }
         void selectGarageModel(model);
       });
       rows.append(button);
@@ -6444,13 +6443,15 @@ function syncGaragePreview() {
   const title = document.querySelector('#garagePreviewTitle');
   if (title) title.textContent = `${model.brand} ${model.series}`;
   const selector = document.querySelector('#garageVariantOptions');
+  const drawer = document.querySelector('#garageVariantDrawer');
   if (selector) {
     const variants = garageCatalog.filter(item => item.brand === model.brand && item.series === model.series);
     if (!pending && !variants.some(item => item.id === current.id)) variants.unshift(current);
-    const options = variants.sort((a, b) => b.year - a.year).map(item => {
+    const sortedVariants = variants.sort((a, b) => b.year - a.year);
+    const makeOption = (item, inDrawer = false) => {
       const selected = !pending && item.id === current.id;
-      const option = document.createElement(selected && variants.length === 1 ? 'span' : 'button');
-      option.className = 'garage-variant-option';
+      const option = document.createElement(selected && sortedVariants.length === 1 ? 'span' : 'button');
+      option.className = inDrawer ? 'garage-variant-drawer-item' : 'garage-variant-option';
       option.textContent = `${item.year}款 · ${item.trim || '标准版'}`;
       option.setAttribute('aria-pressed', String(selected));
       if (option instanceof HTMLButtonElement) {
@@ -6460,8 +6461,25 @@ function syncGaragePreview() {
         option.removeAttribute('aria-pressed');
       }
       return option;
-    });
-    selector.replaceChildren(...options);
+    };
+    if (sortedVariants.length >= 3 && drawer) {
+      const activeItem = sortedVariants.find(item => !pending && item.id === current.id) || sortedVariants[0];
+      const trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'garage-variant-option garage-variant-dropdown-btn';
+      trigger.setAttribute('aria-pressed', 'true');
+      trigger.setAttribute('aria-expanded', String(!drawer.hidden));
+      trigger.textContent = `${activeItem.year}款 · ${activeItem.trim || '标准版'}  (${sortedVariants.length}款) ▾`;
+      trigger.addEventListener('click', () => {
+        drawer.hidden = !drawer.hidden;
+        trigger.setAttribute('aria-expanded', String(!drawer.hidden));
+      });
+      selector.replaceChildren(trigger);
+      drawer.replaceChildren(...sortedVariants.map(item => makeOption(item, true)));
+    } else {
+      if (drawer) { drawer.hidden = true; drawer.replaceChildren(); }
+      selector.replaceChildren(...sortedVariants.map(item => makeOption(item, false)));
+    }
   }
   const controls = document.querySelector('#garagePreviewControls');
   if (controls) controls.hidden = pending;
@@ -6502,12 +6520,16 @@ function showGaragePreview(series = null) {
 
 garageSearch?.addEventListener('input', renderGarageModels);
 document.querySelector('#garageBackToModels')?.addEventListener('click', showGaragePicker);
-document.querySelector('#garageVariantOptions')?.addEventListener('click', event => {
+const onVariantPick = event => {
   const button = event.target.closest('button[data-model-id]');
   if (!button || button.getAttribute('aria-pressed') === 'true') return;
+  const drawer = document.querySelector('#garageVariantDrawer');
+  if (drawer) drawer.hidden = true;
   const model = garageCatalog.find(item => item.id === button.dataset.modelId);
   if (model) void selectGarageModel(model);
-});
+};
+document.querySelector('#garageVariantOptions')?.addEventListener('click', onVariantPick);
+document.querySelector('#garageVariantDrawer')?.addEventListener('click', onVariantPick);
 syncModelHeaderLabels();
 
 const GARAGE_COLORS = {
