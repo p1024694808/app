@@ -527,6 +527,13 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                 } else if let duid = regexGroup("\\bduid[:=]\\s*([A-Za-z0-9_-]{8,32})", in: tail) {
                     material["duid"] = duid
                 }
+                // iOS 日志不输出 duid：记下钥匙绑定的设备 ID（ownerQueryCardAndKey 的 activeDevice / ownerCreateSGMKey 的 deviceId），
+                // 由前端按几种猜测规则推算 cardAuthParam 并在连车时逐个尝试
+                let devText = tail.contains("activeDevice") || tail.contains("\"deviceId\"") ? tail : String(text.suffix(300_000))
+                if let dev = regexGroup("activeDevice[\"\\s:]+([0-9A-Fa-f]{32})", in: devText)
+                    ?? regexGroup("\"deviceId\"\\s*:\\s*\"([0-9A-Fa-f]{32})\"", in: devText) {
+                    material["deviceId"] = dev.uppercased()
+                }
                 return material
             }
             searchEnd = range.lowerBound

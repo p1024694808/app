@@ -31003,10 +31003,42 @@ void main() {
       if (!norm.cardAuthParam && norm.guid && src.duid) {
         norm.cardAuthParam = toHex(buildCardAuthParam(norm.guid, src.duid));
       }
+      norm.cardAuthCandidates = !norm.cardAuthParam && norm.guid ? cardAuthCandidates(norm.guid, src.deviceId || src.activeDevice) : [];
       if (norm.csk.length !== 64 || norm.vk.length !== 512 || norm.vkId.length !== 16 || !IS_IOS && norm.cardAuthParam.length !== 60) return null;
       const mem = String(localStorage.getItem("buick.dk.atc." + norm.vkId) || "");
       if (/^[0-9a-fA-F]{8}$/.test(mem) && parseInt(mem, 16) > parseInt(norm.atc, 16)) norm.atc = mem.toUpperCase();
       return norm;
+    }
+    function cardAuthCandidates(guid, deviceId) {
+      const d = String(deviceId || "").replace(/[^0-9a-fA-F]/g, "").toUpperCase();
+      const out = [];
+      const push = (name, duid) => {
+        const hex = duid ? toHex(buildCardAuthParam(guid, duid)) : "";
+        if (hex && !out.some((x) => x.hex === hex)) out.push({ name, hex });
+      };
+      if (d.length !== 32) return out;
+      const u = `${d.slice(0, 8)}-${d.slice(8, 12)}-${d.slice(12, 16)}-${d.slice(16, 20)}-${d.slice(20)}`;
+      push("A \u8BBE\u5907ID\u524D16\u4F4D\u53BB\u9996\u4F4D", u.slice(1, 16));
+      push("B \u8BBE\u5907ID\u539F\u6837", d);
+      push("C \u5E26\u8FDE\u5B57\u7B26UUID", u);
+      push("D \u8BBE\u5907ID\u53BB\u9996\u4F4D", d.slice(1));
+      push("E \u8BBE\u5907ID\u524D16\u4F4D", u.slice(0, 16));
+      push("F \u8BBE\u5907ID\u524D15\u4F4D\u53BB\u9996\u4F4D", d.slice(1, 16));
+      return out;
+    }
+    const candCursor = { key: "", idx: 0 };
+    async function connectTryingCandidates(addr, opts) {
+      for (let i = 0; i < 8; i += 1) {
+        try {
+          return await connectAndAuth(addr, opts);
+        } catch (err) {
+          if (!/重连尝试下一种/.test(err?.message || "")) throw err;
+          if (!keyEnabled) throw new Error("USER_CANCELLED");
+          authLog("\u7B49\u5F85\u8F66\u7AEF\u590D\u4F4D\u540E\u5C1D\u8BD5\u4E0B\u4E00\u79CD\u7B97\u6CD5");
+          await sleepInterruptible(4e3);
+        }
+      }
+      throw new Error("\u8BA4\u8BC1\u7B97\u6CD5\u5C1D\u8BD5\u6B21\u6570\u8D85\u9650");
     }
     function expectedCarName() {
       const vin = String(loadMaterial()?.vin || "").replace(/[^0-9A-Za-z]/g, "");
@@ -31340,18 +31372,45 @@ void main() {
           report("\u8BA1\u6570\u5668\u5DF2\u81EA\u52A8\u5BF9\u9F50", "info");
         }
         authLog("\u8F66\u7AEF s2 \u6821\u9A8C\u901A\u8FC7");
-        if (!m.cardAuthParam || m.cardAuthParam.length !== 60) {
-          throw new Error("\u7F3A\u5C11 cardAuthParam\uFF08\u94A5\u5319\u7269\u6599\u7F3A\u5C11\u8BA4\u8BC1\u53C2\u6570\uFF0C\u9700\u5728 iBuick \u65E5\u5FD7\u4E2D\u8865\u9F50\uFF09");
+        let cap = /^[0-9A-Fa-f]{60}$/.test(String(m.cardAuthParam || "")) ? m.cardAuthParam : "";
+        let candUsed = null;
+        const cands = Array.isArray(m.cardAuthCandidates) ? m.cardAuthCandidates : [];
+        if (!cap && cands.length) {
+          const key = `${m.vkId}|${m.guid}`;
+          if (candCursor.key !== key) {
+            candCursor.key = key;
+            candCursor.idx = 0;
+          }
+          if (candCursor.idx >= cands.length) {
+            candCursor.idx = 0;
+            throw new Error(`\u5DF2\u8BD5\u5B8C ${cands.length} \u79CD cardAuthParam \u7B97\u6CD5\uFF0C\u8F66\u8F86\u5168\u90E8\u62D2\u7EDD`);
+          }
+          candUsed = cands[candCursor.idx];
+          cap = candUsed.hex;
+          authLog(`\u5C1D\u8BD5\u7B2C ${candCursor.idx + 1}/${cands.length} \u79CD cardAuthParam \u7B97\u6CD5\uFF08${candUsed.name}\uFF09\uFF1A${cap}`);
+          if (candCursor.idx === 0) report(`\u6B63\u5728\u5C1D\u8BD5 ${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5`, "info");
+        }
+        if (!cap) {
+          throw new Error("\u7F3A\u5C11 cardAuthParam\uFF08\u94A5\u5319\u7269\u6599\u7F3A\u5C11\u8BA4\u8BC1\u53C2\u6570\uFF0C\u65E5\u5FD7\u91CC\u4E5F\u6CA1\u6709\u8BBE\u5907 ID \u53EF\u4F9B\u63A8\u7B97\uFF09");
         }
         await writeFrame(0, await buildAuthResponse({
-          cardAuthParam: m.cardAuthParam,
+          cardAuthParam: cap,
           readerRnd,
           k2: session.k2,
           iv: session.iv
         }), false);
         const st = await waitFrame((f) => (f.encrypted ? f.plain : f.body)[3] === 5, 12e3, "\u8F66\u7AEF\u72B6\u6001");
         if (!parseCarStatus(st.encrypted ? st.plain : st.body)) {
+          if (candUsed && candCursor.idx < cands.length - 1) {
+            const tried = candCursor.idx + 1;
+            candCursor.idx += 1;
+            throw new Error(`\u8F66\u7AEF\u62D2\u7EDD\u7B2C ${tried}/${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\uFF0C\u91CD\u8FDE\u5C1D\u8BD5\u4E0B\u4E00\u79CD`);
+          }
           throw new Error("\u8F66\u7AEF\u62D2\u7EDD\u8BA4\u8BC1\uFF1A" + toHex(st.body));
+        }
+        if (candUsed) {
+          m.cardAuthParam = cap;
+          authLog(`\u2713 \u7B2C ${candCursor.idx + 1} \u79CD cardAuthParam \u7B97\u6CD5\u88AB\u8F66\u8F86\u63A5\u53D7\uFF08${candUsed.name}\uFF09\uFF0C\u5DF2\u4FDD\u5B58`);
         }
         await writeFrame(0, buildPrivateKeyTail(m.vk), false);
         await waitFrame((f) => f.encrypted && f.plain[0] === 3 && f.plain[1] === 2, 1e4, "\u8BA4\u8BC1\u7ED3\u679C");
@@ -31690,7 +31749,7 @@ void main() {
         state2.bleDevice = targetCar.address;
         persist();
         report(`\u53D1\u73B0\u8F66\u8F86 ${targetCar.name || targetCar.address}\uFF08${targetCar.rssi} dBm\uFF09\uFF0C\u5F00\u59CB\u84DD\u7259\u5339\u914D`, "info");
-        liveSession = await connectAndAuth(targetCar.address).catch((err) => {
+        liveSession = await connectTryingCandidates(targetCar.address).catch((err) => {
           if (!/M2 填充无效/.test(err?.message || "")) throw err;
           authLog("M2 \u6821\u9A8C\u5076\u53D1\u5931\u8D25\uFF0C\u91CD\u8FDE\u91CD\u8BD5\u4E00\u6B21");
           return connectAndAuth(targetCar.address);
@@ -32073,7 +32132,7 @@ void main() {
         uiPhase = "connecting";
         paintAll();
         try {
-          liveSession = await connectAndAuth(targetAddr, { manual: true });
+          liveSession = await connectTryingCandidates(targetAddr, { manual: true });
           uiPhase = "connected";
           paintAll();
         } catch (err) {

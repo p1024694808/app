@@ -314,10 +314,49 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (!norm.cardAuthParam && norm.guid && src.duid) {
       norm.cardAuthParam = toHex(buildCardAuthParam(norm.guid, src.duid));
     }
+    // iOS 日志不输出 duid / cardAuthParam：用日志里的设备 ID 按几种猜测规则各算一个，连车时依次尝试
+    norm.cardAuthCandidates = (!norm.cardAuthParam && norm.guid)
+      ? cardAuthCandidates(norm.guid, src.deviceId || src.activeDevice) : [];
     if (norm.csk.length !== 64 || norm.vk.length !== 512 || norm.vkId.length !== 16 || (!IS_IOS && norm.cardAuthParam.length !== 60)) return null;
     const mem = String(localStorage.getItem('buick.dk.atc.' + norm.vkId) || '');
     if (/^[0-9a-fA-F]{8}$/.test(mem) && parseInt(mem, 16) > parseInt(norm.atc, 16)) norm.atc = mem.toUpperCase();
     return norm;
+  }
+
+  // 已验证：安卓样本的 activeDevice 解码为「7A828170-4D92-62」，duid = 去首位 → 「A828170-4D92-62」(15 位)
+  // iPhone 的设备 ID 是不带连字符的 UUID，按同一结构推测，并附几种变体；全部未经车辆验证，连车时逐个尝试
+  function cardAuthCandidates(guid, deviceId) {
+    const d = String(deviceId || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    const out = [];
+    const push = (name, duid) => {
+      const hex = duid ? toHex(buildCardAuthParam(guid, duid)) : '';
+      if (hex && !out.some((x) => x.hex === hex)) out.push({ name, hex });
+    };
+    if (d.length !== 32) return out;
+    const u = `${d.slice(0, 8)}-${d.slice(8, 12)}-${d.slice(12, 16)}-${d.slice(16, 20)}-${d.slice(20)}`;
+    push('A 设备ID前16位去首位', u.slice(1, 16));
+    push('B 设备ID原样', d);
+    push('C 带连字符UUID', u);
+    push('D 设备ID去首位', d.slice(1));
+    push('E 设备ID前16位', u.slice(0, 16));
+    push('F 设备ID前15位去首位', d.slice(1, 16));
+    return out;
+  }
+  const candCursor = { key: '', idx: 0 };
+
+  // 车端拒绝某个候选 cardAuthParam 时自动重连，继续试下一种；其他错误原样抛出
+  async function connectTryingCandidates(addr, opts) {
+    for (let i = 0; i < 8; i += 1) {
+      try {
+        return await connectAndAuth(addr, opts);
+      } catch (err) {
+        if (!/重连尝试下一种/.test(err?.message || '')) throw err;
+        if (!keyEnabled) throw new Error('USER_CANCELLED');
+        authLog('等待车端复位后尝试下一种算法');
+        await sleepInterruptible(4000);
+      }
+    }
+    throw new Error('认证算法尝试次数超限');
   }
 
   function expectedCarName() {
@@ -656,17 +695,42 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       authLog('车端 s2 校验通过');
 
       // 握手第 3 步（此前被误删的必发步骤！）：发送 AuthResponse
-      if (!m.cardAuthParam || m.cardAuthParam.length !== 60) {
-        throw new Error('缺少 cardAuthParam（钥匙物料缺少认证参数，需在 iBuick 日志中补齐）');
+      // 物料里没有 cardAuthParam 时（iOS），用设备 ID 推算的候选值逐个尝试，被车端拒绝就换下一个重连
+      let cap = /^[0-9A-Fa-f]{60}$/.test(String(m.cardAuthParam || '')) ? m.cardAuthParam : '';
+      let candUsed = null;
+      const cands = Array.isArray(m.cardAuthCandidates) ? m.cardAuthCandidates : [];
+      if (!cap && cands.length) {
+        const key = `${m.vkId}|${m.guid}`;
+        if (candCursor.key !== key) { candCursor.key = key; candCursor.idx = 0; }
+        if (candCursor.idx >= cands.length) {
+          candCursor.idx = 0;
+          throw new Error(`已试完 ${cands.length} 种 cardAuthParam 算法，车辆全部拒绝`);
+        }
+        candUsed = cands[candCursor.idx];
+        cap = candUsed.hex;
+        authLog(`尝试第 ${candCursor.idx + 1}/${cands.length} 种 cardAuthParam 算法（${candUsed.name}）：${cap}`);
+        if (candCursor.idx === 0) report(`正在尝试 ${cands.length} 种认证算法`, 'info');
+      }
+      if (!cap) {
+        throw new Error('缺少 cardAuthParam（钥匙物料缺少认证参数，日志里也没有设备 ID 可供推算）');
       }
       await writeFrame(0x00, await buildAuthResponse({
-        cardAuthParam: m.cardAuthParam, readerRnd, k2: session.k2, iv: session.iv,
+        cardAuthParam: cap, readerRnd, k2: session.k2, iv: session.iv,
       }), false);
 
       // 握手第 4 步：等待车端状态 01 01 01 05
       const st = await waitFrame((f) => (f.encrypted ? f.plain : f.body)[3] === 0x05, 12000, '车端状态');
       if (!parseCarStatus(st.encrypted ? st.plain : st.body)) {
+        if (candUsed && candCursor.idx < cands.length - 1) {
+          const tried = candCursor.idx + 1;
+          candCursor.idx += 1;
+          throw new Error(`车端拒绝第 ${tried}/${cands.length} 种认证算法，重连尝试下一种`);
+        }
         throw new Error('车端拒绝认证：' + toHex(st.body));
+      }
+      if (candUsed) {
+        m.cardAuthParam = cap;
+        authLog(`✓ 第 ${candCursor.idx + 1} 种 cardAuthParam 算法被车辆接受（${candUsed.name}），已保存`);
       }
 
       // 握手第 5 步：发送私钥尾部，等待加密认证结果 03 02
@@ -1046,7 +1110,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       persist();
       report(`发现车辆 ${targetCar.name || targetCar.address}（${targetCar.rssi} dBm），开始蓝牙匹配`, 'info');
 
-      liveSession = await connectAndAuth(targetCar.address).catch((err) => {
+      liveSession = await connectTryingCandidates(targetCar.address).catch((err) => {
         if (!/M2 填充无效/.test(err?.message || '')) throw err;
         authLog('M2 校验偶发失败，重连重试一次');
         return connectAndAuth(targetCar.address);
@@ -1465,7 +1529,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       uiPhase = 'connecting';
       paintAll();
       try {
-        liveSession = await connectAndAuth(targetAddr, { manual: true });
+        liveSession = await connectTryingCandidates(targetAddr, { manual: true });
         uiPhase = 'connected';
         paintAll();
       } catch (err) {
