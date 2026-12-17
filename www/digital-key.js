@@ -724,11 +724,17 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       try {
         st = await waitFrame((f) => (f.encrypted ? f.plain : f.body)[3] === 0x05, 12000, '车端状态');
       } catch (err) {
-        if (candUsed && candCursor.idx < cands.length - 1) {
+        if (candUsed) {
           const tried = candCursor.idx + 1;
           candCursor.idx += 1;
-          report(`第 ${tried}/${cands.length} 种认证算法（${candUsed.name}）被车端拒绝（${friendlyErr(err)}），重连试下一种`, 'info');
-          throw new Error(`车端拒绝第 ${tried}/${cands.length} 种认证算法，重连尝试下一种`);
+          report(`第 ${tried}/${cands.length} 种认证算法（${candUsed.name}）被车端拒绝（连接被车端断开）`, candCursor.idx < cands.length ? 'info' : 'error');
+        }
+        if (candUsed && candCursor.idx < cands.length) {
+          throw new Error(`车端拒绝第 ${candCursor.idx}/${cands.length} 种认证算法，重连尝试下一种`);
+        }
+        if (candUsed) {
+          candCursor.idx = 0;
+          throw new Error(`已试完 ${cands.length} 种 cardAuthParam 算法，车辆全部拒绝`);
         }
         throw err;
       }

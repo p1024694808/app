@@ -29902,7 +29902,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "3.5.10";
+  var APP_BASE_VERSION = "3.5.11";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31403,11 +31403,17 @@ void main() {
         try {
           st = await waitFrame((f) => (f.encrypted ? f.plain : f.body)[3] === 5, 12e3, "\u8F66\u7AEF\u72B6\u6001");
         } catch (err) {
-          if (candUsed && candCursor.idx < cands.length - 1) {
+          if (candUsed) {
             const tried = candCursor.idx + 1;
             candCursor.idx += 1;
-            report(`\u7B2C ${tried}/${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\uFF08${candUsed.name}\uFF09\u88AB\u8F66\u7AEF\u62D2\u7EDD\uFF08${friendlyErr(err)}\uFF09\uFF0C\u91CD\u8FDE\u8BD5\u4E0B\u4E00\u79CD`, "info");
-            throw new Error(`\u8F66\u7AEF\u62D2\u7EDD\u7B2C ${tried}/${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\uFF0C\u91CD\u8FDE\u5C1D\u8BD5\u4E0B\u4E00\u79CD`);
+            report(`\u7B2C ${tried}/${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\uFF08${candUsed.name}\uFF09\u88AB\u8F66\u7AEF\u62D2\u7EDD\uFF08\u8FDE\u63A5\u88AB\u8F66\u7AEF\u65AD\u5F00\uFF09`, candCursor.idx < cands.length ? "info" : "error");
+          }
+          if (candUsed && candCursor.idx < cands.length) {
+            throw new Error(`\u8F66\u7AEF\u62D2\u7EDD\u7B2C ${candCursor.idx}/${cands.length} \u79CD\u8BA4\u8BC1\u7B97\u6CD5\uFF0C\u91CD\u8FDE\u5C1D\u8BD5\u4E0B\u4E00\u79CD`);
+          }
+          if (candUsed) {
+            candCursor.idx = 0;
+            throw new Error(`\u5DF2\u8BD5\u5B8C ${cands.length} \u79CD cardAuthParam \u7B97\u6CD5\uFF0C\u8F66\u8F86\u5168\u90E8\u62D2\u7EDD`);
           }
           throw err;
         }
