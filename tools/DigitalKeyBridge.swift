@@ -530,8 +530,10 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                 // iOS 日志不输出 duid：记下钥匙绑定的设备 ID（ownerQueryCardAndKey 的 activeDevice / ownerCreateSGMKey 的 deviceId），
                 // 由前端按几种猜测规则推算 cardAuthParam 并在连车时逐个尝试
                 let devText = tail.contains("activeDevice") || tail.contains("\"deviceId\"") ? tail : String(text.suffix(300_000))
+                // G107 是 iBuick 日志里每条请求都带的设备标识（与 activeDevice 相同），作为兜底来源
                 if let dev = regexGroup("activeDevice[\"\\s:]+([0-9A-Fa-f]{32})", in: devText)
-                    ?? regexGroup("\"deviceId\"\\s*:\\s*\"([0-9A-Fa-f]{32})\"", in: devText) {
+                    ?? regexGroup("\"deviceId\"\\s*:\\s*\"([0-9A-Fa-f]{32})\"", in: devText)
+                    ?? regexGroup("G107[\"\\s:]+([0-9A-Fa-f]{32})", in: String(text.suffix(600_000))) {
                     material["deviceId"] = dev.uppercased()
                 }
                 return material
