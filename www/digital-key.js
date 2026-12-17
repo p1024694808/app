@@ -1347,7 +1347,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       el.retryBtn.hidden = !keyEnabled || up || phase === 'connecting' || phase === 'expired';
     }
     if (el.reimportBtn) {
-      el.reimportBtn.hidden = up || phase !== 'expired';
+      el.reimportBtn.hidden = up;
     }
 
     const validRssi = typeof lastRssi === 'number' && lastRssi < 0 && lastRssi !== 127;

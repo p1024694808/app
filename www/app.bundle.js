@@ -29902,7 +29902,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "3.5.4";
+  var APP_BASE_VERSION = "3.5.5";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31971,7 +31971,7 @@ void main() {
         el.retryBtn.hidden = !keyEnabled || up || phase === "connecting" || phase === "expired";
       }
       if (el.reimportBtn) {
-        el.reimportBtn.hidden = up || phase !== "expired";
+        el.reimportBtn.hidden = up;
       }
       const validRssi = typeof lastRssi === "number" && lastRssi < 0 && lastRssi !== 127;
       if (el.signalPill) {
