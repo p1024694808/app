@@ -15,6 +15,7 @@ import {
   base64UrlToBytes,
   utf8ToBytes,
 } from './ed25519Verify.js';
+import { getNativeHttpPlugin } from './shared-utils.mjs';
 
 export const APP_BASE_VERSION = '3.3.1';
 const OTA_DB_NAME = 'buick_ota_db_v1';
@@ -107,18 +108,6 @@ export async function clearOtaBundleFromDb() {
     });
   } catch {
     // ignore
-  }
-}
-
-function getNativeHttpPlugin() {
-  try {
-    const cap = typeof window !== 'undefined' ? window.Capacitor : null;
-    if (!cap) return null;
-    const isNative = typeof cap.isNativePlatform === 'function' ? cap.isNativePlatform() : !!cap.isNative;
-    if (!isNative) return null;
-    return (cap.Plugins && cap.Plugins.CapacitorHttp) || null;
-  } catch {
-    return null;
   }
 }
 

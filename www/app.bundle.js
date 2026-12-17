@@ -26503,6 +26503,165 @@ void main() {
     )
   };
 
+  // www/shared-utils.mjs
+  var SHA256_K = new Uint32Array([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+  function toShaInputBytes(data) {
+    if (data instanceof Uint8Array) return data;
+    if (Array.isArray(data)) return Uint8Array.from(data);
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(String(data ?? ""));
+    const str = unescape(encodeURIComponent(String(data ?? "")));
+    const out = new Uint8Array(str.length);
+    for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i);
+    return out;
+  }
+  function sha256Bytes(data) {
+    const bytes = toShaInputBytes(data);
+    const len = bytes.length;
+    const bitLenHi = Math.floor(len * 8 / 4294967296);
+    const bitLenLo = len * 8 >>> 0;
+    const totalLen = len + 9 + 63 & ~63;
+    const buf = new Uint8Array(totalLen);
+    buf.set(bytes, 0);
+    buf[len] = 128;
+    const view = new DataView(buf.buffer);
+    view.setUint32(totalLen - 8, bitLenHi, false);
+    view.setUint32(totalLen - 4, bitLenLo, false);
+    let h0 = 1779033703, h1 = 3144134277, h2 = 1013904242, h3 = 2773480762;
+    let h4 = 1359893119, h5 = 2600822924, h6 = 528734635, h7 = 1541459225;
+    const W = new Uint32Array(64);
+    for (let off = 0; off < totalLen; off += 64) {
+      for (let i = 0; i < 16; i++) W[i] = view.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const x = W[i - 15];
+        const s0 = (x >>> 7 | x << 25) ^ (x >>> 18 | x << 14) ^ x >>> 3;
+        const y = W[i - 2];
+        const s1 = (y >>> 17 | y << 15) ^ (y >>> 19 | y << 13) ^ y >>> 10;
+        W[i] = W[i - 16] + s0 + W[i - 7] + s1 >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
+        const ch = e & f ^ ~e & g;
+        const t1 = h + S1 + ch + SHA256_K[i] + W[i] >>> 0;
+        const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
+        const maj = a & b ^ a & c ^ b & c;
+        const t2 = S0 + maj >>> 0;
+        h = g;
+        g = f;
+        f = e;
+        e = d + t1 >>> 0;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + t2 >>> 0;
+      }
+      h0 = h0 + a >>> 0;
+      h1 = h1 + b >>> 0;
+      h2 = h2 + c >>> 0;
+      h3 = h3 + d >>> 0;
+      h4 = h4 + e >>> 0;
+      h5 = h5 + f >>> 0;
+      h6 = h6 + g >>> 0;
+      h7 = h7 + h >>> 0;
+    }
+    const out = new Uint8Array(32);
+    const odv = new DataView(out.buffer);
+    odv.setUint32(0, h0, false);
+    odv.setUint32(4, h1, false);
+    odv.setUint32(8, h2, false);
+    odv.setUint32(12, h3, false);
+    odv.setUint32(16, h4, false);
+    odv.setUint32(20, h5, false);
+    odv.setUint32(24, h6, false);
+    odv.setUint32(28, h7, false);
+    return out;
+  }
+  function sha256Hex(data) {
+    const digest = sha256Bytes(data);
+    let hex = "";
+    for (let i = 0; i < digest.length; i++) hex += digest[i].toString(16).padStart(2, "0");
+    return hex;
+  }
+  function getNativeHttpPlugin() {
+    try {
+      const cap = typeof window !== "undefined" ? window.Capacitor : null;
+      if (!cap) return null;
+      const isNative = typeof cap.isNativePlatform === "function" ? cap.isNativePlatform() : !!cap.isNative;
+      if (!isNative) return null;
+      return cap.Plugins && cap.Plugins.CapacitorHttp || null;
+    } catch {
+      return null;
+    }
+  }
+  function escHtml(text) {
+    return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
   // www/onstarChinaNative.js
   var BASE_URL = "https://api.shanghaionstar.com";
   var TRAIL_BASE_URL = "https://www.onstar.com.cn/mssos";
@@ -26944,138 +27103,8 @@ void main() {
     for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
     return typeof btoa === "function" ? btoa(bin) : Buffer.from(out).toString("base64");
   }
-  var SHA256_K = new Uint32Array([
-    1116352408,
-    1899447441,
-    3049323471,
-    3921009573,
-    961987163,
-    1508970993,
-    2453635748,
-    2870763221,
-    3624381080,
-    310598401,
-    607225278,
-    1426881987,
-    1925078388,
-    2162078206,
-    2614888103,
-    3248222580,
-    3835390401,
-    4022224774,
-    264347078,
-    604807628,
-    770255983,
-    1249150122,
-    1555081692,
-    1996064986,
-    2554220882,
-    2821834349,
-    2952996808,
-    3210313671,
-    3336571891,
-    3584528711,
-    113926993,
-    338241895,
-    666307205,
-    773529912,
-    1294757372,
-    1396182291,
-    1695183700,
-    1986661051,
-    2177026350,
-    2456956037,
-    2730485921,
-    2820302411,
-    3259730800,
-    3345764771,
-    3516065817,
-    3600352804,
-    4094571909,
-    275423344,
-    430227734,
-    506948616,
-    659060556,
-    883997877,
-    958139571,
-    1322822218,
-    1537002063,
-    1747873779,
-    1955562222,
-    2024104815,
-    2227730452,
-    2361852424,
-    2428436474,
-    2756734187,
-    3204031479,
-    3329325298
-  ]);
-  function sha256Bytes(msgBytes) {
-    const len = msgBytes.length;
-    const bitLenHi = Math.floor(len * 8 / 4294967296);
-    const bitLenLo = len * 8 >>> 0;
-    const paddedLen = len + 9 + 63 & ~63;
-    const padded = new Uint8Array(paddedLen);
-    padded.set(msgBytes, 0);
-    padded[len] = 128;
-    const dv = new DataView(padded.buffer);
-    dv.setUint32(paddedLen - 8, bitLenHi, false);
-    dv.setUint32(paddedLen - 4, bitLenLo, false);
-    let h0 = 1779033703, h1 = 3144134277, h2 = 1013904242, h3 = 2773480762;
-    let h4 = 1359893119, h5 = 2600822924, h6 = 528734635, h7 = 1541459225;
-    const w = new Uint32Array(64);
-    for (let off = 0; off < paddedLen; off += 64) {
-      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
-      for (let i = 16; i < 64; i++) {
-        const s0 = (w[i - 15] >>> 7 | w[i - 15] << 25) ^ (w[i - 15] >>> 18 | w[i - 15] << 14) ^ w[i - 15] >>> 3;
-        const s1 = (w[i - 2] >>> 17 | w[i - 2] << 15) ^ (w[i - 2] >>> 19 | w[i - 2] << 13) ^ w[i - 2] >>> 10;
-        w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
-      }
-      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
-      for (let i = 0; i < 64; i++) {
-        const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
-        const ch = e & f ^ ~e & g;
-        const temp1 = h + S1 + ch + SHA256_K[i] + w[i] >>> 0;
-        const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
-        const maj = a & b ^ a & c ^ b & c;
-        const temp2 = S0 + maj >>> 0;
-        h = g;
-        g = f;
-        f = e;
-        e = d + temp1 >>> 0;
-        d = c;
-        c = b;
-        b = a;
-        a = temp1 + temp2 >>> 0;
-      }
-      h0 = h0 + a >>> 0;
-      h1 = h1 + b >>> 0;
-      h2 = h2 + c >>> 0;
-      h3 = h3 + d >>> 0;
-      h4 = h4 + e >>> 0;
-      h5 = h5 + f >>> 0;
-      h6 = h6 + g >>> 0;
-      h7 = h7 + h >>> 0;
-    }
-    const out = new Uint8Array(32);
-    const odv = new DataView(out.buffer);
-    odv.setUint32(0, h0, false);
-    odv.setUint32(4, h1, false);
-    odv.setUint32(8, h2, false);
-    odv.setUint32(12, h3, false);
-    odv.setUint32(16, h4, false);
-    odv.setUint32(20, h5, false);
-    odv.setUint32(24, h6, false);
-    odv.setUint32(28, h7, false);
-    return out;
-  }
   function sha256HexUpper(str) {
-    const digest = sha256Bytes(new TextEncoder().encode(String(str)));
-    let hex = "";
-    for (let i = 0; i < digest.length; i++) {
-      hex += digest[i].toString(16).padStart(2, "0");
-    }
-    return hex.toUpperCase();
+    return sha256Hex(String(str)).toUpperCase();
   }
   var createOnStarPasswordProof = sha256HexUpper;
   function renewalFingerprint(token) {
@@ -27192,13 +27221,6 @@ void main() {
       lat: Number((lat * 2 - mgLat).toFixed(6)),
       lon: Number((lon * 2 - mgLon).toFixed(6))
     };
-  }
-  function getNativeHttpPlugin() {
-    const cap = typeof window !== "undefined" ? window.Capacitor : null;
-    if (!cap) return null;
-    const isNative = typeof cap.isNativePlatform === "function" ? cap.isNativePlatform() : false;
-    if (!isNative) return null;
-    return cap.Plugins && cap.Plugins.CapacitorHttp || null;
   }
   function hasNativeOnStarHttp() {
     return Boolean(getNativeHttpPlugin());
@@ -27349,11 +27371,53 @@ void main() {
         accessSession: null
       });
     }
-    async _request(method, apiPath, body = null, extra = {}, auth = true) {
+    async _sendHttp(method, fullUrl, body = null, headers = {}, auth = true, {
+      noPluginMsg = "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u539F\u751F CapacitorHttp\uFF0C\u8BF7\u5728 App \u5185\u4F7F\u7528",
+      netErrPrefix = "\u5B89\u5409\u661F\u4E91\u7AEF\u8BF7\u6C42\u5931\u8D25",
+      nonJsonPrefix = "\u5B89\u5409\u661F\u8FD4\u56DE\u975E JSON",
+      requireObject = false
+    } = {}) {
       const httpPlugin = getNativeHttpPlugin();
-      if (!httpPlugin) {
-        throw new Error("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u539F\u751F CapacitorHttp\uFF0C\u8BF7\u5728 iOS App \u5185\u4F7F\u7528\u6216\u914D\u7F6E\u4E2D\u8F6C\u7F51\u5173");
+      if (!httpPlugin) throw new Error(noPluginMsg);
+      const opts = {
+        url: fullUrl,
+        method,
+        headers,
+        connectTimeout: HTTP_TIMEOUT_MS,
+        readTimeout: HTTP_TIMEOUT_MS
+      };
+      if ((method === "POST" || method === "PUT") && body !== null) {
+        opts.data = body;
       }
+      const accessToken = auth ? this.accessToken : null;
+      let res;
+      try {
+        res = await httpPlugin.request(opts);
+      } catch (err) {
+        const msg = err && (err.message || err.errorMessage) || String(err || "\u8BF7\u6C42\u5931\u8D25");
+        throw new Error(`${netErrPrefix}\uFF1A${msg}`);
+      }
+      this._storeCookiesFromHeaders(res.headers);
+      if (res.status === 401 && auth) {
+        this._invalidateAccessSession(accessToken);
+        const err = new Error("\u767B\u5F55\u4F1A\u8BDD\u5DF2\u5931\u6548 (HTTP 401)");
+        err.isAuthExpired = true;
+        throw err;
+      }
+      let data = res.data;
+      if (typeof data === "string") {
+        try {
+          data = JSON.parse(data);
+        } catch (e) {
+          throw new Error(`${nonJsonPrefix} (HTTP ${res.status}): ${data.slice(0, 160)}`);
+        }
+      }
+      if (requireObject && (!data || typeof data !== "object")) {
+        throw new Error(`\u5B89\u5409\u661F\u54CD\u5E94\u4E3A\u7A7A (HTTP ${res.status})`);
+      }
+      return data;
+    }
+    async _request(method, apiPath, body = null, extra = {}, auth = true) {
       const headers = {
         "CLIENT-INFO": CLIENT_INFO,
         "CLIENT-VERSION": CLIENT_VERSION,
@@ -27374,42 +27438,12 @@ void main() {
         headers.Cookie = cookieStr;
       }
       Object.assign(headers, extra);
-      const opts = {
-        url: `${BASE_URL}${apiPath}`,
-        method,
-        headers,
-        connectTimeout: HTTP_TIMEOUT_MS,
-        readTimeout: HTTP_TIMEOUT_MS
-      };
-      if ((method === "POST" || method === "PUT") && body !== null) {
-        opts.data = body;
-      }
-      let res;
-      try {
-        res = await httpPlugin.request(opts);
-      } catch (err) {
-        const msg = err && (err.message || err.errorMessage) || String(err || "\u8BF7\u6C42\u5931\u8D25");
-        throw new Error(`\u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F\u5931\u8D25\uFF1A${msg}`);
-      }
-      this._storeCookiesFromHeaders(res.headers);
-      if (res.status === 401 && auth) {
-        this._invalidateAccessSession(accessToken);
-        const err = new Error("\u767B\u5F55\u4F1A\u8BDD\u5DF2\u5931\u6548 (HTTP 401)");
-        err.isAuthExpired = true;
-        throw err;
-      }
-      let data = res.data;
-      if (typeof data === "string") {
-        try {
-          data = JSON.parse(data);
-        } catch (e) {
-          throw new Error(`\u5B89\u5409\u661F\u8FD4\u56DE\u975E JSON \u54CD\u5E94 (HTTP ${res.status}): ${data.slice(0, 160)}`);
-        }
-      }
-      if (!data || typeof data !== "object") {
-        throw new Error(`\u5B89\u5409\u661F\u54CD\u5E94\u4E3A\u7A7A (HTTP ${res.status})`);
-      }
-      return data;
+      return this._sendHttp(method, `${BASE_URL}${apiPath}`, body, headers, auth, {
+        noPluginMsg: "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u539F\u751F CapacitorHttp\uFF0C\u8BF7\u5728 iOS App \u5185\u4F7F\u7528\u6216\u914D\u7F6E\u4E2D\u8F6C\u7F51\u5173",
+        netErrPrefix: "\u672C\u673A\u76F4\u8FDE\u5B89\u5409\u661F\u5931\u8D25",
+        nonJsonPrefix: "\u5B89\u5409\u661F\u8FD4\u56DE\u975E JSON \u54CD\u5E94",
+        requireObject: true
+      });
     }
     _isAuthErrorPayload(d) {
       if (!d || typeof d !== "object") return false;
@@ -27984,44 +28018,12 @@ void main() {
       return d.data || {};
     }
     async _requestFullUrl(method, fullUrl, body = null, headers = {}, auth = true) {
-      const httpPlugin = getNativeHttpPlugin();
-      if (!httpPlugin) {
-        throw new Error("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u539F\u751F CapacitorHttp\uFF0C\u8BF7\u5728 iOS App \u5185\u4F7F\u7528");
-      }
-      const opts = {
-        url: fullUrl,
-        method,
-        headers,
-        connectTimeout: HTTP_TIMEOUT_MS,
-        readTimeout: HTTP_TIMEOUT_MS
-      };
-      if ((method === "POST" || method === "PUT") && body !== null) {
-        opts.data = body;
-      }
-      const accessToken = auth ? this.accessToken : null;
-      let res;
-      try {
-        res = await httpPlugin.request(opts);
-      } catch (err) {
-        const msg = err && (err.message || err.errorMessage) || String(err || "\u8BF7\u6C42\u5931\u8D25");
-        throw new Error(`\u5B89\u5409\u661F\u4E91\u7AEF\u8BF7\u6C42\u5931\u8D25\uFF1A${msg}`);
-      }
-      this._storeCookiesFromHeaders(res.headers);
-      let data = res.data;
-      if (typeof data === "string") {
-        try {
-          data = JSON.parse(data);
-        } catch (e) {
-          throw new Error(`\u5B89\u5409\u661F\u8FD4\u56DE\u975E JSON (HTTP ${res.status}): ${data.slice(0, 140)}`);
-        }
-      }
-      if (res.status === 401 && auth) {
-        this._invalidateAccessSession(accessToken);
-        const err = new Error("\u767B\u5F55\u4F1A\u8BDD\u5DF2\u5931\u6548 (HTTP 401)");
-        err.isAuthExpired = true;
-        throw err;
-      }
-      return data;
+      return this._sendHttp(method, fullUrl, body, headers, auth, {
+        noPluginMsg: "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u539F\u751F CapacitorHttp\uFF0C\u8BF7\u5728 iOS App \u5185\u4F7F\u7528",
+        netErrPrefix: "\u5B89\u5409\u661F\u4E91\u7AEF\u8BF7\u6C42\u5931\u8D25",
+        nonJsonPrefix: "\u5B89\u5409\u661F\u8FD4\u56DE\u975E JSON",
+        requireObject: false
+      });
     }
     // Unified helper for www.onstar.com.cn/mssos/sos/trail/* (auto-fallback to api.shanghaionstar.com + auth refresh!)
     async _trailRequest(method, apiPath, body = null, referer = "https://www.onstar.com.cn/mweb/ma80/recenttravel/") {
@@ -29137,124 +29139,6 @@ void main() {
     for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
     return out;
   }
-  var SHA256_K2 = new Uint32Array([
-    1116352408,
-    1899447441,
-    3049323471,
-    3921009573,
-    961987163,
-    1508970993,
-    2453635748,
-    2870763221,
-    3624381080,
-    310598401,
-    607225278,
-    1426881987,
-    1925078388,
-    2162078206,
-    2614888103,
-    3248222580,
-    3835390401,
-    4022224774,
-    264347078,
-    604807628,
-    770255983,
-    1249150122,
-    1555081692,
-    1996064986,
-    2554220882,
-    2821834349,
-    2952996808,
-    3210313671,
-    3336571891,
-    3584528711,
-    113926993,
-    338241895,
-    666307205,
-    773529912,
-    1294757372,
-    1396182291,
-    1695183700,
-    1986661051,
-    2177026350,
-    2456956037,
-    2730485921,
-    2820302411,
-    3259730800,
-    3345764771,
-    3516065817,
-    3600352804,
-    4094571909,
-    275423344,
-    430227734,
-    506948616,
-    659060556,
-    883997877,
-    958139571,
-    1322822218,
-    1537002063,
-    1747873779,
-    1955562222,
-    2024104815,
-    2227730452,
-    2361852424,
-    2428436474,
-    2756734187,
-    3204031479,
-    3329325298
-  ]);
-  function sha256Hex(data) {
-    const bytes = data instanceof Uint8Array ? data : utf8ToBytes(data);
-    const bitLenHi = Math.floor(bytes.length * 8 / 4294967296);
-    const bitLenLo = bytes.length * 8 >>> 0;
-    const padLen = (56 - (bytes.length + 1) % 64 + 64) % 64;
-    const totalLen = bytes.length + 1 + padLen + 8;
-    const buf = new Uint8Array(totalLen);
-    buf.set(bytes, 0);
-    buf[bytes.length] = 128;
-    const view = new DataView(buf.buffer);
-    view.setUint32(totalLen - 8, bitLenHi, false);
-    view.setUint32(totalLen - 4, bitLenLo, false);
-    let h0 = 1779033703, h1 = 3144134277, h2 = 1013904242, h3 = 2773480762;
-    let h4 = 1359893119, h5 = 2600822924, h6 = 528734635, h7 = 1541459225;
-    const W = new Uint32Array(64);
-    for (let off = 0; off < totalLen; off += 64) {
-      for (let i = 0; i < 16; i++) W[i] = view.getUint32(off + i * 4, false);
-      for (let i = 16; i < 64; i++) {
-        const x = W[i - 15];
-        const s0 = (x >>> 7 | x << 25) ^ (x >>> 18 | x << 14) ^ x >>> 3;
-        const y = W[i - 2];
-        const s1 = (y >>> 17 | y << 15) ^ (y >>> 19 | y << 13) ^ y >>> 10;
-        W[i] = W[i - 16] + s0 + W[i - 7] + s1 >>> 0;
-      }
-      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
-      for (let i = 0; i < 64; i++) {
-        const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
-        const ch = e & f ^ ~e & g;
-        const t1 = h + S1 + ch + SHA256_K2[i] + W[i] >>> 0;
-        const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
-        const maj = a & b ^ a & c ^ b & c;
-        const t2 = S0 + maj >>> 0;
-        h = g;
-        g = f;
-        f = e;
-        e = d + t1 >>> 0;
-        d = c;
-        c = b;
-        b = a;
-        a = t1 + t2 >>> 0;
-      }
-      h0 = h0 + a >>> 0;
-      h1 = h1 + b >>> 0;
-      h2 = h2 + c >>> 0;
-      h3 = h3 + d >>> 0;
-      h4 = h4 + e >>> 0;
-      h5 = h5 + f >>> 0;
-      h6 = h6 + g >>> 0;
-      h7 = h7 + h >>> 0;
-    }
-    return [h0, h1, h2, h3, h4, h5, h6, h7].map((n) => n.toString(16).padStart(8, "0")).join("");
-  }
   function verifyEd25519(sigBytes, msgBytes, pubBytes) {
     try {
       if (!(sigBytes instanceof Uint8Array) || sigBytes.length !== 64) return false;
@@ -29331,19 +29215,8 @@ void main() {
     }
     return "Buick3D Client";
   }
-  function getNativeHttpPlugin2() {
-    try {
-      const cap = typeof window !== "undefined" ? window.Capacitor : null;
-      if (!cap) return null;
-      const isNative = typeof cap.isNativePlatform === "function" ? cap.isNativePlatform() : !!cap.isNative;
-      if (!isNative) return null;
-      return cap.Plugins && cap.Plugins.CapacitorHttp || null;
-    } catch {
-      return null;
-    }
-  }
   async function defaultHttpPostJson(url, headers, body, timeoutMs = HTTP_TIMEOUT_MS2) {
-    const nativeHttp = getNativeHttpPlugin2();
+    const nativeHttp = getNativeHttpPlugin();
     if (nativeHttp) {
       let res;
       try {
@@ -30114,19 +29987,8 @@ void main() {
     } catch {
     }
   }
-  function getNativeHttpPlugin3() {
-    try {
-      const cap = typeof window !== "undefined" ? window.Capacitor : null;
-      if (!cap) return null;
-      const isNative = typeof cap.isNativePlatform === "function" ? cap.isNativePlatform() : !!cap.isNative;
-      if (!isNative) return null;
-      return cap.Plugins && cap.Plugins.CapacitorHttp || null;
-    } catch {
-      return null;
-    }
-  }
   async function defaultHttpGetText(url, timeoutMs = 25e3) {
-    const nativeHttp = getNativeHttpPlugin3();
+    const nativeHttp = getNativeHttpPlugin();
     if (nativeHttp) {
       const res = await nativeHttp.request({
         url,
@@ -30715,133 +30577,8 @@ void main() {
     }
     return out;
   }
-  var SHA256_K3 = new Uint32Array([
-    1116352408,
-    1899447441,
-    3049323471,
-    3921009573,
-    961987163,
-    1508970993,
-    2453635748,
-    2870763221,
-    3624381080,
-    310598401,
-    607225278,
-    1426881987,
-    1925078388,
-    2162078206,
-    2614888103,
-    3248222580,
-    3835390401,
-    4022224774,
-    264347078,
-    604807628,
-    770255983,
-    1249150122,
-    1555081692,
-    1996064986,
-    2554220882,
-    2821834349,
-    2952996808,
-    3210313671,
-    3336571891,
-    3584528711,
-    113926993,
-    338241895,
-    666307205,
-    773529912,
-    1294757372,
-    1396182291,
-    1695183700,
-    1986661051,
-    2177026350,
-    2456956037,
-    2730485921,
-    2820302411,
-    3259730800,
-    3345764771,
-    3516065817,
-    3600352804,
-    4094571909,
-    275423344,
-    430227734,
-    506948616,
-    659060556,
-    883997877,
-    958139571,
-    1322822218,
-    1537002063,
-    1747873779,
-    1955562222,
-    2024104815,
-    2227730452,
-    2361852424,
-    2428436474,
-    2756734187,
-    3204031479,
-    3329325298
-  ]);
-  var rotr32 = (x, n) => (x >>> n | x << 32 - n) >>> 0;
   function sha256Pure(input) {
-    const m = u8(cat(input));
-    const len = m.length;
-    const total = Math.ceil((len + 9) / 64) * 64;
-    const buf = new Uint8Array(total);
-    buf.set(m);
-    buf[len] = 128;
-    const bitLen = len * 8;
-    const hi = Math.floor(bitLen / 4294967296);
-    const lo = bitLen >>> 0;
-    buf[total - 8] = hi >>> 24 & 255;
-    buf[total - 7] = hi >>> 16 & 255;
-    buf[total - 6] = hi >>> 8 & 255;
-    buf[total - 5] = hi & 255;
-    buf[total - 4] = lo >>> 24 & 255;
-    buf[total - 3] = lo >>> 16 & 255;
-    buf[total - 2] = lo >>> 8 & 255;
-    buf[total - 1] = lo & 255;
-    const H = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225];
-    const w = new Uint32Array(64);
-    for (let off = 0; off < total; off += 64) {
-      for (let i = 0; i < 16; i += 1) {
-        w[i] = (buf[off + 4 * i] << 24 | buf[off + 4 * i + 1] << 16 | buf[off + 4 * i + 2] << 8 | buf[off + 4 * i + 3]) >>> 0;
-      }
-      for (let i = 16; i < 64; i += 1) {
-        const s0 = (rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ w[i - 15] >>> 3) >>> 0;
-        const s1 = (rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ w[i - 2] >>> 10) >>> 0;
-        w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
-      }
-      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
-      for (let i = 0; i < 64; i += 1) {
-        const S1 = (rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)) >>> 0;
-        const ch = (e & f ^ ~e & g) >>> 0;
-        const t1 = h + S1 + ch + SHA256_K3[i] + w[i] >>> 0;
-        const S0 = (rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)) >>> 0;
-        const maj = (a & b ^ a & c ^ b & c) >>> 0;
-        const t2 = S0 + maj >>> 0;
-        h = g;
-        g = f;
-        f = e;
-        e = d + t1 >>> 0;
-        d = c;
-        c = b;
-        b = a;
-        a = t1 + t2 >>> 0;
-      }
-      H[0] = H[0] + a >>> 0;
-      H[1] = H[1] + b >>> 0;
-      H[2] = H[2] + c >>> 0;
-      H[3] = H[3] + d >>> 0;
-      H[4] = H[4] + e >>> 0;
-      H[5] = H[5] + f >>> 0;
-      H[6] = H[6] + g >>> 0;
-      H[7] = H[7] + h >>> 0;
-    }
-    const out = [];
-    for (const h of H) {
-      out.push(h >>> 24 & 255, h >>> 16 & 255, h >>> 8 & 255, h & 255);
-    }
-    return out;
+    return Array.from(sha256Bytes(u8(cat(input))));
   }
   async function sha256(data) {
     const bytes = u8(cat(data));
@@ -32359,6 +32096,15 @@ void main() {
         }
       }
     }
+    let vpnActiveHint = false;
+    let vpnPollTimer = null;
+    let tryCaptureOnResume = null;
+    const stopVpnCapturePoll = () => {
+      if (vpnPollTimer) {
+        clearInterval(vpnPollTimer);
+        vpnPollTimer = null;
+      }
+    };
     function bindEvents() {
       const vpnBtn = $("dkVpnTestBtn");
       const vpnStateEl = $("dkVpnStatus");
@@ -32367,11 +32113,17 @@ void main() {
         vpnStateEl.textContent = text || "";
         vpnStateEl.hidden = !text;
       };
+      const syncVpnPolling = (active) => {
+        vpnActiveHint = Boolean(active);
+        if (vpnActiveHint && !loadMaterial()) startVpnCapturePoll();
+        else stopVpnCapturePoll();
+      };
       const refreshVpnUi = async (clearStatus = false) => {
         if (!vpnBtn || !plugin?.vpnStatus) return;
         try {
           const st = await plugin.vpnStatus();
           vpnBtn.textContent = st?.active ? "\u5173\u95ED VPN" : "\u5F00\u542F VPN";
+          syncVpnPolling(st?.active);
           if (clearStatus) setVpnStatus("");
           else if (st?.supported === false && st?.message) setVpnStatus(`VPN \u4E0D\u53EF\u7528\uFF1A${st.message}`);
         } catch {
@@ -32426,6 +32178,7 @@ void main() {
         try {
           const st = await plugin.vpnStatus?.();
           vpnBtn.textContent = st?.active ? "\u5173\u95ED VPN" : "\u5F00\u542F VPN";
+          syncVpnPolling(st?.active);
         } catch {
         }
         setVpnStatus(finalMessage);
@@ -32537,19 +32290,29 @@ void main() {
           captureImporting = false;
         }
       };
-      setInterval(async () => {
-        if (loadMaterial() || document.visibilityState !== "visible") return;
-        try {
-          const st = await plugin?.vpnStatus?.();
-          if (st?.active) void importFromCapture(true);
-        } catch {
-        }
-      }, 3e3);
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible" && !loadMaterial()) {
-          void importFromCapture(true);
-        }
-      });
+      function startVpnCapturePoll() {
+        if (vpnPollTimer || loadMaterial()) return;
+        vpnPollTimer = setInterval(async () => {
+          if (loadMaterial()) {
+            stopVpnCapturePoll();
+            return;
+          }
+          if (document.visibilityState !== "visible") return;
+          try {
+            const st = await plugin?.vpnStatus?.();
+            if (st?.active) void importFromCapture(true);
+            else {
+              vpnActiveHint = false;
+              stopVpnCapturePoll();
+            }
+          } catch {
+          }
+        }, 3e3);
+      }
+      ;
+      tryCaptureOnResume = () => {
+        if (vpnActiveHint && !loadMaterial()) void importFromCapture(true);
+      };
       $("dkOpenBleSettingsBtnVpn")?.addEventListener("click", openIbuickBleSettings);
       el.openBleSettingsBtnReady?.addEventListener("click", openIbuickBleSettings);
       el.masterSwitch?.addEventListener("change", (e) => {
@@ -32688,7 +32451,10 @@ void main() {
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") return;
-      if (!loadMaterial()) return;
+      if (!loadMaterial()) {
+        tryCaptureOnResume?.();
+        return;
+      }
       if (keyEnabled && !liveSession) {
         wakeEngine("foreground");
       }
@@ -32700,6 +32466,7 @@ void main() {
       refresh: () => paintAll(),
       state: state2,
       stop: () => {
+        stopVpnCapturePoll();
         if (loopTimer) clearTimeout(loopTimer);
         interruptSleep();
       }
@@ -32743,9 +32510,6 @@ void main() {
       lastResult: ""
     }
   ];
-  function escHtml(text) {
-    return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-  }
   function clamp2(val, min, max, fallback) {
     const n = Math.round(Number(val));
     if (!Number.isFinite(n)) return fallback;
@@ -34165,7 +33929,6 @@ void main() {
   var stage = document.querySelector("#stage");
   var stageWrap = document.querySelector("#stageWrap");
   var hotspotLayer = document.querySelector("#hotspotLayer");
-  var pinLockBtn = document.querySelector("#pinLockBtn");
   var openGarageBtn = document.querySelector("#openGarageBtn");
   var modelSwitchLabel = document.querySelector("#modelSwitchLabel");
   var garageModal = document.querySelector("#garageModal");
@@ -34192,7 +33955,6 @@ void main() {
   var mePlateText = document.querySelector("#mePlateText");
   var meEditPlateBtn = document.querySelector("#meEditPlateBtn");
   var cabinTopBtn = document.querySelector("#cabinTopBtn");
-  var cabinPillBtn = document.querySelector("#cabinPillBtn");
   var cabinFloatBar = document.querySelector("#cabinFloatBar");
   var cabinExitBtn = document.querySelector("#cabinExitBtn");
   var cabinSunroofBtn = document.querySelector("#cabinSunroofBtn");
@@ -35393,7 +35155,6 @@ void main() {
   var worldEnvGroup = new Group();
   worldEnvGroup.visible = false;
   scene.add(worldEnvGroup);
-  var gltfLoader = new GLTFLoader().setPath("./assets/scenes/");
   var texLoader = new TextureLoader().setPath("./assets/scenes/");
   function createSoftParticleTex(innerColor, outerColor) {
     const c = document.createElement("canvas");
@@ -36494,12 +36255,6 @@ void main() {
       qw.classList.toggle("active", bound && state.windowsOpen);
       qwl.textContent = bound && state.windowsOpen ? "\u7A97\u5DF2\u5F00" : "\u8F66\u7A97";
     }
-    const qs = document.querySelector("#quickSunroofBtn");
-    const qsl = document.querySelector("#quickSunroofLabel");
-    if (qs && qsl) {
-      qs.classList.toggle("active", bound && state.sunroofOpen);
-      qsl.textContent = bound && state.sunroofOpen ? "\u5929\u7A97\u5F00" : "\u5929\u7A97";
-    }
     const qt = document.querySelector("#quickTrunkBtn");
     const qtl = document.querySelector("#quickTrunkLabel");
     if (qt && qtl) {
@@ -36552,7 +36307,6 @@ void main() {
       const isAct = v === "front" && (state.activeView === "front" || state.activeView === "home") || state.activeView === v;
       btn.classList.toggle("active", isAct);
     });
-    pinLockBtn?.classList.toggle("active", state.pinMode === "doors" && !state.inCabin);
     cabinTopBtn?.classList.toggle("active", state.inCabin);
     if (cabinFloatBar) cabinFloatBar.hidden = !state.inCabin;
     stageWrap?.classList.toggle("tpms-mode", state.showTpms && !state.inCabin);
@@ -36979,17 +36733,9 @@ void main() {
   var connModeBadge = document.querySelector("#connModeBadge");
   var connPillDot = document.querySelector("#connPillDot");
   var connPillText = document.querySelector("#connPillText");
-  var homeConnSub = document.querySelector("#homeConnSub");
-  var gwUser = document.querySelector("#gwUser");
-  var gwPermToken = document.querySelector("#gwPermToken");
-  var gwVin = document.querySelector("#gwVin");
   var boundVehicleBtn = document.querySelector("#boundVehicleBtn");
   var boundVehicleModal = document.querySelector("#boundVehicleModal");
   var boundVehicleList = document.querySelector("#boundVehicleList");
-  var gwPin = document.querySelector("#gwPin");
-  var pasteCredBtn = document.querySelector("#pasteCredBtn");
-  var saveAccountBtn = document.querySelector("#saveAccountBtn");
-  var unbindAccountBtn = document.querySelector("#unbindAccountBtn");
   var fetchLocationBtn = document.querySelector("#fetchLocationBtn");
   var tripRefreshBtn = document.querySelector("#tripRefreshBtn");
   syncBanner?.addEventListener("click", () => {
@@ -37773,9 +37519,7 @@ void main() {
       if (data.lastTripEcon != null) parts.push(`${data.lastTripEcon} L/100km`);
       const summary = parts.join(" \xB7 ");
       const ltr = document.querySelector("#lastTripRow");
-      const hts = document.querySelector("#homeTripSub");
       if (ltr) ltr.textContent = summary;
-      if (hts) hts.textContent = `\u4E0A\u6B21\u884C\u7A0B ${summary}`;
       if (data.lastTripDistanceKm != null) {
         recordTripEntry({
           time: formatIsoTime(data.dataTime || data.updatedAt) || "\u6700\u65B0\u540C\u6B65",
@@ -37790,10 +37534,6 @@ void main() {
       const tp = data.tirePressure;
       const ts = data.tireStatus || {};
       const fmt = (v) => v != null ? Math.round(Number(v)) : "--";
-      const compact = document.querySelector("#tireCompactText");
-      if (compact) {
-        compact.innerHTML = `\u80CE\u538B kPa<br>\u5DE6\u524D ${fmt(tp.lf)} \xB7 \u53F3\u524D ${fmt(tp.rf)}<br>\u5DE6\u540E ${fmt(tp.lr)} \xB7 \u53F3\u540E ${fmt(tp.rr)}`;
-      }
       const mapTire = [
         ["lf", "#tireLfVal", "#tireLfStatus"],
         ["rf", "#tireRfVal", "#tireRfStatus"],
@@ -37959,12 +37699,6 @@ void main() {
     if (connPillText) {
       connPillText.textContent = bound ? "\u5B89\u5409\u661F\u5728\u7EBF" : "\u672A\u7ED1\u5B9A";
     }
-    if (homeConnSub) {
-      homeConnSub.textContent = bound ? `\u5DF2\u8FDE ${modeText}` : "\u672A\u7ED1\u5B9A \xB7 \u70B9\u51FB\u914D\u7F6E";
-    }
-    if (unbindAccountBtn) {
-      unbindAccountBtn.hidden = !bound;
-    }
     const account = document.querySelector("#onstarAccountCard");
     if (account.dataset.bound !== String(bound)) {
       account.dataset.bound = String(bound);
@@ -37975,10 +37709,6 @@ void main() {
     syncBoundVehicleLabel(bound);
     if (boundVehicleBtn) boundVehicleBtn.disabled = !bound || !useNativeChinaDirect() || vehicleSwitching || passwordLoginBusy;
     if (!bound) editingOnStarLogin = false;
-    if (gwUser) gwUser.value = accountBinding.username || "";
-    if (gwPermToken) gwPermToken.value = accountBinding.permToken || "";
-    if (gwVin) gwVin.value = accountBinding.vin || "";
-    if (gwPin) gwPin.value = accountBinding.pin || "";
     if (bound && useNativeChinaDirect()) {
       nativeOnStarClient2.configure(accountBinding);
     }
@@ -37991,112 +37721,6 @@ void main() {
     renderTripHistory();
     syncUIState();
   }
-  function applyCredentialTextToForm(rawText) {
-    const trimmed = String(rawText || "").trim();
-    if (!trimmed) return { matched: false };
-    let matched = false;
-    if (trimmed.startsWith("{") || trimmed.includes('"perm_token"') || trimmed.includes('\\"perm_token\\"') || trimmed.includes('"permToken"')) {
-      let parsed = null;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch (e) {
-        parsed = null;
-      }
-      if (parsed && typeof parsed === "object") {
-        const biz = parsed.bizData || parsed.data || parsed;
-        const inner = biz && typeof biz.data === "object" && biz.data ? biz.data : biz;
-        const userVal = inner.username || parsed.username || parsed.idpUserId;
-        const tokenVal = inner.perm_token || inner.permToken || parsed.perm_token || parsed.permToken;
-        const vinVal = inner.vin || parsed.vin;
-        const pinVal = parsed.pin;
-        if (userVal && gwUser) {
-          gwUser.value = String(userVal).trim();
-          matched = true;
-        }
-        if (tokenVal && gwPermToken) {
-          gwPermToken.value = String(tokenVal).trim();
-          matched = true;
-        }
-        if (vinVal && gwVin) {
-          gwVin.value = String(vinVal).trim().toUpperCase();
-          matched = true;
-        }
-        if (pinVal && gwPin) {
-          gwPin.value = String(pinVal).trim();
-          matched = true;
-        }
-      } else {
-        const unescaped = trimmed.replace(/\\"/g, '"');
-        const permMatch = unescaped.match(/"perm_token"\s*:\s*"([^"]+)"/);
-        const userMatch = unescaped.match(/"username"\s*:\s*"([^"]+)"/);
-        const vinMatch = unescaped.match(/"vin"\s*:\s*"([A-HJ-NPR-Z0-9]{17})"/i);
-        if (permMatch && gwPermToken) {
-          gwPermToken.value = permMatch[1].trim();
-          matched = true;
-        }
-        if (userMatch && gwUser) {
-          gwUser.value = userMatch[1].trim();
-          matched = true;
-        }
-        if (vinMatch && gwVin) {
-          gwVin.value = vinMatch[1].toUpperCase();
-          matched = true;
-        }
-      }
-      if (matched) return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165\u5B89\u5409\u661F\u914D\u7F6E" };
-    }
-    if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(trimmed)) {
-      if (gwVin) gwVin.value = trimmed.toUpperCase();
-      return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165 17 \u4F4D VIN" };
-    }
-    if (/^(?:LADPA|IDP)[A-Z0-9]+$/i.test(trimmed)) {
-      if (gwUser) gwUser.value = trimmed;
-      return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165\u7528\u6237 ID (idpUserId)" };
-    }
-    if (trimmed.length >= 64 && !/\s/.test(trimmed)) {
-      if (gwPermToken) gwPermToken.value = trimmed;
-      return { matched: true, msg: "\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u586B\u5165 perm_token" };
-    }
-    return { matched: false };
-  }
-  pasteCredBtn?.addEventListener("click", async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (!text || !text.trim()) return showToast("\u526A\u8D34\u677F\u4E3A\u7A7A");
-      const res = applyCredentialTextToForm(text);
-      showToast(res.matched ? res.msg : "\u672A\u8BC6\u522B\u51FA\u767B\u5F55 JSON / perm_token / VIN");
-    } catch (e) {
-      showToast("\u5F53\u524D\u73AF\u5883\u4E0D\u5141\u8BB8\u8BFB\u53D6\u526A\u8D34\u677F\uFF0C\u8BF7\u624B\u52A8\u7C98\u8D34");
-    }
-  });
-  unbindAccountBtn?.addEventListener("click", () => {
-    void onStarRecovery.forget(accountBinding.username);
-    const consent = document.getElementById("onstarRecoveryConsent");
-    if (consent) consent.checked = false;
-    accountBinding = {
-      username: "",
-      permToken: "",
-      vin: "",
-      token: "",
-      pin: "",
-      lastLocation: null
-    };
-    nativeOnStarClient2.configure(accountBinding);
-    localStorage.removeItem(ACCOUNT_BINDING_STORAGE_KEY);
-    localStorage.removeItem(TELEMETRY_STORAGE_KEY);
-    state.lastOdometer = null;
-    mapView.carLat = null;
-    mapView.carLon = null;
-    if (mapEmptyMask) mapEmptyMask.hidden = false;
-    if (mapCarMarker) mapCarMarker.hidden = true;
-    if (mapCtrlStack) mapCtrlStack.hidden = true;
-    localStorage.removeItem("buick_native_profile_v1");
-    latestNativeProfile = null;
-    syncAccountUI();
-    resetTelemetryDisplayToUnbound();
-    addActionLog("\u5DF2\u89E3\u7ED1\u5B89\u5409\u661F\u8F66\u8F86\u4FE1\u606F", "info");
-    showToast("\u5DF2\u89E3\u7ED1\u8F66\u8F86");
-  });
   syncAccountUI();
   if (isBound()) {
     try {
@@ -38123,25 +37747,6 @@ void main() {
     }, 600);
   } else {
     resetTelemetryDisplayToUnbound();
-  }
-  async function autoLoadBundledConfig() {
-    if (accountBinding.username && accountBinding.permToken) return;
-    try {
-      const resp = await fetch("./onstar-config.json", { cache: "no-cache" });
-      if (!resp.ok) return;
-      const cfg = await resp.json().catch(() => null);
-      if (!cfg || typeof cfg !== "object") return;
-      const u = String(cfg.username || cfg.idpUserId || "").trim();
-      const pt = String(cfg.perm_token || cfg.permToken || "").trim();
-      if (!u || !pt) return;
-      if (gwUser) gwUser.value = u;
-      if (gwPermToken) gwPermToken.value = pt;
-      if (gwVin && cfg.vin) gwVin.value = String(cfg.vin).trim().toUpperCase();
-      if (gwPin && cfg.pin) gwPin.value = String(cfg.pin).trim();
-      addActionLog("\u5DF2\u81EA\u52A8\u8BFB\u53D6\u5185\u7F6E\u914D\u7F6E\u6587\u4EF6 onstar-config.json", "info");
-      await connectOnStarDirect();
-    } catch (e) {
-    }
   }
   var ACTION_NAME_CN = {
     lock: "\u8F66\u95E8\u4E0A\u9501",
@@ -38248,66 +37853,6 @@ void main() {
       nativeTelemetryRequests--;
     }
   }
-  async function connectOnStarDirect() {
-    try {
-      await appLicense.verify(false);
-    } catch (err) {
-      if (isLicenseError(err)) {
-        setBanner(`\u6388\u6743\u672A\u901A\u8FC7\uFF1A${err.message}`, "alert");
-        openLicenseGateModal(err.message);
-        return;
-      }
-      throw err;
-    }
-    accountBinding.username = (gwUser?.value || "").trim();
-    accountBinding.permToken = (gwPermToken?.value || "").trim();
-    accountBinding.refreshGrant = "";
-    accountBinding.accessSession = null;
-    accountBinding.vin = (gwVin?.value || "").trim().toUpperCase();
-    accountBinding.pin = (gwPin?.value || "").trim();
-    if (!accountBinding.username || !accountBinding.permToken) {
-      showToast("\u8BF7\u4F7F\u7528\u5B89\u5409\u661F\u8D26\u53F7\u5BC6\u7801\u767B\u5F55\u6216\u5BFC\u5165\u5907\u4EFD\u914D\u7F6E");
-      return;
-    }
-    if (hasNativeOnStarHttp()) {
-      setBanner(`\u6B63\u5728\u8FDE\u63A5\u5B89\u5409\u661F\uFF08${getOnStarConnectionLabel()}\uFF09\u2026`, "busy");
-      try {
-        const data = await nativeOnStarClient2.login({
-          username: accountBinding.username,
-          permToken: accountBinding.permToken,
-          vin: accountBinding.vin,
-          pin: accountBinding.pin
-        });
-        if (data.vin) accountBinding.vin = data.vin;
-        await appLicense.verify(true);
-        accountBinding.token = data.token || "native-direct";
-        if (data.permToken) accountBinding.permToken = data.permToken;
-        accountBinding.accessSession = data.accessSession || null;
-        if (data.modelName || data.telemetry?.modelName) {
-          accountBinding.modelName = data.modelName || data.telemetry?.modelName;
-        }
-        localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
-        syncAccountUI();
-        if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-        autoSelectVehicleModelByOnStar({ modelName: accountBinding.modelName, vin: accountBinding.vin }, true);
-        refreshNativeVehicleProfile(false);
-        setBanner(`\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F \xB7 VIN ${accountBinding.vin || ""} \xB7 \u5B9E\u8F66\u6570\u636E\u5DF2\u540C\u6B65`);
-        showToast("\u5B89\u5409\u661F\u672C\u673A\u76F4\u8FDE\u6210\u529F\uFF01\u5DF2\u540C\u6B65\u5B9E\u8F66\u6570\u636E");
-        addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u767B\u5F55\u6210\u529F (VIN ${accountBinding.vin ? accountBinding.vin.slice(-6) : ""})`, "ok");
-      } catch (err) {
-        if (isLicenseError(err)) {
-          accountBinding.token = "";
-          setBanner(`\u6388\u6743\u6821\u9A8C\u672A\u901A\u8FC7\uFF1A${err.message}`, "alert");
-          openLicenseGateModal(err.message);
-          return;
-        }
-        setBanner(`\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`, "alert");
-        showToast(`\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`);
-        addActionLog(`\u5B89\u5409\u661F\u76F4\u8FDE\u5931\u8D25\uFF1A${err.message}`, "err");
-      }
-    }
-  }
-  saveAccountBtn?.addEventListener("click", connectOnStarDirect);
   var onstarPhoneInput = document.querySelector("#onstarPhoneInput");
   var onstarPwdInput = document.querySelector("#onstarPwdInput");
   var onstarLoginPinInput = document.querySelector("#onstarLoginPinInput");
@@ -38761,7 +38306,7 @@ void main() {
     }
     const phone = (onstarPhoneInput?.value || "").trim();
     const password = onstarPwdInput?.value || "";
-    const pin = (onstarLoginPinInput?.value || gwPin?.value || accountBinding.pin || "").trim();
+    const pin = (onstarLoginPinInput?.value || accountBinding.pin || "").trim();
     try {
       const data = await nativeOnStarClient2.loginWithPassword({
         phone,
@@ -38817,7 +38362,7 @@ void main() {
     }
     const phone = (onstarPhoneInput?.value || "").trim();
     const password = onstarPwdInput?.value || "";
-    const pin = (onstarLoginPinInput?.value || gwPin?.value || accountBinding.pin || "").trim();
+    const pin = (onstarLoginPinInput?.value || accountBinding.pin || "").trim();
     if (!phone) {
       showToast("\u8BF7\u8F93\u5165\u5B89\u5409\u661F\u6CE8\u518C\u624B\u673A\u53F7\u6216\u8D26\u53F7");
       return;
@@ -38906,100 +38451,6 @@ void main() {
   captchaSliderThumb?.addEventListener("pointercancel", () => {
     captchaState.dragging = false;
     setCaptchaSliderOffset(0);
-  });
-  autoLoadBundledConfig();
-  var openBindWizardBtn = document.querySelector("#openBindWizardBtn");
-  var bindWizardModal = document.querySelector("#bindWizardModal");
-  var closeBindWizardBtn = document.querySelector("#closeBindWizardBtn");
-  var wizardPinInput = document.querySelector("#wizardPinInput");
-  var wizardGoWechatBtn = document.querySelector("#wizardGoWechatBtn");
-  var wizardAutoBindBtn = document.querySelector("#wizardAutoBindBtn");
-  var wizardStatusHint = document.querySelector("#wizardStatusHint");
-  var waitingWechatReturn = false;
-  function openBindWizard() {
-    if (!bindWizardModal) return;
-    if (wizardPinInput) wizardPinInput.value = (gwPin?.value || accountBinding.pin || "").trim();
-    if (wizardStatusHint) {
-      wizardStatusHint.textContent = "\u5148\u5F00\u542F\u6293\u5305 \u2192 \u70B9\u5DE6\u4FA7\u8DF3\u8F6C\u5FAE\u4FE1\u767B\u5F55\u5B89\u5409\u661F\u5C0F\u7A0B\u5E8F \u2192 \u590D\u5236\u767B\u5F55 JSON \u56DE\u6765\u81EA\u52A8\u7ED1\u5B9A";
-      wizardStatusHint.style.color = "var(--text-muted)";
-    }
-    bindWizardModal.hidden = false;
-  }
-  function closeBindWizard() {
-    waitingWechatReturn = false;
-    if (bindWizardModal) bindWizardModal.hidden = true;
-  }
-  async function tryAutoParseClipboardAndBind(fromAutoReturn = false) {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (!text || !text.trim()) {
-        if (!fromAutoReturn) showToast("\u526A\u8D34\u677F\u4E3A\u7A7A\uFF0C\u8BF7\u5148\u590D\u5236\u6293\u5305\u91CC\u7684\u767B\u5F55 JSON");
-        return false;
-      }
-      const res = applyCredentialTextToForm(text);
-      const hasUser = Boolean((gwUser?.value || "").trim());
-      const hasToken = Boolean((gwPermToken?.value || "").trim());
-      if (!res.matched || !hasUser || !hasToken) {
-        if (!fromAutoReturn) {
-          if (wizardStatusHint) {
-            wizardStatusHint.textContent = "\u526A\u8D34\u677F\u91CC\u672A\u68C0\u6D4B\u5230\u5B8C\u6574\u7684 username \u4E0E perm_token\uFF0C\u8BF7\u590D\u5236 oauth \u767B\u5F55\u63A5\u53E3\u7684\u54CD\u5E94 JSON";
-            wizardStatusHint.style.color = "var(--warning)";
-          }
-          showToast("\u672A\u8BC6\u522B\u5230\u5B8C\u6574\u767B\u5F55 JSON\uFF08\u9700\u542B username \u4E0E perm_token\uFF09");
-        }
-        return false;
-      }
-      const wizPin = (wizardPinInput?.value || "").trim();
-      if (wizPin && gwPin) gwPin.value = wizPin;
-      waitingWechatReturn = false;
-      if (wizardStatusHint) {
-        wizardStatusHint.textContent = "\u5DF2\u81EA\u52A8\u89E3\u6790\u51FA\u7528\u6237 ID \u4E0E perm_token\uFF0C\u6B63\u5728\u76F4\u8FDE\u5B89\u5409\u661F\u7ED1\u5B9A\u8F66\u8F86\u2026";
-        wizardStatusHint.style.color = "var(--success)";
-      }
-      showToast("\u5DF2\u8BC6\u522B\u51ED\u636E\uFF0C\u6B63\u5728\u81EA\u52A8\u7ED1\u5B9A\u8F66\u8F86\u2026");
-      await connectOnStarDirect();
-      if (isBound()) {
-        closeBindWizard();
-        switchTab("home");
-        return true;
-      }
-      return false;
-    } catch (e) {
-      if (!fromAutoReturn) {
-        showToast("\u8BF7\u5141\u8BB8\u7C98\u8D34\u6743\u9650\uFF0C\u6216\u5173\u95ED\u5411\u5BFC\u624B\u52A8\u7C98\u8D34\u5230\u8F93\u5165\u6846");
-      }
-      return false;
-    }
-  }
-  openBindWizardBtn?.addEventListener("click", openBindWizard);
-  closeBindWizardBtn?.addEventListener("click", closeBindWizard);
-  bindWizardModal?.addEventListener("click", (e) => {
-    if (e.target === bindWizardModal) closeBindWizard();
-  });
-  wizardGoWechatBtn?.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText("\u5B89\u5409\u661F");
-    } catch (e) {
-    }
-    waitingWechatReturn = true;
-    if (wizardStatusHint) {
-      wizardStatusHint.textContent = "\u5DF2\u590D\u5236\u300C\u5B89\u5409\u661F\u300D\u5E76\u8DF3\u8F6C\u5FAE\u4FE1\uFF01\u767B\u5F55\u540E\u590D\u5236\u6293\u5305 JSON \u5207\u56DE\u672C App \u5373\u81EA\u52A8\u7ED1\u5B9A";
-      wizardStatusHint.style.color = "var(--accent)";
-    }
-    showToast("\u5DF2\u590D\u5236\u300C\u5B89\u5409\u661F\u300D\uFF0C\u6B63\u5728\u8DF3\u8F6C\u5FAE\u4FE1\u2026");
-    setTimeout(() => {
-      window.location.href = "weixin://";
-    }, 180);
-  });
-  wizardAutoBindBtn?.addEventListener("click", () => {
-    tryAutoParseClipboardAndBind(false);
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && waitingWechatReturn && bindWizardModal && !bindWizardModal.hidden) {
-      setTimeout(() => {
-        tryAutoParseClipboardAndBind(true);
-      }, 350);
-    }
   });
   var shareKeyTopBtn = document.querySelector("#shareKeyTopBtn");
   var shareKeyModal = document.querySelector("#shareKeyModal");
@@ -39447,9 +38898,6 @@ void main() {
     behaviorError: null
   };
   var fuelReportState;
-  function escHtml2(s) {
-    return String(s ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]);
-  }
   function formatDurationMs(ms) {
     const totalMin = Math.max(1, Math.round(Number(ms || 0) / 6e4));
     if (totalMin < 60) return `${totalMin} \u5206\u949F`;
@@ -39545,7 +38993,7 @@ void main() {
     }
     if (!flatTrips.length) {
       if (cloudReportState.tripsError && tripHistoryList && !tripHistory.length) {
-        tripHistoryList.innerHTML = `<div style="font-size:11.5px;color:var(--text-secondary);text-align:center;padding:10px 6px">\u4E91\u7AEF\u8FD1\u671F\u884C\u7A0B\u62C9\u53D6\u5931\u8D25\uFF1A${escHtml2(cloudReportState.tripsError)}</div>`;
+        tripHistoryList.innerHTML = `<div style="font-size:11.5px;color:var(--text-secondary);text-align:center;padding:10px 6px">\u4E91\u7AEF\u8FD1\u671F\u884C\u7A0B\u62C9\u53D6\u5931\u8D25\uFF1A${escHtml(cloudReportState.tripsError)}</div>`;
       } else {
         renderTripHistory();
       }
@@ -39570,8 +39018,8 @@ void main() {
       const max = t.speedMaximum != null ? Number(t.speedMaximum).toFixed(0) : "--";
       const ha = Number(t.haCounter || 0);
       const hb = Number(t.hbCounter || 0);
-      const timeRange = `${escHtml2(t._date)} ${formatTripClock(t.firstRecordTimstm)}-${formatTripClock(t.lastRecordTimstm)}`;
-      return `<div class="cloud-trip-card" data-cloud-track-idx="${idx}"><div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)"><span>${timeRange}</span><button class="mini-pill-btn active" type="button" style="padding:3px 9px;font-size:10.5px">\u884C\u7A0B\u8BE6\u60C5 \u203A</button></div><div class="cloud-trip-poi"><span class="poi-dot start"></span><span>${escHtml2(t.ignitionPOI || t.ignitionPOIAddress || "\u51FA\u53D1\u5730")}</span></div><div class="cloud-trip-poi"><span class="poi-dot end"></span><span>${escHtml2(t.parkPOI || t.parkPOIAddress || "\u76EE\u7684\u5730")}</span></div><div style="font-size:10.5px;color:var(--text-muted)">${escHtml2(t.ignitionPOIAddress || "")}${t.parkPOIAddress ? ` \u2192 ${escHtml2(t.parkPOIAddress)}` : ""}</div><div class="cloud-trip-metrics"><div><strong>${km} km</strong>\u91CC\u7A0B</div><div><strong>${dur}</strong>\u8017\u65F6</div><div><strong>${avg}/${max}</strong>\u5747/\u6781\u901F</div><div><strong>${ha}/${hb}</strong>\u6025\u52A0/\u6025\u5239</div></div></div>`;
+      const timeRange = `${escHtml(t._date)} ${formatTripClock(t.firstRecordTimstm)}-${formatTripClock(t.lastRecordTimstm)}`;
+      return `<div class="cloud-trip-card" data-cloud-track-idx="${idx}"><div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)"><span>${timeRange}</span><button class="mini-pill-btn active" type="button" style="padding:3px 9px;font-size:10.5px">\u884C\u7A0B\u8BE6\u60C5 \u203A</button></div><div class="cloud-trip-poi"><span class="poi-dot start"></span><span>${escHtml(t.ignitionPOI || t.ignitionPOIAddress || "\u51FA\u53D1\u5730")}</span></div><div class="cloud-trip-poi"><span class="poi-dot end"></span><span>${escHtml(t.parkPOI || t.parkPOIAddress || "\u76EE\u7684\u5730")}</span></div><div style="font-size:10.5px;color:var(--text-muted)">${escHtml(t.ignitionPOIAddress || "")}${t.parkPOIAddress ? ` \u2192 ${escHtml(t.parkPOIAddress)}` : ""}</div><div class="cloud-trip-metrics"><div><strong>${km} km</strong>\u91CC\u7A0B</div><div><strong>${dur}</strong>\u8017\u65F6</div><div><strong>${avg}/${max}</strong>\u5747/\u6781\u901F</div><div><strong>${ha}/${hb}</strong>\u6025\u52A0/\u6025\u5239</div></div></div>`;
     }).join("");
     tripHistoryList.querySelectorAll("[data-cloud-track-idx]").forEach((card) => {
       card.addEventListener("click", () => openTripDetails(flatTrips[Number(card.dataset.cloudTrackIdx)]));
@@ -39861,7 +39309,7 @@ void main() {
     openBehavior.disabled = true;
     const b = cloudReportState.behavior || {};
     if (!b.daily && !b.report && !cloudReportState.fuel?.tips?.length && !Object.values(cloudReportState.fuel?.driving || {}).some((value) => value != null)) {
-      drivingBehaviorContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.behaviorError ? `\u9A7E\u9A76\u8BC4\u4EF7\u62C9\u53D6\u63D0\u793A\uFF1A${escHtml2(cloudReportState.behaviorError)}` : "\u6682\u65E0\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7\u6570\u636E"}</div>`;
+      drivingBehaviorContent.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);text-align:center;padding:16px 8px">${cloudReportState.behaviorError ? `\u9A7E\u9A76\u8BC4\u4EF7\u62C9\u53D6\u63D0\u793A\uFF1A${escHtml(cloudReportState.behaviorError)}` : "\u6682\u65E0\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7\u6570\u636E"}</div>`;
       openBehavior.textContent = drivingBehaviorContent.textContent;
       return;
     }
@@ -39873,12 +39321,12 @@ void main() {
     const scoreColor = Number.isFinite(scoreNum) ? scoreNum >= 80 ? "var(--success)" : scoreNum >= 60 ? "var(--accent)" : "var(--warning)" : "var(--accent)";
     const periodTxt = rep.reportStartTime && rep.reportEndTime ? `${rep.reportStartTime} ~ ${rep.reportEndTime}` : b.daily && b.daily.callDate ? `\u7EDF\u8BA1\u65E5 ${b.daily.callDate}` : "";
     openBehavior.disabled = false;
-    openBehavior.innerHTML = (score === "--" ? "" : '<strong class="score-badge-ring" style="font-size:22px;color:' + scoreColor + ";border-color:" + scoreColor + '">' + escHtml2(score) + "</strong>") + '<span style="flex:1"><b>\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7</b><br><small style="color:var(--text-secondary)">' + escHtml2(periodTxt) + '</small></span><span class="fuel-open-label">\u67E5\u770B\u8BE6\u60C5 \u203A</span>';
+    openBehavior.innerHTML = (score === "--" ? "" : '<strong class="score-badge-ring" style="font-size:22px;color:' + scoreColor + ";border-color:" + scoreColor + '">' + escHtml(score) + "</strong>") + '<span style="flex:1"><b>\u9A7E\u9A76\u884C\u4E3A\u8BC4\u4EF7</b><br><small style="color:var(--text-secondary)">' + escHtml(periodTxt) + '</small></span><span class="fuel-open-label">\u67E5\u770B\u8BE6\u60C5 \u203A</span>';
     const personalTips = b.tips && Array.isArray(b.tips.personalTips) ? b.tips.personalTips : [];
     const commonTips = b.tips && Array.isArray(b.tips.commonTips) ? b.tips.commonTips : [];
-    const tipHtml = personalTips.length || commonTips.length ? `<div class="tip-pill-row">${personalTips.map((t) => `<span class="tip-pill warn">\u26A0 ${escHtml2(t.keyWord)}</span>`).join("")}${commonTips.slice(0, 4).map((t) => `<span class="tip-pill">${escHtml2(t.keyWord)}</span>`).join("")}</div>` : "";
+    const tipHtml = personalTips.length || commonTips.length ? `<div class="tip-pill-row">${personalTips.map((t) => `<span class="tip-pill warn">\u26A0 ${escHtml(t.keyWord)}</span>`).join("")}${commonTips.slice(0, 4).map((t) => `<span class="tip-pill">${escHtml(t.keyWord)}</span>`).join("")}</div>` : "";
     const fuel = cloudReportState.fuelOwner === fuelAccount() ? cloudReportState.fuel : null;
-    const formatDay = (value) => escHtml2(String(value || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"));
+    const formatDay = (value) => escHtml(String(value || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"));
     const merged = fuel?.driving || {};
     const extras = [
       ["\u884C\u9A76\u91CC\u7A0B", fuelNumber(merged.dailyMileage), "km"],
@@ -39889,14 +39337,14 @@ void main() {
     ].filter(([, value]) => value != null);
     const mergedHtml = extras.length ? '<div class="cloud-trip-card"><strong>\u6CB9\u8017\u4E0E\u9A7E\u9A76 \xB7 ' + formatDay(fuel.date) + '</strong><div class="fuel-summary-metrics">' + fuelMetricTiles(extras.map(([name, value, unit]) => [name, value + " " + unit])) + "</div></div>" : "";
     const advice = Array.isArray(fuel?.tips) ? fuel.tips.find((t) => t?.earmWords) : null;
-    const adviceHtml = advice ? '<div class="cloud-trip-card fuel-advice"><strong>\u8282\u6CB9\u5EFA\u8BAE \xB7 ' + formatDay(fuel.day?.date) + "</strong><div>" + escHtml2(advice.earmWords) + "</div></div>" : "";
+    const adviceHtml = advice ? '<div class="cloud-trip-card fuel-advice"><strong>\u8282\u6CB9\u5EFA\u8BAE \xB7 ' + formatDay(fuel.day?.date) + "</strong><div>" + escHtml(advice.earmWords) + "</div></div>" : "";
     const dailyGridHtml = b.daily && b.daily.DailyBehaviorStatistic ? `<div class="cloud-trip-card"><div style="font-size:11.5px;font-weight:600;color:var(--text-primary)">\u884C\u8F66\u7EDF\u8BA1 (${formatDay(b.daily.callDate)})</div><div class="cloud-trip-metrics"><div><strong>${st.drv_dist ?? "--"} km</strong>\u884C\u9A76\u91CC\u7A0B</div><div><strong>${st.drv_time ?? "--"} \u5206</strong>\u884C\u9A76\u65F6\u957F</div><div><strong>${st.speed_avg ?? "--"}/${st.speed_max ?? "--"}</strong>\u5747/\u6781\u901F</div><div><strong>${st.idling_time ?? 0} \u5206</strong>\u6020\u901F\u65F6\u957F</div></div><div style="font-size:11px;color:var(--text-secondary)">\u6025\u52A0\u901F ${st.ha_times ?? 0} \u6B21 \xB7 \u6025\u5239\u8F66 ${st.hb_times ?? 0} \u6B21</div></div>` : "";
     const analysisRows = Array.isArray(rep.dataList) ? rep.dataList.map((item) => {
       const cmp = Number(item.compareData);
       const cmpStr = Number.isFinite(cmp) ? `${cmp > 0 ? "+" : ""}${cmp}%` : "";
-      return `<div class="diag-row" style="flex-direction:column;align-items:stretch;gap:3px"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;color:var(--text-primary)">${escHtml2(item.dataTitle)}</span><strong style="color:var(--accent)">${escHtml2(item.ownerData)} <small style="font-weight:500;color:var(--text-muted)">(\u5747\u503C ${escHtml2(item.avgData)}${cmpStr ? ` \xB7 ${cmpStr}` : ""})</small></strong></div>${item.message ? `<div style="font-size:10.5px;color:var(--text-muted);line-height:1.4">${escHtml2(item.message)}</div>` : ""}</div>`;
+      return `<div class="diag-row" style="flex-direction:column;align-items:stretch;gap:3px"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;color:var(--text-primary)">${escHtml(item.dataTitle)}</span><strong style="color:var(--accent)">${escHtml(item.ownerData)} <small style="font-weight:500;color:var(--text-muted)">(\u5747\u503C ${escHtml(item.avgData)}${cmpStr ? ` \xB7 ${cmpStr}` : ""})</small></strong></div>${item.message ? `<div style="font-size:10.5px;color:var(--text-muted);line-height:1.4">${escHtml(item.message)}</div>` : ""}</div>`;
     }).join("") : "";
-    drivingBehaviorContent.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px">` + (b.daily || b.report ? `<div class="score-hero-row"><div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml2(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">\u9A7E\u9A76\u8BC4\u5206</span></div><div style="min-width:0;flex:1"><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u4EF7</div><div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml2(periodTxt || "\u5468\u671F\u884C\u8F66\u5206\u6790\u62A5\u544A")}</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml2(rep.model || accountBinding.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A")}</div></div></div>` : "") + tipHtml + dailyGridHtml + mergedHtml + adviceHtml + `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ""}</div>`;
+    drivingBehaviorContent.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px">` + (b.daily || b.report ? `<div class="score-hero-row"><div class="score-badge-ring" style="border-color:${scoreColor}"><strong style="font-size:21px;line-height:1;color:${scoreColor}">${escHtml(score)}</strong><span style="font-size:9.5px;color:var(--text-secondary);margin-top:2px">\u9A7E\u9A76\u8BC4\u5206</span></div><div style="min-width:0;flex:1"><div style="font-size:13.5px;font-weight:700;color:var(--text-primary)">\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u4EF7</div><div style="font-size:11px;color:var(--text-secondary);margin-top:3px">${escHtml(periodTxt || "\u5468\u671F\u884C\u8F66\u5206\u6790\u62A5\u544A")}</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(rep.model || accountBinding.modelName || "2025\u6B3E \u522B\u514B\u541B\u8D8A")}</div></div></div>` : "") + tipHtml + dailyGridHtml + mergedHtml + adviceHtml + `${analysisRows ? `<div class="diag-list">${analysisRows}</div>` : ""}</div>`;
   }
   async function loadCloudDrivingReports(silent = false) {
     if (vehicleSwitching || passwordLoginBusy) return;
@@ -40795,7 +40243,6 @@ void main() {
   });
   plateTextInput?.addEventListener("input", syncPlateModalPreview);
   openGarageBtn?.addEventListener("click", openGarageModal);
-  document.querySelector("#stageGarageBtn")?.addEventListener("click", openGarageModal);
   document.querySelector("#locHeaderRefreshBtn")?.addEventListener("click", () => fetchLocationBtn?.click());
   closeGarageBtn?.addEventListener("click", closeGarageModal);
   garageModal?.addEventListener("click", (e) => {
@@ -41236,13 +40683,6 @@ void main() {
       handleStageBodyTap(e.clientX, e.clientY);
     }
   });
-  pinLockBtn?.addEventListener("click", () => {
-    if (state.inCabin) flyCameraTo("home");
-    state.showTpms = false;
-    state.pinMode = state.pinMode === "doors" ? "off" : "doors";
-    showToast(state.pinMode === "doors" ? "\u5DF2\u5E38\u9A7B\u5168\u8F66\u9501\u6807\uFF08\u56DB\u95E8 / \u56DB\u7A97 / \u673A\u76D6 / \u540E\u5907\u7BB1 / \u5929\u7A97 / \u8F66\u724C\uFF0C\u518D\u6B21\u70B9\u51FB\u5373\u5173\u95ED\uFF09" : "\u5DF2\u9690\u85CF\u9501\u6807\uFF08\u62D6\u52A8\u8F66\u8EAB\u65F6\u4F1A\u81EA\u52A8\u6D6E\u73B0\uFF09");
-    syncUIState();
-  });
   function toggleCabinView() {
     if (state.inCabin) {
       flyCameraTo("home", 860);
@@ -41254,7 +40694,6 @@ void main() {
     }
   }
   cabinTopBtn?.addEventListener("click", toggleCabinView);
-  cabinPillBtn?.addEventListener("click", toggleCabinView);
   cabinExitBtn?.addEventListener("click", toggleCabinView);
   cabinSunroofBtn?.addEventListener("click", () => executeAction("demoSunroof"));
   if (mobileRelease.androidInterconnect) mountAndroidInterconnect(showToast);
@@ -41520,7 +40959,9 @@ void main() {
     }
     return true;
   }
+  var androidBackPending = false;
   window.addEventListener("popstate", (event) => {
+    androidBackPending = false;
     clearBackSlide();
     const page = readTabHistory(event.state);
     if (!page) return;
@@ -41539,10 +40980,6 @@ void main() {
   });
   document.querySelector("#fuelReportBack").addEventListener("click", () => {
     if (!returnToPreviousTab()) switchTab("location");
-  });
-  var androidBackPending = false;
-  window.addEventListener("popstate", () => {
-    androidBackPending = false;
   });
   window.addEventListener("buick:android-back", (event) => {
     const visible = (el) => el && !el.hidden && el.getClientRects().length > 0;
@@ -42255,15 +41692,13 @@ void main() {
       }
     }
   });
-  getLicenseVin = () => (accountBinding?.vin || (gwVin?.value || "")).trim().toUpperCase();
+  getLicenseVin = () => (accountBinding?.vin || "").trim().toUpperCase();
   var licenseStatusBadge = document.querySelector("#licenseStatusBadge");
   var licenseExpiryText = document.querySelector("#licenseExpiryText");
   var licenseDeviceText = document.querySelector("#licenseDeviceText");
   var licenseBindRow = document.querySelector("#licenseBindRow");
   var licenseBindText = document.querySelector("#licenseBindText");
   var licenseErrorHint = document.querySelector("#licenseErrorHint");
-  var licenseCodeInput = document.querySelector("#licenseCodeInput");
-  var activateLicenseBtn = document.querySelector("#activateLicenseBtn");
   var refreshLicenseBtn = document.querySelector("#refreshLicenseBtn");
   var clearLicenseBtn = document.querySelector("#clearLicenseBtn");
   var licenseGateModal = document.querySelector("#licenseGateModal");
@@ -42328,9 +41763,6 @@ void main() {
         licenseErrorHint.hidden = true;
       }
     }
-    if (licenseCodeInput && !licenseCodeInput.value && snap.hasCode) {
-      licenseCodeInput.value = appLicense.getStoredCode();
-    }
     if (clearLicenseBtn) {
       clearLicenseBtn.hidden = !snap.hasCode;
     }
@@ -42371,7 +41803,7 @@ void main() {
     }
   });
   async function handleActivateSerial(rawCode, fromModal = false) {
-    const btn = fromModal ? licenseGateSubmitBtn : activateLicenseBtn;
+    const btn = licenseGateSubmitBtn;
     const origLabel = btn ? btn.textContent : "";
     if (btn) {
       btn.disabled = true;
@@ -42380,7 +41812,6 @@ void main() {
     if (licenseGateErr) licenseGateErr.hidden = true;
     try {
       const summary = await appLicense.activate(rawCode);
-      if (licenseCodeInput) licenseCodeInput.value = appLicense.getStoredCode();
       if (licenseGateInput) licenseGateInput.value = appLicense.getStoredCode();
       renderLicenseUI(summary);
       licenseGateMandatory = false;
@@ -42404,9 +41835,6 @@ void main() {
       }
     }
   }
-  activateLicenseBtn?.addEventListener("click", () => {
-    handleActivateSerial(licenseCodeInput?.value || "", false);
-  });
   licenseGateSubmitBtn?.addEventListener("click", () => {
     handleActivateSerial(licenseGateInput?.value || "", true);
   });

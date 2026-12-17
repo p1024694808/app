@@ -1492,6 +1492,13 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   /* ---------------- 事件绑定 ---------------- */
+  let vpnActiveHint = false;
+  let vpnPollTimer = null;
+  let tryCaptureOnResume = null;
+  const stopVpnCapturePoll = () => {
+    if (vpnPollTimer) { clearInterval(vpnPollTimer); vpnPollTimer = null; }
+  };
+
   function bindEvents() {
     const vpnBtn = $('dkVpnTestBtn');
     const vpnStateEl = $('dkVpnStatus');
@@ -1500,11 +1507,17 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       vpnStateEl.textContent = text || '';
       vpnStateEl.hidden = !text;
     };
+    const syncVpnPolling = (active) => {
+      vpnActiveHint = Boolean(active);
+      if (vpnActiveHint && !loadMaterial()) startVpnCapturePoll();
+      else stopVpnCapturePoll();
+    };
     const refreshVpnUi = async (clearStatus = false) => {
       if (!vpnBtn || !plugin?.vpnStatus) return;
       try {
         const st = await plugin.vpnStatus();
         vpnBtn.textContent = st?.active ? '关闭 VPN' : '开启 VPN';
+        syncVpnPolling(st?.active);
         if (clearStatus) setVpnStatus('');
         else if (st?.supported === false && st?.message) setVpnStatus(`VPN 不可用：${st.message}`);
       } catch { /* ignore */ }
@@ -1558,6 +1571,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       try {
         const st = await plugin.vpnStatus?.();
         vpnBtn.textContent = st?.active ? '关闭 VPN' : '开启 VPN';
+        syncVpnPolling(st?.active);
       } catch { /* ignore */ }
       setVpnStatus(finalMessage);
     });
@@ -1661,19 +1675,22 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         captureImporting = false;
       }
     };
-    // VPN 开启且未导入钥匙时，每 3 秒静默轮询一次自动导入（无需手动点导入按钮）
-    setInterval(async () => {
-      if (loadMaterial() || document.visibilityState !== 'visible') return;
-      try {
-        const st = await plugin?.vpnStatus?.();
-        if (st?.active) void importFromCapture(true);
-      } catch { /* ignore */ }
-    }, 3000);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && !loadMaterial()) {
-        void importFromCapture(true);
-      }
-    });
+    // 仅在 VPN 已开启且尚未导入钥匙时，每 3 秒静默轮询自动导入；关闭 VPN 或导入成功后立即停表
+    function startVpnCapturePoll() {
+      if (vpnPollTimer || loadMaterial()) return;
+      vpnPollTimer = setInterval(async () => {
+        if (loadMaterial()) { stopVpnCapturePoll(); return; }
+        if (document.visibilityState !== 'visible') return;
+        try {
+          const st = await plugin?.vpnStatus?.();
+          if (st?.active) void importFromCapture(true);
+          else { vpnActiveHint = false; stopVpnCapturePoll(); }
+        } catch { /* ignore */ }
+      }, 3000);
+    };
+    tryCaptureOnResume = () => {
+      if (vpnActiveHint && !loadMaterial()) void importFromCapture(true);
+    };
     $('dkOpenBleSettingsBtnVpn')?.addEventListener('click', openIbuickBleSettings);
     el.openBleSettingsBtnReady?.addEventListener('click', openIbuickBleSettings);
 
@@ -1819,7 +1836,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    if (!loadMaterial()) return;
+    if (!loadMaterial()) {
+      tryCaptureOnResume?.();
+      return;
+    }
     // 切回前台时，如果总开关开着且未连接，立刻退出省电退避恢复高频搜索
     if (keyEnabled && !liveSession) {
       wakeEngine('foreground');
@@ -1834,6 +1854,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     refresh: () => paintAll(),
     state,
     stop: () => {
+      stopVpnCapturePoll();
       if (loopTimer) clearTimeout(loopTimer);
       interruptSleep();
     },

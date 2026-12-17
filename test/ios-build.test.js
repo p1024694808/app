@@ -21,7 +21,7 @@ test('iOS build stages only runtime files and a minified bundle', () => {
   const html = fs.readFileSync(path.join(output, 'index.html'), 'utf8');
   const otaVersion = fs.readFileSync(path.join(root, 'www', 'ota.js'), 'utf8').match(/APP_BASE_VERSION = '([^']+)'/)[1];
   assert.ok(html.includes(`var BASE_VER = '${otaVersion}'`));
-  for (const file of ['index.html', 'assets/scenes/asphalt_diff.jpg', 'assets/scenes/hotel.glb']) {
+  for (const file of ['index.html', 'assets/scenes/asphalt_diff.jpg', 'assets/scenes/sand_diff.jpg']) {
     assert.equal(fs.statSync(path.join(output, file)).size, fs.statSync(path.join(root, 'www', file)).size, file);
   }
 

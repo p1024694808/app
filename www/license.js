@@ -14,6 +14,7 @@ import {
   base64UrlToBytes,
   utf8ToBytes,
 } from './ed25519Verify.js';
+import { getNativeHttpPlugin } from './shared-utils.mjs';
 
 export const LICENSE_SERVER_URL = 'https://buick-api.sunywonders.com';
 export const RECEIPT_PUBLIC_KEY_HEX = '46c7381941cc9f63c93be9d3eef18f581605f49f76cd74e742c08d0614daa583';
@@ -71,18 +72,6 @@ function detectDeviceName() {
     // ignore
   }
   return 'Buick3D Client';
-}
-
-function getNativeHttpPlugin() {
-  try {
-    const cap = typeof window !== 'undefined' ? window.Capacitor : null;
-    if (!cap) return null;
-    const isNative = typeof cap.isNativePlatform === 'function' ? cap.isNativePlatform() : !!cap.isNative;
-    if (!isNative) return null;
-    return (cap.Plugins && cap.Plugins.CapacitorHttp) || null;
-  } catch {
-    return null;
-  }
 }
 
 export async function defaultHttpPostJson(url, headers, body, timeoutMs = HTTP_TIMEOUT_MS) {

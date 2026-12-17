@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const plist = require('plist');
 const { appId } = require('../capacitor.config.json');
+const { createPbxprojEditor, readPlist, writePlist } = require('./ios-pbxproj');
 
 const appDir = path.resolve(process.argv[2] || path.join(__dirname, '..', 'ios', 'App', 'App'));
 const projectDir = path.dirname(appDir);
@@ -27,9 +27,9 @@ const id = {
   icons: 'B01C00100000000000000016', iconsBuild: 'B01C00100000000000000017',
 };
 
-let project = fs.readFileSync(projectFile, 'utf8');
+const proj = createPbxprojEditor(projectFile);
 const infoPath = path.join(appDir, 'Info.plist');
-const hostInfo = plist.parse(fs.readFileSync(infoPath, 'utf8'));
+const hostInfo = readPlist(infoPath);
 const delegatePath = path.join(appDir, 'AppDelegate.swift');
 const delegate = fs.readFileSync(delegatePath, 'utf8');
 const marker = '// Buick vehicle widget bridge';
@@ -37,45 +37,8 @@ if (!delegate.includes('registerPluginInstance(VehicleWidgetPlugin())')) {
   throw new Error('Run the Capacitor native bridge setup before preparing the widget');
 }
 
-function object(objectId) {
-  const pattern = new RegExp('^\\t\\t' + objectId + '(?: /\\*.*?\\*/)? = \\{\\n[\\s\\S]*?^\\t\\t\\};', 'm');
-  const match = project.match(pattern);
-  if (!match) throw new Error('Missing Xcode project object ' + objectId);
-  return match[0];
-}
-
-function field(blob, name) {
-  const found = blob.match(new RegExp('^\\s*' + name + ' = ([^;]+);', 'm'));
-  return found?.[1].split(' /*')[0].replace(/^"|"$/g, '');
-}
-
-function appendList(objectId, name, value) {
-  const before = object(objectId);
-  const anchor = '\n\t\t\t' + name + ' = (';
-  if (!before.includes(anchor)) throw new Error('Missing Xcode list ' + name);
-  const close = before.indexOf('\n\t\t\t);', before.indexOf(anchor));
-  if (close < 0) throw new Error('Unclosed Xcode list ' + name);
-  const updated = before.slice(0, close) + '\n\t\t\t\t' + value + ',' + before.slice(close);
-  project = project.replace(before, updated);
-}
-
-function addSection(name, entries) {
-  const end = '/* End ' + name + ' section */';
-  if (project.includes(end)) {
-    project = project.replace(end, entries + '\n' + end);
-  } else {
-    const anchor = '/* Begin PBXFileReference section */';
-    project = project.replace(anchor, '/* Begin ' + name + ' section */\n' + entries + '\n/* End ' + name + ' section */\n\n' + anchor);
-  }
-}
-
-const hostId = project.match(/^\t\t([A-F0-9]{24}) \/\* App \*\/ = {\n\t\t\tisa = PBXNativeTarget;/m)?.[1];
-const projectId = field(project, 'rootObject');
-if (!hostId || !projectId) throw new Error('Missing Capacitor App target');
-const configList = object(field(object(hostId), 'buildConfigurationList'));
-const hostConfigs = [...configList.matchAll(/^\s*([A-F0-9]{24}) \/\* (Debug|Release) \*\/,/gm)]
-  .map(match => ({ objectId: match[1], name: match[2] }));
-if (hostConfigs.length !== 2) throw new Error('Expected Debug and Release App configurations');
+const { object, field, appendList, addSection } = proj;
+const { hostId, projectId, hostConfigs } = proj.findHostTarget();
 
 const groups = new Set();
 for (const config of hostConfigs) {
@@ -87,13 +50,13 @@ for (const config of hostConfigs) {
   config.build = /^\d/.test(hostInfo.CFBundleVersion) ? hostInfo.CFBundleVersion
     : field(content, 'CURRENT_PROJECT_VERSION') || '1';
   config.team = field(content, 'DEVELOPMENT_TEAM');
-  if (!existing) project = project.replace(content, content.replace(
+  if (!existing) proj.replace(content, content.replace(
     '\n\t\t\tbuildSettings = {', '\n\t\t\tbuildSettings = {\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = ' + config.entitlements + ';'
   ));
   groups.add(config.entitlements);
 }
 
-if (!project.includes(id.target)) {
+if (!proj.includes(id.target)) {
   const projectObject = object(projectId);
   appendList(field(projectObject, 'mainGroup'), 'children', id.group + ' /* VehicleWidget */');
   appendList(field(projectObject, 'productRefGroup'), 'children', id.product + ' /* VehicleWidget.appex */');
@@ -130,11 +93,11 @@ if (!project.includes(id.target)) {
   addSection('XCConfigurationList', '\t\t' + id.configurations + ' = {isa = XCConfigurationList; buildConfigurations = (' + id.debug + ', ' + id.release + ', ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };');
 }
 
-if (!project.includes(id.iconsBuild + ' =')) {
+if (!proj.includes(id.iconsBuild + ' =')) {
   addSection('PBXFileReference', '\t\t' + id.icons + ' = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = ControlIcons.xcassets; sourceTree = "<group>"; };');
   addSection('PBXBuildFile', '\t\t' + id.iconsBuild + ' = {isa = PBXBuildFile; fileRef = ' + id.icons + '; };');
-  project = project.replace(new RegExp('(' + id.group + ' = [^\n]+children = \\()'), '$1' + id.icons + ', ');
-  project = project.replace(new RegExp('(' + id.resources + ' = [^\n]+files = \\()'), '$1' + id.iconsBuild + ', ');
+  proj.replace(new RegExp('(' + id.group + ' = [^\n]+children = \\()'), '$1' + id.icons + ', ');
+  proj.replace(new RegExp('(' + id.resources + ' = [^\n]+files = \\()'), '$1' + id.iconsBuild + ', ');
 }
 
 for (const config of hostConfigs) {
@@ -159,16 +122,12 @@ for (const config of hostConfigs) {
   const entry = '\t\t' + targetConfig + ' = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n' +
     Object.entries(settings).map(([key, value]) => '\t\t\t\t' + key + ' = ' + value + ';').join('\n') +
     '\n\t\t\t};\n\t\t\tname = ' + config.name + ';\n\t\t};';
-  if (project.includes(targetConfig + ' = {')) project = project.replace(object(targetConfig), entry);
+  if (proj.includes(targetConfig + ' = {')) proj.replace(object(targetConfig), entry);
   else addSection('XCBuildConfiguration', entry);
 }
 
-function writePlist(filename, data) {
-  fs.writeFileSync(filename, plist.build(data) + '\n');
-}
-
 function addEntitlement(filename) {
-  const data = fs.existsSync(filename) ? plist.parse(fs.readFileSync(filename, 'utf8')) : {};
+  const data = readPlist(filename);
   const key = 'com.apple.security.application-groups';
   const previous = hostInfo.BuickWidgetAppGroup;
   data[key] = [...new Set([...(data[key] || []).filter(value => value !== previous), groupId])];
@@ -248,5 +207,5 @@ if (!appDelegate.includes(intercept)) {
 }
 fs.writeFileSync(delegatePath, appDelegate + '\n\n' + marker + '\n' +
   bridgeFiles.map(file => fs.readFileSync(path.join(sourceDir, file), 'utf8')).join('\n'));
-fs.writeFileSync(projectFile, project);
+proj.save();
 console.log('WidgetKit target and shared App Group prepared.');

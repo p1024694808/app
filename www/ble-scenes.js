@@ -8,6 +8,8 @@
  *  - 暴露全局 window.BleScenes = { list, save, remove, run, stop, open }
  */
 
+import { escHtml } from './shared-utils.mjs';
+
 const STORAGE_KEY = 'buick.bleScenes';
 const INIT_FLAG_KEY = 'buick.bleScenes.init';
 const RSSI_ABS_MIN = 40;
@@ -45,15 +47,6 @@ const DEFAULT_SCENES = [
     lastResult: '',
   },
 ];
-
-function escHtml(text) {
-  return String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function clamp(val, min, max, fallback) {
   const n = Math.round(Number(val));

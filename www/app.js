@@ -17,6 +17,7 @@ import { mountBleScenes } from './ble-scenes.js';
 import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments, vehicleMapPoint } from './vehicle-map.mjs';
 import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
 import { dailyFuelEntry, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
+import { escHtml } from './shared-utils.mjs';
 
 let getLicenseVin = () => '';
 let latestNativeProfile = null;
@@ -49,7 +50,6 @@ try { customHomeName = localStorage.getItem(HOME_NAME_STORAGE_KEY)?.trim() || ''
 const stage = document.querySelector('#stage');
 const stageWrap = document.querySelector('#stageWrap');
 const hotspotLayer = document.querySelector('#hotspotLayer');
-const pinLockBtn = document.querySelector('#pinLockBtn');
 const openGarageBtn = document.querySelector('#openGarageBtn');
 const modelSwitchLabel = document.querySelector('#modelSwitchLabel');
 const garageModal = document.querySelector('#garageModal');
@@ -76,7 +76,6 @@ const savePlateBtn = document.querySelector('#savePlateBtn');
 const mePlateText = document.querySelector('#mePlateText');
 const meEditPlateBtn = document.querySelector('#meEditPlateBtn');
 const cabinTopBtn = document.querySelector('#cabinTopBtn');
-const cabinPillBtn = document.querySelector('#cabinPillBtn');
 const cabinFloatBar = document.querySelector('#cabinFloatBar');
 const cabinExitBtn = document.querySelector('#cabinExitBtn');
 const cabinSunroofBtn = document.querySelector('#cabinSunroofBtn');
@@ -1341,35 +1340,7 @@ const worldEnvGroup = new THREE.Group();
 worldEnvGroup.visible = false;
 scene.add(worldEnvGroup);
 
-const gltfLoader = new GLTFLoader().setPath('./assets/scenes/');
 const texLoader = new THREE.TextureLoader().setPath('./assets/scenes/');
-const glbTemplateCache = new Map();
-
-function loadGlbTemplate(filename) {
-  if (glbTemplateCache.has(filename)) return glbTemplateCache.get(filename);
-  const promise = new Promise((resolve, reject) => {
-    gltfLoader.load(
-      filename,
-      gltf => {
-        const sceneRoot = gltf.scene || new THREE.Group();
-        sceneRoot.traverse(o => {
-          if (o.isMesh) {
-            o.castShadow = false;
-            o.receiveShadow = false;
-          }
-        });
-        resolve(sceneRoot);
-      },
-      undefined,
-      err => {
-        console.warn('GLB load failed:', filename, err);
-        resolve(null);
-      }
-    );
-  });
-  glbTemplateCache.set(filename, promise);
-  return promise;
-}
 
 function createSoftParticleTex(innerColor, outerColor) {
   const c = document.createElement('canvas');
@@ -2595,12 +2566,6 @@ function syncUIState() {
     qw.classList.toggle('active', bound && state.windowsOpen);
     qwl.textContent = bound && state.windowsOpen ? '窗已开' : '车窗';
   }
-  const qs = document.querySelector('#quickSunroofBtn');
-  const qsl = document.querySelector('#quickSunroofLabel');
-  if (qs && qsl) {
-    qs.classList.toggle('active', bound && state.sunroofOpen);
-    qsl.textContent = bound && state.sunroofOpen ? '天窗开' : '天窗';
-  }
   const qt = document.querySelector('#quickTrunkBtn');
   const qtl = document.querySelector('#quickTrunkLabel');
   if (qt && qtl) {
@@ -2666,7 +2631,6 @@ function syncUIState() {
   });
 
   // 3D Hotspot / Cabin / Health Ribbon / Home Bento UI Sync
-  pinLockBtn?.classList.toggle('active', state.pinMode === 'doors' && !state.inCabin);
   cabinTopBtn?.classList.toggle('active', state.inCabin);
   if (cabinFloatBar) cabinFloatBar.hidden = !state.inCabin;
   stageWrap?.classList.toggle('tpms-mode', state.showTpms && !state.inCabin);
@@ -3068,10 +3032,6 @@ try {
   }
 } catch (e) {}
 
-function isChinaAccount() {
-  return true;
-}
-
 function isBound() {
   return Boolean(accountBinding.username && accountBinding.token &&
     (accountBinding.permToken || (accountBinding.token === 'native-direct' && useNativeChinaDirect())));
@@ -3121,17 +3081,9 @@ function getOnStarConnectionLabel() {
 const connModeBadge = document.querySelector('#connModeBadge');
 const connPillDot = document.querySelector('#connPillDot');
 const connPillText = document.querySelector('#connPillText');
-const homeConnSub = document.querySelector('#homeConnSub');
-const gwUser = document.querySelector('#gwUser');
-const gwPermToken = document.querySelector('#gwPermToken');
-const gwVin = document.querySelector('#gwVin');
 const boundVehicleBtn = document.querySelector('#boundVehicleBtn');
 const boundVehicleModal = document.querySelector('#boundVehicleModal');
 const boundVehicleList = document.querySelector('#boundVehicleList');
-const gwPin = document.querySelector('#gwPin');
-const pasteCredBtn = document.querySelector('#pasteCredBtn');
-const saveAccountBtn = document.querySelector('#saveAccountBtn');
-const unbindAccountBtn = document.querySelector('#unbindAccountBtn');
 const fetchLocationBtn = document.querySelector('#fetchLocationBtn');
 const tripRefreshBtn = document.querySelector('#tripRefreshBtn');
 
@@ -3979,9 +3931,7 @@ function applyRemoteTelemetry(data, persist = true) {
     if (data.lastTripEcon != null) parts.push(`${data.lastTripEcon} L/100km`);
     const summary = parts.join(' · ');
     const ltr = document.querySelector('#lastTripRow');
-    const hts = document.querySelector('#homeTripSub');
     if (ltr) ltr.textContent = summary;
-    if (hts) hts.textContent = `上次行程 ${summary}`;
     if (data.lastTripDistanceKm != null) {
       recordTripEntry({
         time: formatIsoTime(data.dataTime || data.updatedAt) || '最新同步',
@@ -3997,10 +3947,6 @@ function applyRemoteTelemetry(data, persist = true) {
     const tp = data.tirePressure;
     const ts = data.tireStatus || {};
     const fmt = v => (v != null ? Math.round(Number(v)) : '--');
-    const compact = document.querySelector('#tireCompactText');
-    if (compact) {
-      compact.innerHTML = `胎压 kPa<br>左前 ${fmt(tp.lf)} · 右前 ${fmt(tp.rf)}<br>左后 ${fmt(tp.lr)} · 右后 ${fmt(tp.rr)}`;
-    }
     const mapTire = [
       ['lf', '#tireLfVal', '#tireLfStatus'],
       ['rf', '#tireRfVal', '#tireRfStatus'],
@@ -4176,12 +4122,6 @@ function syncAccountUI() {
   if (connPillText) {
     connPillText.textContent = bound ? '安吉星在线' : '未绑定';
   }
-  if (homeConnSub) {
-    homeConnSub.textContent = bound ? `已连 ${modeText}` : '未绑定 · 点击配置';
-  }
-  if (unbindAccountBtn) {
-    unbindAccountBtn.hidden = !bound;
-  }
   const account = document.querySelector('#onstarAccountCard');
   if (account.dataset.bound !== String(bound)) {
     account.dataset.bound = String(bound);
@@ -4192,10 +4132,6 @@ function syncAccountUI() {
   syncBoundVehicleLabel(bound);
   if (boundVehicleBtn) boundVehicleBtn.disabled = !bound || !useNativeChinaDirect() || vehicleSwitching || passwordLoginBusy;
   if (!bound) editingOnStarLogin = false;
-  if (gwUser) gwUser.value = accountBinding.username || '';
-  if (gwPermToken) gwPermToken.value = accountBinding.permToken || '';
-  if (gwVin) gwVin.value = accountBinding.vin || '';
-  if (gwPin) gwPin.value = accountBinding.pin || '';
   if (bound && useNativeChinaDirect()) {
     nativeOnStarClient.configure(accountBinding);
   }
@@ -4209,100 +4145,7 @@ function syncAccountUI() {
   syncUIState();
 }
 
-// Parse JSON / HAR / plain credential text into form inputs
-function applyCredentialTextToForm(rawText) {
-  const trimmed = String(rawText || '').trim();
-  if (!trimmed) return { matched: false };
-  let matched = false;
-
-  if (trimmed.startsWith('{') || trimmed.includes('"perm_token"') || trimmed.includes('\\"perm_token\\"') || trimmed.includes('"permToken"')) {
-    let parsed = null;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch (e) {
-      parsed = null;
-    }
-    if (parsed && typeof parsed === 'object') {
-      const biz = parsed.bizData || parsed.data || parsed;
-      const inner = (biz && typeof biz.data === 'object' && biz.data) ? biz.data : biz;
-      const userVal = inner.username || parsed.username || parsed.idpUserId;
-      const tokenVal = inner.perm_token || inner.permToken || parsed.perm_token || parsed.permToken;
-      const vinVal = inner.vin || parsed.vin;
-      const pinVal = parsed.pin;
-
-      if (userVal && gwUser) { gwUser.value = String(userVal).trim(); matched = true; }
-      if (tokenVal && gwPermToken) { gwPermToken.value = String(tokenVal).trim(); matched = true; }
-      if (vinVal && gwVin) { gwVin.value = String(vinVal).trim().toUpperCase(); matched = true; }
-      if (pinVal && gwPin) { gwPin.value = String(pinVal).trim(); matched = true; }
-    } else {
-      const unescaped = trimmed.replace(/\\"/g, '"');
-      const permMatch = unescaped.match(/"perm_token"\s*:\s*"([^"]+)"/);
-      const userMatch = unescaped.match(/"username"\s*:\s*"([^"]+)"/);
-      const vinMatch = unescaped.match(/"vin"\s*:\s*"([A-HJ-NPR-Z0-9]{17})"/i);
-      if (permMatch && gwPermToken) { gwPermToken.value = permMatch[1].trim(); matched = true; }
-      if (userMatch && gwUser) { gwUser.value = userMatch[1].trim(); matched = true; }
-      if (vinMatch && gwVin) { gwVin.value = vinMatch[1].toUpperCase(); matched = true; }
-    }
-    if (matched) return { matched: true, msg: '已自动识别并填入安吉星配置' };
-  }
-
-  if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(trimmed)) {
-    if (gwVin) gwVin.value = trimmed.toUpperCase();
-    return { matched: true, msg: '已自动识别并填入 17 位 VIN' };
-  }
-  if (/^(?:LADPA|IDP)[A-Z0-9]+$/i.test(trimmed)) {
-    if (gwUser) gwUser.value = trimmed;
-    return { matched: true, msg: '已自动识别并填入用户 ID (idpUserId)' };
-  }
-  if (trimmed.length >= 64 && !/\s/.test(trimmed)) {
-    if (gwPermToken) gwPermToken.value = trimmed;
-    return { matched: true, msg: '已自动识别并填入 perm_token' };
-  }
-  return { matched: false };
-}
-
-pasteCredBtn?.addEventListener('click', async () => {
-  try {
-    const text = await navigator.clipboard.readText();
-    if (!text || !text.trim()) return showToast('剪贴板为空');
-    const res = applyCredentialTextToForm(text);
-    showToast(res.matched ? res.msg : '未识别出登录 JSON / perm_token / VIN');
-  } catch (e) {
-    showToast('当前环境不允许读取剪贴板，请手动粘贴');
-  }
-});
-
-// Unbind vehicle & reset to clean unbound state
-unbindAccountBtn?.addEventListener('click', () => {
-  void onStarRecovery.forget(accountBinding.username);
-  const consent = document.getElementById('onstarRecoveryConsent');
-  if (consent) consent.checked = false;
-  accountBinding = {
-    username: '',
-    permToken: '',
-    vin: '',
-    token: '',
-    pin: '',
-    lastLocation: null,
-  };
-  nativeOnStarClient.configure(accountBinding);
-  localStorage.removeItem(ACCOUNT_BINDING_STORAGE_KEY);
-  localStorage.removeItem(TELEMETRY_STORAGE_KEY);
-  state.lastOdometer = null;
-  mapView.carLat = null;
-  mapView.carLon = null;
-  if (mapEmptyMask) mapEmptyMask.hidden = false;
-  if (mapCarMarker) mapCarMarker.hidden = true;
-  if (mapCtrlStack) mapCtrlStack.hidden = true;
-  localStorage.removeItem('buick_native_profile_v1');
-  latestNativeProfile = null;
-  syncAccountUI();
-  resetTelemetryDisplayToUnbound();
-  addActionLog('已解绑安吉星车辆信息', 'info');
-  showToast('已解绑车辆');
-});
-
-// Restore cached real telemetry if bound, or auto-load bundled www/onstar-config.json on fresh install!
+// Restore cached real telemetry if bound
 syncAccountUI();
 if (isBound()) {
   try {
@@ -4328,27 +4171,6 @@ if (isBound()) {
   }, 600);
 } else {
   resetTelemetryDisplayToUnbound();
-}
-
-async function autoLoadBundledConfig() {
-  if (accountBinding.username && accountBinding.permToken) return;
-  try {
-    const resp = await fetch('./onstar-config.json', { cache: 'no-cache' });
-    if (!resp.ok) return;
-    const cfg = await resp.json().catch(() => null);
-    if (!cfg || typeof cfg !== 'object') return;
-    const u = String(cfg.username || cfg.idpUserId || '').trim();
-    const pt = String(cfg.perm_token || cfg.permToken || '').trim();
-    if (!u || !pt) return;
-    if (gwUser) gwUser.value = u;
-    if (gwPermToken) gwPermToken.value = pt;
-    if (gwVin && cfg.vin) gwVin.value = String(cfg.vin).trim().toUpperCase();
-    if (gwPin && cfg.pin) gwPin.value = String(cfg.pin).trim();
-    addActionLog('已自动读取内置配置文件 onstar-config.json', 'info');
-    await connectOnStarDirect();
-  } catch (e) {
-    // No bundled credentials configured; stay cleanly in unbound state
-  }
 }
 
 const ACTION_NAME_CN = {
@@ -4465,73 +4287,6 @@ async function syncVehicleTelemetry(live = false, onProgress = null) {
     nativeTelemetryRequests--;
   }
 }
-
-
-async function connectOnStarDirect() {
-  try {
-    await appLicense.verify(false);
-  } catch (err) {
-    if (isLicenseError(err)) {
-      setBanner(`授权未通过：${err.message}`, 'alert');
-      openLicenseGateModal(err.message);
-      return;
-    }
-    throw err;
-  }
-  accountBinding.username = (gwUser?.value || '').trim();
-  accountBinding.permToken = (gwPermToken?.value || '').trim();
-  accountBinding.refreshGrant = '';
-  accountBinding.accessSession = null;
-  accountBinding.vin = (gwVin?.value || '').trim().toUpperCase();
-  accountBinding.pin = (gwPin?.value || '').trim();
-
-  if (!accountBinding.username || !accountBinding.permToken) {
-    showToast('请使用安吉星账号密码登录或导入备份配置');
-    return;
-  }
-
-  // 通过 App 内原生网络模块直连安吉星。
-  if (hasNativeOnStarHttp()) {
-    setBanner(`正在连接安吉星（${getOnStarConnectionLabel()}）…`, 'busy');
-    try {
-      const data = await nativeOnStarClient.login({
-        username: accountBinding.username,
-        permToken: accountBinding.permToken,
-        vin: accountBinding.vin,
-        pin: accountBinding.pin,
-      });
-      if (data.vin) accountBinding.vin = data.vin;
-      // 绑定车辆后立即向授权服务器登记/核验当前 VIN，防止跨车共用序列码
-      await appLicense.verify(true);
-      accountBinding.token = data.token || 'native-direct';
-      if (data.permToken) accountBinding.permToken = data.permToken;
-      accountBinding.accessSession = data.accessSession || null;
-      if (data.modelName || data.telemetry?.modelName) {
-        accountBinding.modelName = data.modelName || data.telemetry?.modelName;
-      }
-      localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
-      syncAccountUI();
-      if (data.telemetry) applyRemoteTelemetry(data.telemetry);
-      autoSelectVehicleModelByOnStar({ modelName: accountBinding.modelName, vin: accountBinding.vin }, true);
-      refreshNativeVehicleProfile(false);
-      setBanner(`安吉星本机直连成功 · VIN ${accountBinding.vin || ''} · 实车数据已同步`);
-      showToast('安吉星本机直连成功！已同步实车数据');
-      addActionLog(`安吉星直连登录成功 (VIN ${accountBinding.vin ? accountBinding.vin.slice(-6) : ''})`, 'ok');
-    } catch (err) {
-      if (isLicenseError(err)) {
-        accountBinding.token = '';
-        setBanner(`授权校验未通过：${err.message}`, 'alert');
-        openLicenseGateModal(err.message);
-        return;
-      }
-      setBanner(`直连失败：${err.message}`, 'alert');
-      showToast(`直连失败：${err.message}`);
-      addActionLog(`安吉星直连失败：${err.message}`, 'err');
-    }
-  }
-}
-
-saveAccountBtn?.addEventListener('click', connectOnStarDirect);
 
 // ---------- Zero-Capture OnStar Password Login + Official Interactive Slider Captcha ----------
 const onstarPhoneInput = document.querySelector('#onstarPhoneInput');
@@ -5011,7 +4766,7 @@ async function submitPasswordLoginWithSlider() {
   }
   const phone = (onstarPhoneInput?.value || '').trim();
   const password = onstarPwdInput?.value || '';
-  const pin = (onstarLoginPinInput?.value || gwPin?.value || accountBinding.pin || '').trim();
+  const pin = (onstarLoginPinInput?.value || accountBinding.pin || '').trim();
 
   try {
     const data = await nativeOnStarClient.loginWithPassword({
@@ -5069,7 +4824,7 @@ pwdLoginBtn?.addEventListener('click', async () => {
   }
   const phone = (onstarPhoneInput?.value || '').trim();
   const password = onstarPwdInput?.value || '';
-  const pin = (onstarLoginPinInput?.value || gwPin?.value || accountBinding.pin || '').trim();
+  const pin = (onstarLoginPinInput?.value || accountBinding.pin || '').trim();
   if (!phone) {
     showToast('请输入安吉星注册手机号或账号');
     return;
@@ -5162,109 +4917,6 @@ captchaSliderThumb?.addEventListener('pointerup', () => onCaptchaDragEnd());
 captchaSliderThumb?.addEventListener('pointercancel', () => {
   captchaState.dragging = false;
   setCaptchaSliderOffset(0);
-});
-
-autoLoadBundledConfig();
-
-// ---------- Foolproof 3-Step WeChat Binding Wizard ----------
-const openBindWizardBtn = document.querySelector('#openBindWizardBtn');
-const bindWizardModal = document.querySelector('#bindWizardModal');
-const closeBindWizardBtn = document.querySelector('#closeBindWizardBtn');
-const wizardPinInput = document.querySelector('#wizardPinInput');
-const wizardGoWechatBtn = document.querySelector('#wizardGoWechatBtn');
-const wizardAutoBindBtn = document.querySelector('#wizardAutoBindBtn');
-const wizardStatusHint = document.querySelector('#wizardStatusHint');
-let waitingWechatReturn = false;
-
-function openBindWizard() {
-  if (!bindWizardModal) return;
-  if (wizardPinInput) wizardPinInput.value = (gwPin?.value || accountBinding.pin || '').trim();
-  if (wizardStatusHint) {
-    wizardStatusHint.textContent = '先开启抓包 → 点左侧跳转微信登录安吉星小程序 → 复制登录 JSON 回来自动绑定';
-    wizardStatusHint.style.color = 'var(--text-muted)';
-  }
-  bindWizardModal.hidden = false;
-}
-
-function closeBindWizard() {
-  waitingWechatReturn = false;
-  if (bindWizardModal) bindWizardModal.hidden = true;
-}
-
-async function tryAutoParseClipboardAndBind(fromAutoReturn = false) {
-  try {
-    const text = await navigator.clipboard.readText();
-    if (!text || !text.trim()) {
-      if (!fromAutoReturn) showToast('剪贴板为空，请先复制抓包里的登录 JSON');
-      return false;
-    }
-    const res = applyCredentialTextToForm(text);
-    const hasUser = Boolean((gwUser?.value || '').trim());
-    const hasToken = Boolean((gwPermToken?.value || '').trim());
-    if (!res.matched || !hasUser || !hasToken) {
-      if (!fromAutoReturn) {
-        if (wizardStatusHint) {
-          wizardStatusHint.textContent = '剪贴板里未检测到完整的 username 与 perm_token，请复制 oauth 登录接口的响应 JSON';
-          wizardStatusHint.style.color = 'var(--warning)';
-        }
-        showToast('未识别到完整登录 JSON（需含 username 与 perm_token）');
-      }
-      return false;
-    }
-    const wizPin = (wizardPinInput?.value || '').trim();
-    if (wizPin && gwPin) gwPin.value = wizPin;
-    waitingWechatReturn = false;
-    if (wizardStatusHint) {
-      wizardStatusHint.textContent = '已自动解析出用户 ID 与 perm_token，正在直连安吉星绑定车辆…';
-      wizardStatusHint.style.color = 'var(--success)';
-    }
-    showToast('已识别凭据，正在自动绑定车辆…');
-    await connectOnStarDirect();
-    if (isBound()) {
-      closeBindWizard();
-      switchTab('home');
-      return true;
-    }
-    return false;
-  } catch (e) {
-    if (!fromAutoReturn) {
-      showToast('请允许粘贴权限，或关闭向导手动粘贴到输入框');
-    }
-    return false;
-  }
-}
-
-openBindWizardBtn?.addEventListener('click', openBindWizard);
-closeBindWizardBtn?.addEventListener('click', closeBindWizard);
-bindWizardModal?.addEventListener('click', e => {
-  if (e.target === bindWizardModal) closeBindWizard();
-});
-
-wizardGoWechatBtn?.addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText('安吉星');
-  } catch (e) {}
-  waitingWechatReturn = true;
-  if (wizardStatusHint) {
-    wizardStatusHint.textContent = '已复制「安吉星」并跳转微信！登录后复制抓包 JSON 切回本 App 即自动绑定';
-    wizardStatusHint.style.color = 'var(--accent)';
-  }
-  showToast('已复制「安吉星」，正在跳转微信…');
-  setTimeout(() => {
-    window.location.href = 'weixin://';
-  }, 180);
-});
-
-wizardAutoBindBtn?.addEventListener('click', () => {
-  tryAutoParseClipboardAndBind(false);
-});
-
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && waitingWechatReturn && bindWizardModal && !bindWizardModal.hidden) {
-    setTimeout(() => {
-      tryAutoParseClipboardAndBind(true);
-    }, 350);
-  }
 });
 
 // ---------- Digital Key / OnStar Vehicle Sharing Center (Top-Right Bluetooth Key Button) ----------
@@ -5778,10 +5430,6 @@ const cloudReportState = {
   behaviorError: null,
 };
 let fuelReportState;
-
-function escHtml(s) {
-  return String(s ?? '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
-}
 
 function formatDurationMs(ms) {
   const totalMin = Math.max(1, Math.round(Number(ms || 0) / 60000));
@@ -7271,7 +6919,6 @@ document.querySelectorAll('[data-plate-style]').forEach(b => {
 plateTextInput?.addEventListener('input', syncPlateModalPreview);
 
 openGarageBtn?.addEventListener('click', openGarageModal);
-document.querySelector('#stageGarageBtn')?.addEventListener('click', openGarageModal);
 document.querySelector('#locHeaderRefreshBtn')?.addEventListener('click', () => fetchLocationBtn?.click());
 closeGarageBtn?.addEventListener('click', closeGarageModal);
 garageModal?.addEventListener('click', e => { if (e.target === garageModal) closeGarageModal(); });
@@ -7759,14 +7406,6 @@ renderer.domElement.addEventListener('pointerup', e => {
   }
 });
 
-pinLockBtn?.addEventListener('click', () => {
-  if (state.inCabin) flyCameraTo('home');
-  state.showTpms = false;
-  state.pinMode = state.pinMode === 'doors' ? 'off' : 'doors';
-  showToast(state.pinMode === 'doors' ? '已常驻全车锁标（四门 / 四窗 / 机盖 / 后备箱 / 天窗 / 车牌，再次点击即关闭）' : '已隐藏锁标（拖动车身时会自动浮现）');
-  syncUIState();
-});
-
 function toggleCabinView() {
   if (state.inCabin) {
     flyCameraTo('home', 860);
@@ -7778,7 +7417,6 @@ function toggleCabinView() {
   }
 }
 cabinTopBtn?.addEventListener('click', toggleCabinView);
-cabinPillBtn?.addEventListener('click', toggleCabinView);
 cabinExitBtn?.addEventListener('click', toggleCabinView);
 cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
 
@@ -8073,7 +7711,10 @@ function returnToPreviousTab(direction = 1) {
   return true;
 }
 
+// Android's system gesture can be reserved by the OS before the WebView receives touches.
+let androidBackPending = false;
 window.addEventListener('popstate', event => {
+  androidBackPending = false;
   clearBackSlide();
   const page = readTabHistory(event.state);
   if (!page) return;
@@ -8093,9 +7734,6 @@ document.querySelector('#fuelReportBack').addEventListener('click', () => {
   if (!returnToPreviousTab()) switchTab('location');
 });
 
-// Android's system gesture can be reserved by the OS before the WebView receives touches.
-let androidBackPending = false;
-window.addEventListener('popstate', () => { androidBackPending = false; });
 window.addEventListener('buick:android-back', event => {
   const visible = el => el && !el.hidden && el.getClientRects().length > 0;
   const modal = [...document.querySelectorAll('.wizard-backdrop:not([hidden])')].filter(visible).pop();
@@ -8881,7 +8519,7 @@ renderer.setAnimationLoop(() => {
 });
 
 // ---------- Hardcoded CentOS Online License UI & Activation Gate ----------
-getLicenseVin = () => (accountBinding?.vin || (gwVin?.value || '')).trim().toUpperCase();
+getLicenseVin = () => (accountBinding?.vin || '').trim().toUpperCase();
 
 const licenseStatusBadge = document.querySelector('#licenseStatusBadge');
 const licenseExpiryText = document.querySelector('#licenseExpiryText');
@@ -8889,8 +8527,6 @@ const licenseDeviceText = document.querySelector('#licenseDeviceText');
 const licenseBindRow = document.querySelector('#licenseBindRow');
 const licenseBindText = document.querySelector('#licenseBindText');
 const licenseErrorHint = document.querySelector('#licenseErrorHint');
-const licenseCodeInput = document.querySelector('#licenseCodeInput');
-const activateLicenseBtn = document.querySelector('#activateLicenseBtn');
 const refreshLicenseBtn = document.querySelector('#refreshLicenseBtn');
 const clearLicenseBtn = document.querySelector('#clearLicenseBtn');
 
@@ -8960,9 +8596,6 @@ function renderLicenseUI(snap = appLicense.getSummary()) {
       licenseErrorHint.hidden = true;
     }
   }
-  if (licenseCodeInput && !licenseCodeInput.value && snap.hasCode) {
-    licenseCodeInput.value = appLicense.getStoredCode();
-  }
   if (clearLicenseBtn) {
     clearLicenseBtn.hidden = !snap.hasCode;
   }
@@ -9009,7 +8642,7 @@ licenseGatePasteBtn?.addEventListener('click', async () => {
 });
 
 async function handleActivateSerial(rawCode, fromModal = false) {
-  const btn = fromModal ? licenseGateSubmitBtn : activateLicenseBtn;
+  const btn = licenseGateSubmitBtn;
   const origLabel = btn ? btn.textContent : '';
   if (btn) {
     btn.disabled = true;
@@ -9018,7 +8651,6 @@ async function handleActivateSerial(rawCode, fromModal = false) {
   if (licenseGateErr) licenseGateErr.hidden = true;
   try {
     const summary = await appLicense.activate(rawCode);
-    if (licenseCodeInput) licenseCodeInput.value = appLicense.getStoredCode();
     if (licenseGateInput) licenseGateInput.value = appLicense.getStoredCode();
     renderLicenseUI(summary);
     licenseGateMandatory = false;
@@ -9042,10 +8674,6 @@ async function handleActivateSerial(rawCode, fromModal = false) {
     }
   }
 }
-
-activateLicenseBtn?.addEventListener('click', () => {
-  handleActivateSerial(licenseCodeInput?.value || '', false);
-});
 
 licenseGateSubmitBtn?.addEventListener('click', () => {
   handleActivateSerial(licenseGateInput?.value || '', true);
