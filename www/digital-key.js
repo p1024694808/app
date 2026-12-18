@@ -175,6 +175,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let lastRssi = null; // 当前已连接 RSSI 或最近一次扫描到的目标车 RSSI
   let lastSeenCar = null; // { address, name, rssi, seenAt }
   let unlockedThisLink = false;
+  let lastUnlockAttempt = 0;
   let weakTicks = 0;
   let previousSignal = null;
   let stablePeak = null;
@@ -195,7 +196,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   async function copyDiagnostics() {
     const platform = IS_IOS ? 'iOS' : 'Android';
     const text = [
-      `蓝牙钥匙 4.0.1 (158) · ${platform} · ${new Date().toISOString()}`,
+      `蓝牙钥匙 4.0.1 (159) · ${platform} · ${new Date().toISOString()}`,
       `连接 ${nearDbm()} / 解锁 ${autoUnlock ? unlockDbm() : '关闭'} / 落锁 ${autoLockAway ? walkAwayDbm() : '关闭'} dBm`,
       '最近事件（UTC，仅本次打开应用）',
       ...diagnostics,
@@ -218,6 +219,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   async function closeBle(reason) {
     note(`应用请求断开 · ${reason}`);
     try { await bridge('bleDisconnect'); } catch { note('断开请求失败'); }
+    linkConnected = false;
+    linkConnecting = false;
   }
 
   function resetDeparture() {
@@ -472,7 +475,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       [/未确认|执行结果/, '未收到车辆确认，请检查车门实际状态'],
       [/钥匙物料|请先导入|缺少 card/, '钥匙信息不完整，请重新导入'],
       [/车端拒绝认证|车辆全部拒绝|校验失败|解密失败|M2 填充无效/, '车辆没有通过钥匙验证，请确认已选择正确车辆'],
-      [/断开|中断/, '车辆连接中断，请靠近车辆后重试'],
+      [/断开|中断/, '车辆连接中断，尚未确认原因'],
       [/写入|未响应|连接超时|建链超时|超时|拒绝连接/, '车辆没有及时回应，请靠近车辆并检查其他手机是否已连接'],
     ];
     return messages.find(([pattern]) => pattern.test(msg))?.[1] || '暂时无法与车辆通信，请检查手机蓝牙并靠近车辆重试';
@@ -484,7 +487,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (!btEnabled) return '手机蓝牙已关闭，打开后将自动重连';
     if (disconnectReason === 'write-timeout') return '发送数据后未收到蓝牙确认，正在重连';
     if (disconnectReason === 'timeout') return '手机与车辆通信超时，正在重连';
-    if (disconnectReason === 'peripheral') return '手机收到车辆端断开通知，正在重连';
+    if (disconnectReason === 'peripheral') return '手机与车辆的蓝牙连接已断开，正在重连';
     return '与车辆的连接已断开，原因暂时无法确定，正在重连';
   }
 
@@ -516,15 +519,25 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     return out;
   }
 
-  async function pullTranscriptDelta() {
-    const live = await bridge('bleTranscript', { since: transcriptSeq });
+  let supportsWait = false;
+  let linkStartedAt = 0;
+  let sessionReplies = 0;
+  let lastReplyAt = 0;
+  async function pullTranscriptDelta(waitMs = 0) {
+    const live = await bridge('bleTranscript', { since: transcriptSeq, waitMs });
     if (typeof live?.connected !== 'boolean') throw new Error('暂时无法读取蓝牙状态');
+    supportsWait = live.supportsWait === true;
     disconnectReason = live?.disconnectReason || '';
-    if (!live.connected && (linkConnected || (linkConnecting && !live.connecting))) {
+    if (!live.connected && !live.connecting && (linkConnected || linkConnecting)) {
       const known = ['timeout', 'write-timeout', 'system', 'permission', 'peripheral', 'connect-failed'];
       const why = known.includes(disconnectReason) ? disconnectReason : '未说明';
       const code = Number.isSafeInteger(live.disconnectCode) ? live.disconnectCode : '无';
       note(`原生连接结束 · ${why} · 系统码 ${code} · 蓝牙${live.btEnabled === false ? '关闭' : '可用'}`);
+      if (linkStartedAt) {
+        const elapsed = Date.now() - linkStartedAt;
+        const gap = lastReplyAt ? ` · 距上次应答 ${Date.now() - lastReplyAt} ms` : '';
+        note(`接通后 ${elapsed} ms · 已回复 ${sessionReplies} 次${gap}`);
+      }
     }
     linkConnected = Boolean(live && live.connected);
     linkConnecting = Boolean(live && live.connecting);
@@ -543,8 +556,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     return fresh;
   }
 
-  async function ingest() {
-    const lines = await pullTranscriptDelta();
+  async function ingest(waitMs = 0) {
+    const lines = await pullTranscriptDelta(waitMs);
     // 只把 FFFE 通知拼进 ICCE 字节流，过滤 FFFC 状态通告避免打断分片或制造假 0x5A
     const fresh = parseNotifications(lines).filter((n) => isFffeUuid(n.uuid));
     if (fresh.length) {
@@ -581,10 +594,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   async function waitFrame(match, timeoutMs, label, abortMatch) {
     const deadline = Date.now() + timeoutMs;
     let stale = 0;
+    let waitMs = 0;
     while (Date.now() < deadline) {
       if (!keyEnabled) throw new Error('USER_CANCELLED');
-      await ingest();
+      await ingest(waitMs);
       if (!linkConnected) throw new Error('车端断开连接，蓝牙链路中断');
+      if (!keyEnabled) throw new Error('USER_CANCELLED');
       for (let i = 0; i < frameQueue.length; i += 1) {
         const f = frameQueue[i];
         let body = f.body;
@@ -596,6 +611,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           frameQueue.splice(i, 1);
           return { ...f, plain };
         }
+        // 等车控结果也要响应保活，仍由同一个消费者按顺序读写。
+        if (rkeBusy && isSessionFrame({ ...f, plain })) {
+          frameQueue.splice(i--, 1);
+          await answerSessionFrame({ ...f, plain });
+          continue;
+        }
         if (abortMatch && abortMatch({ flags: f.flags, body, plain, encrypted: f.encrypted })) {
           frameQueue.splice(i, 1);
           i -= 1;
@@ -603,8 +624,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           if (stale >= 5) throw new Error('STALE_SESSION');
         }
       }
-      await sleep(100);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      if (supportsWait) waitMs = Math.min(200, remaining);
+      else await sleep(Math.min(60, remaining));
     }
+    if (label === '保活') return null;
     throw new Error(`等待「${label}」超时`);
   }
 
@@ -616,9 +641,13 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     const chunkChars = 480;
     for (let i = 0; i < hex.length; i += chunkChars) {
       const chunk = hex.slice(i, i + chunkChars);
-      const res = await bridge('bleWrite', { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk });
+      const res = await bridge('bleWrite', { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk, compact: true });
+      if (res?.connected === false) {
+        await ingest();
+        throw new Error('车端断开连接，蓝牙链路中断');
+      }
       if (res && res.ok === false) throw new Error('蓝牙写入失败：' + (res.message || ''));
-      await sleep(25);
+      if (!supportsWait || i + chunkChars < hex.length) await sleep(25);
     }
     return hex;
   }
@@ -639,9 +668,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       const lines = await ingest();
       for (const line of lines) {
         const s = String(line);
-        if (/连接状态 state=2 status=0/.test(s) || /服务发现 status=0/.test(s)) {
-          return 'connected';
-        }
         if (/连接断开/.test(s) || /连接状态 state=0/.test(s)) {
           sawDrop = true;
         }
@@ -684,13 +710,18 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         legacyMark = 0;
 
         note(`第 ${attempt} 次连接`);
+        linkStartedAt = 0;
+        sessionReplies = 0;
+        lastReplyAt = 0;
         const conn = await bridge('bleConnect', { address: addr });
+        linkConnecting = true;
         if (conn?.started === false || (conn?.connected === false && conn?.message)) {
           throw new Error(conn.message || '系统未能发起蓝牙连接');
         }
         transcriptSeq = typeof conn?.startSeq === 'number' ? conn.startSeq : 0;
 
         const gattState = await waitForGattConnected(7000);
+        if (gattState === 'connected') linkStartedAt = Date.now();
         note(gattState === 'connected' ? '蓝牙已接通，等待车辆验证' : '蓝牙未接通');
         if (gattState !== 'connected') {
           const reason = gattState === 'rejected' ? '车端暂时拒绝连接' : '建链超时';
@@ -862,6 +893,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
       let saw0206 = false;
       let saw0201 = false;
+      note('钥匙验证通过，等待会话应答');
       const sessionDeadline = Date.now() + 6000;
       while (Date.now() < sessionDeadline && !(saw0206 && saw0201) && keyEnabled) {
         const f = await waitFrame(isSessionFrame, 1200, '车端会话帧').catch(() => null);
@@ -874,10 +906,22 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         if (p[0] === 0x02 && p[1] === 0x01) saw0201 = true;
         await answerSessionFrame(f);
       }
+      if (!keyEnabled) throw new Error('USER_CANCELLED');
+      if (!saw0206 || !saw0201) throw new Error('车辆会话建立超时');
+      // 确认初始化后链路仍有效。期间持续收发心跳，不读取信号或发车控。
+      note('初始应答完成，检查连接稳定性');
+      await serviceKeepalive(1400);
+      if (!keyEnabled) throw new Error('USER_CANCELLED');
+      await ingest();
+      if (!linkConnected) throw new Error('车端断开连接，蓝牙链路中断');
       return { atc, m, address: addr };
     } catch (err) {
       // 任何阶段失败都必须干净断开 GATT，防止车端残留半开旧会话
-      await closeBle('验证流程中止');
+      if (keyEnabled) {
+        try { await ingest(); } catch { /* 读取失败仍需清理 */ }
+        if (linkConnected || linkConnecting) await closeBle('验证流程中止');
+        else note('原生链路已断开，结束匹配');
+      }
       throw err;
     } finally {
       connLock = false;
@@ -913,10 +957,34 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     return (p[0] === 0x02 && (p[1] === 0x06 || p[1] === 0x01)) || (p[0] === 0x80 && p[1] === 0x01);
   };
   async function answerSessionFrame(f) {
+    const started = Date.now();
     const p = f.encrypted ? f.plain : f.body;
     if (p[0] === 0x02 && p[1] === 0x06) await writeFrame(0x00, fromHex(resp0206Hex()), true);
     else if (p[0] === 0x02 && p[1] === 0x01) await writeFrame(0x00, [0x02, 0x01, 0x00, 0x01, 0x00], true);
     else await writeFrame(0x00, [0x80, 0x01, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00], true);
+    lastReplyAt = Date.now();
+    sessionReplies++;
+    if (sessionReplies <= 3 || lastReplyAt - started >= 300) {
+      note(`会话应答 #${sessionReplies} · 写入耗时 ${lastReplyAt - started} ms`);
+    }
+  }
+
+  async function serviceKeepalive(duration, finished = null, idle = false) {
+    const end = Date.now() + duration;
+    while (keyEnabled && linkConnected && Date.now() < end && !finished?.() && !(idle && manualBusy)) {
+      const interval = Math.min(finished ? 60 : 250, end - Date.now());
+      const frame = await waitFrame(isSessionFrame, interval, '保活');
+      if (frame && keyEnabled && linkConnected) await answerSessionFrame(frame);
+    }
+  }
+
+  async function readSignal() {
+    // iOS 读信号通常需 100–230 ms。等待期间由原循环独占收包队列。
+    if (!IS_IOS) return bridge('bleRssi');
+    let done = false;
+    const result = bridge('bleRssi').catch(() => null).finally(() => { done = true; });
+    await serviceKeepalive(1600, () => done);
+    return done && linkConnected ? result : null;
   }
 
   async function linkUp() {
@@ -1078,7 +1146,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         }
         if (needRssi && typeof plugin?.bleRssi === 'function') {
           try {
-            const r = await bridge('bleRssi');
+            const r = await readSignal();
             if (!keyEnabled || !liveSession || manualBusy) return;
             const rssi = r?.rssi;
             const now = Date.now();
@@ -1097,6 +1165,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
                   if (!await rke('lock', liveSession.atc, liveSession.m)) throw new Error('车辆未确认落锁');
                   report('车辆已确认自动落锁', 'ok');
                   lockConfirmed = true;
+                  lastUnlockAttempt = 0;
                   note('自动落锁已确认');
                   unlockedThisLink = false;
                 } catch {
@@ -1109,9 +1178,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
                 return;
               }
 
-              // 靠近自动解锁：达到解锁范围即解锁一次（每次连上只解一次）
+              // 未确认的解锁操作不能因快速重连而连续发送。
+              if (autoUnlock && !unlockedThisLink && Date.now() - lastUnlockAttempt < 30000) {
+                unlockedThisLink = true;
+                note('快速重连，暂停本次自动解锁，请手动确认');
+              }
               if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm()
                   && (!autoLockAway || (returnThreshold === null && rssi > walkAwayDbm()))) {
+                lastUnlockAttempt = Date.now();
                 try {
                   if (!await rke('unlock', liveSession.atc, liveSession.m)) throw new Error('车辆未确认解锁');
                   unlockedThisLink = true;
@@ -1141,16 +1215,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
         // 空闲应答车端心跳会话帧，保持长连接不断
         if (!manualBusy && !rkeBusy && keyEnabled) {
-          const until = tickStart + (needRssi ? 950 : 2500);
-          while (keyEnabled && !manualBusy && linkConnected && Date.now() < until) {
-            const f = await waitFrame(isSessionFrame, until - Date.now(), '空闲').catch(() => null);
-            if (!f || !keyEnabled) break;
-            await answerSessionFrame(f).catch(() => note('心跳回复失败'));
-          }
+          const remaining = (needRssi ? 1080 : 2500) - (Date.now() - tickStart);
+          await serviceKeepalive(remaining, null, true).catch(() => {
+            if (linkConnected && keyEnabled) note('保活通信异常');
+          });
         }
         paintAll();
         // 等待心跳已占用采样周期，避免再叠加整段休眠。
-        nextDelay = !linkConnected ? 0 : (needRssi ? Math.max(80, 1100 - (Date.now() - tickStart)) : 500);
+        nextDelay = linkConnected ? 20 : 0;
         return;
       }
 
@@ -1291,9 +1363,9 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           nextDelay = 2500;
         }
       } else {
-        const text = friendlyErr(err);
+        const text = disconnectReason && /断开|中断/.test(msg) ? disconnectNotice() : friendlyErr(err);
         uiPhase = 'error';
-        uiStatusDetail = `${text}，即将自动重试`;
+        uiStatusDetail = text.includes('正在重连') ? text : `${text}，即将自动重试`;
         report(uiStatusDetail, 'err');
         nextDelay = 3500;
       }

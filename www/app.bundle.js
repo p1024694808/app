@@ -30862,6 +30862,7 @@ void main() {
     let lastRssi = null;
     let lastSeenCar = null;
     let unlockedThisLink = false;
+    let lastUnlockAttempt = 0;
     let weakTicks = 0;
     let previousSignal = null;
     let stablePeak = null;
@@ -30879,7 +30880,7 @@ void main() {
     async function copyDiagnostics() {
       const platform = IS_IOS ? "iOS" : "Android";
       const text = [
-        `\u84DD\u7259\u94A5\u5319 4.0.1 (158) \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
+        `\u84DD\u7259\u94A5\u5319 4.0.1 (159) \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
         `\u8FDE\u63A5 ${nearDbm()} / \u89E3\u9501 ${autoUnlock ? unlockDbm() : "\u5173\u95ED"} / \u843D\u9501 ${autoLockAway ? walkAwayDbm() : "\u5173\u95ED"} dBm`,
         "\u6700\u8FD1\u4E8B\u4EF6\uFF08UTC\uFF0C\u4EC5\u672C\u6B21\u6253\u5F00\u5E94\u7528\uFF09",
         ...diagnostics
@@ -30908,6 +30909,8 @@ void main() {
       } catch {
         note("\u65AD\u5F00\u8BF7\u6C42\u5931\u8D25");
       }
+      linkConnected = false;
+      linkConnecting = false;
     }
     function resetDeparture() {
       weakTicks = 0;
@@ -31150,7 +31153,7 @@ void main() {
         [/未确认|执行结果/, "\u672A\u6536\u5230\u8F66\u8F86\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u95E8\u5B9E\u9645\u72B6\u6001"],
         [/钥匙物料|请先导入|缺少 card/, "\u94A5\u5319\u4FE1\u606F\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u91CD\u65B0\u5BFC\u5165"],
         [/车端拒绝认证|车辆全部拒绝|校验失败|解密失败|M2 填充无效/, "\u8F66\u8F86\u6CA1\u6709\u901A\u8FC7\u94A5\u5319\u9A8C\u8BC1\uFF0C\u8BF7\u786E\u8BA4\u5DF2\u9009\u62E9\u6B63\u786E\u8F66\u8F86"],
-        [/断开|中断/, "\u8F66\u8F86\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u8BF7\u9760\u8FD1\u8F66\u8F86\u540E\u91CD\u8BD5"],
+        [/断开|中断/, "\u8F66\u8F86\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u5C1A\u672A\u786E\u8BA4\u539F\u56E0"],
         [/写入|未响应|连接超时|建链超时|超时|拒绝连接/, "\u8F66\u8F86\u6CA1\u6709\u53CA\u65F6\u56DE\u5E94\uFF0C\u8BF7\u9760\u8FD1\u8F66\u8F86\u5E76\u68C0\u67E5\u5176\u4ED6\u624B\u673A\u662F\u5426\u5DF2\u8FDE\u63A5"]
       ];
       return messages.find(([pattern]) => pattern.test(msg))?.[1] || "\u6682\u65F6\u65E0\u6CD5\u4E0E\u8F66\u8F86\u901A\u4FE1\uFF0C\u8BF7\u68C0\u67E5\u624B\u673A\u84DD\u7259\u5E76\u9760\u8FD1\u8F66\u8F86\u91CD\u8BD5";
@@ -31161,7 +31164,7 @@ void main() {
       if (!btEnabled) return "\u624B\u673A\u84DD\u7259\u5DF2\u5173\u95ED\uFF0C\u6253\u5F00\u540E\u5C06\u81EA\u52A8\u91CD\u8FDE";
       if (disconnectReason === "write-timeout") return "\u53D1\u9001\u6570\u636E\u540E\u672A\u6536\u5230\u84DD\u7259\u786E\u8BA4\uFF0C\u6B63\u5728\u91CD\u8FDE";
       if (disconnectReason === "timeout") return "\u624B\u673A\u4E0E\u8F66\u8F86\u901A\u4FE1\u8D85\u65F6\uFF0C\u6B63\u5728\u91CD\u8FDE";
-      if (disconnectReason === "peripheral") return "\u624B\u673A\u6536\u5230\u8F66\u8F86\u7AEF\u65AD\u5F00\u901A\u77E5\uFF0C\u6B63\u5728\u91CD\u8FDE";
+      if (disconnectReason === "peripheral") return "\u624B\u673A\u4E0E\u8F66\u8F86\u7684\u84DD\u7259\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u6B63\u5728\u91CD\u8FDE";
       return "\u4E0E\u8F66\u8F86\u7684\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u539F\u56E0\u6682\u65F6\u65E0\u6CD5\u786E\u5B9A\uFF0C\u6B63\u5728\u91CD\u8FDE";
     }
     let disconnectReason = "";
@@ -31188,15 +31191,25 @@ void main() {
       }
       return out;
     }
-    async function pullTranscriptDelta() {
-      const live = await bridge("bleTranscript", { since: transcriptSeq });
+    let supportsWait = false;
+    let linkStartedAt = 0;
+    let sessionReplies = 0;
+    let lastReplyAt = 0;
+    async function pullTranscriptDelta(waitMs = 0) {
+      const live = await bridge("bleTranscript", { since: transcriptSeq, waitMs });
       if (typeof live?.connected !== "boolean") throw new Error("\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u84DD\u7259\u72B6\u6001");
+      supportsWait = live.supportsWait === true;
       disconnectReason = live?.disconnectReason || "";
-      if (!live.connected && (linkConnected || linkConnecting && !live.connecting)) {
+      if (!live.connected && !live.connecting && (linkConnected || linkConnecting)) {
         const known = ["timeout", "write-timeout", "system", "permission", "peripheral", "connect-failed"];
         const why = known.includes(disconnectReason) ? disconnectReason : "\u672A\u8BF4\u660E";
         const code = Number.isSafeInteger(live.disconnectCode) ? live.disconnectCode : "\u65E0";
         note(`\u539F\u751F\u8FDE\u63A5\u7ED3\u675F \xB7 ${why} \xB7 \u7CFB\u7EDF\u7801 ${code} \xB7 \u84DD\u7259${live.btEnabled === false ? "\u5173\u95ED" : "\u53EF\u7528"}`);
+        if (linkStartedAt) {
+          const elapsed = Date.now() - linkStartedAt;
+          const gap = lastReplyAt ? ` \xB7 \u8DDD\u4E0A\u6B21\u5E94\u7B54 ${Date.now() - lastReplyAt} ms` : "";
+          note(`\u63A5\u901A\u540E ${elapsed} ms \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21${gap}`);
+        }
       }
       linkConnected = Boolean(live && live.connected);
       linkConnecting = Boolean(live && live.connecting);
@@ -31212,8 +31225,8 @@ void main() {
       legacyMark = all.length;
       return fresh;
     }
-    async function ingest() {
-      const lines = await pullTranscriptDelta();
+    async function ingest(waitMs = 0) {
+      const lines = await pullTranscriptDelta(waitMs);
       const fresh = parseNotifications(lines).filter((n) => isFffeUuid(n.uuid));
       if (fresh.length) {
         for (const n of fresh) stream = stream.concat(fromHex(n.hex));
@@ -31245,10 +31258,12 @@ void main() {
     async function waitFrame(match, timeoutMs, label, abortMatch) {
       const deadline = Date.now() + timeoutMs;
       let stale = 0;
+      let waitMs = 0;
       while (Date.now() < deadline) {
         if (!keyEnabled) throw new Error("USER_CANCELLED");
-        await ingest();
+        await ingest(waitMs);
         if (!linkConnected) throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
+        if (!keyEnabled) throw new Error("USER_CANCELLED");
         for (let i = 0; i < frameQueue.length; i += 1) {
           const f = frameQueue[i];
           let body = f.body;
@@ -31264,6 +31279,11 @@ void main() {
             frameQueue.splice(i, 1);
             return { ...f, plain };
           }
+          if (rkeBusy && isSessionFrame({ ...f, plain })) {
+            frameQueue.splice(i--, 1);
+            await answerSessionFrame({ ...f, plain });
+            continue;
+          }
           if (abortMatch && abortMatch({ flags: f.flags, body, plain, encrypted: f.encrypted })) {
             frameQueue.splice(i, 1);
             i -= 1;
@@ -31271,8 +31291,12 @@ void main() {
             if (stale >= 5) throw new Error("STALE_SESSION");
           }
         }
-        await sleep2(100);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        if (supportsWait) waitMs = Math.min(200, remaining);
+        else await sleep2(Math.min(60, remaining));
       }
+      if (label === "\u4FDD\u6D3B") return null;
       throw new Error(`\u7B49\u5F85\u300C${label}\u300D\u8D85\u65F6`);
     }
     async function writeFrame(flags, body, encrypted) {
@@ -31283,9 +31307,13 @@ void main() {
       const chunkChars = 480;
       for (let i = 0; i < hex.length; i += chunkChars) {
         const chunk = hex.slice(i, i + chunkChars);
-        const res = await bridge("bleWrite", { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk });
+        const res = await bridge("bleWrite", { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk, compact: true });
+        if (res?.connected === false) {
+          await ingest();
+          throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
+        }
         if (res && res.ok === false) throw new Error("\u84DD\u7259\u5199\u5165\u5931\u8D25\uFF1A" + (res.message || ""));
-        await sleep2(25);
+        if (!supportsWait || i + chunkChars < hex.length) await sleep2(25);
       }
       return hex;
     }
@@ -31302,9 +31330,6 @@ void main() {
         const lines = await ingest();
         for (const line of lines) {
           const s = String(line);
-          if (/连接状态 state=2 status=0/.test(s) || /服务发现 status=0/.test(s)) {
-            return "connected";
-          }
           if (/连接断开/.test(s) || /连接状态 state=0/.test(s)) {
             sawDrop = true;
           }
@@ -31341,12 +31366,17 @@ void main() {
           frameQueue = [];
           legacyMark = 0;
           note(`\u7B2C ${attempt} \u6B21\u8FDE\u63A5`);
+          linkStartedAt = 0;
+          sessionReplies = 0;
+          lastReplyAt = 0;
           const conn = await bridge("bleConnect", { address: addr });
+          linkConnecting = true;
           if (conn?.started === false || conn?.connected === false && conn?.message) {
             throw new Error(conn.message || "\u7CFB\u7EDF\u672A\u80FD\u53D1\u8D77\u84DD\u7259\u8FDE\u63A5");
           }
           transcriptSeq = typeof conn?.startSeq === "number" ? conn.startSeq : 0;
           const gattState = await waitForGattConnected(7e3);
+          if (gattState === "connected") linkStartedAt = Date.now();
           note(gattState === "connected" ? "\u84DD\u7259\u5DF2\u63A5\u901A\uFF0C\u7B49\u5F85\u8F66\u8F86\u9A8C\u8BC1" : "\u84DD\u7259\u672A\u63A5\u901A");
           if (gattState !== "connected") {
             const reason = gattState === "rejected" ? "\u8F66\u7AEF\u6682\u65F6\u62D2\u7EDD\u8FDE\u63A5" : "\u5EFA\u94FE\u8D85\u65F6";
@@ -31511,6 +31541,7 @@ void main() {
         await writeFrame(0, [3, 2, 0, 1, 0, 3, 1, 0], true);
         let saw0206 = false;
         let saw0201 = false;
+        note("\u94A5\u5319\u9A8C\u8BC1\u901A\u8FC7\uFF0C\u7B49\u5F85\u4F1A\u8BDD\u5E94\u7B54");
         const sessionDeadline = Date.now() + 6e3;
         while (Date.now() < sessionDeadline && !(saw0206 && saw0201) && keyEnabled) {
           const f = await waitFrame(isSessionFrame, 1200, "\u8F66\u7AEF\u4F1A\u8BDD\u5E27").catch(() => null);
@@ -31523,9 +31554,23 @@ void main() {
           if (p[0] === 2 && p[1] === 1) saw0201 = true;
           await answerSessionFrame(f);
         }
+        if (!keyEnabled) throw new Error("USER_CANCELLED");
+        if (!saw0206 || !saw0201) throw new Error("\u8F66\u8F86\u4F1A\u8BDD\u5EFA\u7ACB\u8D85\u65F6");
+        note("\u521D\u59CB\u5E94\u7B54\u5B8C\u6210\uFF0C\u68C0\u67E5\u8FDE\u63A5\u7A33\u5B9A\u6027");
+        await serviceKeepalive(1400);
+        if (!keyEnabled) throw new Error("USER_CANCELLED");
+        await ingest();
+        if (!linkConnected) throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
         return { atc, m, address: addr };
       } catch (err) {
-        await closeBle("\u9A8C\u8BC1\u6D41\u7A0B\u4E2D\u6B62");
+        if (keyEnabled) {
+          try {
+            await ingest();
+          } catch {
+          }
+          if (linkConnected || linkConnecting) await closeBle("\u9A8C\u8BC1\u6D41\u7A0B\u4E2D\u6B62");
+          else note("\u539F\u751F\u94FE\u8DEF\u5DF2\u65AD\u5F00\uFF0C\u7ED3\u675F\u5339\u914D");
+        }
         throw err;
       } finally {
         connLock = false;
@@ -31561,10 +31606,33 @@ void main() {
       return p[0] === 2 && (p[1] === 6 || p[1] === 1) || p[0] === 128 && p[1] === 1;
     };
     async function answerSessionFrame(f) {
+      const started = Date.now();
       const p = f.encrypted ? f.plain : f.body;
       if (p[0] === 2 && p[1] === 6) await writeFrame(0, fromHex(resp0206Hex()), true);
       else if (p[0] === 2 && p[1] === 1) await writeFrame(0, [2, 1, 0, 1, 0], true);
       else await writeFrame(0, [128, 1, 0, 1, 0, 1, 1, 0], true);
+      lastReplyAt = Date.now();
+      sessionReplies++;
+      if (sessionReplies <= 3 || lastReplyAt - started >= 300) {
+        note(`\u4F1A\u8BDD\u5E94\u7B54 #${sessionReplies} \xB7 \u5199\u5165\u8017\u65F6 ${lastReplyAt - started} ms`);
+      }
+    }
+    async function serviceKeepalive(duration, finished = null, idle = false) {
+      const end = Date.now() + duration;
+      while (keyEnabled && linkConnected && Date.now() < end && !finished?.() && !(idle && manualBusy)) {
+        const interval = Math.min(finished ? 60 : 250, end - Date.now());
+        const frame2 = await waitFrame(isSessionFrame, interval, "\u4FDD\u6D3B");
+        if (frame2 && keyEnabled && linkConnected) await answerSessionFrame(frame2);
+      }
+    }
+    async function readSignal() {
+      if (!IS_IOS) return bridge("bleRssi");
+      let done = false;
+      const result = bridge("bleRssi").catch(() => null).finally(() => {
+        done = true;
+      });
+      await serviceKeepalive(1600, () => done);
+      return done && linkConnected ? result : null;
     }
     async function linkUp() {
       if (!liveSession) return false;
@@ -31713,7 +31781,7 @@ void main() {
           }
           if (needRssi && typeof plugin?.bleRssi === "function") {
             try {
-              const r = await bridge("bleRssi");
+              const r = await readSignal();
               if (!keyEnabled || !liveSession || manualBusy) return;
               const rssi = r?.rssi;
               const now = Date.now();
@@ -31731,6 +31799,7 @@ void main() {
                     if (!await rke("lock", liveSession.atc, liveSession.m)) throw new Error("\u8F66\u8F86\u672A\u786E\u8BA4\u843D\u9501");
                     report("\u8F66\u8F86\u5DF2\u786E\u8BA4\u81EA\u52A8\u843D\u9501", "ok");
                     lockConfirmed = true;
+                    lastUnlockAttempt = 0;
                     note("\u81EA\u52A8\u843D\u9501\u5DF2\u786E\u8BA4");
                     unlockedThisLink = false;
                   } catch {
@@ -31741,7 +31810,12 @@ void main() {
                   nextDelay = 100;
                   return;
                 }
+                if (autoUnlock && !unlockedThisLink && Date.now() - lastUnlockAttempt < 3e4) {
+                  unlockedThisLink = true;
+                  note("\u5FEB\u901F\u91CD\u8FDE\uFF0C\u6682\u505C\u672C\u6B21\u81EA\u52A8\u89E3\u9501\uFF0C\u8BF7\u624B\u52A8\u786E\u8BA4");
+                }
                 if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm() && (!autoLockAway || returnThreshold === null && rssi > walkAwayDbm())) {
+                  lastUnlockAttempt = Date.now();
                   try {
                     if (!await rke("unlock", liveSession.atc, liveSession.m)) throw new Error("\u8F66\u8F86\u672A\u786E\u8BA4\u89E3\u9501");
                     unlockedThisLink = true;
@@ -31769,15 +31843,13 @@ void main() {
             }
           }
           if (!manualBusy && !rkeBusy && keyEnabled) {
-            const until = tickStart + (needRssi ? 950 : 2500);
-            while (keyEnabled && !manualBusy && linkConnected && Date.now() < until) {
-              const f = await waitFrame(isSessionFrame, until - Date.now(), "\u7A7A\u95F2").catch(() => null);
-              if (!f || !keyEnabled) break;
-              await answerSessionFrame(f).catch(() => note("\u5FC3\u8DF3\u56DE\u590D\u5931\u8D25"));
-            }
+            const remaining = (needRssi ? 1080 : 2500) - (Date.now() - tickStart);
+            await serviceKeepalive(remaining, null, true).catch(() => {
+              if (linkConnected && keyEnabled) note("\u4FDD\u6D3B\u901A\u4FE1\u5F02\u5E38");
+            });
           }
           paintAll();
-          nextDelay = !linkConnected ? 0 : needRssi ? Math.max(80, 1100 - (Date.now() - tickStart)) : 500;
+          nextDelay = linkConnected ? 20 : 0;
           return;
         }
         if (liveSession) {
@@ -31897,9 +31969,9 @@ void main() {
             nextDelay = 2500;
           }
         } else {
-          const text = friendlyErr(err);
+          const text = disconnectReason && /断开|中断/.test(msg) ? disconnectNotice() : friendlyErr(err);
           uiPhase = "error";
-          uiStatusDetail = `${text}\uFF0C\u5373\u5C06\u81EA\u52A8\u91CD\u8BD5`;
+          uiStatusDetail = text.includes("\u6B63\u5728\u91CD\u8FDE") ? text : `${text}\uFF0C\u5373\u5C06\u81EA\u52A8\u91CD\u8BD5`;
           report(uiStatusDetail, "err");
           nextDelay = 3500;
         }

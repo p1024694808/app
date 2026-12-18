@@ -160,6 +160,10 @@ let failCommand = false;
 let commandAttempts = 0;
 let readFailures = 0;
 let connectCount = 0;
+const earlyDrop = process.env.DK_EARLY_DROP === '1';
+let disconnectedAt = 0;
+let duringRead = false;
+let repliedDuringRead = false;
 const confirmLock = process.env.DK_CONFIRM_LOCK === '1';
 const mockPlugin = {
   async dkSecureGet({ key }) { return { value: secureStore.get(key) ?? null }; },
@@ -218,16 +222,28 @@ const mockPlugin = {
     connected = false;
     return { connected: false };
   },
-  async bleTranscript({ since = 0 } = {}) {
+  async bleTranscript({ since = 0, waitMs = 0 } = {}) {
     if (readFailures > 0) {
       readFailures--;
       throw new Error('temporary bridge failure');
     }
+    const supportsWait = process.env.DK_TEST_PLATFORM === 'ios';
+    if (supportsWait && waitMs && connected && since === seq - 1) {
+      const deadline = Date.now() + waitMs;
+      while (connected && since === seq - 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 8));
+    }
     const lines = transcript.filter((e) => e.seq > since).map((e) => e.line);
-    return { connected, connecting: false, btEnabled: true, disconnectCode: connected ? 0 : 42, serviceUuid: CAR_SVC, seq: seq - 1, lines, transcript: lines };
+    return { connected, supportsWait, connecting: false, btEnabled: true, disconnectCode: connected ? 0 : 42, serviceUuid: CAR_SVC, seq: seq - 1, lines, transcript: lines };
   },
   async bleRssi() {
     samples.push(Date.now());
+    if (samples.length === 1 && !earlyDrop && process.env.DK_TEST_PLATFORM === 'ios') {
+      duringRead = true;
+      const heartbeat = buildIcceFrame(0, [2, 1, 1, 0], sessionK2, sessionIv);
+      pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(heartbeat)}`);
+      await new Promise((r) => setTimeout(r, 225));
+      duringRead = false;
+    }
     return { rssi: currentRssi, connected };
   },
   async bleWrite({ hex }) {
@@ -276,7 +292,13 @@ const mockPlugin = {
       // 解密检查手机对 02 01 的应答次数
       // 手机回的 02 01 00 01 00 密文与 encryptBody 一致
       const expect0201 = toHex(encryptBody(sessionK2, sessionIv, [0x02, 0x01, 0x00, 0x01, 0x00]));
-      if (toHex(body) === expect0201) answered0201Count += 1;
+      if (toHex(body) === expect0201) {
+        answered0201Count++;
+        if (duringRead) repliedDuringRead = true;
+        if (earlyDrop && answered0201Count === 2) {
+          setTimeout(() => { connected = false; disconnectedAt = Date.now(); }, 300);
+        }
+      }
     }
     return { ok: true, connected: true };
   },
@@ -293,6 +315,10 @@ globalThis.window = {
 localStorage.setItem('buick.dk.range', JSON.stringify({ connect: 50, unlock: 70, lock: 80 }));
 localStorage.setItem('buick.dk.autolock', '1');
 localStorage.setItem('buick.dk.enabled', '1');
+if (earlyDrop) {
+  localStorage.setItem('buick.dk.autolock', '0');
+  localStorage.setItem('buick.dk.autounlock', '1');
+}
 
 localStorage.setItem('buick.dk.logbuf', 'old');
 const notices = [];
@@ -309,11 +335,21 @@ els.get('dkConnectRange').dispatch('input');
 els.get('dkConnectRange').dispatch('change');
 
 // 落锁范围应自动从 80 联动推高到 105（>= 100 + 5），避免连上秒断
-assert.equal(els.get('dkLockRange').value, '105', '开启自动落锁时，连接范围调至 100 应自动联动将落锁范围推高到 105');
+assert.equal(els.get('dkLockRange').value, earlyDrop ? '80' : '105', '开启自动落锁时，连接范围调至 100 应自动联动将落锁范围推高到 105');
 assert.ok(thresholdUpdates.includes(-100), '拖动滑杆应立即调用 bleUpdateScanThreshold(-100)');
 
 // 等待自动连接认证完成并进入已连接态（且两次 02 01 心跳都被应答）
 const waitUntil = Date.now() + 8000;
+if (earlyDrop) {
+  while (!disconnectedAt && Date.now() < waitUntil) await new Promise((r) => setTimeout(r, 40));
+  assert.ok(disconnectedAt);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(samples.length, 0, '短连接不应进入测距或自动控制');
+  assert.notEqual(els.get('dkReadyPanel').dataset.state, 'connected');
+  assert.equal(connectCount, 1);
+  console.log('短连接保护通过');
+  process.exit(0);
+}
 while ((els.get('dkReadyPanel').dataset.state !== 'connected' || answered0201Count < 2) && Date.now() < waitUntil) {
   await new Promise((r) => setTimeout(r, 80));
 }
@@ -331,6 +367,8 @@ assert.ok(answered0201Count >= 2, `连续 2 条完全相同的加密心跳帧必
 const firstSampleDeadline = Date.now() + 500;
 while (!samples.length && Date.now() < firstSampleDeadline) await new Promise((r) => setTimeout(r, 20));
 assert.ok(samples.length > 0, '认证完成后应立即读取连接信号');
+await new Promise((r) => setTimeout(r, 280));
+if (process.env.DK_TEST_PLATFORM === 'ios') assert.equal(repliedDuringRead, true, '信号读取期间也必须及时应答心跳');
 const waitForReadings = async (count) => {
   const target = samples.length + count;
   const end = Date.now() + count * 1500 + 1500;
@@ -390,6 +428,8 @@ await Promise.resolve();
 assert.match(copied, /4\.0\.1/);
 assert.match(copied, /连接信号 -75 dBm/);
 assert.match(copied, /系统码 42/);
+assert.match(copied, /接通后 \d+ ms · 已回复 \d+ 次/);
+assert.match(copied, /会话应答 #1/);
 assert.match(copied, /离开判断 3\/3/);
 assert.match(copied, confirmLock ? /自动落锁已确认/ : /自动落锁未确认/);
 for (const secret of [CAR_MAC, CAR_SVC, CSK, VK, VK_ID, 'native internal', 'temporary bridge', 'notify ']) {

@@ -802,8 +802,16 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let since = Int64(call.getInt("since") ?? 0)
+        let waitMs = call.getInt("waitMs") ?? 0
+        BuickBle.shared.whenChanged(since: since, waitMs: waitMs) {
+            self.resolveBleTranscript(call, since: since)
+        }
+    }
+
+    private func resolveBleTranscript(_ call: CAPPluginCall, since: Int64) {
         let delta = BuickBle.shared.transcriptSince(since)
         var out: [String: Any] = [
+            "supportsWait": true,
             "connected": BuickBle.shared.isConnected,
             "connecting": BuickBle.shared.isConnecting,
             "btEnabled": BuickBle.shared.btEnabled,
@@ -830,8 +838,11 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("需要 service / characteristic / data")
             return
         }
+        let compact = call.getBool("compact") == true
         BuickBle.shared.write(service: service, characteristic: characteristic, hex: payload) { ok, message in
-            call.resolve(["ok": ok, "message": message ?? "", "transcript": BuickBle.shared.transcriptSnapshot()])
+            var result: [String: Any] = ["ok": ok, "message": message ?? "", "connected": BuickBle.shared.isConnected]
+            if !compact { result["transcript"] = BuickBle.shared.transcriptSnapshot() }
+            call.resolve(result)
         }
     }
 
@@ -893,19 +904,44 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         return f.string(from: Date())
     }
 
+    // 等待下一次通知或状态变化。只唤醒读取方，不在回调内消费数据。
+    private var pendingRead: (() -> Void)?
+    private var readDeadline: DispatchWorkItem?
+
+    private func wakeReader() {
+        readDeadline?.cancel()
+        readDeadline = nil
+        let callback = pendingRead
+        pendingRead = nil
+        callback?()
+    }
+
+    func whenChanged(since: Int64, waitMs: Int, completion: @escaping () -> Void) {
+        guard waitMs > 0, isConnected, since == nextSeq - 1 else {
+            completion()
+            return
+        }
+        wakeReader()
+        pendingRead = completion
+        let timer = DispatchWorkItem { [weak self] in self?.wakeReader() }
+        readDeadline = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(min(waitMs, 250)), execute: timer)
+    }
+
     private func log(_ text: String) {
         entries.append(TranscriptEntry(seq: nextSeq, line: "[\(stamp())] \(text)"))
         nextSeq += 1
         if entries.count > maxTranscript {
             entries.removeFirst(entries.count - maxTranscript)
         }
+        wakeReader()
     }
 
     func transcriptSnapshot() -> [String] { entries.map { $0.line } }
 
     func transcriptSince(_ sinceSeq: Int64) -> (seq: Int64, lines: [String]) {
         let latest = nextSeq - 1
-        let lines = entries.filter { $0.seq > sinceSeq }.map { $0.line }
+        let lines: [String] = latest == sinceSeq ? [] : entries.filter { $0.seq > sinceSeq }.map { $0.line }
         return (latest, lines)
     }
 
@@ -1096,9 +1132,9 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
         if let cm = central, cm.state == .poweredOn, let p = active {
             cm.cancelPeripheralConnection(p)
-            log("连接断开")
         }
         clearConnection()
+        log("连接断开")
     }
 
     private func clearConnection() {
@@ -1119,6 +1155,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let read = rssiCompletion
         writeCompletion = nil
         rssiCompletion = nil
+        wakeReader()
         write?(false, "蓝牙连接已断开")
         read?(127, false)
     }
