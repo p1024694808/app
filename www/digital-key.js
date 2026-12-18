@@ -529,6 +529,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let linkStartedAt = 0;
   let sessionReplies = 0;
   let lastReplyAt = 0;
+  let notificationsSeen = 0;
+  let decodedFrames = 0;
+  let statusSeen = 0;
+  let statusReplies = 0;
   async function pullTranscriptDelta(waitMs = 0) {
     const live = await bridge('bleTranscript', { since: transcriptSeq, waitMs });
     if (typeof live?.connected !== 'boolean') throw new Error('暂时无法读取蓝牙状态');
@@ -543,6 +547,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         const elapsed = Date.now() - linkStartedAt;
         const gap = lastReplyAt ? ` · 距上次应答 ${Date.now() - lastReplyAt} ms` : '';
         note(`接通后 ${elapsed} ms · 已回复 ${sessionReplies} 次${gap}`);
+        note(`通知 ${notificationsSeen} 段 · 完整帧 ${decodedFrames} 条 · 车况推送 ${statusSeen} 条 · 回执 ${statusReplies} 条`);
       }
     }
     linkConnected = Boolean(live && live.connected);
@@ -567,8 +572,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     // 只把 FFFE 通知拼进 ICCE 字节流，过滤 FFFC 状态通告避免打断分片或制造假 0x5A
     const fresh = parseNotifications(lines).filter((n) => isFffeUuid(n.uuid));
     if (fresh.length) {
+      notificationsSeen += fresh.length;
       for (const n of fresh) stream = stream.concat(fromHex(n.hex));
       const { frames, remaining } = consumeFramesFromStream(stream);
+      decodedFrames += frames.length;
       stream = remaining;
       for (const f of frames) frameQueue.push({ ...f, order: ++frameOrder });
       if (frameQueue.length > 120) frameQueue = frameQueue.slice(-80);
@@ -725,6 +732,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         linkStartedAt = 0;
         sessionReplies = 0;
         lastReplyAt = 0;
+        notificationsSeen = 0;
+        decodedFrames = 0;
+        statusSeen = 0;
+        statusReplies = 0;
         const conn = await bridge('bleConnect', { address: addr });
         linkConnecting = true;
         if (conn?.started === false || (conn?.connected === false && conn?.message)) {
@@ -957,8 +968,19 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   async function acknowledgeVehicleStatus() {
-    if (!keyEnabled || !linkConnected) return;
-    await writeFrame(0x00, STATUS_ACK, true);
+    statusSeen++;
+    note('收到车端状态通知，准备回执');
+    if (!keyEnabled || !linkConnected) {
+      note('蓝牙已断，车况回执未发送');
+      return;
+    }
+    try {
+      await writeFrame(0x00, STATUS_ACK, true);
+    } catch (err) {
+      note('车况回执写入失败');
+      throw err;
+    }
+    statusReplies++;
     note('已应答车端状态通知');
   }
   async function rke(action, atc, m) {

@@ -31376,6 +31376,10 @@ void main() {
     let linkStartedAt = 0;
     let sessionReplies = 0;
     let lastReplyAt = 0;
+    let notificationsSeen = 0;
+    let decodedFrames = 0;
+    let statusSeen = 0;
+    let statusReplies = 0;
     async function pullTranscriptDelta(waitMs = 0) {
       const live = await bridge("bleTranscript", { since: transcriptSeq, waitMs });
       if (typeof live?.connected !== "boolean") throw new Error("\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u84DD\u7259\u72B6\u6001");
@@ -31390,6 +31394,7 @@ void main() {
           const elapsed = Date.now() - linkStartedAt;
           const gap = lastReplyAt ? ` \xB7 \u8DDD\u4E0A\u6B21\u5E94\u7B54 ${Date.now() - lastReplyAt} ms` : "";
           note(`\u63A5\u901A\u540E ${elapsed} ms \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21${gap}`);
+          note(`\u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761`);
         }
       }
       linkConnected = Boolean(live && live.connected);
@@ -31410,8 +31415,10 @@ void main() {
       const lines = await pullTranscriptDelta(waitMs);
       const fresh = parseNotifications(lines).filter((n) => isFffeUuid(n.uuid));
       if (fresh.length) {
+        notificationsSeen += fresh.length;
         for (const n of fresh) stream = stream.concat(fromHex(n.hex));
         const { frames, remaining } = consumeFramesFromStream(stream);
+        decodedFrames += frames.length;
         stream = remaining;
         for (const f of frames) frameQueue.push({ ...f, order: ++frameOrder });
         if (frameQueue.length > 120) frameQueue = frameQueue.slice(-80);
@@ -31556,6 +31563,10 @@ void main() {
           linkStartedAt = 0;
           sessionReplies = 0;
           lastReplyAt = 0;
+          notificationsSeen = 0;
+          decodedFrames = 0;
+          statusSeen = 0;
+          statusReplies = 0;
           const conn = await bridge("bleConnect", { address: addr });
           linkConnecting = true;
           if (conn?.started === false || conn?.connected === false && conn?.message) {
@@ -31778,8 +31789,19 @@ void main() {
       return encrypted && plain[0] === 3 && plain[1] === 2 && plain.length > 8;
     }
     async function acknowledgeVehicleStatus() {
-      if (!keyEnabled || !linkConnected) return;
-      await writeFrame(0, STATUS_ACK, true);
+      statusSeen++;
+      note("\u6536\u5230\u8F66\u7AEF\u72B6\u6001\u901A\u77E5\uFF0C\u51C6\u5907\u56DE\u6267");
+      if (!keyEnabled || !linkConnected) {
+        note("\u84DD\u7259\u5DF2\u65AD\uFF0C\u8F66\u51B5\u56DE\u6267\u672A\u53D1\u9001");
+        return;
+      }
+      try {
+        await writeFrame(0, STATUS_ACK, true);
+      } catch (err) {
+        note("\u8F66\u51B5\u56DE\u6267\u5199\u5165\u5931\u8D25");
+        throw err;
+      }
+      statusReplies++;
       note("\u5DF2\u5E94\u7B54\u8F66\u7AEF\u72B6\u6001\u901A\u77E5");
     }
     async function rke(action, atc, m) {

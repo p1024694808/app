@@ -503,6 +503,7 @@ assert.match(copied, /应用资源 4\.0\.2/);
 assert.match(copied, /连接信号 -75 dBm/);
 assert.match(copied, /系统码 42/);
 assert.match(copied, /接通后 \d+ ms · 已回复 \d+ 次/);
+assert.match(copied, /通知 \d+ 段 · 完整帧 \d+ 条 · 车况推送 3 条 · 回执 3 条/);
 assert.match(copied, /会话应答 #1/);
 assert.match(copied, /离开判断 3\/3/);
 assert.match(copied, confirmLock ? /自动落锁已确认/ : /自动落锁未确认/);
