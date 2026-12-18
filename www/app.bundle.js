@@ -31456,9 +31456,15 @@ void main() {
               continue;
             }
           }
-          if (match({ flags: f.flags, body, plain, encrypted: f.encrypted, order: f.order })) {
+          const decoded = { ...f, plain };
+          if (match(decoded)) {
             frameQueue.splice(i, 1);
-            return { ...f, plain };
+            return decoded;
+          }
+          if (isVehicleStatusFrame(decoded)) {
+            frameQueue.splice(i--, 1);
+            await acknowledgeVehicleStatus();
+            continue;
           }
           if ((rkeBusy || statusQueryBusy) && isSessionFrame({ ...f, plain })) {
             frameQueue.splice(i--, 1);
@@ -31709,7 +31715,7 @@ void main() {
           m.cardAuthParam = cap;
         }
         await writeFrame(0, buildPrivateKeyTail(m.vk), false);
-        await waitFrame((f) => f.encrypted && f.plain[0] === 3 && f.plain[1] === 2, 1e4, "\u8BA4\u8BC1\u7ED3\u679C");
+        await waitFrame((f) => f.encrypted && f.plain[0] === 3 && f.plain[1] === 2 && !isVehicleStatusFrame(f), 1e4, "\u8BA4\u8BC1\u7ED3\u679C");
         atcBumps = 0;
         m.atc = atc;
         saveMaterial(m);
@@ -31719,7 +31725,6 @@ void main() {
         }
         await writeFrame(0, [3, 2, 0, 1, 0, 2, 1, 0], true);
         await writeFrame(16, fromHex(CAPABILITY_8002), false);
-        await writeFrame(0, [3, 2, 0, 1, 0, 3, 1, 0], true);
         let saw0206 = false;
         let saw0201 = false;
         note("\u94A5\u5319\u9A8C\u8BC1\u901A\u8FC7\uFF0C\u7B49\u5F85\u4F1A\u8BDD\u5E94\u7B54");
@@ -31769,6 +31774,14 @@ void main() {
     let rkeBusy = false;
     let statusQueryBusy = false;
     const STATUS_ACK = [3, 2, 0, 1, 0, 3, 1, 0];
+    function isVehicleStatusFrame({ encrypted, plain }) {
+      return encrypted && plain[0] === 3 && plain[1] === 2 && plain.length > 8;
+    }
+    async function acknowledgeVehicleStatus() {
+      if (!keyEnabled || !linkConnected) return;
+      await writeFrame(0, STATUS_ACK, true);
+      note("\u5DF2\u5E94\u7B54\u8F66\u7AEF\u72B6\u6001\u901A\u77E5");
+    }
     async function rke(action, atc, m) {
       rkeBusy = true;
       try {
@@ -31781,8 +31794,6 @@ void main() {
         const want = cmd === 1 ? [1, 1, 1, 1] : [2, 2, 2, 2];
         const ok = want.every((v, i) => done.plain[14 + i] === v);
         await writeFrame(0, [3, 3, 0, 1, 0, 1, 3, 1, 1, 0], true).catch(() => {
-        });
-        await writeFrame(0, STATUS_ACK, true).catch(() => {
         });
         if (ok) {
           m.atc = atc;
@@ -32469,7 +32480,7 @@ void main() {
               if (!f.encrypted) return true;
               try {
                 const p = decryptBody(session.k2, session.iv, f.body);
-                return !(p[0] === 3 && p[1] === 2) && !(p[0] === 128 && p[1] === 17);
+                return !(p[0] === 128 && p[1] === 17);
               } catch {
                 return true;
               }
@@ -32478,11 +32489,11 @@ void main() {
             await writeFrame(16, [128, 17, 1, 1, 0], true);
             const ack = [128, 17, 0, 1, 0, 1, 1, 0];
             const confirmation = await waitFrame((f) => f.encrypted && f.plain.length === ack.length && ack.every((v, i) => f.plain[i] === v), 1800, "\u84DD\u7259\u8F66\u51B5\u67E5\u8BE2\u786E\u8BA4");
-            const frame2 = await waitFrame((f) => f.order > confirmation.order && f.encrypted && f.plain[0] === 3 && f.plain[1] === 2 && f.plain.length > 8, 1800, "\u84DD\u7259\u8F66\u51B5\u72B6\u6001");
+            const frame2 = await waitFrame((f) => f.order > confirmation.order && isVehicleStatusFrame(f), 1800, "\u84DD\u7259\u8F66\u51B5\u72B6\u6001");
             const received = /* @__PURE__ */ new Date();
             const elapsed = Math.round(performance.now() - begin);
             const status = parseBleVehicleStatus(frame2.plain);
-            await writeFrame(0, STATUS_ACK, true);
+            await acknowledgeVehicleStatus();
             if (!status) throw new Error("\u6536\u5230\u8F66\u51B5\uFF0C\u4F46\u683C\u5F0F\u4E0E\u7B2C 13 \u8282\u6837\u672C\u4E0D\u540C");
             if (!keyEnabled || current !== liveSession) throw new Error("\u84DD\u7259\u8FDE\u63A5\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6");
             const rows = ["\u5DE6\u524D", "\u53F3\u524D", "\u5DE6\u540E", "\u53F3\u540E"].map((door, i) => `${door} ${status.locks[i]} \xB7 ${status.doors[i]}`);

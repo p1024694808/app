@@ -613,9 +613,15 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         if (f.encrypted && session.k2) {
           try { plain = decryptBody(session.k2, session.iv, body); } catch { continue; }
         }
-        if (match({ flags: f.flags, body, plain, encrypted: f.encrypted, order: f.order })) {
+        const decoded = { ...f, plain };
+        if (match(decoded)) {
           frameQueue.splice(i, 1);
-          return { ...f, plain };
+          return decoded;
+        }
+        if (isVehicleStatusFrame(decoded)) {
+          frameQueue.splice(i--, 1);
+          await acknowledgeVehicleStatus();
+          continue;
         }
         // 等车控结果也要响应保活，仍由同一个消费者按顺序读写。
         if ((rkeBusy || statusQueryBusy) && isSessionFrame({ ...f, plain })) {
@@ -881,7 +887,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
       // 握手第 5 步：发送私钥尾部，等待加密认证结果 03 02
       await writeFrame(0x00, buildPrivateKeyTail(m.vk), false);
-      await waitFrame((f) => f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x02, 10000, '认证结果');
+      await waitFrame((f) => f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x02
+        && !isVehicleStatusFrame(f), 10000, '认证结果');
 
       // 认证成功立刻落盘新计数器，避免下次连车发旧 ATC 被车端拒认
       atcBumps = 0;
@@ -892,10 +899,9 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         persist();
       }
 
-      // 会话建立：0302 → 8002(明文) → 0302，并应答车端 0206 / 0201 / 8001
+      // 保留初始化应答和能力帧。车况回执由收到的状态帧触发。
       await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, 0x02, 0x01, 0x00], true);
       await writeFrame(0x10, fromHex(CAPABILITY_8002), false);
-      await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, 0x03, 0x01, 0x00], true);
 
       let saw0206 = false;
       let saw0201 = false;
@@ -946,6 +952,15 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let rkeBusy = false;
   let statusQueryBusy = false;
   const STATUS_ACK = [3, 2, 0, 1, 0, 3, 1, 0];
+  function isVehicleStatusFrame({ encrypted, plain }) {
+    return encrypted && plain[0] === 3 && plain[1] === 2 && plain.length > 8;
+  }
+
+  async function acknowledgeVehicleStatus() {
+    if (!keyEnabled || !linkConnected) return;
+    await writeFrame(0x00, STATUS_ACK, true);
+    note('已应答车端状态通知');
+  }
   async function rke(action, atc, m) {
     rkeBusy = true;
     try {
@@ -958,7 +973,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       const want = cmd === 0x01 ? [0x01, 0x01, 0x01, 0x01] : [0x02, 0x02, 0x02, 0x02];
       const ok = want.every((v, i) => done.plain[14 + i] === v);
       await writeFrame(0x00, [0x03, 0x03, 0x00, 0x01, 0x00, 0x01, 0x03, 0x01, 0x01, 0x00], true).catch(() => {});
-      await writeFrame(0x00, STATUS_ACK, true).catch(() => {});
       if (ok) {
         m.atc = atc;
         saveMaterial(m);
@@ -1723,12 +1737,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         }
         statusQueryBusy = true;
         try {
-          // 已排队的旧快照和查询回执不能当作此次刷新结果。
+          // 保留旧通知供等待循环回执，只清掉旧的查询确认。
           frameQueue = frameQueue.filter((f) => {
             if (!f.encrypted) return true;
             try {
               const p = decryptBody(session.k2, session.iv, f.body);
-              return !(p[0] === 3 && p[1] === 2) && !(p[0] === 0x80 && p[1] === 0x11);
+              return !(p[0] === 0x80 && p[1] === 0x11);
             } catch { return true; }
           });
           const begin = performance.now();
@@ -1736,12 +1750,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           const ack = [0x80, 0x11, 0, 1, 0, 1, 1, 0];
           const confirmation = await waitFrame((f) => f.encrypted && f.plain.length === ack.length
             && ack.every((v, i) => f.plain[i] === v), 1800, '蓝牙车况查询确认');
-          const frame = await waitFrame((f) => f.order > confirmation.order && f.encrypted && f.plain[0] === 3
-            && f.plain[1] === 2 && f.plain.length > 8, 1800, '蓝牙车况状态');
+          const frame = await waitFrame((f) => f.order > confirmation.order
+            && isVehicleStatusFrame(f), 1800, '蓝牙车况状态');
           const received = new Date();
           const elapsed = Math.round(performance.now() - begin);
           const status = parseBleVehicleStatus(frame.plain);
-          await writeFrame(0x00, STATUS_ACK, true);
+          await acknowledgeVehicleStatus();
           if (!status) throw new Error('收到车况，但格式与第 13 节样本不同');
           if (!keyEnabled || current !== liveSession) throw new Error('蓝牙连接已变更，请重新读取');
           const rows = ['左前', '右前', '左后', '右后'].map((door, i) =>

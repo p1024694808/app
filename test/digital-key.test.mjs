@@ -162,6 +162,13 @@ let unlockAttempts = 0;
 let readFailures = 0;
 let connectCount = 0;
 let queryCount = 0;
+let statusAckCount = 0;
+let statusPushCount = 0;
+function pushVehicleStatus(plain) {
+  statusPushCount++;
+  const frame = buildIcceFrame(0, plain, sessionK2, sessionIv);
+  pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(frame)}`);
+}
 const earlyDrop = process.env.DK_EARLY_DROP === '1';
 let disconnectedAt = 0;
 let duringRead = false;
@@ -251,6 +258,12 @@ const mockPlugin = {
   async bleWrite({ hex }) {
     const parsed = parseIcceFrame(fromHex(hex));
     if (parsed.encrypted && sessionK2
+        && toHex(parsed.body) === toHex(encryptBody(sessionK2, sessionIv, [3, 2, 0, 1, 0, 3, 1, 0]))) {
+      statusAckCount++;
+      assert.ok(statusAckCount <= statusPushCount, '不能在车辆状态推送之前发送其回执');
+      return { ok: true, connected: true };
+    }
+    if (parsed.encrypted && sessionK2
         && toHex(parsed.body) === toHex(encryptBody(sessionK2, sessionIv, [0x80, 0x11, 1, 1, 0]))) {
       queryCount++;
       const payload = Array(81).fill(0);
@@ -262,6 +275,10 @@ const mockPlugin = {
       oldPayload[45] = 1;
       oldPayload[61] = 0;
       for (const plain of [oldPayload, [0x80, 0x11, 0, 1, 0, 1, 1, 0], payload]) {
+        if (plain[0] === 3) {
+          pushVehicleStatus(plain);
+          continue;
+        }
         const frame = buildIcceFrame(0, plain, sessionK2, sessionIv);
         pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(frame)}`);
       }
@@ -382,6 +399,13 @@ assert.equal(connected, true, '扩大范围到 100 后应动态刷新并自动�
 assert.equal(attemptedAddress, CAR_MAC);
 assert.ok(!storedBeforeAuth, '不能在认证通过前记住候选设备');
 assert.equal(dk.state.bleDevice, CAR_MAC);
+const unsolicited = Array(81).fill(0);
+unsolicited.splice(0, 8, 3, 2, 3, 77, 0x56, 0x49, 0x50, 1);
+pushVehicleStatus(unsolicited);
+const ackUntil = Date.now() + 1200;
+while (statusAckCount < 1 && Date.now() < ackUntil) await new Promise((r) => setTimeout(r, 30));
+assert.equal(statusAckCount, 1, '空闲时也必须回复车况推送');
+assert.equal(queryCount, 0, '空闲回执不会额外查询车况');
 const digitalKey = window.BuickDigitalKey;
 assert.equal(digitalKey.isConnectedToVehicle(CAR_VIN.toLowerCase()), true);
 assert.equal(digitalKey.isConnectedToVehicle(''), false);
@@ -395,6 +419,7 @@ while (els.get('dkReadVehicleStatus').disabled && Date.now() < readUntil) {
   await new Promise((r) => setTimeout(r, 30));
 }
 assert.equal(queryCount, 1);
+assert.equal(statusAckCount, 3, '查询前到达的状态和本次状态分别只回复一次');
 assert.equal(connectCount, 1, '读取只复用当前连接');
 assert.match(els.get('dkVehicleStatus').textContent, /读取快照.*手机接收.*耗时/);
 assert.match(els.get('dkVehicleStatus').textContent, /左前 未锁 · 未关严/);
