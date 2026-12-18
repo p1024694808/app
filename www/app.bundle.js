@@ -31448,9 +31448,11 @@ void main() {
       const deadline = Date.now() + timeoutMs;
       let stale = 0;
       let waitMs = 0;
+      let readNative = match !== isSessionFrame || !linkConnected || frameQueue.length === 0;
       while (Date.now() < deadline) {
         if (!keyEnabled) throw new Error("USER_CANCELLED");
-        await ingest(waitMs);
+        if (readNative) await ingest(waitMs);
+        readNative = true;
         if (!linkConnected) throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
         if (!keyEnabled) throw new Error("USER_CANCELLED");
         for (let i = 0; i < frameQueue.length; i += 1) {
@@ -31736,6 +31738,7 @@ void main() {
           state2.bleDevice = addr;
           persist();
         }
+        note("\u5F00\u59CB\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
         await writeFrame(0, [3, 2, 0, 1, 0, 2, 1, 0], true);
         note("\u5DF2\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
         await writeFrame(16, fromHex(CAPABILITY_8002), false);

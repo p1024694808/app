@@ -609,9 +609,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     const deadline = Date.now() + timeoutMs;
     let stale = 0;
     let waitMs = 0;
+    // 先处理已经接收的保活，省去一次跨桥读取。认证、查询和车控仍先刷新链路状态。
+    let readNative = match !== isSessionFrame || !linkConnected || frameQueue.length === 0;
     while (Date.now() < deadline) {
       if (!keyEnabled) throw new Error('USER_CANCELLED');
-      await ingest(waitMs);
+      if (readNative) await ingest(waitMs);
+      readNative = true;
       if (!linkConnected) throw new Error('车端断开连接，蓝牙链路中断');
       if (!keyEnabled) throw new Error('USER_CANCELLED');
       for (let i = 0; i < frameQueue.length; i += 1) {
@@ -913,6 +916,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       }
 
       // 保留初始化应答和能力帧。车况回执由收到的状态帧触发。
+      note('开始写入认证结果回执');
       await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, 0x02, 0x01, 0x00], true);
       note('已写入认证结果回执');
       await writeFrame(0x10, fromHex(CAPABILITY_8002), false);
