@@ -1391,9 +1391,13 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let fullChr = BuickBle.normalizeUuid(characteristic.uuid.uuidString)
         let hex = BuickBle.dataToHex(data)
         log("收 \(fullChr) <- \(hex)")
+        // 车端 FFFC 就绪通知实际是 000101（Android 侧按 endsWith("0101") 判断）。
+        // 之前这里匹配 "00000101" 永远不成立，FFFE 要等 2 秒兜底才订阅，
+        // 整个握手被推迟 2 秒，超过车端约 4 秒的链路超时后被踢断。
+        let fffcHex = hex.replacingOccurrences(of: " ", with: "").uppercased()
         if fullChr.hasPrefix("0000FFFC"),
            !fffcReady,
-           hex.replacingOccurrences(of: " ", with: "").contains("00000101") {
+           fffcHex.hasSuffix("0101") {
             fffcReady = true
             subscribePendingFffe(for: peripheral)
         }
