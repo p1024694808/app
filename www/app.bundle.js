@@ -31380,6 +31380,10 @@ void main() {
     let decodedFrames = 0;
     let statusSeen = 0;
     let statusReplies = 0;
+    let rxTrace = [];
+    let txTrace = [];
+    const typeTag = (p) => `${toHex(p.slice(0, 2))}/${p.length}`;
+    const traceText = (list) => list.map((x) => `${x.t}ms:${x.type}${x.enc ? "e" : ""}`).join(" ");
     async function pullTranscriptDelta(waitMs = 0) {
       const live = await bridge("bleTranscript", { since: transcriptSeq, waitMs });
       if (typeof live?.connected !== "boolean") throw new Error("\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u84DD\u7259\u72B6\u6001");
@@ -31395,6 +31399,8 @@ void main() {
           const gap = lastReplyAt ? ` \xB7 \u8DDD\u4E0A\u6B21\u5E94\u7B54 ${Date.now() - lastReplyAt} ms` : "";
           note(`\u63A5\u901A\u540E ${elapsed} ms \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21${gap}`);
           note(`\u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761`);
+          if (rxTrace.length) note(`\u6536\u5E27 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`);
+          if (txTrace.length) note(`\u53D1\u5E27 ${txTrace.length}: ${traceText(txTrace.slice(-20))}`);
         }
       }
       linkConnected = Boolean(live && live.connected);
@@ -31421,7 +31427,21 @@ void main() {
         decodedFrames += frames.length;
         stream = remaining;
         const receivedAt = performance.now();
-        for (const f of frames) frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
+        const traceAt = linkStartedAt ? Math.round(receivedAt - linkStartedAt) : 0;
+        for (const f of frames) {
+          frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
+          let tag = `e:${f.body.length}`;
+          if (!f.encrypted) {
+            tag = typeTag(f.body);
+          } else if (session.k2) {
+            try {
+              tag = typeTag(decryptBody(session.k2, session.iv, f.body));
+            } catch {
+            }
+          }
+          rxTrace.push({ t: traceAt, type: tag, enc: f.encrypted });
+        }
+        if (rxTrace.length > 160) rxTrace = rxTrace.slice(-120);
         if (frameQueue.length > 120) frameQueue = frameQueue.slice(-80);
       }
       return lines;
@@ -31500,6 +31520,8 @@ void main() {
       const service = await findServiceUuid();
       if (!service) throw new Error("\u6CA1\u627E\u5230\u8F66\u7AEF\u670D\u52A1 UUID\uFF0C\u5148\u626B\u63CF\u5E76\u8FDE\u63A5\u8F66\u8F86");
       const frame2 = buildIcceFrame(flags, body, encrypted ? session.k2 : null, encrypted ? session.iv : null);
+      txTrace.push({ t: linkStartedAt ? Math.round(Date.now() - linkStartedAt) : 0, type: typeTag(body), enc: Boolean(encrypted) });
+      if (txTrace.length > 80) txTrace = txTrace.slice(-60);
       const hex = toHex(frame2);
       const chunkChars = 480;
       for (let i = 0; i < hex.length; i += chunkChars) {
@@ -31570,6 +31592,8 @@ void main() {
           decodedFrames = 0;
           statusSeen = 0;
           statusReplies = 0;
+          rxTrace = [];
+          txTrace = [];
           const conn = await bridge("bleConnect", { address: addr });
           linkConnecting = true;
           if (conn?.started === false || conn?.connected === false && conn?.message) {

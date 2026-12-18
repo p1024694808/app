@@ -533,6 +533,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let decodedFrames = 0;
   let statusSeen = 0;
   let statusReplies = 0;
+  let rxTrace = [];
+  let txTrace = [];
+  const typeTag = (p) => `${toHex(p.slice(0, 2))}/${p.length}`;
+  const traceText = (list) => list.map((x) => `${x.t}ms:${x.type}${x.enc ? 'e' : ''}`).join(' ');
   async function pullTranscriptDelta(waitMs = 0) {
     const live = await bridge('bleTranscript', { since: transcriptSeq, waitMs });
     if (typeof live?.connected !== 'boolean') throw new Error('暂时无法读取蓝牙状态');
@@ -548,6 +552,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         const gap = lastReplyAt ? ` · 距上次应答 ${Date.now() - lastReplyAt} ms` : '';
         note(`接通后 ${elapsed} ms · 已回复 ${sessionReplies} 次${gap}`);
         note(`通知 ${notificationsSeen} 段 · 完整帧 ${decodedFrames} 条 · 车况推送 ${statusSeen} 条 · 回执 ${statusReplies} 条`);
+        if (rxTrace.length) note(`收帧 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`);
+        if (txTrace.length) note(`发帧 ${txTrace.length}: ${traceText(txTrace.slice(-20))}`);
       }
     }
     linkConnected = Boolean(live && live.connected);
@@ -578,7 +584,18 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       decodedFrames += frames.length;
       stream = remaining;
       const receivedAt = performance.now();
-      for (const f of frames) frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
+      const traceAt = linkStartedAt ? Math.round(receivedAt - linkStartedAt) : 0;
+      for (const f of frames) {
+        frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
+        let tag = `e:${f.body.length}`;
+        if (!f.encrypted) {
+          tag = typeTag(f.body);
+        } else if (session.k2) {
+          try { tag = typeTag(decryptBody(session.k2, session.iv, f.body)); } catch { /* 解密失败保留 e:len */ }
+        }
+        rxTrace.push({ t: traceAt, type: tag, enc: f.encrypted });
+      }
+      if (rxTrace.length > 160) rxTrace = rxTrace.slice(-120);
       if (frameQueue.length > 120) frameQueue = frameQueue.slice(-80);
     }
     return lines;
@@ -660,6 +677,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     const service = await findServiceUuid();
     if (!service) throw new Error('没找到车端服务 UUID，先扫描并连接车辆');
     const frame = buildIcceFrame(flags, body, encrypted ? session.k2 : null, encrypted ? session.iv : null);
+    txTrace.push({ t: linkStartedAt ? Math.round(Date.now() - linkStartedAt) : 0, type: typeTag(body), enc: Boolean(encrypted) });
+    if (txTrace.length > 80) txTrace = txTrace.slice(-60);
     const hex = toHex(frame);
     const chunkChars = 480;
     for (let i = 0; i < hex.length; i += chunkChars) {
@@ -740,6 +759,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         decodedFrames = 0;
         statusSeen = 0;
         statusReplies = 0;
+        rxTrace = [];
+        txTrace = [];
         const conn = await bridge('bleConnect', { address: addr });
         linkConnecting = true;
         if (conn?.started === false || (conn?.connected === false && conn?.message)) {
