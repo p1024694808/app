@@ -30863,17 +30863,45 @@ void main() {
     let lastSeenCar = null;
     let unlockedThisLink = false;
     let weakTicks = 0;
-    let awayArmed = false;
+    let previousSignal = null;
+    let stablePeak = null;
+    let returnThreshold = null;
+    let lockConfirmed = false;
     let lastSampleAt = 0;
     let manualBusy = false;
     let retryPending = false;
     const validSignal = (n) => Number.isInteger(n) && n >= -127 && n < 0;
+    function resetDeparture() {
+      weakTicks = 0;
+      previousSignal = null;
+      stablePeak = null;
+      returnThreshold = null;
+    }
+    function movedAway(rssi) {
+      const prior = previousSignal;
+      previousSignal = rssi;
+      if (prior === null) return false;
+      const pair = Math.min(prior, rssi);
+      if (returnThreshold !== null) {
+        if (pair < returnThreshold) return false;
+        returnThreshold = null;
+      }
+      if (pair >= nearDbm()) stablePeak = Math.max(stablePeak ?? pair, pair);
+      if (stablePeak === null) return false;
+      const edge = Math.min(walkAwayDbm(), stablePeak - 6);
+      weakTicks = rssi <= edge ? weakTicks + 1 : 0;
+      if (weakTicks < 3) return false;
+      returnThreshold = Math.min(stablePeak - 2, walkAwayDbm() + 4);
+      stablePeak = null;
+      weakTicks = 0;
+      return true;
+    }
     function resetDistance() {
       lastRssi = null;
       lastSeenCar = null;
       unlockedThisLink = false;
-      weakTicks = 0;
-      awayArmed = false;
+      resetDeparture();
+      lockConfirmed = false;
       lastSampleAt = 0;
     }
     let missStreak = 0;
@@ -31092,7 +31120,9 @@ void main() {
       if (disconnectReason === "permission") return "\u84DD\u7259\u6743\u9650\u5DF2\u5173\u95ED\uFF0C\u8BF7\u5728\u624B\u673A\u8BBE\u7F6E\u91CC\u91CD\u65B0\u5141\u8BB8";
       if (disconnectReason === "system") return "\u624B\u673A\u84DD\u7259\u670D\u52A1\u4E2D\u65AD\uFF0C\u6B63\u5728\u91CD\u65B0\u8FDE\u63A5";
       if (!btEnabled) return "\u624B\u673A\u84DD\u7259\u5DF2\u5173\u95ED\uFF0C\u6253\u5F00\u540E\u5C06\u81EA\u52A8\u91CD\u8FDE";
-      if (validSignal(lastRssi) && lastSampleAt && Date.now() - lastSampleAt < 5e3 && lastRssi <= walkAwayDbm()) return "\u65AD\u5F00\u524D\u4FE1\u53F7\u5F88\u5F31\uFF0C\u53EF\u80FD\u5DF2\u8D85\u51FA\u8303\u56F4\uFF0C\u8BF7\u9760\u8FD1\u8F66\u8F86";
+      if (disconnectReason === "write-timeout") return "\u53D1\u9001\u6570\u636E\u540E\u672A\u6536\u5230\u84DD\u7259\u786E\u8BA4\uFF0C\u6B63\u5728\u91CD\u8FDE";
+      if (disconnectReason === "timeout") return "\u624B\u673A\u4E0E\u8F66\u8F86\u901A\u4FE1\u8D85\u65F6\uFF0C\u6B63\u5728\u91CD\u8FDE";
+      if (disconnectReason === "peripheral") return "\u624B\u673A\u6536\u5230\u8F66\u8F86\u7AEF\u65AD\u5F00\u901A\u77E5\uFF0C\u6B63\u5728\u91CD\u8FDE";
       return "\u4E0E\u8F66\u8F86\u7684\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u539F\u56E0\u6682\u65F6\u65E0\u6CD5\u786E\u5B9A\uFF0C\u6B63\u5728\u91CD\u8FDE";
     }
     let disconnectReason = "";
@@ -31121,6 +31151,7 @@ void main() {
     }
     async function pullTranscriptDelta() {
       const live = await bridge("bleTranscript", { since: transcriptSeq });
+      if (typeof live?.connected !== "boolean") throw new Error("\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u84DD\u7259\u72B6\u6001");
       disconnectReason = live?.disconnectReason || "";
       linkConnected = Boolean(live && live.connected);
       linkConnecting = Boolean(live && live.connecting);
@@ -31505,12 +31536,8 @@ void main() {
     }
     async function linkUp() {
       if (!liveSession) return false;
-      try {
-        await ingest();
-        return linkConnected;
-      } catch {
-        return false;
-      }
+      await ingest();
+      return linkConnected;
     }
     let loopRunning = false;
     let loopTimer = null;
@@ -31621,7 +31648,19 @@ void main() {
       loopRunning = true;
       let nextDelay = 1800;
       try {
-        const up = await linkUp();
+        let up;
+        try {
+          up = await linkUp();
+        } catch {
+          linkConnected = false;
+          lastRssi = null;
+          previousSignal = null;
+          weakTicks = 0;
+          uiPhase = "error";
+          uiStatusDetail = "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u84DD\u7259\u72B6\u6001\uFF0C\u6B63\u5728\u91CD\u65B0\u68C0\u67E5";
+          nextDelay = 600;
+          return;
+        }
         if (!keyEnabled || manualBusy) return;
         if (up) {
           uiPhase = "connected";
@@ -31629,51 +31668,47 @@ void main() {
           missStreak = 0;
           const needRssi = autoUnlock && !unlockedThisLink || autoLockAway || rssiDemands.size > 0;
           const tickStart = Date.now();
+          if (frameQueue.length && !rkeBusy) {
+            const pending = await waitFrame(isSessionFrame, 50, "\u7A7A\u95F2").catch(() => null);
+            if (pending && keyEnabled) await answerSessionFrame(pending).catch(() => {
+            });
+            if (!keyEnabled || manualBusy || !linkConnected) {
+              nextDelay = 0;
+              return;
+            }
+          }
           if (needRssi && typeof plugin?.bleRssi === "function") {
             try {
               const r = await bridge("bleRssi");
               if (!keyEnabled || !liveSession || manualBusy) return;
               const rssi = r?.rssi;
               const now = Date.now();
-              if (now - lastSampleAt > 3e3 || now < lastSampleAt) weakTicks = 0;
+              if (now - lastSampleAt > 3e3 || now < lastSampleAt) {
+                weakTicks = 0;
+                previousSignal = null;
+              }
               if (r?.connected !== false && validSignal(rssi) && now - tickStart < 2500) {
                 lastSampleAt = now;
                 lastRssi = rssi;
                 paintAll();
-                if (autoLockAway) {
-                  if (rssi > walkAwayDbm()) awayArmed = true;
-                  weakTicks = awayArmed && rssi <= walkAwayDbm() ? weakTicks + 1 : 0;
-                  if (weakTicks >= 3) {
-                    weakTicks = 0;
-                    try {
-                      if (!await rke("lock", liveSession.atc, liveSession.m)) throw new Error("\u8F66\u8F86\u672A\u786E\u8BA4\u843D\u9501");
-                      report("\u8F66\u8F86\u5DF2\u786E\u8BA4\u81EA\u52A8\u843D\u9501", "ok");
-                    } catch (e) {
-                      showToast2("\u81EA\u52A8\u843D\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u95E8\u662F\u5426\u9501\u597D");
-                      report("\u81EA\u52A8\u843D\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u95E8\u662F\u5426\u9501\u597D", "error");
-                      awayArmed = false;
-                      return;
-                    }
-                    try {
-                      await bridge("bleDisconnect");
-                    } catch {
-                    }
-                    liveSession = null;
-                    resetDistance();
-                    uiPhase = "scanning";
-                    lastNotice = "\u8F66\u8F86\u5DF2\u786E\u8BA4\u843D\u9501\uFF0C\u5DF2\u4E3B\u52A8\u65AD\u5F00\uFF0C\u7B49\u5F85\u518D\u6B21\u9760\u8FD1";
-                    uiStatusDetail = lastNotice;
-                    paintAll();
-                    nextDelay = 3e3;
-                    return;
+                if (autoLockAway && movedAway(rssi)) {
+                  try {
+                    if (!await rke("lock", liveSession.atc, liveSession.m)) throw new Error("\u8F66\u8F86\u672A\u786E\u8BA4\u843D\u9501");
+                    report("\u8F66\u8F86\u5DF2\u786E\u8BA4\u81EA\u52A8\u843D\u9501", "ok");
+                    lockConfirmed = true;
+                    unlockedThisLink = false;
+                  } catch {
+                    showToast2("\u81EA\u52A8\u843D\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u95E8\u662F\u5426\u9501\u597D");
+                    report("\u81EA\u52A8\u843D\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u95E8\u662F\u5426\u9501\u597D", "error");
                   }
-                } else {
-                  weakTicks = 0;
+                  nextDelay = 100;
+                  return;
                 }
-                if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm() && (!autoLockAway || rssi > walkAwayDbm())) {
+                if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm() && (!autoLockAway || returnThreshold === null && rssi > walkAwayDbm())) {
                   try {
                     if (!await rke("unlock", liveSession.atc, liveSession.m)) throw new Error("\u8F66\u8F86\u672A\u786E\u8BA4\u89E3\u9501");
                     unlockedThisLink = true;
+                    lockConfirmed = false;
                     report("\u8F66\u8F86\u5DF2\u786E\u8BA4\u81EA\u52A8\u89E3\u9501", "ok");
                   } catch (e) {
                     unlockedThisLink = true;
@@ -31683,16 +31718,20 @@ void main() {
                 }
               } else {
                 lastRssi = null;
+                previousSignal = null;
                 weakTicks = 0;
               }
             } catch {
               lastRssi = null;
+              previousSignal = null;
               weakTicks = 0;
             }
           }
           if (!manualBusy && !rkeBusy && keyEnabled) {
-            const f = await waitFrame(isSessionFrame, needRssi ? 950 : 2500, "\u7A7A\u95F2").catch(() => null);
-            if (f && keyEnabled) {
+            const until = tickStart + (needRssi ? 950 : 2500);
+            while (keyEnabled && !manualBusy && linkConnected && Date.now() < until) {
+              const f = await waitFrame(isSessionFrame, until - Date.now(), "\u7A7A\u95F2").catch(() => null);
+              if (!f || !keyEnabled) break;
               await answerSessionFrame(f).catch(() => {
               });
             }
@@ -31703,6 +31742,7 @@ void main() {
         }
         if (liveSession) {
           lastNotice = disconnectNotice();
+          if (autoLockAway && !lockConfirmed) lastNotice += "\u3002\u672A\u786E\u8BA4\u843D\u9501\uFF0C\u8BF7\u68C0\u67E5\u8F66\u95E8";
           report(lastNotice, "info");
           showToast2(lastNotice);
           resetDistance();
@@ -31871,6 +31911,7 @@ void main() {
     }
     let thresholdTimer = null;
     function onConnectRangeChanged(immediate = false) {
+      resetDeparture();
       lockAutoNudged = false;
       if (autoLockAway && rangeCfg.lock < rangeCfg.connect + 5) {
         rangeCfg.lock = Math.min(RANGE_MAX, rangeCfg.connect + 5);
@@ -32004,7 +32045,7 @@ void main() {
       }
       if (el.lockLiveNote) {
         el.lockLiveNote.hidden = !lockAutoNudged;
-        el.lockLiveNote.textContent = lockAutoNudged ? `\u5DF2\u968F\u8FDE\u63A5\u8303\u56F4\u8054\u52A8\u81F3 -${rangeCfg.lock} dBm\uFF0C\u9632\u8FDE\u4E0A\u79D2\u65AD` : "";
+        el.lockLiveNote.textContent = lockAutoNudged ? `\u843D\u9501\u8303\u56F4\u5DF2\u968F\u8FDE\u63A5\u8303\u56F4\u8C03\u6574\u81F3 -${rangeCfg.lock} dBm` : "";
       }
     }
     function paintStatus() {
@@ -32128,6 +32169,7 @@ void main() {
       if (!keyEnabled || !liveSession) throw new Error("USER_CANCELLED");
       const ok = await rke(action, liveSession.atc, liveSession.m);
       if (ok) {
+        lockConfirmed = action === "lock";
         unlockedThisLink = true;
         addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\uFF1A${action === "lock" ? "\u84DD\u7259\u4E0A\u9501" : "\u84DD\u7259\u89E3\u9501"}\u6210\u529F`, "ok");
       }
@@ -32572,7 +32614,7 @@ void main() {
       el.autoLockSwitch?.addEventListener("change", async (e) => {
         autoLockAway = e.target.checked;
         localStorage.setItem("buick.dk.autolock", autoLockAway ? "1" : "0");
-        weakTicks = 0;
+        resetDeparture();
         lockAutoNudged = false;
         if (autoLockAway && rangeCfg.lock < rangeCfg.connect + 5) {
           rangeCfg.lock = Math.min(RANGE_MAX, rangeCfg.connect + 5);
@@ -32586,14 +32628,14 @@ void main() {
       el.lockRange?.addEventListener("input", () => {
         rangeCfg.lock = clampRange(el.lockRange.value, RANGE_DEFAULTS.lock);
         lockAutoNudged = false;
-        weakTicks = 0;
+        resetDeparture();
         saveRanges();
         paintRanges();
       });
       el.lockRange?.addEventListener("change", () => {
         rangeCfg.lock = clampRange(el.lockRange.value, RANGE_DEFAULTS.lock);
         lockAutoNudged = false;
-        weakTicks = 0;
+        resetDeparture();
         saveRanges();
         paintRanges();
         if (liveSession && keyEnabled) interruptSleep();

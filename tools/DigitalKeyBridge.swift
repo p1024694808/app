@@ -1150,6 +1150,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             let work = DispatchWorkItem { [weak self] in
                 guard let self = self, let cb = self.writeCompletion else { return }
                 self.writeCompletion = nil
+                self.disconnectReason = "write-timeout"
                 self.disconnect()
                 cb(false, "蓝牙写入超时")
             }
@@ -1247,6 +1248,11 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                         didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
         guard active === peripheral, peripheral.state == .disconnected else { return }
+        switch (error as? CBError)?.code {
+        case .connectionTimeout: disconnectReason = "timeout"
+        case .peripheralDisconnected: disconnectReason = "peripheral"
+        default: disconnectReason = ""
+        }
         clearConnection()
         log("连接断开")
     }

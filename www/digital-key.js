@@ -176,18 +176,50 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let lastSeenCar = null; // { address, name, rssi, seenAt }
   let unlockedThisLink = false;
   let weakTicks = 0;
-  let awayArmed = false;
+  let previousSignal = null;
+  let stablePeak = null;
+  let returnThreshold = null;
+  let lockConfirmed = false;
   let lastSampleAt = 0;
   let manualBusy = false;
   let retryPending = false;
   const validSignal = (n) => Number.isInteger(n) && n >= -127 && n < 0;
 
+  function resetDeparture() {
+    weakTicks = 0;
+    previousSignal = null;
+    stablePeak = null;
+    returnThreshold = null;
+  }
+
+  function movedAway(rssi) {
+    const prior = previousSignal;
+    previousSignal = rssi;
+    if (prior === null) return false;
+    // 两次连续采样中较弱的一个作为参考，避免瞬间增强被当成靠近。
+    const pair = Math.min(prior, rssi);
+    if (returnThreshold !== null) {
+      if (pair < returnThreshold) return false;
+      returnThreshold = null;
+    }
+    if (pair >= nearDbm()) stablePeak = Math.max(stablePeak ?? pair, pair);
+    if (stablePeak === null) return false;
+    // 连接时已在落锁线外，也须比实际稳定信号再弱至少 6 dBm。
+    const edge = Math.min(walkAwayDbm(), stablePeak - 6);
+    weakTicks = rssi <= edge ? weakTicks + 1 : 0;
+    if (weakTicks < 3) return false;
+    returnThreshold = Math.min(stablePeak - 2, walkAwayDbm() + 4);
+    stablePeak = null;
+    weakTicks = 0;
+    return true;
+  }
+
   function resetDistance() {
     lastRssi = null;
     lastSeenCar = null;
     unlockedThisLink = false;
-    weakTicks = 0;
-    awayArmed = false;
+    resetDeparture();
+    lockConfirmed = false;
     lastSampleAt = 0;
   }
   let missStreak = 0;
@@ -414,8 +446,9 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (disconnectReason === 'permission') return '蓝牙权限已关闭，请在手机设置里重新允许';
     if (disconnectReason === 'system') return '手机蓝牙服务中断，正在重新连接';
     if (!btEnabled) return '手机蓝牙已关闭，打开后将自动重连';
-    if (validSignal(lastRssi) && lastSampleAt && Date.now() - lastSampleAt < 5000
-        && lastRssi <= walkAwayDbm()) return '断开前信号很弱，可能已超出范围，请靠近车辆';
+    if (disconnectReason === 'write-timeout') return '发送数据后未收到蓝牙确认，正在重连';
+    if (disconnectReason === 'timeout') return '手机与车辆通信超时，正在重连';
+    if (disconnectReason === 'peripheral') return '手机收到车辆端断开通知，正在重连';
     return '与车辆的连接已断开，原因暂时无法确定，正在重连';
   }
 
@@ -449,6 +482,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   async function pullTranscriptDelta() {
     const live = await bridge('bleTranscript', { since: transcriptSeq });
+    if (typeof live?.connected !== 'boolean') throw new Error('暂时无法读取蓝牙状态');
     disconnectReason = live?.disconnectReason || '';
     linkConnected = Boolean(live && live.connected);
     linkConnecting = Boolean(live && live.connecting);
@@ -843,12 +877,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   async function linkUp() {
     if (!liveSession) return false;
-    try {
-      await ingest();
-      return linkConnected;
-    } catch {
-      return false;
-    }
+    await ingest();
+    return linkConnected;
   }
 
   /* ---------------- 统一单引擎循环（三档全自动 + 实时范围刷新） ---------------- */
@@ -968,7 +998,20 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     let nextDelay = 1800;
     try {
       // 1. 已连接：仅在需要测距（待解锁或开启离开落锁）时按需读 RSSI → 应答车端保活帧，避免持续高频唤醒车机蓝牙
-      const up = await linkUp();
+      // 读取状态失败不能证明底层连接断开，先保留会话，暂停所有自动动作。
+      let up;
+      try {
+        up = await linkUp();
+      } catch {
+        linkConnected = false;
+        lastRssi = null;
+        previousSignal = null;
+        weakTicks = 0;
+        uiPhase = 'error';
+        uiStatusDetail = '暂时无法读取蓝牙状态，正在重新检查';
+        nextDelay = 600;
+        return;
+      }
       if (!keyEnabled || manualBusy) return;
       if (up) {
         uiPhase = 'connected';
@@ -977,54 +1020,52 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
         const needRssi = (autoUnlock && !unlockedThisLink) || autoLockAway || rssiDemands.size > 0;
         const tickStart = Date.now();
+        // 先处理已到达的心跳，避免它排在最长 1.5 秒的信号读取之后。
+        if (frameQueue.length && !rkeBusy) {
+          const pending = await waitFrame(isSessionFrame, 50, '空闲').catch(() => null);
+          if (pending && keyEnabled) await answerSessionFrame(pending).catch(() => {});
+          if (!keyEnabled || manualBusy || !linkConnected) {
+            nextDelay = 0;
+            return;
+          }
+        }
         if (needRssi && typeof plugin?.bleRssi === 'function') {
           try {
             const r = await bridge('bleRssi');
             if (!keyEnabled || !liveSession || manualBusy) return;
             const rssi = r?.rssi;
             const now = Date.now();
-            if (now - lastSampleAt > 3000 || now < lastSampleAt) weakTicks = 0;
+            if (now - lastSampleAt > 3000 || now < lastSampleAt) {
+              weakTicks = 0;
+              previousSignal = null;
+            }
             if (r?.connected !== false && validSignal(rssi) && now - tickStart < 2500) {
               lastSampleAt = now;
               lastRssi = rssi;
               paintAll();
 
-              // 只有用户开启了「离开自动落锁」，才按落锁范围主动落锁并断开，避免扩大连接范围后被误踢
-              if (autoLockAway) {
-                // 本次连接先见到车内侧信号，再连续三次越过离开阈值。
-                if (rssi > walkAwayDbm()) awayArmed = true;
-                weakTicks = awayArmed && rssi <= walkAwayDbm() ? weakTicks + 1 : 0;
-                if (weakTicks >= 3) {
-                  weakTicks = 0;
-                  try {
-                    if (!await rke('lock', liveSession.atc, liveSession.m)) throw new Error('车辆未确认落锁');
-                    report('车辆已确认自动落锁', 'ok');
-                  } catch (e) {
-                    showToast('自动落锁未确认，请检查车门是否锁好');
-                    report('自动落锁未确认，请检查车门是否锁好', 'error');
-                    awayArmed = false;
-                    return;
-                  }
-                  try { await bridge('bleDisconnect'); } catch { /* ignore */ }
-                  liveSession = null;
-                  resetDistance();
-                  uiPhase = 'scanning';
-                  lastNotice = '车辆已确认落锁，已主动断开，等待再次靠近';
-                  uiStatusDetail = lastNotice;
-                  paintAll();
-                  nextDelay = 3000;
-                  return;
+              if (autoLockAway && movedAway(rssi)) {
+                try {
+                  if (!await rke('lock', liveSession.atc, liveSession.m)) throw new Error('车辆未确认落锁');
+                  report('车辆已确认自动落锁', 'ok');
+                  lockConfirmed = true;
+                  unlockedThisLink = false;
+                } catch {
+                  showToast('自动落锁未确认，请检查车门是否锁好');
+                  report('自动落锁未确认，请检查车门是否锁好', 'error');
                 }
-              } else {
-                weakTicks = 0;
+                // 落锁不结束连接，等重新靠近才允许下一次自动动作。
+                nextDelay = 100;
+                return;
               }
 
               // 靠近自动解锁：达到解锁范围即解锁一次（每次连上只解一次）
               if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm()
-                  && (!autoLockAway || rssi > walkAwayDbm())) {
+                  && (!autoLockAway || (returnThreshold === null && rssi > walkAwayDbm()))) {
                 try {
                   if (!await rke('unlock', liveSession.atc, liveSession.m)) throw new Error('车辆未确认解锁');
                   unlockedThisLink = true;
+                  lockConfirmed = false;
                   report('车辆已确认自动解锁', 'ok');
                 } catch (e) {
                   unlockedThisLink = true; // 未收到确认时避免持续重复发送解锁
@@ -1034,18 +1075,22 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
               }
             } else {
               lastRssi = null;
+              previousSignal = null;
               weakTicks = 0;
             }
           } catch {
             lastRssi = null;
+            previousSignal = null;
             weakTicks = 0;
           }
         }
 
         // 空闲应答车端心跳会话帧，保持长连接不断
         if (!manualBusy && !rkeBusy && keyEnabled) {
-          const f = await waitFrame(isSessionFrame, needRssi ? 950 : 2500, '空闲').catch(() => null);
-          if (f && keyEnabled) {
+          const until = tickStart + (needRssi ? 950 : 2500);
+          while (keyEnabled && !manualBusy && linkConnected && Date.now() < until) {
+            const f = await waitFrame(isSessionFrame, until - Date.now(), '空闲').catch(() => null);
+            if (!f || !keyEnabled) break;
             await answerSessionFrame(f).catch(() => {});
           }
         }
@@ -1058,6 +1103,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       // 2. 未连接：清空旧会话状态，检查蓝牙开关，按三档策略扫描
       if (liveSession) {
         lastNotice = disconnectNotice();
+        if (autoLockAway && !lockConfirmed) lastNotice += '。未确认落锁，请检查车门';
         report(lastNotice, 'info');
         showToast(lastNotice);
         resetDistance();
@@ -1242,6 +1288,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   // 拖动「蓝牙连接范围」时实时动态刷新原生扫描阈值，若缓存车达标立刻连接
   let thresholdTimer = null;
   function onConnectRangeChanged(immediate = false) {
+    resetDeparture();
     lockAutoNudged = false;
     // 若开启了离开自动落锁，保证落锁范围至少比连接范围远 5 dBm，避免刚连上就被判离开秒断
     if (autoLockAway && rangeCfg.lock < rangeCfg.connect + 5) {
@@ -1390,7 +1437,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (el.lockLiveNote) {
       el.lockLiveNote.hidden = !lockAutoNudged;
       el.lockLiveNote.textContent = lockAutoNudged
-        ? `已随连接范围联动至 -${rangeCfg.lock} dBm，防连上秒断`
+        ? `落锁范围已随连接范围调整至 -${rangeCfg.lock} dBm`
         : '';
     }
   }
@@ -1533,6 +1580,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (!keyEnabled || !liveSession) throw new Error('USER_CANCELLED');
     const ok = await rke(action, liveSession.atc, liveSession.m);
     if (ok) {
+      lockConfirmed = action === 'lock';
       unlockedThisLink = true; // 本次连接尊重手动操作，避免自动解锁覆盖手动锁车
       addActionLog(`蓝牙创想室：${action === 'lock' ? '蓝牙上锁' : '蓝牙解锁'}成功`, 'ok');
     }
@@ -1960,7 +2008,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     el.autoLockSwitch?.addEventListener('change', async (e) => {
       autoLockAway = e.target.checked;
       localStorage.setItem('buick.dk.autolock', autoLockAway ? '1' : '0');
-      weakTicks = 0;
+      resetDeparture();
       lockAutoNudged = false;
       if (autoLockAway && rangeCfg.lock < rangeCfg.connect + 5) {
         rangeCfg.lock = Math.min(RANGE_MAX, rangeCfg.connect + 5);
@@ -1974,14 +2022,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     el.lockRange?.addEventListener('input', () => {
       rangeCfg.lock = clampRange(el.lockRange.value, RANGE_DEFAULTS.lock);
       lockAutoNudged = false;
-      weakTicks = 0;
+      resetDeparture();
       saveRanges();
       paintRanges();
     });
     el.lockRange?.addEventListener('change', () => {
       rangeCfg.lock = clampRange(el.lockRange.value, RANGE_DEFAULTS.lock);
       lockAutoNudged = false;
-      weakTicks = 0;
+      resetDeparture();
       saveRanges();
       paintRanges();
       if (liveSession && keyEnabled) interruptSleep();

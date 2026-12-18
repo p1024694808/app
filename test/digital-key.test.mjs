@@ -158,6 +158,9 @@ let attemptedAddress;
 let storedBeforeAuth;
 let failCommand = false;
 let commandAttempts = 0;
+let readFailures = 0;
+let connectCount = 0;
+const confirmLock = process.env.DK_CONFIRM_LOCK === '1';
 const mockPlugin = {
   async dkSecureGet({ key }) { return { value: secureStore.get(key) ?? null }; },
   async dkSecureSet({ key, value }) { secureStore.set(key, value); return {}; },
@@ -197,6 +200,7 @@ const mockPlugin = {
     };
   },
   async bleConnect({ address }) {
+    connectCount++;
     attemptedAddress = address;
     storedBeforeAuth = JSON.parse(localStorage.getItem('buick_digital_key_ui_v1') || '{}').bleDevice;
     transcript = [];
@@ -215,6 +219,10 @@ const mockPlugin = {
     return { connected: false };
   },
   async bleTranscript({ since = 0 } = {}) {
+    if (readFailures > 0) {
+      readFailures--;
+      throw new Error('temporary bridge failure');
+    }
     const lines = transcript.filter((e) => e.seq > since).map((e) => e.line);
     return { connected, connecting: false, btEnabled: true, serviceUuid: CAR_SVC, seq: seq - 1, lines, transcript: lines };
   },
@@ -223,11 +231,18 @@ const mockPlugin = {
     return { rssi: currentRssi, connected };
   },
   async bleWrite({ hex }) {
-    if (failCommand) {
+    const parsed = parseIcceFrame(fromHex(hex));
+    if (failCommand && parsed.encrypted && toHex(parsed.body) === toHex(encryptBody(sessionK2, sessionIv, [2, 4, 1, 1, 1]))) {
       commandAttempts++;
+      if (confirmLock) {
+        for (const reply of [[2, 4, 0, 0, 0, 0, 0, 1, 2, 3, 4], [3, 3, ...Array(12).fill(0), 1, 1, 1, 1]]) {
+          const frame = buildIcceFrame(0, reply, sessionK2, sessionIv);
+          pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(frame)}`);
+        }
+        return { ok: true, connected: true };
+      }
       return { ok: false, message: '模拟车控写入失败' };
     }
-    const parsed = parseIcceFrame(fromHex(hex));
     const body = parsed.body;
     if (!parsed.encrypted && body[0] === 0x02 && body[1] === 0x08) {
       // 车回 GET DATA
@@ -312,25 +327,58 @@ assert.equal(els.get('dkAutoCtrlGroup').hidden, false, '连接成功后应显示
 assert.equal(localStorage.getItem(`buick.dk.atc.${VK_ID}`), '00000002', '认证成功后必须立刻持久化递增后的 ATC');
 assert.ok(answered0201Count >= 2, `连续 2 条完全相同的加密心跳帧必须都被应答（实际 ${answered0201Count}）`);
 
+// 允许先完成已经到达的第二条心跳的异步写入。
+const firstSampleDeadline = Date.now() + 500;
+while (!samples.length && Date.now() < firstSampleDeadline) await new Promise((r) => setTimeout(r, 20));
 assert.ok(samples.length > 0, '认证完成后应立即读取连接信号');
+const waitForReadings = async (count) => {
+  const target = samples.length + count;
+  const end = Date.now() + count * 1500 + 1500;
+  while (samples.length < target && Date.now() < end) await new Promise((r) => setTimeout(r, 40));
+  assert.ok(samples.length >= target, '连接中应持续更新信号');
+};
+els.get('dkConnectRange').value = '84';
+els.get('dkConnectRange').dispatch('change');
+els.get('dkLockRange').value = '68';
+els.get('dkLockRange').dispatch('change');
+els.get('dkUnlockRange').value = '40';
+els.get('dkUnlockRange').dispatch('change');
+els.get('dkAutoUnlockSwitch').checked = true;
+els.get('dkAutoUnlockSwitch').dispatch('change');
 failCommand = true;
-currentRssi = -108;
+currentRssi = -75;
+await waitForReadings(3);
+currentRssi = -64;
+await waitForReadings(1);
+currentRssi = -75;
+await waitForReadings(3);
+assert.equal(commandAttempts, 0, '一次较强信号后回到原位置不应落锁');
+currentRssi = -82;
 const lockDeadline = Date.now() + 5100;
 while (!commandAttempts && Date.now() < lockDeadline) {
   await new Promise((r) => setTimeout(r, 50));
 }
 assert.ok(samples.length >= 4, '离开需要连续三次新鲜弱信号');
 assert.equal(commandAttempts, 1, '持续弱信号应触发一次落锁尝试');
-assert.equal(connected, true, '落锁失败不能主动断开连接');
+await new Promise((r) => setTimeout(r, 180));
+assert.equal(connected, true, '落锁完成或失败都不能主动断开连接');
 assert.equal(localStorage.getItem('buick.dk.logbuf'), null);
-assert.ok(notices.some((msg) => msg.includes('落锁未确认')));
+assert.equal(notices.some((msg) => msg.includes('落锁未确认')), !confirmLock);
+readFailures = 1;
+await waitForReadings(1);
+assert.equal(connected, true, '偶发的状态读取失败不能重建连接');
+assert.equal(commandAttempts, 1, '持续在远处不应重复落锁');
+assert.equal(notices.length, confirmLock ? 0 : 1);
+assert.equal(connectCount, 1, '状态读取失败不应重新匹配');
 connected = false;
 scanError = 'native internal error code 133';
 const dropDeadline = Date.now() + 4000;
 while (els.get('dkReadyPanel').dataset.state !== 'error' && Date.now() < dropDeadline) {
   await new Promise((r) => setTimeout(r, 60));
 }
-assert.ok(notices.some((msg) => msg.includes('可能已超出范围')));
+assert.ok(notices.some((msg) => msg.includes('原因暂时无法确定')));
+assert.equal(notices.some((msg) => msg.includes('未确认落锁')), !confirmLock);
+assert.ok(!notices.some((msg) => msg.includes('超出范围')), '不能用落锁线推断断连原因');
 assert.match(els.get('dkStep3Status').textContent, /检查手机蓝牙/);
 assert.doesNotMatch(els.get('dkStep3Status').textContent, /133|native/);
 scanError = '系统蓝牙是关闭的';
@@ -346,7 +394,7 @@ await new Promise((r) => setTimeout(r, 120));
 
 assert.equal(connected, false, '关闭总开关后必须断开蓝牙');
 assert.equal(els.get('dkReadyPanel').dataset.state, 'off');
-assert.equal(JSON.parse(localStorage.getItem('buick.dk.range')).connect, 100, '关闭开关必须保留连接范围设置');
+assert.equal(JSON.parse(localStorage.getItem('buick.dk.range')).connect, 84, '关闭开关必须保留连接范围设置');
 assert.equal(localStorage.getItem('buick.dk.freq'), 'fast', '关闭开关必须保留三档频率设置');
 assert.equal(localStorage.getItem('buick.dk.autolock'), '1', '关闭开关必须保留自动落锁设置');
 
