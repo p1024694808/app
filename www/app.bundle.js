@@ -29988,7 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "4.0.2";
+  var APP_BASE_VERSION = "5.9";
+  var APP_BUILD = "174";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31060,10 +31061,14 @@ void main() {
     }
     async function copyDiagnostics() {
       const platform = IS_IOS ? "iOS" : "Android";
+      const currentDigits = `\u94FE\u8DEF ${linkConnected ? "\u5DF2\u8FDE\u63A5" : "\u672A\u8FDE\u63A5"} \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21 \xB7 \u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761`;
       const text = [
-        `\u84DD\u7259\u94A5\u5319 \xB7 \u5E94\u7528\u8D44\u6E90 ${APP_BASE_VERSION} \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
+        `\u84DD\u7259\u94A5\u5319 \xB7 \u5E94\u7528\u8D44\u6E90 ${APP_BASE_VERSION} (${APP_BUILD}) \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
         `\u672C\u8F6E\u72B6\u6001 ${trip.phase}`,
         `\u8FDE\u63A5 ${nearDbm()} / \u89E3\u9501 ${autoUnlock ? unlockDbm() : "\u5173\u95ED"} / \u843D\u9501 ${autoLockAway ? walkAwayDbm() : "\u5173\u95ED"} dBm`,
+        currentDigits,
+        ...rxTrace.length ? [`\u6536\u5E27 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`] : [],
+        ...txTrace.length ? [`\u53D1\u5E27 ${txTrace.length}: ${traceText(txTrace.slice(-20))}`] : [],
         "\u6700\u8FD1\u4E8B\u4EF6\uFF08UTC\uFF0C\u4EC5\u672C\u6B21\u6253\u5F00\u5E94\u7528\uFF09",
         ...diagnostics
       ].join("\n");

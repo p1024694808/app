@@ -4,7 +4,7 @@
 
 import { toHex } from './icce-codec.mjs';
 import { createBleTrip } from './ble-trip.mjs';
-import { APP_BASE_VERSION } from './ota.js';
+import { APP_BASE_VERSION, APP_BUILD } from './ota.js';
 import { parseBleVehicleStatus } from './ble-vehicle-status.mjs';
 import {
   deriveKs, deriveSessionKey, parseCarGetData, buildCardGetDataResponse, parseCarChallenge2,
@@ -200,10 +200,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   async function copyDiagnostics() {
     const platform = IS_IOS ? 'iOS' : 'Android';
+    const currentDigits = `链路 ${linkConnected ? '已连接' : '未连接'} · 已回复 ${sessionReplies} 次 · 通知 ${notificationsSeen} 段 · 完整帧 ${decodedFrames} 条 · 车况推送 ${statusSeen} 条 · 回执 ${statusReplies} 条`;
     const text = [
-      `蓝牙钥匙 · 应用资源 ${APP_BASE_VERSION} · ${platform} · ${new Date().toISOString()}`,
+      `蓝牙钥匙 · 应用资源 ${APP_BASE_VERSION} (${APP_BUILD}) · ${platform} · ${new Date().toISOString()}`,
       `本轮状态 ${trip.phase}`,
       `连接 ${nearDbm()} / 解锁 ${autoUnlock ? unlockDbm() : '关闭'} / 落锁 ${autoLockAway ? walkAwayDbm() : '关闭'} dBm`,
+      currentDigits,
+      ...(rxTrace.length ? [`收帧 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`] : []),
+      ...(txTrace.length ? [`发帧 ${txTrace.length}: ${traceText(txTrace.slice(-20))}`] : []),
       '最近事件（UTC，仅本次打开应用）',
       ...diagnostics,
     ].join('\n');
