@@ -75,6 +75,7 @@ public final class BleKeyBridge {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static volatile BluetoothGatt gatt;
+    static volatile String disconnectReason = "";
     private static volatile boolean connected = false;
     private static volatile boolean connecting = false;
     private static volatile String activeServiceUuid = null;
@@ -91,11 +92,21 @@ public final class BleKeyBridge {
     private static volatile CountDownLatch writeLatch = null;
     private static volatile int lastWriteStatus = -1;
 
-    private static volatile CountDownLatch activeScanLatch = null;
-    private static volatile int activeStopOnRssi = Integer.MIN_VALUE;
-    private static volatile String activeTargetAddress = "";
-    private static volatile String activeTargetName = "";
-    private static final ConcurrentHashMap<String, Map<String, Object>> activeMatched = new ConcurrentHashMap<>();
+    static final class ScanRun {
+        final CountDownLatch latch = new CountDownLatch(1);
+        final ConcurrentHashMap<String, Map<String, Object>> matched = new ConcurrentHashMap<>();
+        final String address;
+        final String name;
+        volatile int threshold;
+        volatile int failure;
+
+        ScanRun(int threshold, String address, String name) {
+            this.threshold = threshold;
+            this.address = address == null ? "" : address.trim();
+            this.name = name == null ? "" : name.trim();
+        }
+    }
+    private static volatile ScanRun activeScan;
     private static final List<Long> scanStartTimes = new ArrayList<>();
 
     private BleKeyBridge() {}
@@ -171,7 +182,6 @@ public final class BleKeyBridge {
     }
 
     public static void log(String line) {
-        android.util.Log.i("BleKey", line);
         synchronized (TRANSCRIPT) {
             TRANSCRIPT.add(new TranscriptEntry(nextSeq++, line));
             while (TRANSCRIPT.size() > MAX_TRANSCRIPT) {
@@ -199,7 +209,6 @@ public final class BleKeyBridge {
         try {
             started = g.readRemoteRssi();
         } catch (Exception err) {
-            log("读取 RSSI 异常: " + err.getMessage());
             rssiLatch = null;
             return 127;
         }
@@ -245,13 +254,9 @@ public final class BleKeyBridge {
         if (g != gatt || !connected) {
             return;
         }
-        if (UUID_FFFE.equals(ch.getUuid())) {
-            log("  车端 FFFC 就绪=" + fffcReady + "，订阅 FFFE");
-        }
         g.setCharacteristicNotification(ch, true);
         BluetoothGattDescriptor descriptor = ch.getDescriptor(CCCD);
         if (descriptor == null) {
-            log("  订阅 " + ch.getUuid() + "（无 CCCD）");
             subscribeNext(g);
             return;
         }
@@ -261,15 +266,14 @@ public final class BleKeyBridge {
             : BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE;
         descriptor.setValue(value);
         boolean ok = g.writeDescriptor(descriptor);
-        log("  订阅 " + ch.getUuid() + (ok ? "" : " 失败(写入被拒)"));
         if (!ok) {
             postGattDelayed(() -> subscribeNext(g), 100);
         }
     }
 
-    private static boolean matchesTarget(String address, String name, boolean hasIcceService) {
-        String targetAddr = activeTargetAddress;
-        String targetName = activeTargetName;
+    private static boolean matchesTarget(ScanRun run, String address, String name, boolean hasIcceService) {
+        String targetAddr = run.address;
+        String targetName = run.name;
         if (targetAddr != null && !targetAddr.isEmpty() && targetAddr.equalsIgnoreCase(address)) {
             return true;
         }
@@ -286,13 +290,13 @@ public final class BleKeyBridge {
 
     /** 拖动蓝牙连接范围时实时调用：动态刷新当前扫描的 stopOnRssi，若已扫到的目标车满足新阈值则毫秒级唤醒 */
     public static boolean updateScanThreshold(int newStopOnRssi) {
-        activeStopOnRssi = newStopOnRssi;
-        CountDownLatch latch = activeScanLatch;
-        if (latch == null) {
+        ScanRun run = activeScan;
+        if (run == null) {
             return false;
         }
+        run.threshold = newStopOnRssi;
         long now = System.currentTimeMillis();
-        for (Map<String, Object> item : activeMatched.values()) {
+        for (Map<String, Object> item : run.matched.values()) {
             Object addrObj = item.get("address");
             Object nameObj = item.get("name");
             Object rssiObj = item.get("rssi");
@@ -309,9 +313,8 @@ public final class BleKeyBridge {
             String addr = (String) addrObj;
             String name = nameObj instanceof String ? (String) nameObj : null;
             boolean hasIcce = Boolean.TRUE.equals(icceObj);
-            if (matchesTarget(addr, name, hasIcce) && rssi >= newStopOnRssi) {
-                log("动态更新连接范围=" + newStopOnRssi + " dBm，缓存车辆 " + addr + " (" + rssi + " dBm) 立即命中");
-                latch.countDown();
+            if (matchesTarget(run, addr, name, hasIcce) && rssi >= newStopOnRssi) {
+                run.latch.countDown();
                 return true;
             }
         }
@@ -319,17 +322,23 @@ public final class BleKeyBridge {
     }
 
     /** 主动中止正在进行中的 BLE 扫描（如关闭总开关或切换模式时） */
-    public static void stopScan() {
-        CountDownLatch latch = activeScanLatch;
-        if (latch != null) {
-            latch.countDown();
+    public static synchronized void stopScan() {
+        if (activeScan != null) {
+            activeScan.latch.countDown();
+            activeScan = null;
         }
     }
 
-    private static void throttleScanStartIfNeeded() {
+    static synchronized ScanRun beginScan(int threshold, String address, String name) {
+        stopScan();
+        activeScan = new ScanRun(threshold, address, name);
+        return activeScan;
+    }
+
+    private static boolean throttleScanStartIfNeeded(ScanRun run) throws InterruptedException {
         long waitMs = 0L;
         synchronized (scanStartTimes) {
-            long now = System.currentTimeMillis();
+            long now = android.os.SystemClock.elapsedRealtime();
             while (!scanStartTimes.isEmpty() && now - scanStartTimes.get(0) >= SCAN_WINDOW_MS) {
                 scanStartTimes.remove(0);
             }
@@ -339,16 +348,13 @@ public final class BleKeyBridge {
             }
         }
         if (waitMs > 0L) {
-            log("避让 Android 扫描限流，等待 " + waitMs + "ms");
-            try {
-                Thread.sleep(Math.min(waitMs, 8000L));
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
+            if (run.latch.await(waitMs, TimeUnit.MILLISECONDS)) return false;
         }
+        if (activeScan != run) return false;
         synchronized (scanStartTimes) {
-            scanStartTimes.add(System.currentTimeMillis());
+            scanStartTimes.add(android.os.SystemClock.elapsedRealtime());
         }
+        return true;
     }
 
     public static List<Map<String, Object>> scan(Context context, long durationMs) throws Exception {
@@ -370,6 +376,20 @@ public final class BleKeyBridge {
         String targetAddress,
         String targetName
     ) throws Exception {
+        return scan(context, durationMs, scanMode, beginScan(stopOnRssi, targetAddress, targetName));
+    }
+
+    static List<Map<String, Object>> scan(Context context, long durationMs, String scanMode, ScanRun run) throws Exception {
+        try {
+            return scanDevices(context, durationMs, scanMode, run);
+        } finally {
+            synchronized (BleKeyBridge.class) {
+                if (activeScan == run) stopScan();
+            }
+        }
+    }
+
+    private static List<Map<String, Object>> scanDevices(Context context, long durationMs, String scanMode, ScanRun run) throws Exception {
         BluetoothManager manager = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
         BluetoothAdapter adapter = manager != null ? manager.getAdapter() : null;
         if (adapter == null || !adapter.isEnabled()) {
@@ -380,21 +400,14 @@ public final class BleKeyBridge {
             throw new IllegalStateException("设备不支持 BLE 扫描");
         }
 
-        // 避免并发双扫，先中止旧扫描
-        stopScan();
-
         synchronized (SCAN_LOCK) {
-            throttleScanStartIfNeeded();
-            activeMatched.clear();
-            activeStopOnRssi = stopOnRssi;
-            activeTargetAddress = targetAddress == null ? "" : targetAddress.trim();
-            activeTargetName = targetName == null ? "" : targetName.trim();
-            final CountDownLatch latch = new CountDownLatch(1);
-            activeScanLatch = latch;
+            if (!throttleScanStartIfNeeded(run)) return new ArrayList<>();
+            final CountDownLatch latch = run.latch;
 
             ScanCallback callback = new ScanCallback() {
                 @Override
                 public void onScanResult(int callbackType, ScanResult result) {
+                    if (activeScan != run || latch.getCount() == 0) return;
                     BluetoothDevice device = result.getDevice();
                     if (device == null) {
                         return;
@@ -424,23 +437,23 @@ public final class BleKeyBridge {
                     }
                     boolean isCar = hasIcceService
                         || (name != null && name.toUpperCase(Locale.ROOT).startsWith("SGM"))
-                        || (!activeTargetAddress.isEmpty() && activeTargetAddress.equalsIgnoreCase(address))
-                        || (!activeTargetName.isEmpty() && name != null && activeTargetName.equalsIgnoreCase(name));
+                        || run.address.equalsIgnoreCase(address)
+                        || (!run.name.isEmpty() && run.name.equalsIgnoreCase(name));
                     if (!isCar) {
                         return;
                     }
 
                     int rssi = result.getRssi();
+                    if (rssi >= 0 || rssi < -127) return;
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("address", address);
                     item.put("name", name != null ? name : "");
                     item.put("rssi", rssi);
                     item.put("seenAt", System.currentTimeMillis());
                     item.put("hasIcceService", hasIcceService);
-                    activeMatched.put(address, item);
+                    run.matched.put(address, item);
 
-                    android.util.Log.i("BleKey", "scan car " + address + " name=" + name + " rssi=" + rssi);
-                    if (matchesTarget(address, name, hasIcceService) && rssi >= activeStopOnRssi) {
+                    if (matchesTarget(run, address, name, hasIcceService) && rssi >= run.threshold) {
                         latch.countDown();
                     }
                 }
@@ -454,7 +467,8 @@ public final class BleKeyBridge {
 
                 @Override
                 public void onScanFailed(int errorCode) {
-                    log("扫描失败 errorCode=" + errorCode);
+                    if (activeScan != run) return;
+                    run.failure = errorCode;
                     latch.countDown();
                 }
             };
@@ -477,11 +491,12 @@ public final class BleKeyBridge {
                 } catch (Exception ignored) {
                     // ignore
                 }
-                if (activeScanLatch == latch) {
-                    activeScanLatch = null;
-                }
             }
-            return new ArrayList<>(activeMatched.values());
+            if (activeScan != run) return new ArrayList<>();
+            if (run.failure != 0) {
+                throw new IllegalStateException(run.failure == 6 ? "扫描过于频繁，请稍后重试" : "系统扫描错误 " + run.failure);
+            }
+            return new ArrayList<>(run.matched.values());
         }
     }
 
@@ -496,7 +511,6 @@ public final class BleKeyBridge {
         disconnect();
         clearTranscript();
         connectStartSeq = currentSeq();
-        log("连接车辆 " + address);
         synchronized (GATT_LOCK) {
             fffcReady = false;
             fffcWaitCount = 0;
@@ -508,7 +522,9 @@ public final class BleKeyBridge {
             synchronized (pendingSubscribe) {
                 pendingSubscribe.clear();
             }
+            disconnectReason = "";
             openGattLocked(context.getApplicationContext(), device);
+            if (gatt == null) connecting = false;
             return gatt != null;
         }
     }
@@ -526,6 +542,7 @@ public final class BleKeyBridge {
                     return;
                 }
                 boolean nowConnected = (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS);
+                disconnectReason = !nowConnected && status == 133 ? "system" : "";
                 connected = nowConnected;
                 connecting = false;
                 log("连接状态 state=" + newState + " status=" + status);
@@ -565,7 +582,6 @@ public final class BleKeyBridge {
                 if (g != gatt || !connected) return;
                 log("服务发现 status=" + status);
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    log("服务发现失败 status=" + status);
                     return;
                 }
                 List<BluetoothGattCharacteristic> others = new ArrayList<>();
@@ -578,7 +594,6 @@ public final class BleKeyBridge {
                             activeServiceUuid = svcUuid;
                         }
                         for (BluetoothGattCharacteristic ch : service.getCharacteristics()) {
-                            log("  char " + ch.getUuid() + " props=" + ch.getProperties());
                             int props = ch.getProperties();
                             boolean notifiable = (props & (BluetoothGattCharacteristic.PROPERTY_NOTIFY
                                 | BluetoothGattCharacteristic.PROPERTY_INDICATE)) != 0;
@@ -598,16 +613,13 @@ public final class BleKeyBridge {
                 }
                 mtuDone = false;
                 if (g.requestMtu(250)) {
-                    log("请求 MTU 250");
                     postGattDelayed(() -> {
                         if (g == gatt && connected && !mtuDone) {
-                            log("MTU 协商无响应，继续订阅");
                             mtuDone = true;
                             subscribeNext(g);
                         }
                     }, 1500);
                 } else {
-                    log("requestMtu 被拒，直接订阅");
                     mtuDone = true;
                     subscribeNext(g);
                 }
@@ -616,7 +628,6 @@ public final class BleKeyBridge {
             @Override
             public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
                 if (g != gatt || !connected) return;
-                log("MTU 变化 mtu=" + mtu + " status=" + status);
                 if (!mtuDone) {
                     mtuDone = true;
                     subscribeNext(g);
@@ -641,7 +652,6 @@ public final class BleKeyBridge {
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     lastRssi = rssi;
                 }
-                log("RSSI " + rssi + " dBm status=" + status);
                 CountDownLatch latch = rssiLatch;
                 if (latch != null) {
                     latch.countDown();
@@ -652,7 +662,6 @@ public final class BleKeyBridge {
             public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic ch, int status) {
                 if (g != gatt) return;
                 lastWriteStatus = status;
-                log("write " + ch.getUuid() + " -> status=" + status);
                 CountDownLatch latch = writeLatch;
                 if (latch != null) {
                     latch.countDown();
@@ -662,13 +671,11 @@ public final class BleKeyBridge {
             @Override
             public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic ch, int status) {
                 if (g != gatt) return;
-                log("read " + ch.getUuid() + " -> " + toHex(ch.getValue()) + " status=" + status);
             }
 
             @Override
             public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor descriptor, int status) {
                 if (g != gatt || !connected) return;
-                log("descriptor " + descriptor.getUuid() + " status=" + status);
                 subscribeNext(g);
             }
         };
@@ -720,7 +727,6 @@ public final class BleKeyBridge {
             } catch (Exception ignored) {
                 // ignore
             }
-            log("已主动断开");
         }
     }
 
@@ -734,19 +740,16 @@ public final class BleKeyBridge {
             try {
                 String resolvedService = (serviceUuid == null || serviceUuid.isEmpty()) ? activeServiceUuid : serviceUuid;
                 if (resolvedService == null || resolvedService.isEmpty()) {
-                    log("找不到服务（未就绪）");
                     return false;
                 }
                 UUID service = UUID.fromString(resolvedService);
                 UUID characteristic = UUID.fromString(characteristicUuid);
                 BluetoothGattService target = g.getService(service);
                 if (target == null) {
-                    log("找不到服务 " + resolvedService);
                     return false;
                 }
                 BluetoothGattCharacteristic ch = target.getCharacteristic(characteristic);
                 if (ch == null) {
-                    log("找不到特征 " + characteristicUuid);
                     return false;
                 }
                 byte[] bytes = hexToBytes(hex);
@@ -756,7 +759,6 @@ public final class BleKeyBridge {
 
                 ch.setValue(bytes);
                 boolean started = g.writeCharacteristic(ch);
-                log("发送 " + characteristicUuid + " (" + bytes.length + "B) ok=" + started);
                 if (!started) {
                     if (writeLatch == latch) {
                         writeLatch = null;
@@ -768,12 +770,10 @@ public final class BleKeyBridge {
                     writeLatch = null;
                 }
                 if (!finished) {
-                    log("写入回调超时");
                     return false;
                 }
                 return connected && lastWriteStatus == BluetoothGatt.GATT_SUCCESS;
             } catch (Exception err) {
-                log("发送失败: " + err.getMessage());
                 writeLatch = null;
                 return false;
             }
@@ -792,19 +792,15 @@ public final class BleKeyBridge {
             }
             BluetoothGattService service = g.getService(UUID.fromString(resolvedService));
             if (service == null) {
-                log("找不到服务 " + resolvedService);
                 return false;
             }
             BluetoothGattCharacteristic ch = service.getCharacteristic(UUID.fromString(characteristicUuid));
             if (ch == null) {
-                log("找不到特征 " + characteristicUuid);
                 return false;
             }
             boolean ok = g.readCharacteristic(ch);
-            log("读取 " + characteristicUuid + " ok=" + ok);
             return ok;
         } catch (Exception err) {
-            log("读取失败: " + err.getMessage());
             return false;
         }
     }

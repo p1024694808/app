@@ -36,6 +36,18 @@ import java.util.Map;
  */
 @CapacitorPlugin(name = "DigitalKey")
 public class DigitalKeyPlugin extends Plugin {
+    // Capacitor 的插件队列还要响应停扫和范围调整，不能在其中等待扫描结束。
+    private final java.util.concurrent.ExecutorService scanWorker =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    @Override
+    protected void handleOnDestroy() {
+        BleKeyBridge.stopScan();
+        scanWorker.shutdown();
+        BleKeyBridge.disconnect();
+        super.handleOnDestroy();
+    }
+
     /** iBuick 的包名，第一个是实际安装的（小米 13 实测 com.buick），后面是其他渠道的历史包名 */
     private static final String[] IBUICK_PACKAGES = {
         "com.buick",
@@ -574,18 +586,13 @@ public class DigitalKeyPlugin extends Plugin {
         final String scanMode = call.getString("scanMode", "balanced");
         final String targetAddress = call.getString("targetAddress", "");
         final String targetName = call.getString("targetName", "");
-        getBridge().execute(new Runnable() {
+        final BleKeyBridge.ScanRun run = BleKeyBridge.beginScan(
+            stopOnRssi == null ? Integer.MIN_VALUE : stopOnRssi, targetAddress, targetName);
+        scanWorker.execute(new Runnable() {
             @Override
             public void run() {
                 try {
-                    List<Map<String, Object>> devices = BleKeyBridge.scan(
-                        getContext(),
-                        duration,
-                        stopOnRssi == null ? Integer.MIN_VALUE : stopOnRssi,
-                        scanMode,
-                        targetAddress,
-                        targetName
-                    );
+                    List<Map<String, Object>> devices = BleKeyBridge.scan(getContext(), duration, scanMode, run);
                     JSONArray array = new JSONArray();
                     for (Map<String, Object> device : devices) {
                         array.put(new JSONObject(device));
@@ -659,6 +666,9 @@ public class DigitalKeyPlugin extends Plugin {
         result.put("connected", BleKeyBridge.isConnected());
         result.put("connecting", BleKeyBridge.isConnecting());
         result.put("btEnabled", BleKeyBridge.isBluetoothEnabled(getContext()));
+        boolean denied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED;
+        result.put("disconnectReason", denied ? "permission" : BleKeyBridge.disconnectReason);
         result.put("serviceUuid", BleKeyBridge.getActiveServiceUuid());
         result.put("lastRssi", BleKeyBridge.getLastRssi());
         if (since > 0L) {
@@ -723,10 +733,9 @@ public class DigitalKeyPlugin extends Plugin {
         call.resolve(new JSObject().put("cleared", true));
     }
 
-    /** 前端把流程日志同步写到 logcat（tag BleKey），方便真机排查 */
+    // 兼容旧版页面，忽略历史调试日志。
     @PluginMethod
     public void bleLog(PluginCall call) {
-        BleKeyBridge.log("[js] " + call.getString("line", ""));
         call.resolve();
     }
 }

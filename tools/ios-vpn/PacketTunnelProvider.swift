@@ -2,24 +2,20 @@ import Foundation
 import NetworkExtension
 import Security
 import Darwin
-import os.log
 
 // 本地抓包 VPN 扩展：
 //  - 只在系统代理层把 fileservice.apps.sgmlink.com 导向本机 127.0.0.1:8899，其余直连
 //  - 本机 8899 端口同时充当 HTTPS MITM 代理（内置 CA 签发的 fileservice 证书）和 CA 下载服务
 //  - 拦截 /file/part/upload 的 multipart 请求体，原样落盘到 App Group，交给主 App 解压解析钥匙物料
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private let logger = Logger(subsystem: "com.buick.lacrosse3d.capturevpn", category: "PacketTunnel")
     private let proxyPort: UInt16 = 8899
     private var listenFD: Int32 = -1
     private var groupDir: URL?
     private var storeDir: URL?
-    private let diagLock = NSLock()
     private let workerQueue = DispatchQueue(label: "buick.capturevpn.accept", attributes: .concurrent)
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         setupSharedDir()
-        diag("startTunnel called")
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
 
         let ipv4 = NEIPv4Settings(addresses: ["10.66.66.1"], subnetMasks: ["255.255.255.252"])
@@ -50,19 +46,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         startLocalProxy()
 
-        setTunnelNetworkSettings(settings) { error in
-            if let error = error {
-                self.logger.error("setTunnelNetworkSettings failed: \(error.localizedDescription)")
-                self.diag("setTunnelNetworkSettings failed: \(error.localizedDescription)")
-            } else {
-                self.diag("tunnel network settings applied, listener=\(self.listenFD)")
-            }
-            completionHandler(error)
-        }
+        setTunnelNetworkSettings(settings, completionHandler: completionHandler)
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
-        logger.info("stopTunnel reason=\(reason.rawValue)")
         if listenFD >= 0 {
             Darwin.close(listenFD)
             listenFD = -1
@@ -78,6 +65,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let dir = caches.appendingPathComponent("captures", isDirectory: true)
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             storeDir = dir
+            try? fm.removeItem(at: dir.appendingPathComponent("vpn.log"))
         }
         let group = (Bundle.main.object(forInfoDictionaryKey: "BuickWidgetAppGroup") as? String)
             ?? "group.com.buick.lacrosse3d.widget"
@@ -85,26 +73,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let dir = url.appendingPathComponent("captures", isDirectory: true)
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             groupDir = dir
-            diag("app group dir ok: \(dir.path)")
-        } else {
-            diag("app group container unavailable: \(group)")
-        }
-    }
-
-    private func diag(_ message: String) {
-        guard let dir = storeDir else { return }
-        let line = "[\(ISO8601DateFormatter().string(from: Date()))] \(message)\n"
-        diagLock.lock()
-        defer { diagLock.unlock() }
-        let url = dir.appendingPathComponent("vpn.log")
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(Data(line.utf8))
-            handle.closeFile()
-            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
-            if size > 300_000 { try? Data().write(to: url) }
-        } else {
-            try? Data(line.utf8).write(to: url)
         }
     }
 
@@ -145,7 +113,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
         }
         guard bindResult == 0, listen(fd, 16) == 0 else {
-            logger.error("proxy listen failed errno=\(errno)")
             Darwin.close(fd)
             return
         }
@@ -175,8 +142,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func loadIdentity() -> SecIdentity? {
         guard let url = Bundle.main.url(forResource: "leaf", withExtension: "p12"),
               let data = try? Data(contentsOf: url) else {
-            logger.error("leaf.p12 missing from extension bundle")
-            diag("leaf.p12 missing from extension bundle")
             return nil
         }
         let options: [String: Any] = [kSecImportExportPassphrase as String: "buick"]
@@ -186,8 +151,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
               let array = items as? [[String: Any]],
               let first = array.first,
               let identity = first[kSecImportItemIdentity as String] else {
-            logger.error("SecPKCS12Import failed status=\(status)")
-            diag("SecPKCS12Import failed status=\(status)")
             return nil
         }
         return (identity as! SecIdentity)
@@ -410,7 +373,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let hostPort = target.split(separator: ":").map(String.init)
             let host = hostPort.first?.lowercased() ?? ""
             let port = UInt16(hostPort.count > 1 ? hostPort[1] : "443") ?? 443
-            diag("CONNECT \(host):\(port)")
             if host != "fileservice.apps.sgmlink.com" {
                 blindTunnel(fd, host: host, port: port)
                 return
@@ -418,11 +380,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let resp = Data("HTTP/1.1 200 Connection Established\r\nProxy-Agent: BuickCapture\r\n\r\n".utf8)
             sendAll(fd, resp)
 
-            guard let serverSSL = makeSSL(fd: fd, server: true) else { diag("makeSSL server failed"); return }
+            guard let serverSSL = makeSSL(fd: fd, server: true) else { return }
             let hs = handshake(serverSSL, isClient: false)
             guard hs == errSecSuccess else {
-                logger.error("server handshake failed status=\(hs)")
-                diag("client TLS handshake failed status=\(hs)（证书可能未安装/未信任）")
                 SSLClose(serverSSL)
                 return
             }
@@ -443,12 +403,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         var payload = loadCaDer() ?? Data()
         var extraHeaders = "Content-Disposition: attachment; filename=\"buick-ca.crt\"\r\n"
 
-        if reqPath.hasPrefix("/diag") {
-            let logURL = (storeDir ?? groupDir)?.appendingPathComponent("vpn.log")
-            payload = (try? Data(contentsOf: logURL ?? URL(fileURLWithPath: "/nonexistent"))) ?? Data("no log".utf8)
-            contentType = "text/plain; charset=utf-8"
-            extraHeaders = ""
-        } else if reqPath.hasPrefix("/captures/list") {
+        if reqPath.hasPrefix("/captures/list") {
             let dir = storeDir ?? groupDir
             let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir?.path ?? "")) ?? [])
                 .filter { $0.hasPrefix("upload-") && $0.hasSuffix(".bin") }
@@ -494,7 +449,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func blindTunnel(_ clientFD: Int32, host: String, port: UInt16) {
         guard let up = tcpConnect(host: host, port: port) else {
-            diag("tunnel \(host):\(port) connect failed")
             _ = sendAll(clientFD, Data("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n".utf8))
             return
         }
@@ -529,7 +483,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let hostPort = hostPart.split(separator: ":").map(String.init)
         let host = hostPort.first?.lowercased() ?? ""
         let port = UInt16(hostPort.count > 1 ? hostPort[1] : "80") ?? 80
-        diag("HTTP-PLAIN \(methodPart) \(host):\(port)\(path.prefix(120))")
         guard let up = tcpConnect(host: host, port: port) else { return }
         defer { Darwin.close(up) }
 
@@ -592,7 +545,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let contentLength = Int(headers["content-length"] ?? "0") ?? 0
         let isChunked = (headers["transfer-encoding"] ?? "").lowercased().contains("chunked")
         let isUpload = path.contains("/file/part/upload")
-        diag("HTTP \(method) \(path) len=\(contentLength) cl=\(headers["content-length"] ?? "-") te=\(headers["transfer-encoding"] ?? "-")")
 
         if (headers["expect"] ?? "").lowercased().contains("100-continue") {
             _ = sslWriteAll(serverSSL, Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))
@@ -608,7 +560,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let finalURL = dir.appendingPathComponent("upload-\(stamp).bin")
             FileManager.default.createFile(atPath: tmpURL.path, contents: nil)
             guard let bodyFile = FileHandle(forWritingAtPath: tmpURL.path) else {
-                diag("open upload tmp file failed")
                 return
             }
             let written: Int?
@@ -620,37 +571,29 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             bodyFile.closeFile()
             guard let savedBytes = written, savedBytes > 0 else {
                 try? FileManager.default.removeItem(at: tmpURL)
-                diag("read client upload body failed (requested=\(contentLength), chunked=\(isChunked))")
                 return
             }
             try? FileManager.default.removeItem(at: finalURL)
             do {
                 try FileManager.default.moveItem(at: tmpURL, to: finalURL)
             } catch {
-                diag("move upload file failed: \(error.localizedDescription)")
                 return
             }
             savedURL = finalURL
             forwardedLength = savedBytes
-            logger.info("saved upload body \(savedBytes) bytes -> \(finalURL.lastPathComponent)")
-            diag("saved upload \(savedBytes) bytes \(finalURL.lastPathComponent)")
             if let g = groupDir, g.path != dir.path {
                 let dest = g.appendingPathComponent(finalURL.lastPathComponent)
                 try? FileManager.default.removeItem(at: dest)
                 try? FileManager.default.copyItem(at: finalURL, to: dest)
-                diag("copied upload to group dir")
             }
         } else if contentLength > 0 {
             guard let read = readExact(serverSSL, buffer: &clientBuf, count: contentLength) else {
-                diag("read client body failed after \(contentLength) bytes requested")
                 return
             }
             body = read
         }
 
         guard let up = openUpstream(host: "fileservice.apps.sgmlink.com", port: 443) else {
-            logger.error("open upstream failed")
-            diag("open upstream failed")
             return
         }
         defer { up.close() }
@@ -668,7 +611,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard sslWriteAll(up.ssl, Data(forwardHead.utf8)) else { return }
         if let fileURL = savedURL {
             guard streamFileToSSL(up.ssl, url: fileURL) else {
-                diag("stream upload to upstream failed")
                 return
             }
         } else if !body.isEmpty {
@@ -676,14 +618,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
 
         guard let upstreamHead = readUpstreamHead(up.ssl) else {
-            logger.error("read upstream head failed")
-            diag("read upstream head failed")
             return
         }
         let rawHead = upstreamHead.0
         let leftover = upstreamHead.1
-        guard let parsed = parseResponseHead(rawHead) else { diag("parse upstream head failed"); return }
-        diag("upstream response \(parsed.statusLine) len=\(parsed.contentLength)")
+        guard let parsed = parseResponseHead(rawHead) else { return }
         guard sslWriteAll(serverSSL, parsed.head) else { return }
 
         if parsed.contentLength >= 0 {
@@ -750,17 +689,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func openUpstream(host: String, port: UInt16) -> Upstream? {
         guard let chosen = tcpConnect(host: host, port: port) else {
-            diag("openUpstream tcpConnect \(host):\(port) failed")
             return nil
         }
         guard let ssl = makeSSL(fd: chosen, server: false, host: host) else {
             Darwin.close(chosen)
-            diag("openUpstream makeSSL failed")
             return nil
         }
         let hs = handshake(ssl, isClient: true)
         guard hs == errSecSuccess else {
-            diag("openUpstream TLS handshake failed status=\(hs)")
             SSLClose(ssl)
             Darwin.close(chosen)
             return nil

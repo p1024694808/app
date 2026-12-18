@@ -731,6 +731,10 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func bleScan(_ call: CAPPluginCall) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.bleScan(call) }
+            return
+        }
         let duration = call.getInt("durationMs") ?? 8000
         let stopOnRssi = call.getInt("stopOnRssi") ?? Int.min
         let targetAddress = call.getString("targetAddress") ?? ""
@@ -745,23 +749,39 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func bleStopScan(_ call: CAPPluginCall) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.bleStopScan(call) }
+            return
+        }
         BuickBle.shared.stopScan()
         call.resolve(["stopped": true])
     }
 
     @objc func bleUpdateScanThreshold(_ call: CAPPluginCall) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.bleUpdateScanThreshold(call) }
+            return
+        }
         let stopOnRssi = call.getInt("stopOnRssi") ?? Int.min
         let triggered = BuickBle.shared.updateScanThreshold(stopOnRssi)
         call.resolve(["updated": true, "triggered": triggered])
     }
 
     @objc func bleRssi(_ call: CAPPluginCall) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.bleRssi(call) }
+            return
+        }
         BuickBle.shared.readRssi { rssi, connected in
             call.resolve(["rssi": rssi, "connected": connected])
         }
     }
 
     @objc func bleConnect(_ call: CAPPluginCall) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.bleConnect(call) }
+            return
+        }
         guard let address = call.getString("address"), !address.isEmpty else {
             call.reject("缺少设备标识")
             return
@@ -777,12 +797,17 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func bleTranscript(_ call: CAPPluginCall) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.bleTranscript(call) }
+            return
+        }
         let since = Int64(call.getInt("since") ?? 0)
         let delta = BuickBle.shared.transcriptSince(since)
         var out: [String: Any] = [
             "connected": BuickBle.shared.isConnected,
             "connecting": BuickBle.shared.isConnecting,
             "btEnabled": BuickBle.shared.btEnabled,
+            "disconnectReason": BuickBle.shared.disconnectReason,
             "seq": delta.seq,
             "lines": delta.lines,
             "transcript": delta.lines,
@@ -794,6 +819,10 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func bleWrite(_ call: CAPPluginCall) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.bleWrite(call) }
+            return
+        }
         guard let service = call.getString("service"),
               let characteristic = call.getString("characteristic"),
               let payload = call.getString("data") ?? call.getString("hex") else {
@@ -806,6 +835,10 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func bleDisconnect(_ call: CAPPluginCall) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.bleDisconnect(call) }
+            return
+        }
         BuickBle.shared.disconnect()
         call.resolve(["connected": false])
     }
@@ -838,6 +871,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var nextSeq: Int64 = 1
     private let maxTranscript = 1200
     private var writeCompletion: ((Bool, String?) -> Void)?
+    private var writeTimeoutWork: DispatchWorkItem?
     private var rssiCompletion: ((Int, Bool) -> Void)?
     private var rssiTimeoutWork: DispatchWorkItem?
     private var fffcReady = false
@@ -848,6 +882,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private(set) var isConnecting = false
     private(set) var activeServiceUuid: String?
     private(set) var connectStartSeq: Int64 = 0
+    private(set) var disconnectReason = ""
     var btEnabled: Bool { central?.state == .poweredOn }
 
     private func stamp() -> String {
@@ -895,6 +930,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     // MARK: 扫描
 
     func scan(durationMs: Int, stopOnRssi: Int = Int.min, targetAddress: String = "", targetName: String = "", completion: @escaping ([[String: Any]], String?) -> Void) {
+        if scanCallback != nil { resolveScan("扫描已取消") }
         scanDurationMs = max(1000, min(30000, durationMs))
         scanStopOnRssi = stopOnRssi
         scanTargetAddress = targetAddress.uppercased()
@@ -904,17 +940,22 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         foundOrder.removeAll()
 
         let cm = ensureCentral()
-        log("开始扫描（\(scanDurationMs)ms）")
-        if cm.state == .poweredOn {
-            startScanning(cm)
+        switch cm.state {
+        case .poweredOn: startScanning(cm)
+        case .unknown, .resetting:
+            let work = DispatchWorkItem { [weak self] in
+                self?.resolveScan("蓝牙初始化超时，请重试")
+            }
+            scanWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+        default: resolveScan(stateMessage())
         }
-        // 其它状态等 centralManagerDidUpdateState 回调，再决定扫描还是直接回错误
     }
 
     func stopScan() {
         scanWork?.cancel()
         scanWork = nil
-        central?.stopScan()
+        if central?.state == .poweredOn { central?.stopScan() }
         resolveScan(nil)
     }
 
@@ -946,8 +987,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let upId = id.uppercased()
         if !scanTargetAddress.isEmpty && upId == scanTargetAddress { return true }
         if !scanTargetName.isEmpty && upName == scanTargetName { return true }
-        if upName.hasPrefix("SGM") { return true }
-        return false
+        return scanTargetAddress.isEmpty && scanTargetName.isEmpty && upName.hasPrefix("SGM")
     }
 
     func readRssi(completion: @escaping (Int, Bool) -> Void) {
@@ -973,8 +1013,10 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func resolveScan(_ message: String?) {
         guard let cb = scanCallback else { return }
+        scanWork?.cancel()
+        scanWork = nil
         scanCallback = nil
-        let devices = foundOrder.compactMap { found[$0] }
+        let devices = message == nil ? foundOrder.compactMap { found[$0] } : []
         cb(devices, message)
     }
 
@@ -990,7 +1032,6 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
             cm.stopScan()
-            self.log("扫描结束，发现 \(self.foundOrder.count) 台")
             self.resolveScan(nil)
         }
         scanWork = work
@@ -1006,11 +1047,11 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         fffcReady = false
         activeServiceUuid = nil
         isConnected = false
+        disconnectReason = ""
         isConnecting = true
         connectStartSeq = nextSeq - 1
         active = peripheral
         peripheral.delegate = self
-        log("连接 \(peripheral.name ?? peripheral.identifier.uuidString)")
         cm.connect(peripheral, options: nil)
     }
 
@@ -1033,7 +1074,8 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             return
         }
         // 没扫过就直连：iOS 不暴露 MAC，做一次短扫描补齐
-        scan(durationMs: 6000, targetAddress: identifier) { [weak self] _, _ in
+        scan(durationMs: 6000, targetAddress: identifier) { [weak self] _, error in
+            if let error = error { completion(false, error); return }
             guard let self = self else { return }
             if let cached = self.peripherals[identifier] {
                 self.beginConnect(cached, cm: cm)
@@ -1045,24 +1087,43 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func disconnect() {
+        if scanCallback != nil {
+            if central?.state == .poweredOn { central?.stopScan() }
+            resolveScan("扫描已取消")
+        }
+        if let cm = central, cm.state == .poweredOn, let p = active {
+            cm.cancelPeripheralConnection(p)
+            log("连接断开")
+        }
+        clearConnection()
+    }
+
+    private func clearConnection() {
         fffcFallbackWork?.cancel()
         fffcFallbackWork = nil
         pendingFffe = nil
         fffcReady = false
-        if let cm = central, let p = active {
-            cm.cancelPeripheralConnection(p)
-            log("连接断开 \(p.name ?? "设备")")
-        }
+        active?.delegate = nil
         active = nil
         activeServiceUuid = nil
         isConnected = false
         isConnecting = false
+        writeTimeoutWork?.cancel()
+        writeTimeoutWork = nil
+        rssiTimeoutWork?.cancel()
+        rssiTimeoutWork = nil
+        let write = writeCompletion
+        let read = rssiCompletion
+        writeCompletion = nil
+        rssiCompletion = nil
+        write?(false, "蓝牙连接已断开")
+        read?(127, false)
     }
 
     // MARK: 写入
 
     func write(service: String, characteristic: String, hex: String, completion: @escaping (Bool, String?) -> Void) {
-        guard let p = active, let services = p.services else {
+        guard isConnected, let p = active, let services = p.services else {
             completion(false, "还没连接")
             return
         }
@@ -1083,10 +1144,17 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         // 有 write 属性就走 withResponse（等 didWriteValueFor 再 resolve），否则用 withoutResponse
         let type: CBCharacteristicWriteType = chr.properties.contains(.write) ? .withResponse : .withoutResponse
         // 注意：这里必须是 "->"；JS 的通知解析只认 "<-"（收到），写成 "<-" 会把我们自己发的帧当成收到的
-        log("写 \(characteristic) -> \(hex)")
         if type == .withResponse {
-            if let old = writeCompletion { old(false, "被新的写入覆盖") }
+            guard writeCompletion == nil else { completion(false, "蓝牙写入忙"); return }
             writeCompletion = completion
+            let work = DispatchWorkItem { [weak self] in
+                guard let self = self, let cb = self.writeCompletion else { return }
+                self.writeCompletion = nil
+                self.disconnect()
+                cb(false, "蓝牙写入超时")
+            }
+            writeTimeoutWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
             p.writeValue(data, for: chr, type: type)
         } else {
             p.writeValue(data, for: chr, type: type)
@@ -1123,19 +1191,12 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     // MARK: CBCentralManagerDelegate
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        let desc: String
-        switch central.state {
-        case .poweredOn: desc = "poweredOn"
-        case .poweredOff: desc = "poweredOff"
-        case .unauthorized: desc = "unauthorized"
-        case .unsupported: desc = "unsupported"
-        case .resetting: desc = "resetting"
-        default: desc = "unknown"
-        }
-        log("蓝牙状态 → \(desc)")
         if central.state == .poweredOn {
             if scanCallback != nil { startScanning(central) }
-        } else if scanCallback != nil {
+        } else {
+            disconnectReason = central.state == .unauthorized ? "permission" : (central.state == .poweredOff ? "" : "system")
+            clearConnection()
+            peripherals.removeAll()
             resolveScan(stateMessage())
         }
     }
@@ -1144,6 +1205,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                         didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any],
                         rssi RSSI: NSNumber) {
+        guard scanCallback != nil, (-127 ... -1).contains(RSSI.intValue) else { return }
         let id = peripheral.identifier.uuidString
         let advName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         let name = advName ?? peripheral.name ?? ""
@@ -1158,39 +1220,35 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             "rssi": rssiVal,
         ]
         if !foundOrder.contains(id) { foundOrder.append(id) }
-        log("发现车辆 \(displayName) \(id) rssi=\(rssiVal)")
-        if scanStopOnRssi > Int.min && rssiVal < 0 && rssiVal != 127 && rssiVal >= scanStopOnRssi {
+        if scanStopOnRssi > Int.min && rssiVal >= scanStopOnRssi && matchesScanTarget(id: id, name: displayName) {
             stopScan()
         }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard active === peripheral, isConnecting else { return }
         isConnected = true
         isConnecting = false
         active = peripheral
         peripheral.delegate = self
-        log("连接状态 state=2 status=0 \(peripheral.name ?? peripheral.identifier.uuidString)")
+        log("连接状态 state=2 status=0")
         peripheral.discoverServices(nil)
     }
 
     func centralManager(_ central: CBCentralManager,
                         didFailToConnect peripheral: CBPeripheral,
                         error: Error?) {
-        isConnected = false
-        isConnecting = false
-        log("连接断开 失败：\(error?.localizedDescription ?? "未知原因")")
+        guard active === peripheral, isConnecting else { return }
+        clearConnection()
+        log("连接断开")
     }
 
     func centralManager(_ central: CBCentralManager,
                         didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
-        fffcFallbackWork?.cancel()
-        fffcFallbackWork = nil
-        pendingFffe = nil
-        fffcReady = false
-        isConnected = false
-        isConnecting = false
-        log("连接断开 \(peripheral.name ?? "设备")\(error.map { "：\($0.localizedDescription)" } ?? "")")
+        guard active === peripheral, peripheral.state == .disconnected else { return }
+        clearConnection()
+        log("连接断开")
     }
 
     // MARK: CBPeripheralDelegate
@@ -1200,15 +1258,12 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         fffcFallbackWork = nil
         guard let fffe = pendingFffe, isConnected, active === peripheral else { return }
         pendingFffe = nil
-        log("  车端 FFFC 就绪=\(fffcReady)，订阅 FFFE")
         peripheral.setNotifyValue(true, for: fffe)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        if let error = error {
-            log("发现服务失败：\(error.localizedDescription)")
-            return
-        }
+        guard active === peripheral, isConnected else { return }
+        guard error == nil else { return }
         for service in peripheral.services ?? [] {
             let fullUuid = BuickBle.normalizeUuid(service.uuid.uuidString)
             if fullUuid.hasPrefix("0236FFF0") {
@@ -1222,10 +1277,8 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral,
                     didDiscoverCharacteristicsFor service: CBService,
                     error: Error?) {
-        if let error = error {
-            log("发现特征失败：\(error.localizedDescription)")
-            return
-        }
+        guard active === peripheral, isConnected else { return }
+        guard error == nil else { return }
         let fullSvc = BuickBle.normalizeUuid(service.uuid.uuidString)
         let isIcceSvc = fullSvc.hasPrefix("0236FFF0")
         var fffcChar: CBCharacteristic?
@@ -1233,13 +1286,6 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         var otherNotify: [CBCharacteristic] = []
         for chr in service.characteristics ?? [] {
             let fullChr = BuickBle.normalizeUuid(chr.uuid.uuidString)
-            var flags: [String] = []
-            if chr.properties.contains(.read) { flags.append("read") }
-            if chr.properties.contains(.write) { flags.append("write") }
-            if chr.properties.contains(.writeWithoutResponse) { flags.append("writeNoRsp") }
-            if chr.properties.contains(.notify) { flags.append("notify") }
-            if chr.properties.contains(.indicate) { flags.append("indicate") }
-            log("  特征 \(fullChr) [\(flags.joined(separator: ","))]")
             if chr.properties.contains(.notify) || chr.properties.contains(.indicate) {
                 if isIcceSvc && fullChr.hasPrefix("0000FFFC") {
                     fffcChar = chr
@@ -1255,12 +1301,10 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             // 与安卓一致：先订阅 FFFC，等车端发 00000101 后再订阅 FFFE（最多等 2 秒兜底）
             if let fffc = fffcChar {
                 peripheral.setNotifyValue(true, for: fffc)
-                log("  订阅 FFFC")
             }
             if let fffe = fffeChar {
                 if fffcChar == nil || fffcReady {
                     peripheral.setNotifyValue(true, for: fffe)
-                    log("  订阅 FFFE")
                 } else {
                     pendingFffe = fffe
                     fffcFallbackWork?.cancel()
@@ -1275,14 +1319,15 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
         for chr in otherNotify {
             peripheral.setNotifyValue(true, for: chr)
-            log("  订阅 \(BuickBle.normalizeUuid(chr.uuid.uuidString))")
         }
     }
 
     func peripheral(_ peripheral: CBPeripheral,
                     didWriteValueFor characteristic: CBCharacteristic,
                     error: Error?) {
-        guard let cb = writeCompletion else { return }
+        guard active === peripheral, let cb = writeCompletion else { return }
+        writeTimeoutWork?.cancel()
+        writeTimeoutWork = nil
         writeCompletion = nil
         cb(error == nil, error?.localizedDescription)
     }
@@ -1290,10 +1335,8 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral,
                     didUpdateValueFor characteristic: CBCharacteristic,
                     error: Error?) {
-        if let error = error {
-            log("收包失败：\(error.localizedDescription)")
-            return
-        }
+        guard active === peripheral, isConnected else { return }
+        guard error == nil else { return }
         guard let data = characteristic.value else { return }
         let fullChr = BuickBle.normalizeUuid(characteristic.uuid.uuidString)
         let hex = BuickBle.dataToHex(data)
@@ -1307,6 +1350,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+        guard active === peripheral, isConnected else { return }
         rssiTimeoutWork?.cancel()
         rssiTimeoutWork = nil
         guard let cb = rssiCompletion else { return }

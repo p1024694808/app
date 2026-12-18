@@ -10,7 +10,6 @@ import android.net.ProxyInfo;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
-import android.util.Log;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -24,13 +23,8 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.Date;
-import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -47,7 +41,6 @@ import javax.net.ssl.SSLSocketFactory;
  */
 public class CaptureVpnService extends VpnService {
 
-    private static final String TAG = "BuickCaptureVPN";
     public static final String ACTION_START = "com.buick.lacrosse3d.CAPTURE_VPN_START";
     public static final String ACTION_STOP = "com.buick.lacrosse3d.CAPTURE_VPN_STOP";
     public static final int PROXY_PORT = 8899;
@@ -65,7 +58,6 @@ public class CaptureVpnService extends VpnService {
     private static final String NOTIF_CHANNEL_ID = "buick_capture_vpn";
     private static final int NOTIF_ID = 0x6B20;
     // [TEMP_VPN_DEBUG] 临时抓包排查日志缓冲，确认通了以后整体删除
-    private static final List<String> TRACE = new ArrayList<>();
 
     private ParcelFileDescriptor vpnInterface;
     private ServerSocket serverSocket;
@@ -74,27 +66,6 @@ public class CaptureVpnService extends VpnService {
 
     public static boolean isRunning() {
         return running;
-    }
-
-    public static void addTrace(String msg) {
-        String ts = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
-        String line = "[" + ts + "] " + msg;
-        Log.i(TAG, msg);
-        synchronized (TRACE) {
-            TRACE.add(line);
-            while (TRACE.size() > 80) TRACE.remove(0);
-        }
-    }
-
-    public static String getTraceText() {
-        synchronized (TRACE) {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < TRACE.size(); i++) {
-                if (i > 0) sb.append('\n');
-                sb.append(TRACE.get(i));
-            }
-            return sb.toString();
-        }
     }
 
     public static File getCaptureDir(Context ctx) {
@@ -145,7 +116,6 @@ public class CaptureVpnService extends VpnService {
                 startForeground(NOTIF_ID, n);
             }
         } catch (Throwable err) {
-            addTrace("startForeground warn: " + err.getMessage());
         }
     }
 
@@ -166,14 +136,11 @@ public class CaptureVpnService extends VpnService {
             }
 
             boolean addedAny = false;
-            StringBuilder allowed = new StringBuilder();
             PackageManager pm = getPackageManager();
             for (String pkg : IBUICK_PACKAGES) {
                 try {
                     pm.getPackageInfo(pkg, 0);
                     builder.addAllowedApplication(pkg);
-                    if (allowed.length() > 0) allowed.append(',');
-                    allowed.append(pkg);
                     addedAny = true;
                 } catch (Exception ignored) {
                 }
@@ -181,7 +148,6 @@ public class CaptureVpnService extends VpnService {
             if (!addedAny) {
                 try {
                     builder.addDisallowedApplication(getPackageName());
-                    allowed.append("ALL_EXCEPT_SELF");
                 } catch (Exception ignored) {
                 }
             }
@@ -191,11 +157,9 @@ public class CaptureVpnService extends VpnService {
                 throw new IOException("VpnService.establish() 返回空，请先授予 VPN 权限");
             }
             running = true;
-            addTrace("VPN started port=" + PROXY_PORT + " sdk=" + Build.VERSION.SDK_INT + " apps=" + allowed);
 
             pool.execute(this::acceptLoop);
         } catch (Throwable err) {
-            addTrace("VPN start ERR: " + err.getClass().getSimpleName() + ":" + err.getMessage());
             stopCapture();
         }
     }
@@ -215,7 +179,6 @@ public class CaptureVpnService extends VpnService {
             try { pool.shutdownNow(); } catch (Throwable ignored) {}
             pool = null;
         }
-        addTrace("VPN stopped");
     }
 
     private SSLContext loadMitmSslContext() throws Exception {
@@ -240,7 +203,6 @@ public class CaptureVpnService extends VpnService {
                     client.close();
                 }
             } catch (IOException e) {
-                if (running) Log.w(TAG, "accept error: " + e.getMessage());
             }
         }
     }
@@ -285,10 +247,8 @@ public class CaptureVpnService extends VpnService {
                     try { port = Integer.parseInt(target.substring(idx + 1)); } catch (Exception ignored) {}
                 }
                 if (TARGET_HOST.equalsIgnoreCase(host)) {
-                    addTrace("MITM CONNECT " + host + ":" + port);
                     handleMitmFileservice(client, out, host, port);
                 } else {
-                    addTrace("PASS " + host + ":" + port);
                     handleBlindTunnel(client, in, out, host, port);
                 }
                 return;
@@ -357,7 +317,6 @@ public class CaptureVpnService extends VpnService {
             clientTls.setUseClientMode(false);
             clientTls.setSoTimeout(30_000);
             clientTls.startHandshake();
-            addTrace("TLS_OK " + host);
 
             Socket rawUp = new Socket(host, port);
             protect(rawUp);
@@ -392,9 +351,7 @@ public class CaptureVpnService extends VpnService {
             }
             try { upstreamTls.shutdownOutput(); } catch (Throwable ignored) {}
             try { respThread.join(10_000); } catch (InterruptedException ignored) {}
-            addTrace("CAPTURED " + captured + "B -> " + captureFile.getName());
         } catch (Throwable err) {
-            addTrace("MITM ERR " + host + ": " + err.getClass().getSimpleName() + ":" + err.getMessage());
         } finally {
             if (capOut != null) {
                 try { capOut.close(); } catch (Throwable ignored) {}
