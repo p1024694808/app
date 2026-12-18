@@ -30442,6 +30442,78 @@ void main() {
     return out;
   }
 
+  // www/ble-trip.mjs
+  function createBleTrip(saved, save) {
+    let phase = ["inside", "departed"].includes(saved) ? saved : "approach";
+    let farSince = null;
+    let lastFar = null;
+    let misses = [];
+    let readings = [];
+    function clearReadings() {
+      readings = [];
+      farSince = null;
+      lastFar = null;
+    }
+    function change(next) {
+      clearReadings();
+      misses = [];
+      phase = next;
+      save(phase);
+    }
+    return {
+      get phase() {
+        return phase;
+      },
+      get canUnlock() {
+        return phase === "approach";
+      },
+      canLock(unlockEnabled) {
+        return phase === "inside" || !unlockEnabled && phase === "approach";
+      },
+      // 在发送之前占用本轮机会，避免未收到确认时重发。
+      attempt(action) {
+        change(action === "unlock" ? "inside" : "departed");
+      },
+      reset() {
+        change("approach");
+      },
+      clearReadings,
+      seen() {
+        misses = [];
+      },
+      missedScan(now) {
+        clearReadings();
+        if (phase === "approach") return;
+        const last = misses[misses.length - 1];
+        if (now < last || now - last > 6e4) misses = [];
+        misses.push(now);
+        if (misses.length >= 3 && now - misses[0] >= 45e3) change("approach");
+      },
+      observe(rssi, connect, now, lockEnabled = false) {
+        misses = [];
+        if (phase === "approach" || phase === "inside" && lockEnabled) return;
+        if (rssi > connect - 4) {
+          farSince = lastFar = null;
+          return;
+        }
+        if (lastFar === null || now < lastFar || now - lastFar > 3e3) farSince = now;
+        lastFar = now;
+        if (now - farSince >= 2e4) change("approach");
+      },
+      approaching(rssi, threshold) {
+        if (phase !== "approach") return false;
+        readings.push(rssi);
+        if (readings.length > 7) readings.shift();
+        if (readings.length < 3) return false;
+        const last = readings.slice(-2);
+        if (Math.min(...last) < threshold) return false;
+        const earlier = readings.slice(0, -2);
+        const rising = earlier.some((v, i) => i > 0 && Math.max(v, earlier[i - 1]) <= threshold - 4);
+        return rising || readings.slice(-3).every((v) => v >= threshold + 3);
+      }
+    };
+  }
+
   // www/icce-auth.mjs
   var cat = (...parts) => parts.flatMap((p) => Array.isArray(p) || p instanceof Uint8Array ? Array.from(p) : fromHex(p));
   var u8 = (b) => Uint8Array.from(b);
@@ -30861,12 +30933,17 @@ void main() {
     let uiStatusDetail = "";
     let lastRssi = null;
     let lastSeenCar = null;
-    let unlockedThisLink = false;
-    let lastUnlockAttempt = 0;
+    const tripKey = "buick.dk.trip.v1";
+    const trip = createBleTrip(localStorage.getItem(tripKey), (phase) => {
+      try {
+        localStorage.setItem(tripKey, phase);
+      } catch {
+      }
+      note(`\u7528\u8F66\u9636\u6BB5 ${phase}`);
+    });
     let weakTicks = 0;
     let previousSignal = null;
     let stablePeak = null;
-    let returnThreshold = null;
     let lockConfirmed = false;
     let lastSampleAt = 0;
     let manualBusy = false;
@@ -30880,7 +30957,8 @@ void main() {
     async function copyDiagnostics() {
       const platform = IS_IOS ? "iOS" : "Android";
       const text = [
-        `\u84DD\u7259\u94A5\u5319 4.0.1 (159) \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
+        `\u84DD\u7259\u94A5\u5319 4.0.1 (160) \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
+        `\u672C\u8F6E\u72B6\u6001 ${trip.phase}`,
         `\u8FDE\u63A5 ${nearDbm()} / \u89E3\u9501 ${autoUnlock ? unlockDbm() : "\u5173\u95ED"} / \u843D\u9501 ${autoLockAway ? walkAwayDbm() : "\u5173\u95ED"} dBm`,
         "\u6700\u8FD1\u4E8B\u4EF6\uFF08UTC\uFF0C\u4EC5\u672C\u6B21\u6253\u5F00\u5E94\u7528\uFF09",
         ...diagnostics
@@ -30916,24 +30994,22 @@ void main() {
       weakTicks = 0;
       previousSignal = null;
       stablePeak = null;
-      returnThreshold = null;
+      trip.clearReadings();
+    }
+    function effectiveUnlockDbm() {
+      return autoLockAway ? Math.max(unlockDbm(), walkAwayDbm() + 5) : unlockDbm();
     }
     function movedAway(rssi) {
       const prior = previousSignal;
       previousSignal = rssi;
       if (prior === null) return false;
       const pair = Math.min(prior, rssi);
-      if (returnThreshold !== null) {
-        if (pair < returnThreshold) return false;
-        returnThreshold = null;
-      }
       if (pair >= nearDbm()) stablePeak = Math.max(stablePeak ?? pair, pair);
       if (stablePeak === null) return false;
       const edge = Math.min(walkAwayDbm(), stablePeak - 6);
       weakTicks = rssi <= edge ? weakTicks + 1 : 0;
       if (weakTicks) note(`\u79BB\u5F00\u5224\u65AD ${weakTicks}/3 \u53C2\u8003 ${stablePeak} \u89E6\u53D1\u7EBF ${edge}`);
       if (weakTicks < 3) return false;
-      returnThreshold = Math.min(stablePeak - 2, walkAwayDbm() + 4);
       stablePeak = null;
       weakTicks = 0;
       return true;
@@ -30941,7 +31017,6 @@ void main() {
     function resetDistance() {
       lastRssi = null;
       lastSeenCar = null;
-      unlockedThisLink = false;
       resetDeparture();
       lockConfirmed = false;
       lastSampleAt = 0;
@@ -30962,7 +31037,8 @@ void main() {
         rssi: validRssi ? lastRssi : null,
         phase: liveSession && linkConnected ? "connected" : keyRevoked ? "expired" : !keyEnabled ? "off" : uiPhase,
         keyEnabled: Boolean(keyEnabled),
-        connectDbm: nearDbm()
+        connectDbm: nearDbm(),
+        automaticKeyControl: autoUnlock || autoLockAway
       };
     }
     function emitBleState() {
@@ -31755,6 +31831,7 @@ void main() {
           up = await linkUp();
         } catch {
           linkConnected = false;
+          trip.clearReadings();
           lastRssi = null;
           previousSignal = null;
           weakTicks = 0;
@@ -31769,7 +31846,7 @@ void main() {
           uiPhase = "connected";
           uiStatusDetail = "";
           missStreak = 0;
-          const needRssi = autoUnlock && !unlockedThisLink || autoLockAway || rssiDemands.size > 0;
+          const needRssi = autoUnlock || autoLockAway || rssiDemands.size > 0;
           const tickStart = Date.now();
           if (frameQueue.length && !rkeBusy) {
             const pending = await waitFrame(isSessionFrame, 50, "\u7A7A\u95F2").catch(() => null);
@@ -31788,20 +31865,22 @@ void main() {
               if (now - lastSampleAt > 3e3 || now < lastSampleAt) {
                 weakTicks = 0;
                 previousSignal = null;
+                trip.clearReadings();
               }
               if (r?.connected !== false && validSignal(rssi) && now - tickStart < 2500) {
                 lastSampleAt = now;
                 lastRssi = rssi;
                 note(`\u8FDE\u63A5\u4FE1\u53F7 ${rssi} dBm \xB7 \u8BFB\u53D6 ${now - tickStart} ms`);
                 paintAll();
-                if (autoLockAway && movedAway(rssi)) {
+                trip.observe(rssi, nearDbm(), now, autoLockAway);
+                if (manualBusy) return;
+                if (autoLockAway && trip.canLock(autoUnlock) && movedAway(rssi)) {
+                  trip.attempt("lock");
                   try {
                     if (!await rke("lock", liveSession.atc, liveSession.m)) throw new Error("\u8F66\u8F86\u672A\u786E\u8BA4\u843D\u9501");
                     report("\u8F66\u8F86\u5DF2\u786E\u8BA4\u81EA\u52A8\u843D\u9501", "ok");
                     lockConfirmed = true;
-                    lastUnlockAttempt = 0;
                     note("\u81EA\u52A8\u843D\u9501\u5DF2\u786E\u8BA4");
-                    unlockedThisLink = false;
                   } catch {
                     showToast2("\u81EA\u52A8\u843D\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u95E8\u662F\u5426\u9501\u597D");
                     note("\u81EA\u52A8\u843D\u9501\u672A\u786E\u8BA4");
@@ -31810,20 +31889,16 @@ void main() {
                   nextDelay = 100;
                   return;
                 }
-                if (autoUnlock && !unlockedThisLink && Date.now() - lastUnlockAttempt < 3e4) {
-                  unlockedThisLink = true;
-                  note("\u5FEB\u901F\u91CD\u8FDE\uFF0C\u6682\u505C\u672C\u6B21\u81EA\u52A8\u89E3\u9501\uFF0C\u8BF7\u624B\u52A8\u786E\u8BA4");
-                }
-                if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm() && (!autoLockAway || returnThreshold === null && rssi > walkAwayDbm())) {
-                  lastUnlockAttempt = Date.now();
+                if (autoUnlock && liveSession && trip.approaching(rssi, effectiveUnlockDbm())) {
+                  trip.attempt("unlock");
+                  resetDeparture();
+                  stablePeak = effectiveUnlockDbm();
+                  lockConfirmed = false;
                   try {
                     if (!await rke("unlock", liveSession.atc, liveSession.m)) throw new Error("\u8F66\u8F86\u672A\u786E\u8BA4\u89E3\u9501");
-                    unlockedThisLink = true;
-                    lockConfirmed = false;
                     note("\u81EA\u52A8\u89E3\u9501\u5DF2\u786E\u8BA4");
                     report("\u8F66\u8F86\u5DF2\u786E\u8BA4\u81EA\u52A8\u89E3\u9501", "ok");
                   } catch (e) {
-                    unlockedThisLink = true;
                     showToast2("\u81EA\u52A8\u89E3\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u5C1D\u8BD5\u624B\u52A8\u89E3\u9501");
                     note("\u81EA\u52A8\u89E3\u9501\u672A\u786E\u8BA4");
                     report("\u81EA\u52A8\u89E3\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u5C1D\u8BD5\u624B\u52A8\u89E3\u9501", "error");
@@ -31831,12 +31906,14 @@ void main() {
                 }
               } else {
                 note("\u672C\u6B21\u4FE1\u53F7\u65E0\u6548");
+                trip.clearReadings();
                 lastRssi = null;
                 previousSignal = null;
                 weakTicks = 0;
               }
             } catch {
               note("\u4FE1\u53F7\u8BFB\u53D6\u5F02\u5E38");
+              trip.clearReadings();
               lastRssi = null;
               previousSignal = null;
               weakTicks = 0;
@@ -31870,10 +31947,12 @@ void main() {
           uiPhase = "scanning";
           uiStatusDetail = lastNotice || "\u6B63\u5728\u641C\u7D22\u9644\u8FD1\u8F66\u8F86\u2026";
           paintAll();
+          const scanStart = Date.now();
           const picked = await scanForCar(plan, nearDbm());
           if (!keyEnabled || manualBusy || retryPending) return;
           btEnabled = true;
           if (picked) {
+            trip.seen();
             lastSeenCar = {
               address: picked.address,
               name: picked.name || "",
@@ -31892,6 +31971,7 @@ void main() {
               return;
             }
           } else {
+            if (Date.now() - scanStart >= plan.durationMs - 250) trip.missedScan(Date.now());
             if (lastSeenCar && Date.now() - lastSeenCar.seenAt > 25e3) {
               lastSeenCar = null;
               lastRssi = null;
@@ -31939,6 +32019,7 @@ void main() {
           return;
         }
         liveSession = null;
+        trip.seen();
         if (/蓝牙未开启|蓝牙是关闭|poweredOff/i.test(msg)) {
           btEnabled = false;
           uiPhase = "bt-off";
@@ -31985,6 +32066,7 @@ void main() {
     }
     async function setKeyEnabled(on, silent = false) {
       keyEnabled = Boolean(on);
+      trip.seen();
       lastNotice = "";
       try {
         localStorage.setItem(ENABLED_KEY, keyEnabled ? "1" : "0");
@@ -32166,6 +32248,11 @@ void main() {
       if (el.masterSwitch) el.masterSwitch.checked = keyEnabled;
       if (el.autoUnlockSwitch) el.autoUnlockSwitch.checked = autoUnlock;
       if (el.autoLockSwitch) el.autoLockSwitch.checked = autoLockAway;
+      const tripNote = $("dkTripNote");
+      if (tripNote) {
+        tripNote.hidden = !keyEnabled || !(autoUnlock || autoLockAway);
+        tripNote.textContent = trip.phase === "departed" ? "\u672C\u8F6E\u5DF2\u5C1D\u8BD5\u843D\u9501\uFF0C\u7B49\u5F85\u79BB\u5F00\u540E\u518D\u6B21\u9760\u8FD1" : trip.phase === "inside" ? autoLockAway ? "\u672C\u8F6E\u5DF2\u5C1D\u8BD5\u89E3\u9501\uFF0C\u7B49\u5F85\u8FDC\u79BB\u843D\u9501" : "\u672C\u8F6E\u5DF2\u5C1D\u8BD5\u89E3\u9501\uFF0C\u4E0D\u91CD\u590D\u53D1\u9001" : autoUnlock ? `\u7B49\u5F85\u7A33\u5B9A\u9760\u8FD1\uFF08${effectiveUnlockDbm()} dBm\uFF09\uFF0C\u672C\u8F6E\u53EA\u81EA\u52A8\u89E3\u9501\u4E00\u6B21` : "\u7B49\u5F85\u9760\u8FD1\u540E\u8FDC\u79BB\uFF0C\u672C\u8F6E\u53EA\u81EA\u52A8\u843D\u9501\u4E00\u6B21";
+      }
       if (el.autoCtrlGroup) el.autoCtrlGroup.hidden = false;
       if (el.settingsPanel) el.settingsPanel.classList.toggle("is-muted", !keyEnabled);
       if (el.retryBtn) {
@@ -32279,7 +32366,8 @@ void main() {
       const ok = await rke(action, liveSession.atc, liveSession.m);
       if (ok) {
         lockConfirmed = action === "lock";
-        unlockedThisLink = true;
+        trip.attempt(action);
+        resetDeparture();
         addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\uFF1A${action === "lock" ? "\u84DD\u7259\u4E0A\u9501" : "\u84DD\u7259\u89E3\u9501"}\u6210\u529F`, "ok");
       }
       paintAll();
@@ -32316,6 +32404,7 @@ void main() {
       }
     });
     function applyImportedMaterial(mat) {
+      if (mat?.vkId && String(mat.vkId) !== String(materialCache?.activeId)) trip.reset();
       const same = (materialCache && materialCache.list || []).find((x) => String(x.vkId) === String(mat && mat.vkId));
       const merged = Object.assign({}, same || {}, mat || {});
       saveMaterial(merged);
@@ -32641,6 +32730,7 @@ void main() {
         } catch {
         }
         materialCache = { list: [], activeId: "" };
+        trip.reset();
         state2.bleDevice = "";
         persist();
         persistMaterials();
@@ -32705,6 +32795,7 @@ void main() {
       });
       el.autoUnlockSwitch?.addEventListener("change", async (e) => {
         autoUnlock = e.target.checked;
+        resetDeparture();
         localStorage.setItem("buick.dk.autounlock", autoUnlock ? "1" : "0");
         if (autoUnlock && !keyEnabled) await setKeyEnabled(true);
         paintAll();
@@ -32712,11 +32803,13 @@ void main() {
       });
       el.unlockRange?.addEventListener("input", () => {
         rangeCfg.unlock = clampRange(el.unlockRange.value, RANGE_DEFAULTS.unlock);
+        trip.clearReadings();
         saveRanges();
         paintRanges();
       });
       el.unlockRange?.addEventListener("change", () => {
         rangeCfg.unlock = clampRange(el.unlockRange.value, RANGE_DEFAULTS.unlock);
+        trip.clearReadings();
         saveRanges();
         paintRanges();
         if (liveSession && keyEnabled) interruptSleep();
@@ -33121,6 +33214,10 @@ void main() {
               break;
             }
           } else if (step.type === "bleUnlock" || step.type === "bleLock") {
+            if (auto && dk2?.bleReadyState?.().automaticKeyControl) {
+              finalResult = "stopped@key";
+              break;
+            }
             let ok = false;
             let errMsg = "";
             try {
@@ -33163,7 +33260,7 @@ void main() {
       return false;
     }
     function evaluateAutoTriggers(snap) {
-      if (!snap.hasKey) return;
+      if (!snap.hasKey || snap.automaticKeyControl) return;
       const now = Date.now();
       const validRssi = snap.connected && typeof snap.rssi === "number" && snap.rssi < 0 && snap.rssi !== 127;
       for (const scene2 of scenes) {
@@ -33176,9 +33273,6 @@ void main() {
         }
         if (!validRssi) {
           rt.awayStreak = 0;
-          if (!snap.connected && tr.mode === "near") {
-            rt.armed = true;
-          }
           continue;
         }
         const rssi = snap.rssi;
@@ -33283,6 +33377,8 @@ void main() {
         if (runCtx) {
           const runningScene = scenes.find((s) => s.id === runCtx.sceneId);
           bentoSub.textContent = `\u6267\u884C\u4E2D \xB7 ${runningScene ? runningScene.name : ""}`;
+        } else if (autoCount > 0 && bleState.automaticKeyControl) {
+          bentoSub.textContent = "\u94A5\u5319\u4F18\u5148 \xB7 \u81EA\u52A8\u573A\u666F\u6682\u505C";
         } else if (autoCount > 0) {
           bentoSub.textContent = `${scenes.length} \u4E2A\u573A\u666F \xB7 ${autoCount} \u4E2A\u81EA\u52A8\u76D1\u542C`;
         } else {

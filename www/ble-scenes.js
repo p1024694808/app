@@ -363,6 +363,10 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
             break;
           }
         } else if (step.type === 'bleUnlock' || step.type === 'bleLock') {
+          if (auto && dk?.bleReadyState?.().automaticKeyControl) {
+            finalResult = 'stopped@key';
+            break;
+          }
           let ok = false;
           let errMsg = '';
           try {
@@ -408,7 +412,8 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
 
   /* ---------------- 自动 RSSI 信号触发引擎 ---------------- */
   function evaluateAutoTriggers(snap) {
-    if (!snap.hasKey) return;
+    // 钥匙卡片接管自动操作，避免两个监听器在同一轮内重复发送或相互覆盖。
+    if (!snap.hasKey || snap.automaticKeyControl) return;
     const now = Date.now();
     const validRssi = snap.connected && typeof snap.rssi === 'number' && snap.rssi < 0 && snap.rssi !== 127;
 
@@ -424,9 +429,6 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
 
       if (!validRssi) {
         rt.awayStreak = 0;
-        if (!snap.connected && tr.mode === 'near') {
-          rt.armed = true;
-        }
         continue;
       }
 
@@ -541,6 +543,8 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
       if (runCtx) {
         const runningScene = scenes.find((s) => s.id === runCtx.sceneId);
         bentoSub.textContent = `执行中 · ${runningScene ? runningScene.name : ''}`;
+      } else if (autoCount > 0 && bleState.automaticKeyControl) {
+        bentoSub.textContent = '钥匙优先 · 自动场景暂停';
       } else if (autoCount > 0) {
         bentoSub.textContent = `${scenes.length} 个场景 · ${autoCount} 个自动监听`;
       } else {

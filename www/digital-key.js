@@ -3,6 +3,7 @@
 // 原生能力通过 Capacitor 插件 DigitalKey 提供（安卓见 tools/android/DigitalKeyPlugin.java + CaptureVpnService.java，iOS 见 tools/DigitalKeyBridge.swift）。
 
 import { toHex } from './icce-codec.mjs';
+import { createBleTrip } from './ble-trip.mjs';
 import {
   deriveKs, deriveSessionKey, parseCarGetData, buildCardGetDataResponse, parseCarChallenge2,
   buildAuthResponse, buildPrivateKeyTail, parseCarStatus, buildIcceFrame, consumeFramesFromStream,
@@ -174,12 +175,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let uiStatusDetail = '';
   let lastRssi = null; // 当前已连接 RSSI 或最近一次扫描到的目标车 RSSI
   let lastSeenCar = null; // { address, name, rssi, seenAt }
-  let unlockedThisLink = false;
-  let lastUnlockAttempt = 0;
+  const tripKey = 'buick.dk.trip.v1';
+  const trip = createBleTrip(localStorage.getItem(tripKey), (phase) => {
+    try { localStorage.setItem(tripKey, phase); } catch { /* 本次打开期间仍然防重 */ }
+    note(`用车阶段 ${phase}`);
+  });
   let weakTicks = 0;
   let previousSignal = null;
   let stablePeak = null;
-  let returnThreshold = null;
   let lockConfirmed = false;
   let lastSampleAt = 0;
   let manualBusy = false;
@@ -196,7 +199,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   async function copyDiagnostics() {
     const platform = IS_IOS ? 'iOS' : 'Android';
     const text = [
-      `蓝牙钥匙 4.0.1 (159) · ${platform} · ${new Date().toISOString()}`,
+      `蓝牙钥匙 4.0.1 (160) · ${platform} · ${new Date().toISOString()}`,
+      `本轮状态 ${trip.phase}`,
       `连接 ${nearDbm()} / 解锁 ${autoUnlock ? unlockDbm() : '关闭'} / 落锁 ${autoLockAway ? walkAwayDbm() : '关闭'} dBm`,
       '最近事件（UTC，仅本次打开应用）',
       ...diagnostics,
@@ -227,7 +231,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     weakTicks = 0;
     previousSignal = null;
     stablePeak = null;
-    returnThreshold = null;
+    trip.clearReadings();
+  }
+
+  function effectiveUnlockDbm() {
+    return autoLockAway ? Math.max(unlockDbm(), walkAwayDbm() + 5) : unlockDbm();
   }
 
   function movedAway(rssi) {
@@ -236,10 +244,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (prior === null) return false;
     // 两次连续采样中较弱的一个作为参考，避免瞬间增强被当成靠近。
     const pair = Math.min(prior, rssi);
-    if (returnThreshold !== null) {
-      if (pair < returnThreshold) return false;
-      returnThreshold = null;
-    }
     if (pair >= nearDbm()) stablePeak = Math.max(stablePeak ?? pair, pair);
     if (stablePeak === null) return false;
     // 连接时已在落锁线外，也须比实际稳定信号再弱至少 6 dBm。
@@ -247,7 +251,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     weakTicks = rssi <= edge ? weakTicks + 1 : 0;
     if (weakTicks) note(`离开判断 ${weakTicks}/3 参考 ${stablePeak} 触发线 ${edge}`);
     if (weakTicks < 3) return false;
-    returnThreshold = Math.min(stablePeak - 2, walkAwayDbm() + 4);
     stablePeak = null;
     weakTicks = 0;
     return true;
@@ -256,7 +259,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   function resetDistance() {
     lastRssi = null;
     lastSeenCar = null;
-    unlockedThisLink = false;
     resetDeparture();
     lockConfirmed = false;
     lastSampleAt = 0;
@@ -279,6 +281,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       phase: liveSession && linkConnected ? 'connected' : (keyRevoked ? 'expired' : (!keyEnabled ? 'off' : uiPhase)),
       keyEnabled: Boolean(keyEnabled),
       connectDbm: nearDbm(),
+      automaticKeyControl: autoUnlock || autoLockAway,
     };
   }
 
@@ -1118,6 +1121,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         up = await linkUp();
       } catch {
         linkConnected = false;
+        trip.clearReadings();
         lastRssi = null;
         previousSignal = null;
         weakTicks = 0;
@@ -1133,7 +1137,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         uiStatusDetail = '';
         missStreak = 0;
 
-        const needRssi = (autoUnlock && !unlockedThisLink) || autoLockAway || rssiDemands.size > 0;
+        const needRssi = autoUnlock || autoLockAway || rssiDemands.size > 0;
         const tickStart = Date.now();
         // 先处理已到达的心跳，避免它排在最长 1.5 秒的信号读取之后。
         if (frameQueue.length && !rkeBusy) {
@@ -1153,6 +1157,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
             if (now - lastSampleAt > 3000 || now < lastSampleAt) {
               weakTicks = 0;
               previousSignal = null;
+              trip.clearReadings();
             }
             if (r?.connected !== false && validSignal(rssi) && now - tickStart < 2500) {
               lastSampleAt = now;
@@ -1160,14 +1165,15 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
               note(`连接信号 ${rssi} dBm · 读取 ${now - tickStart} ms`);
               paintAll();
 
-              if (autoLockAway && movedAway(rssi)) {
+              trip.observe(rssi, nearDbm(), now, autoLockAway);
+              if (manualBusy) return;
+              if (autoLockAway && trip.canLock(autoUnlock) && movedAway(rssi)) {
+                trip.attempt('lock');
                 try {
                   if (!await rke('lock', liveSession.atc, liveSession.m)) throw new Error('车辆未确认落锁');
                   report('车辆已确认自动落锁', 'ok');
                   lockConfirmed = true;
-                  lastUnlockAttempt = 0;
                   note('自动落锁已确认');
-                  unlockedThisLink = false;
                 } catch {
                   showToast('自动落锁未确认，请检查车门是否锁好');
                   note('自动落锁未确认');
@@ -1178,22 +1184,16 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
                 return;
               }
 
-              // 未确认的解锁操作不能因快速重连而连续发送。
-              if (autoUnlock && !unlockedThisLink && Date.now() - lastUnlockAttempt < 30000) {
-                unlockedThisLink = true;
-                note('快速重连，暂停本次自动解锁，请手动确认');
-              }
-              if (autoUnlock && !unlockedThisLink && liveSession && rssi >= unlockDbm()
-                  && (!autoLockAway || (returnThreshold === null && rssi > walkAwayDbm()))) {
-                lastUnlockAttempt = Date.now();
+              if (autoUnlock && liveSession && trip.approaching(rssi, effectiveUnlockDbm())) {
+                trip.attempt('unlock');
+                resetDeparture();
+                stablePeak = effectiveUnlockDbm();
+                lockConfirmed = false;
                 try {
                   if (!await rke('unlock', liveSession.atc, liveSession.m)) throw new Error('车辆未确认解锁');
-                  unlockedThisLink = true;
-                  lockConfirmed = false;
                   note('自动解锁已确认');
                   report('车辆已确认自动解锁', 'ok');
                 } catch (e) {
-                  unlockedThisLink = true; // 未收到确认时避免持续重复发送解锁
                   showToast('自动解锁未确认，请尝试手动解锁');
                   note('自动解锁未确认');
                   report('自动解锁未确认，请尝试手动解锁', 'error');
@@ -1201,12 +1201,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
               }
             } else {
               note('本次信号无效');
+              trip.clearReadings();
               lastRssi = null;
               previousSignal = null;
               weakTicks = 0;
             }
           } catch {
             note('信号读取异常');
+            trip.clearReadings();
             lastRssi = null;
             previousSignal = null;
             weakTicks = 0;
@@ -1254,10 +1256,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         uiStatusDetail = lastNotice || '正在搜索附近车辆…';
         paintAll();
 
+        const scanStart = Date.now();
         const picked = await scanForCar(plan, nearDbm());
         if (!keyEnabled || manualBusy || retryPending) return;
         btEnabled = true;
         if (picked) {
+          trip.seen();
           lastSeenCar = {
             address: picked.address,
             name: picked.name || '',
@@ -1278,6 +1282,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           }
         } else {
           // 周围完全没扫到车：清理陈旧信号，按策略退避
+          if (Date.now() - scanStart >= plan.durationMs - 250) trip.missedScan(Date.now());
           if (lastSeenCar && Date.now() - lastSeenCar.seenAt > 25000) {
             lastSeenCar = null;
             lastRssi = null;
@@ -1334,6 +1339,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         return;
       }
       liveSession = null;
+      trip.seen();
       if (/蓝牙未开启|蓝牙是关闭|poweredOff/i.test(msg)) {
         btEnabled = false;
         uiPhase = 'bt-off';
@@ -1381,6 +1387,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   /* ---------------- 动态范围刷新 & 开关交互 ---------------- */
   async function setKeyEnabled(on, silent = false) {
     keyEnabled = Boolean(on);
+    trip.seen();
     lastNotice = '';
     try {
       localStorage.setItem(ENABLED_KEY, keyEnabled ? '1' : '0');
@@ -1582,6 +1589,13 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (el.masterSwitch) el.masterSwitch.checked = keyEnabled;
     if (el.autoUnlockSwitch) el.autoUnlockSwitch.checked = autoUnlock;
     if (el.autoLockSwitch) el.autoLockSwitch.checked = autoLockAway;
+    const tripNote = $('dkTripNote');
+    if (tripNote) {
+      tripNote.hidden = !keyEnabled || !(autoUnlock || autoLockAway);
+      tripNote.textContent = trip.phase === 'departed' ? '本轮已尝试落锁，等待离开后再次靠近'
+        : trip.phase === 'inside' ? (autoLockAway ? '本轮已尝试解锁，等待远离落锁' : '本轮已尝试解锁，不重复发送')
+        : autoUnlock ? `等待稳定靠近（${effectiveUnlockDbm()} dBm），本轮只自动解锁一次` : '等待靠近后远离，本轮只自动落锁一次';
+    }
     if (el.autoCtrlGroup) el.autoCtrlGroup.hidden = false;
     if (el.settingsPanel) el.settingsPanel.classList.toggle('is-muted', !keyEnabled);
 
@@ -1710,7 +1724,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     const ok = await rke(action, liveSession.atc, liveSession.m);
     if (ok) {
       lockConfirmed = action === 'lock';
-      unlockedThisLink = true; // 本次连接尊重手动操作，避免自动解锁覆盖手动锁车
+      trip.attempt(action);
+      resetDeparture();
       addActionLog(`蓝牙创想室：${action === 'lock' ? '蓝牙上锁' : '蓝牙解锁'}成功`, 'ok');
     }
     paintAll();
@@ -1746,6 +1761,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   /* ---------------- 钥匙导入（内置抓包 VPN） ---------------- */
   function applyImportedMaterial(mat) {
+    if (mat?.vkId && String(mat.vkId) !== String(materialCache?.activeId)) trip.reset();
     const same = (materialCache && materialCache.list || []).find((x) => String(x.vkId) === String(mat && mat.vkId));
     const merged = Object.assign({}, same || {}, mat || {});
     saveMaterial(merged);
@@ -2055,6 +2071,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       uiStatusDetail = '';
       try { await setKeyEnabled(false, true); } catch {}
       materialCache = { list: [], activeId: '' };
+      trip.reset();
       state.bleDevice = '';
       persist();
       persistMaterials();
@@ -2117,6 +2134,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     // 靠近自动解锁开关与范围
     el.autoUnlockSwitch?.addEventListener('change', async (e) => {
       autoUnlock = e.target.checked;
+      resetDeparture();
       localStorage.setItem('buick.dk.autounlock', autoUnlock ? '1' : '0');
       if (autoUnlock && !keyEnabled) await setKeyEnabled(true);
       paintAll();
@@ -2124,11 +2142,13 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     });
     el.unlockRange?.addEventListener('input', () => {
       rangeCfg.unlock = clampRange(el.unlockRange.value, RANGE_DEFAULTS.unlock);
+      trip.clearReadings();
       saveRanges();
       paintRanges();
     });
     el.unlockRange?.addEventListener('change', () => {
       rangeCfg.unlock = clampRange(el.unlockRange.value, RANGE_DEFAULTS.unlock);
+      trip.clearReadings();
       saveRanges();
       paintRanges();
       if (liveSession && keyEnabled) interruptSleep();

@@ -158,6 +158,7 @@ let attemptedAddress;
 let storedBeforeAuth;
 let failCommand = false;
 let commandAttempts = 0;
+let unlockAttempts = 0;
 let readFailures = 0;
 let connectCount = 0;
 const earlyDrop = process.env.DK_EARLY_DROP === '1';
@@ -248,6 +249,10 @@ const mockPlugin = {
   },
   async bleWrite({ hex }) {
     const parsed = parseIcceFrame(fromHex(hex));
+    if (failCommand && parsed.encrypted && toHex(parsed.body) === toHex(encryptBody(sessionK2, sessionIv, [2, 4, 1, 1, 3]))) {
+      unlockAttempts++;
+      return { ok: false, message: '模拟解锁未确认' };
+    }
     if (failCommand && parsed.encrypted && toHex(parsed.body) === toHex(encryptBody(sessionK2, sessionIv, [2, 4, 1, 1, 1]))) {
       commandAttempts++;
       if (confirmLock) {
@@ -379,7 +384,7 @@ els.get('dkConnectRange').value = '84';
 els.get('dkConnectRange').dispatch('change');
 els.get('dkLockRange').value = '68';
 els.get('dkLockRange').dispatch('change');
-els.get('dkUnlockRange').value = '40';
+els.get('dkUnlockRange').value = '66';
 els.get('dkUnlockRange').dispatch('change');
 els.get('dkAutoUnlockSwitch').checked = true;
 els.get('dkAutoUnlockSwitch').dispatch('change');
@@ -391,6 +396,11 @@ await waitForReadings(1);
 currentRssi = -75;
 await waitForReadings(3);
 assert.equal(commandAttempts, 0, '一次较强信号后回到原位置不应落锁');
+assert.equal(unlockAttempts, 0, '单次增强不应触发解锁');
+currentRssi = -62;
+await waitForReadings(4);
+assert.equal(unlockAttempts, 1, '持续靠近只发一次解锁');
+assert.equal(localStorage.getItem('buick.dk.trip.v1'), 'inside');
 currentRssi = -82;
 const lockDeadline = Date.now() + 5100;
 while (!commandAttempts && Date.now() < lockDeadline) {
@@ -406,7 +416,11 @@ readFailures = 1;
 await waitForReadings(1);
 assert.equal(connected, true, '偶发的状态读取失败不能重建连接');
 assert.equal(commandAttempts, 1, '持续在远处不应重复落锁');
-assert.equal(notices.length, confirmLock ? 0 : 1);
+assert.equal(notices.length, confirmLock ? 1 : 2);
+assert.equal(localStorage.getItem('buick.dk.trip.v1'), 'departed');
+currentRssi = -62;
+await waitForReadings(3);
+assert.equal(unlockAttempts, 1, '落锁后信号反弹不能再次解锁');
 assert.equal(connectCount, 1, '状态读取失败不应重新匹配');
 connected = false;
 scanError = 'native internal error code 133';
