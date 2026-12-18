@@ -577,7 +577,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       const { frames, remaining } = consumeFramesFromStream(stream);
       decodedFrames += frames.length;
       stream = remaining;
-      for (const f of frames) frameQueue.push({ ...f, order: ++frameOrder });
+      const receivedAt = performance.now();
+      for (const f of frames) frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
       if (frameQueue.length > 120) frameQueue = frameQueue.slice(-80);
     }
     return lines;
@@ -900,6 +901,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       await writeFrame(0x00, buildPrivateKeyTail(m.vk), false);
       await waitFrame((f) => f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x02
         && !isVehicleStatusFrame(f), 10000, '认证结果');
+      note('收到钥匙认证结果');
 
       // 认证成功立刻落盘新计数器，避免下次连车发旧 ATC 被车端拒认
       atcBumps = 0;
@@ -912,7 +914,9 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
       // 保留初始化应答和能力帧。车况回执由收到的状态帧触发。
       await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, 0x02, 0x01, 0x00], true);
+      note('已写入认证结果回执');
       await writeFrame(0x10, fromHex(CAPABILITY_8002), false);
+      note('已写入会话能力声明');
 
       let saw0206 = false;
       let saw0201 = false;
@@ -1010,15 +1014,17 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     return (p[0] === 0x02 && (p[1] === 0x06 || p[1] === 0x01)) || (p[0] === 0x80 && p[1] === 0x01);
   };
   async function answerSessionFrame(f) {
+    const queuedMs = Math.max(0, Math.round(performance.now() - f.receivedAt));
     const started = Date.now();
     const p = f.encrypted ? f.plain : f.body;
+    const kind = p[0] === 0x80 ? '能力确认' : p[1] === 0x06 ? '会话初始化' : '会话保活';
     if (p[0] === 0x02 && p[1] === 0x06) await writeFrame(0x00, fromHex(resp0206Hex()), true);
     else if (p[0] === 0x02 && p[1] === 0x01) await writeFrame(0x00, [0x02, 0x01, 0x00, 0x01, 0x00], true);
     else await writeFrame(0x00, [0x80, 0x01, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00], true);
     lastReplyAt = Date.now();
     sessionReplies++;
-    if (sessionReplies <= 3 || lastReplyAt - started >= 300) {
-      note(`会话应答 #${sessionReplies} · 写入耗时 ${lastReplyAt - started} ms`);
+    if (sessionReplies <= 8 || lastReplyAt - started >= 300) {
+      note(`会话应答 #${sessionReplies} · ${kind} · 入队等待 ${queuedMs} ms · 写入耗时 ${lastReplyAt - started} ms`);
     }
   }
 

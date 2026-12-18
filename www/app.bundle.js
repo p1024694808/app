@@ -31420,7 +31420,8 @@ void main() {
         const { frames, remaining } = consumeFramesFromStream(stream);
         decodedFrames += frames.length;
         stream = remaining;
-        for (const f of frames) frameQueue.push({ ...f, order: ++frameOrder });
+        const receivedAt = performance.now();
+        for (const f of frames) frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
         if (frameQueue.length > 120) frameQueue = frameQueue.slice(-80);
       }
       return lines;
@@ -31727,6 +31728,7 @@ void main() {
         }
         await writeFrame(0, buildPrivateKeyTail(m.vk), false);
         await waitFrame((f) => f.encrypted && f.plain[0] === 3 && f.plain[1] === 2 && !isVehicleStatusFrame(f), 1e4, "\u8BA4\u8BC1\u7ED3\u679C");
+        note("\u6536\u5230\u94A5\u5319\u8BA4\u8BC1\u7ED3\u679C");
         atcBumps = 0;
         m.atc = atc;
         saveMaterial(m);
@@ -31735,7 +31737,9 @@ void main() {
           persist();
         }
         await writeFrame(0, [3, 2, 0, 1, 0, 2, 1, 0], true);
+        note("\u5DF2\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
         await writeFrame(16, fromHex(CAPABILITY_8002), false);
+        note("\u5DF2\u5199\u5165\u4F1A\u8BDD\u80FD\u529B\u58F0\u660E");
         let saw0206 = false;
         let saw0201 = false;
         note("\u94A5\u5319\u9A8C\u8BC1\u901A\u8FC7\uFF0C\u7B49\u5F85\u4F1A\u8BDD\u5E94\u7B54");
@@ -31831,15 +31835,17 @@ void main() {
       return p[0] === 2 && (p[1] === 6 || p[1] === 1) || p[0] === 128 && p[1] === 1;
     };
     async function answerSessionFrame(f) {
+      const queuedMs = Math.max(0, Math.round(performance.now() - f.receivedAt));
       const started = Date.now();
       const p = f.encrypted ? f.plain : f.body;
+      const kind = p[0] === 128 ? "\u80FD\u529B\u786E\u8BA4" : p[1] === 6 ? "\u4F1A\u8BDD\u521D\u59CB\u5316" : "\u4F1A\u8BDD\u4FDD\u6D3B";
       if (p[0] === 2 && p[1] === 6) await writeFrame(0, fromHex(resp0206Hex()), true);
       else if (p[0] === 2 && p[1] === 1) await writeFrame(0, [2, 1, 0, 1, 0], true);
       else await writeFrame(0, [128, 1, 0, 1, 0, 1, 1, 0], true);
       lastReplyAt = Date.now();
       sessionReplies++;
-      if (sessionReplies <= 3 || lastReplyAt - started >= 300) {
-        note(`\u4F1A\u8BDD\u5E94\u7B54 #${sessionReplies} \xB7 \u5199\u5165\u8017\u65F6 ${lastReplyAt - started} ms`);
+      if (sessionReplies <= 8 || lastReplyAt - started >= 300) {
+        note(`\u4F1A\u8BDD\u5E94\u7B54 #${sessionReplies} \xB7 ${kind} \xB7 \u5165\u961F\u7B49\u5F85 ${queuedMs} ms \xB7 \u5199\u5165\u8017\u65F6 ${lastReplyAt - started} ms`);
       }
     }
     async function serviceKeepalive(duration2, finished = null, idle = false) {

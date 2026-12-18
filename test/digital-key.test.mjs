@@ -505,6 +505,8 @@ assert.match(copied, /系统码 42/);
 assert.match(copied, /接通后 \d+ ms · 已回复 \d+ 次/);
 assert.match(copied, /通知 \d+ 段 · 完整帧 \d+ 条 · 车况推送 3 条 · 回执 3 条/);
 assert.match(copied, /会话应答 #1/);
+assert.match(copied, /收到钥匙认证结果[\s\S]*已写入认证结果回执[\s\S]*已写入会话能力声明/);
+assert.match(copied, /会话应答 #\d+ · 会话保活 · 入队等待 \d+ ms/);
 assert.match(copied, /离开判断 3\/3/);
 assert.match(copied, confirmLock ? /自动落锁已确认/ : /自动落锁未确认/);
 for (const secret of [CAR_MAC, CAR_SVC, CSK, VK, VK_ID, 'native internal', 'temporary bridge', 'notify ']) {
