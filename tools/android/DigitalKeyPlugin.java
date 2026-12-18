@@ -669,6 +669,7 @@ public class DigitalKeyPlugin extends Plugin {
         boolean denied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED;
         result.put("disconnectReason", denied ? "permission" : BleKeyBridge.disconnectReason);
+        result.put("disconnectCode", BleKeyBridge.disconnectCode);
         result.put("serviceUuid", BleKeyBridge.getActiveServiceUuid());
         result.put("lastRssi", BleKeyBridge.getLastRssi());
         if (since > 0L) {

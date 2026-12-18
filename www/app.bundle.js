@@ -29902,7 +29902,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "4.0.0";
+  var APP_BASE_VERSION = "4.0.1";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30871,6 +30871,44 @@ void main() {
     let manualBusy = false;
     let retryPending = false;
     const validSignal = (n) => Number.isInteger(n) && n >= -127 && n < 0;
+    const diagnostics = [];
+    function note(event) {
+      diagnostics.push(`${(/* @__PURE__ */ new Date()).toISOString().slice(11, 23)} ${event}`);
+      if (diagnostics.length > 180) diagnostics.shift();
+    }
+    async function copyDiagnostics() {
+      const platform = IS_IOS ? "iOS" : "Android";
+      const text = [
+        `\u84DD\u7259\u94A5\u5319 4.0.1 (158) \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
+        `\u8FDE\u63A5 ${nearDbm()} / \u89E3\u9501 ${autoUnlock ? unlockDbm() : "\u5173\u95ED"} / \u843D\u9501 ${autoLockAway ? walkAwayDbm() : "\u5173\u95ED"} dBm`,
+        "\u6700\u8FD1\u4E8B\u4EF6\uFF08UTC\uFF0C\u4EC5\u672C\u6B21\u6253\u5F00\u5E94\u7528\uFF09",
+        ...diagnostics
+      ].join("\n");
+      const box = $("dkDiagnosticText");
+      try {
+        await navigator.clipboard.writeText(text);
+        if (box) {
+          box.hidden = true;
+          box.value = "";
+        }
+        showToast2("\u8BCA\u65AD\u8BB0\u5F55\u5DF2\u590D\u5236\uFF0C\u53EF\u76F4\u63A5\u7C98\u8D34\u53D1\u9001");
+      } catch {
+        if (box) {
+          box.hidden = false;
+          box.value = text;
+          box.select();
+        }
+        showToast2("\u8BF7\u957F\u6309\u4E0B\u65B9\u8BCA\u65AD\u8BB0\u5F55\uFF0C\u9009\u62E9\u590D\u5236");
+      }
+    }
+    async function closeBle(reason) {
+      note(`\u5E94\u7528\u8BF7\u6C42\u65AD\u5F00 \xB7 ${reason}`);
+      try {
+        await bridge("bleDisconnect");
+      } catch {
+        note("\u65AD\u5F00\u8BF7\u6C42\u5931\u8D25");
+      }
+    }
     function resetDeparture() {
       weakTicks = 0;
       previousSignal = null;
@@ -30890,6 +30928,7 @@ void main() {
       if (stablePeak === null) return false;
       const edge = Math.min(walkAwayDbm(), stablePeak - 6);
       weakTicks = rssi <= edge ? weakTicks + 1 : 0;
+      if (weakTicks) note(`\u79BB\u5F00\u5224\u65AD ${weakTicks}/3 \u53C2\u8003 ${stablePeak} \u89E6\u53D1\u7EBF ${edge}`);
       if (weakTicks < 3) return false;
       returnThreshold = Math.min(stablePeak - 2, walkAwayDbm() + 4);
       stablePeak = null;
@@ -31153,6 +31192,12 @@ void main() {
       const live = await bridge("bleTranscript", { since: transcriptSeq });
       if (typeof live?.connected !== "boolean") throw new Error("\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u84DD\u7259\u72B6\u6001");
       disconnectReason = live?.disconnectReason || "";
+      if (!live.connected && (linkConnected || linkConnecting && !live.connecting)) {
+        const known = ["timeout", "write-timeout", "system", "permission", "peripheral", "connect-failed"];
+        const why = known.includes(disconnectReason) ? disconnectReason : "\u672A\u8BF4\u660E";
+        const code = Number.isSafeInteger(live.disconnectCode) ? live.disconnectCode : "\u65E0";
+        note(`\u539F\u751F\u8FDE\u63A5\u7ED3\u675F \xB7 ${why} \xB7 \u7CFB\u7EDF\u7801 ${code} \xB7 \u84DD\u7259${live.btEnabled === false ? "\u5173\u95ED" : "\u53EF\u7528"}`);
+      }
       linkConnected = Boolean(live && live.connected);
       linkConnecting = Boolean(live && live.connecting);
       if (live && typeof live.btEnabled === "boolean") btEnabled = live.btEnabled;
@@ -31288,29 +31333,25 @@ void main() {
         const lastErr = [];
         for (let attempt = 1; attempt <= 4 && !gd; attempt += 1) {
           if (!keyEnabled) throw new Error("USER_CANCELLED");
-          try {
-            await bridge("bleDisconnect");
-          } catch {
-          }
+          await closeBle("\u8FDE\u63A5\u524D\u6E05\u7406");
           await sleepInterruptible(attempt === 1 ? 500 : 3500);
           if (!keyEnabled) throw new Error("USER_CANCELLED");
           serviceUuidCache = null;
           stream = [];
           frameQueue = [];
           legacyMark = 0;
+          note(`\u7B2C ${attempt} \u6B21\u8FDE\u63A5`);
           const conn = await bridge("bleConnect", { address: addr });
           if (conn?.started === false || conn?.connected === false && conn?.message) {
             throw new Error(conn.message || "\u7CFB\u7EDF\u672A\u80FD\u53D1\u8D77\u84DD\u7259\u8FDE\u63A5");
           }
           transcriptSeq = typeof conn?.startSeq === "number" ? conn.startSeq : 0;
           const gattState = await waitForGattConnected(7e3);
+          note(gattState === "connected" ? "\u84DD\u7259\u5DF2\u63A5\u901A\uFF0C\u7B49\u5F85\u8F66\u8F86\u9A8C\u8BC1" : "\u84DD\u7259\u672A\u63A5\u901A");
           if (gattState !== "connected") {
             const reason = gattState === "rejected" ? "\u8F66\u7AEF\u6682\u65F6\u62D2\u7EDD\u8FDE\u63A5" : "\u5EFA\u94FE\u8D85\u65F6";
             lastErr.push(reason);
-            try {
-              await bridge("bleDisconnect");
-            } catch {
-            }
+            await closeBle("\u8FDE\u63A5\u672A\u5C31\u7EEA");
             await sleepInterruptible(2500);
             continue;
           }
@@ -31329,17 +31370,11 @@ void main() {
           } catch (err) {
             if (/USER_CANCELLED/.test(err?.message || "")) throw err;
             lastErr.push(err?.message || String(err));
-            try {
-              await bridge("bleDisconnect");
-            } catch {
-            }
+            await closeBle("\u7B49\u5F85\u8F66\u8F86\u56DE\u5E94\u5931\u8D25");
           }
         }
         if (!gd) {
-          try {
-            await bridge("bleDisconnect");
-          } catch {
-          }
+          await closeBle("\u8FDE\u63A5\u91CD\u8BD5\u7ED3\u675F");
           throw new Error(lastErr.join("\uFF1B") || "\u7B49\u5F85\u300C\u8F66\u7AEF GET DATA\u300D\u8D85\u65F6");
         }
         const ks = deriveKs(m.csk);
@@ -31490,10 +31525,7 @@ void main() {
         }
         return { atc, m, address: addr };
       } catch (err) {
-        try {
-          await bridge("bleDisconnect");
-        } catch {
-        }
+        await closeBle("\u9A8C\u8BC1\u6D41\u7A0B\u4E2D\u6B62");
         throw err;
       } finally {
         connLock = false;
@@ -31626,7 +31658,9 @@ void main() {
           targetName
         });
         if (result?.message && !result.devices?.length) throw new Error(result.message);
-        return pickTargetCar(result?.devices);
+        const car = pickTargetCar(result?.devices);
+        note(car ? `\u626B\u63CF\u53D1\u73B0\u8F66\u8F86 ${car.rssi} dBm` : "\u672C\u8F6E\u672A\u53D1\u73B0\u8F66\u8F86");
+        return car;
       } finally {
         scanningNow = false;
       }
@@ -31658,6 +31692,7 @@ void main() {
           weakTicks = 0;
           uiPhase = "error";
           uiStatusDetail = "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u84DD\u7259\u72B6\u6001\uFF0C\u6B63\u5728\u91CD\u65B0\u68C0\u67E5";
+          note("\u8BFB\u53D6\u8FDE\u63A5\u72B6\u6001\u5931\u8D25\uFF0C\u4FDD\u7559\u4F1A\u8BDD");
           nextDelay = 600;
           return;
         }
@@ -31670,8 +31705,7 @@ void main() {
           const tickStart = Date.now();
           if (frameQueue.length && !rkeBusy) {
             const pending = await waitFrame(isSessionFrame, 50, "\u7A7A\u95F2").catch(() => null);
-            if (pending && keyEnabled) await answerSessionFrame(pending).catch(() => {
-            });
+            if (pending && keyEnabled) await answerSessionFrame(pending).catch(() => note("\u5FC3\u8DF3\u56DE\u590D\u5931\u8D25"));
             if (!keyEnabled || manualBusy || !linkConnected) {
               nextDelay = 0;
               return;
@@ -31690,15 +31724,18 @@ void main() {
               if (r?.connected !== false && validSignal(rssi) && now - tickStart < 2500) {
                 lastSampleAt = now;
                 lastRssi = rssi;
+                note(`\u8FDE\u63A5\u4FE1\u53F7 ${rssi} dBm \xB7 \u8BFB\u53D6 ${now - tickStart} ms`);
                 paintAll();
                 if (autoLockAway && movedAway(rssi)) {
                   try {
                     if (!await rke("lock", liveSession.atc, liveSession.m)) throw new Error("\u8F66\u8F86\u672A\u786E\u8BA4\u843D\u9501");
                     report("\u8F66\u8F86\u5DF2\u786E\u8BA4\u81EA\u52A8\u843D\u9501", "ok");
                     lockConfirmed = true;
+                    note("\u81EA\u52A8\u843D\u9501\u5DF2\u786E\u8BA4");
                     unlockedThisLink = false;
                   } catch {
                     showToast2("\u81EA\u52A8\u843D\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u95E8\u662F\u5426\u9501\u597D");
+                    note("\u81EA\u52A8\u843D\u9501\u672A\u786E\u8BA4");
                     report("\u81EA\u52A8\u843D\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u95E8\u662F\u5426\u9501\u597D", "error");
                   }
                   nextDelay = 100;
@@ -31709,19 +31746,23 @@ void main() {
                     if (!await rke("unlock", liveSession.atc, liveSession.m)) throw new Error("\u8F66\u8F86\u672A\u786E\u8BA4\u89E3\u9501");
                     unlockedThisLink = true;
                     lockConfirmed = false;
+                    note("\u81EA\u52A8\u89E3\u9501\u5DF2\u786E\u8BA4");
                     report("\u8F66\u8F86\u5DF2\u786E\u8BA4\u81EA\u52A8\u89E3\u9501", "ok");
                   } catch (e) {
                     unlockedThisLink = true;
                     showToast2("\u81EA\u52A8\u89E3\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u5C1D\u8BD5\u624B\u52A8\u89E3\u9501");
+                    note("\u81EA\u52A8\u89E3\u9501\u672A\u786E\u8BA4");
                     report("\u81EA\u52A8\u89E3\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u5C1D\u8BD5\u624B\u52A8\u89E3\u9501", "error");
                   }
                 }
               } else {
+                note("\u672C\u6B21\u4FE1\u53F7\u65E0\u6548");
                 lastRssi = null;
                 previousSignal = null;
                 weakTicks = 0;
               }
             } catch {
+              note("\u4FE1\u53F7\u8BFB\u53D6\u5F02\u5E38");
               lastRssi = null;
               previousSignal = null;
               weakTicks = 0;
@@ -31732,8 +31773,7 @@ void main() {
             while (keyEnabled && !manualBusy && linkConnected && Date.now() < until) {
               const f = await waitFrame(isSessionFrame, until - Date.now(), "\u7A7A\u95F2").catch(() => null);
               if (!f || !keyEnabled) break;
-              await answerSessionFrame(f).catch(() => {
-              });
+              await answerSessionFrame(f).catch(() => note("\u5FC3\u8DF3\u56DE\u590D\u5931\u8D25"));
             }
           }
           paintAll();
@@ -31742,6 +31782,7 @@ void main() {
         }
         if (liveSession) {
           lastNotice = disconnectNotice();
+          note(lastNotice);
           if (autoLockAway && !lockConfirmed) lastNotice += "\u3002\u672A\u786E\u8BA4\u843D\u9501\uFF0C\u8BF7\u68C0\u67E5\u8F66\u95E8";
           report(lastNotice, "info");
           showToast2(lastNotice);
@@ -31801,10 +31842,7 @@ void main() {
           return connectAndAuth(targetCar.address);
         });
         if (!keyEnabled) {
-          try {
-            await bridge("bleDisconnect");
-          } catch {
-          }
+          await closeBle("\u5F00\u5173\u5DF2\u5173");
           liveSession = null;
           return;
         }
@@ -31816,10 +31854,12 @@ void main() {
         uiStatusDetail = "";
         lastNotice = "";
         report("\u84DD\u7259\u94A5\u5319\u5DF2\u8FDE\u63A5", "ok");
+        note("\u9A8C\u8BC1\u5B8C\u6210\uFF0C\u8FDE\u63A5\u53EF\u7528");
         paintAll();
         nextDelay = 0;
       } catch (err) {
         const msg = String(err?.message || err || "");
+        note(friendlyErr(err));
         if (manualBusy || retryPending) return;
         if (!keyEnabled || /USER_CANCELLED/.test(msg)) {
           uiPhase = "off";
@@ -31902,10 +31942,7 @@ void main() {
         await bridge("bleStopScan");
       } catch {
       }
-      try {
-        await bridge("bleDisconnect");
-      } catch {
-      }
+      await closeBle("\u7528\u6237\u5173\u95ED\u94A5\u5319");
       if (!silent) report("\u84DD\u7259\u94A5\u5319\u5DF2\u5173\u95ED\uFF08\u8BBE\u7F6E\u5DF2\u4FDD\u7559\uFF09", "info");
       paintAll();
     }
@@ -32238,6 +32275,7 @@ void main() {
       }
     };
     function bindEvents() {
+      $("dkCopyDiagnostic")?.addEventListener("click", copyDiagnostics);
       const vpnBtn = $("dkVpnTestBtn");
       const vpnStateEl = $("dkVpnStatus");
       const caBtn = $("dkCaptureCaBtn");
@@ -32650,6 +32688,7 @@ void main() {
       }
     });
     document.addEventListener("visibilitychange", () => {
+      note(document.visibilityState === "visible" ? "\u5E94\u7528\u56DE\u5230\u524D\u53F0" : "\u5E94\u7528\u8FDB\u5165\u540E\u53F0");
       if (document.visibilityState !== "visible") return;
       if (!loadMaterial()) {
         tryCaptureOnResume?.();

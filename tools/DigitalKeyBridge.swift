@@ -808,6 +808,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             "connecting": BuickBle.shared.isConnecting,
             "btEnabled": BuickBle.shared.btEnabled,
             "disconnectReason": BuickBle.shared.disconnectReason,
+            "disconnectCode": BuickBle.shared.disconnectCode,
             "seq": delta.seq,
             "lines": delta.lines,
             "transcript": delta.lines,
@@ -883,6 +884,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private(set) var activeServiceUuid: String?
     private(set) var connectStartSeq: Int64 = 0
     private(set) var disconnectReason = ""
+    private(set) var disconnectCode = 0
     var btEnabled: Bool { central?.state == .poweredOn }
 
     private func stamp() -> String {
@@ -1048,6 +1050,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         activeServiceUuid = nil
         isConnected = false
         disconnectReason = ""
+        disconnectCode = 0
         isConnecting = true
         connectStartSeq = nextSeq - 1
         active = peripheral
@@ -1196,6 +1199,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             if scanCallback != nil { startScanning(central) }
         } else {
             disconnectReason = central.state == .unauthorized ? "permission" : (central.state == .poweredOff ? "" : "system")
+            disconnectCode = 0
             clearConnection()
             peripherals.removeAll()
             resolveScan(stateMessage())
@@ -1240,6 +1244,8 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                         didFailToConnect peripheral: CBPeripheral,
                         error: Error?) {
         guard active === peripheral, isConnecting else { return }
+        disconnectReason = "connect-failed"
+        disconnectCode = (error as NSError?)?.code ?? 0
         clearConnection()
         log("连接断开")
     }
@@ -1248,6 +1254,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                         didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
         guard active === peripheral, peripheral.state == .disconnected else { return }
+        disconnectCode = (error as NSError?)?.code ?? 0
         switch (error as? CBError)?.code {
         case .connectionTimeout: disconnectReason = "timeout"
         case .peripheralDisconnected: disconnectReason = "peripheral"

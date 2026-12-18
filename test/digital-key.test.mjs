@@ -88,7 +88,7 @@ const card = reg('digitalKeyCard', 'details');
 [
   'dkBadge', 'dkIosNotice', 'dkGuidePanel', 'dkReadyPanel', 'dkHero', 'dkStatusTap',
   'dkKeyMeta', 'dkStep3Status', 'dkSignalPill', 'dkSignalBars', 'dkSignalText',
-  'dkMasterSwitch', 'dkRetryBtn', 'dkSettingsPanel', 'dkFreqGroup', 'dkFreqDesc',
+  'dkMasterSwitch', 'dkRetryBtn', 'dkSettingsPanel', 'dkFreqGroup', 'dkFreqDesc', 'dkCopyDiagnostic', 'dkDiagnosticText',
   'dkConnectRangeRow', 'dkConnectRangeVal', 'dkConnectRangeHint', 'dkConnectRange',
   'dkCarSignalMarker', 'dkConnectLiveNote', 'dkAutoCtrlGroup', 'dkAutoUnlockSwitch', 'dkUnlockRangeRow',
   'dkUnlockRangeVal', 'dkUnlockRangeHint', 'dkUnlockRange', 'dkAutoLockSwitch',
@@ -224,7 +224,7 @@ const mockPlugin = {
       throw new Error('temporary bridge failure');
     }
     const lines = transcript.filter((e) => e.seq > since).map((e) => e.line);
-    return { connected, connecting: false, btEnabled: true, serviceUuid: CAR_SVC, seq: seq - 1, lines, transcript: lines };
+    return { connected, connecting: false, btEnabled: true, disconnectCode: connected ? 0 : 42, serviceUuid: CAR_SVC, seq: seq - 1, lines, transcript: lines };
   },
   async bleRssi() {
     samples.push(Date.now());
@@ -381,6 +381,25 @@ assert.equal(notices.some((msg) => msg.includes('未确认落锁')), !confirmLoc
 assert.ok(!notices.some((msg) => msg.includes('超出范围')), '不能用落锁线推断断连原因');
 assert.match(els.get('dkStep3Status').textContent, /检查手机蓝牙/);
 assert.doesNotMatch(els.get('dkStep3Status').textContent, /133|native/);
+let copied = '';
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+  clipboard: { async writeText(text) { copied = text; } },
+} });
+els.get('dkCopyDiagnostic').dispatch('click');
+await Promise.resolve();
+assert.match(copied, /4\.0\.1/);
+assert.match(copied, /连接信号 -75 dBm/);
+assert.match(copied, /系统码 42/);
+assert.match(copied, /离开判断 3\/3/);
+assert.match(copied, confirmLock ? /自动落锁已确认/ : /自动落锁未确认/);
+for (const secret of [CAR_MAC, CAR_SVC, CSK, VK, VK_ID, 'native internal', 'temporary bridge', 'notify ']) {
+  assert.ok(!copied.includes(secret), '诊断输出不应包含标识、密钥、报文或异常原文');
+}
+globalThis.navigator.clipboard = null;
+els.get('dkDiagnosticText').select = () => {};
+els.get('dkCopyDiagnostic').dispatch('click');
+assert.equal(els.get('dkDiagnosticText').hidden, false);
+assert.match(els.get('dkDiagnosticText').value, /原生连接结束/);
 scanError = '系统蓝牙是关闭的';
 els.get('dkRetryBtn').dispatch('click');
 await new Promise((r) => setTimeout(r, 80));

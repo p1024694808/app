@@ -3193,6 +3193,8 @@
       font-size: 11.5px; font-weight: 600; color: var(--text-secondary);
     }
     .dk-foot-action:active { opacity: 0.7; }
+    #dkReadyPanel .dk-foot-bar { flex-wrap: wrap; }
+    #dkDiagnosticText { width: 100%; font-size: 12px; user-select: text; -webkit-user-select: text; }
     .dk-retry-inline {
       -webkit-appearance: none; appearance: none;
       border: none; background: transparent; padding: 2px 0; cursor: pointer;
@@ -4516,7 +4518,9 @@
               <button class="dk-retry-inline" id="dkRetryBtn" type="button" hidden>立即刷新重连</button>
               <button class="dk-retry-inline" id="dkReimportBtn" type="button" hidden style="color:#f59e0b;border-color:rgba(245,158,11,0.45)">重新获取钥匙</button>
               <span style="flex:1"></span>
+              <button class="dk-foot-action" id="dkCopyDiagnostic" type="button">复制诊断记录</button>
               <button class="dk-foot-action" id="dkOpenBleSettingsBtnReady" type="button">防 iBuick 抢连 ›</button>
+              <textarea id="dkDiagnosticText" aria-label="蓝牙诊断记录" readonly rows="6" hidden></textarea>
             </div>
           </div>
         </div>
@@ -5126,7 +5130,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '4.0.0';
+      var BASE_VER = '4.0.1';
       var DB_NAME = 'buick_ota_db_v1';
       var STORE = 'bundles';
       var FAILS_KEY = 'buick_ota_pending_fails';

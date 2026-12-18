@@ -76,6 +76,7 @@ public final class BleKeyBridge {
 
     private static volatile BluetoothGatt gatt;
     static volatile String disconnectReason = "";
+    static volatile int disconnectCode = 0;
     private static volatile boolean connected = false;
     private static volatile boolean connecting = false;
     private static volatile String activeServiceUuid = null;
@@ -523,6 +524,7 @@ public final class BleKeyBridge {
                 pendingSubscribe.clear();
             }
             disconnectReason = "";
+            disconnectCode = 0;
             openGattLocked(context.getApplicationContext(), device);
             if (gatt == null) connecting = false;
             return gatt != null;
@@ -543,6 +545,7 @@ public final class BleKeyBridge {
                 }
                 boolean nowConnected = (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS);
                 disconnectReason = !nowConnected && status == 133 ? "system" : "";
+                disconnectCode = nowConnected ? 0 : status;
                 connected = nowConnected;
                 connecting = false;
                 log("连接状态 state=" + newState + " status=" + status);
