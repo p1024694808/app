@@ -29861,7 +29861,6 @@ void main() {
   }
   var widgetActions = /* @__PURE__ */ new Map([
     ["unlock", "unlock"],
-    ["lock", "lock"],
     ["windows", "openWindows"],
     ["trunk", "openTrunk"],
     ["start", "start"],
@@ -31062,7 +31061,7 @@ void main() {
     async function copyDiagnostics() {
       const platform = IS_IOS ? "iOS" : "Android";
       const text = [
-        `\u84DD\u7259\u94A5\u5319 4.0.1 (160) \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
+        `\u84DD\u7259\u94A5\u5319 \xB7 \u5E94\u7528\u8D44\u6E90 ${APP_BASE_VERSION} \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
         `\u672C\u8F6E\u72B6\u6001 ${trip.phase}`,
         `\u8FDE\u63A5 ${nearDbm()} / \u89E3\u9501 ${autoUnlock ? unlockDbm() : "\u5173\u95ED"} / \u843D\u9501 ${autoLockAway ? walkAwayDbm() : "\u5173\u95ED"} dBm`,
         "\u6700\u8FD1\u4E8B\u4EF6\uFF08UTC\uFF0C\u4EC5\u672C\u6B21\u6253\u5F00\u5E94\u7528\uFF09",
@@ -31724,6 +31723,10 @@ void main() {
         let saw0206 = false;
         let saw0201 = false;
         note("\u94A5\u5319\u9A8C\u8BC1\u901A\u8FC7\uFF0C\u7B49\u5F85\u4F1A\u8BDD\u5E94\u7B54");
+        if (uiPhase === "connecting") {
+          uiStatusDetail = "\u94A5\u5319\u5DF2\u9A8C\u8BC1\uFF0C\u6B63\u5728\u5EFA\u7ACB\u8F66\u8F86\u4F1A\u8BDD\u2026";
+          paintAll();
+        }
         const sessionDeadline = Date.now() + 6e3;
         while (Date.now() < sessionDeadline && !(saw0206 && saw0201) && keyEnabled) {
           const f = await waitFrame(isSessionFrame, 1200, "\u8F66\u7AEF\u4F1A\u8BDD\u5E27").catch(() => null);
@@ -31739,7 +31742,12 @@ void main() {
         if (!keyEnabled) throw new Error("USER_CANCELLED");
         if (!saw0206 || !saw0201) throw new Error("\u8F66\u8F86\u4F1A\u8BDD\u5EFA\u7ACB\u8D85\u65F6");
         note("\u521D\u59CB\u5E94\u7B54\u5B8C\u6210\uFF0C\u68C0\u67E5\u8FDE\u63A5\u7A33\u5B9A\u6027");
-        await serviceKeepalive(1400);
+        try {
+          await serviceKeepalive(1400);
+        } catch (err) {
+          if (!linkConnected && keyEnabled) throw new Error("\u94A5\u5319\u5DF2\u9A8C\u8BC1\uFF0C\u4F46\u8F66\u8F86\u4F1A\u8BDD\u5F88\u5FEB\u65AD\u5F00");
+          throw err;
+        }
         if (!keyEnabled) throw new Error("USER_CANCELLED");
         await ingest();
         if (!linkConnected) throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
@@ -32158,7 +32166,7 @@ void main() {
             nextDelay = 2500;
           }
         } else {
-          const text = disconnectReason && /断开|中断/.test(msg) ? disconnectNotice() : friendlyErr(err);
+          const text = msg === "\u94A5\u5319\u5DF2\u9A8C\u8BC1\uFF0C\u4F46\u8F66\u8F86\u4F1A\u8BDD\u5F88\u5FEB\u65AD\u5F00" ? msg : disconnectReason && /断开|中断/.test(msg) ? disconnectNotice() : friendlyErr(err);
           uiPhase = "error";
           uiStatusDetail = text.includes("\u6B63\u5728\u91CD\u8FDE") ? text : `${text}\uFF0C\u5373\u5C06\u81EA\u52A8\u91CD\u8BD5`;
           report(uiStatusDetail, "err");
@@ -36816,20 +36824,23 @@ void main() {
   var modelLoadBusy = false;
   var activeModelRevision = null;
   function appearanceMappingChanged(rig) {
-    return JSON.stringify(activeRig.finishMaterials || {}) !== JSON.stringify(rig?.finishMaterials || {}) || JSON.stringify(activeRig.lights || {}) !== JSON.stringify(rig?.lights || {});
+    return JSON.stringify(activeRig.finishMaterials || {}) !== JSON.stringify(rig?.finishMaterials || {}) || JSON.stringify(activeRig.lights || {}) !== JSON.stringify(rig?.lights || {}) || JSON.stringify(activeRig.slidingDoors || []) !== JSON.stringify(rig?.slidingDoors || []) || activeRig.slideDistance !== rig?.slideDistance;
   }
   async function loadVehicleModelById(modelId, isInitialBoot = false, catalog) {
     if (modelLoadBusy) return false;
-    let rig = MODEL_RIGS[modelId];
-    if (!rig) {
-      await refreshGarageCatalog();
-      rig = MODEL_RIGS[modelId];
-    }
-    if (!rig) return false;
     modelLoadBusy = true;
     try {
-      if (catalog === void 0) {
+      let rig = MODEL_RIGS[modelId];
+      if (!rig && isInitialBoot && await hasCachedModelGlb(modelId)) {
+        rig = { ...DEFAULT_RIG, ...MODEL_MATERIAL_PROFILES[modelId] || {}, id: modelId };
+      }
+      if (!rig) {
         await refreshGarageCatalog();
+        rig = MODEL_RIGS[modelId];
+      }
+      if (!rig) return false;
+      if (catalog === void 0) {
+        if (!isInitialBoot) await refreshGarageCatalog();
         catalog = garageCatalogRows;
       }
       if (!state.ready && modelLoadStatus) modelLoadStatus.textContent = "\u6B63\u5728\u51C6\u5907\u4E91\u7AEF 3D \u8F66\u578B\u2026";
@@ -36859,7 +36870,7 @@ void main() {
           gltfScene = await parseGlbArrayBuffer(buffer);
         }
       });
-      const latestRig = MODEL_RIGS[modelId];
+      const latestRig = MODEL_RIGS[modelId] || rig;
       if (!state.ready || activeRig.id !== modelId || activeModelRevision !== revision || appearanceMappingChanged(latestRig) || isInitialBoot) {
         mountVehicleObject(gltfScene || await parseGlbArrayBuffer(buf), latestRig, isInitialBoot);
         activeModelRevision = revision;
@@ -36954,7 +36965,8 @@ void main() {
     const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || "";
     const savedModel = localStorage.getItem("buick_car_model_v1") || "";
     let targetId = DEFAULT_MODEL_ID;
-    if (manualVin && savedModel && MODEL_RIGS[savedModel]) {
+    const savedModelAvailable = savedModel && (MODEL_RIGS[savedModel] || await hasCachedModelGlb(savedModel));
+    if (manualVin && savedModelAvailable) {
       targetId = savedModel;
     } else if (autoMatched && MODEL_RIGS[autoMatched]) {
       targetId = autoMatched;
@@ -36963,7 +36975,7 @@ void main() {
         localStorage.setItem("buick_car_model_v1", targetId);
       } catch {
       }
-    } else if (savedModel && MODEL_RIGS[savedModel]) {
+    } else if (savedModelAvailable) {
       targetId = savedModel;
     }
     currentModelId = targetId;
@@ -40379,9 +40391,10 @@ void main() {
       const finishMaterials = Object.fromEntries(Object.keys(garageFinishMaterials).map(
         (key) => [key, normalizeModelMaterialRules(row.materials?.[key])]
       ));
-      const slidingDoors = Array.isArray(row.slidingDoors) ? row.slidingDoors.filter((k) => ["lf", "rf", "lr", "rr"].includes(k)) : null;
+      const slidingDoors = Array.isArray(row.slidingDoors) ? row.slidingDoors.filter((k) => ["lf", "rf", "lr", "rr"].includes(k)) : [];
+      const slideDistance = typeof row.slideDistance === "number" && Number.isFinite(row.slideDistance) && row.slideDistance > 0 ? row.slideDistance : void 0;
       MODEL_RIGS[row.id] = {
-        ...MODEL_RIGS[row.id] || DEFAULT_RIG,
+        ...DEFAULT_RIG,
         ...MODEL_MATERIAL_PROFILES[row.id] || {},
         id: row.id,
         finishMaterials,
@@ -40389,8 +40402,8 @@ void main() {
           front: normalizeModelMaterialRules(row.materials?.lights?.front),
           rear: normalizeModelMaterialRules(row.materials?.lights?.rear)
         },
-        ...slidingDoors && slidingDoors.length ? { slidingDoors } : {},
-        ...row.slideDistance != null && Number.isFinite(Number(row.slideDistance)) ? { slideDistance: Number(row.slideDistance) } : {}
+        slidingDoors,
+        slideDistance
       };
       listed.set(row.id, { id: row.id, cloud: true, brand, series, year, trim });
     }
@@ -40474,7 +40487,8 @@ void main() {
         syncGaragePreview();
         const revision = getCloudModelRevision(rows.find((model) => model.id === currentModelId));
         const modelChanged = revision && revision !== activeModelRevision;
-        if (state.ready && activeRig.id === currentModelId && (modelChanged || appearanceMappingChanged(MODEL_RIGS[currentModelId]))) {
+        const latestRig = MODEL_RIGS[currentModelId];
+        if (state.ready && activeRig.id === currentModelId && latestRig && (modelChanged || appearanceMappingChanged(latestRig))) {
           void loadVehicleModelById(currentModelId, false, rows).then(() => {
             if (garageModal && !garageModal.hidden) syncGaragePreview();
           });
@@ -42027,7 +42041,6 @@ void main() {
     if (!(ttl > 0)) return null;
     return { vin: c.vin, pin: c.pin, ttl, headers: c.desktopHeaders(), commands: {
       unlock: "unlockDoor",
-      lock: "lockDoor",
       windows: "openWindows",
       trunk: "unlockTrunk",
       start: "start",

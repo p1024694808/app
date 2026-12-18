@@ -164,7 +164,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     static func receive(_ url: URL) -> Bool {
         guard url.scheme == "buickcontrol", url.host == "widget" else { return false }
         let action = String(url.path.dropFirst())
-        if ["unlock", "lock", "windows", "trunk", "start", "find"].contains(action) {
+        if ["unlock", "windows", "trunk", "start", "find"].contains(action) {
             if let plugin = activePlugin {
                 plugin.notifyListeners("widgetAction", data: ["action": action], retainUntilConsumed: true)
             } else {

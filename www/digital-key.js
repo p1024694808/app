@@ -4,6 +4,7 @@
 
 import { toHex } from './icce-codec.mjs';
 import { createBleTrip } from './ble-trip.mjs';
+import { APP_BASE_VERSION } from './ota.js';
 import { parseBleVehicleStatus } from './ble-vehicle-status.mjs';
 import {
   deriveKs, deriveSessionKey, parseCarGetData, buildCardGetDataResponse, parseCarChallenge2,
@@ -200,7 +201,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   async function copyDiagnostics() {
     const platform = IS_IOS ? 'iOS' : 'Android';
     const text = [
-      `蓝牙钥匙 4.0.1 (160) · ${platform} · ${new Date().toISOString()}`,
+      `蓝牙钥匙 · 应用资源 ${APP_BASE_VERSION} · ${platform} · ${new Date().toISOString()}`,
       `本轮状态 ${trip.phase}`,
       `连接 ${nearDbm()} / 解锁 ${autoUnlock ? unlockDbm() : '关闭'} / 落锁 ${autoLockAway ? walkAwayDbm() : '关闭'} dBm`,
       '最近事件（UTC，仅本次打开应用）',
@@ -899,6 +900,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       let saw0206 = false;
       let saw0201 = false;
       note('钥匙验证通过，等待会话应答');
+      if (uiPhase === 'connecting') {
+        uiStatusDetail = '钥匙已验证，正在建立车辆会话…';
+        paintAll();
+      }
       const sessionDeadline = Date.now() + 6000;
       while (Date.now() < sessionDeadline && !(saw0206 && saw0201) && keyEnabled) {
         const f = await waitFrame(isSessionFrame, 1200, '车端会话帧').catch(() => null);
@@ -915,7 +920,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       if (!saw0206 || !saw0201) throw new Error('车辆会话建立超时');
       // 确认初始化后链路仍有效。期间持续收发心跳，不读取信号或发车控。
       note('初始应答完成，检查连接稳定性');
-      await serviceKeepalive(1400);
+      try {
+        await serviceKeepalive(1400);
+      } catch (err) {
+        if (!linkConnected && keyEnabled) throw new Error('钥匙已验证，但车辆会话很快断开');
+        throw err;
+      }
       if (!keyEnabled) throw new Error('USER_CANCELLED');
       await ingest();
       if (!linkConnected) throw new Error('车端断开连接，蓝牙链路中断');
@@ -1373,7 +1383,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           nextDelay = 2500;
         }
       } else {
-        const text = disconnectReason && /断开|中断/.test(msg) ? disconnectNotice() : friendlyErr(err);
+        const text = msg === '钥匙已验证，但车辆会话很快断开' ? msg
+          : disconnectReason && /断开|中断/.test(msg) ? disconnectNotice() : friendlyErr(err);
         uiPhase = 'error';
         uiStatusDetail = text.includes('正在重连') ? text : `${text}，即将自动重试`;
         report(uiStatusDetail, 'err');

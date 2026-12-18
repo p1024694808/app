@@ -43,7 +43,6 @@ export function publishWidgetSnapshot(snapshot) {
 
 const widgetActions = new Map([
   ['unlock', 'unlock'],
-  ['lock', 'lock'],
   ['windows', 'openWindows'],
   ['trunk', 'openTrunk'],
   ['start', 'start'],

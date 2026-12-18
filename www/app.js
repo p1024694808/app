@@ -2529,22 +2529,26 @@ let modelLoadBusy = false;
 let activeModelRevision = null;
 function appearanceMappingChanged(rig) {
   return JSON.stringify(activeRig.finishMaterials || {}) !== JSON.stringify(rig?.finishMaterials || {}) ||
-    JSON.stringify(activeRig.lights || {}) !== JSON.stringify(rig?.lights || {});
+    JSON.stringify(activeRig.lights || {}) !== JSON.stringify(rig?.lights || {}) ||
+    JSON.stringify(activeRig.slidingDoors || []) !== JSON.stringify(rig?.slidingDoors || []) ||
+    activeRig.slideDistance !== rig?.slideDistance;
 }
 
 async function loadVehicleModelById(modelId, isInitialBoot = false, catalog) {
   if (modelLoadBusy) return false;
-  let rig = MODEL_RIGS[modelId];
-  if (!rig) {
-    // 写死的车型 rig 已移除：首次打开时先从云端目录把车型条目建出来
-    await refreshGarageCatalog();
-    rig = MODEL_RIGS[modelId];
-  }
-  if (!rig) return false;
   modelLoadBusy = true;
   try {
-    if (catalog === undefined) {
+    let rig = MODEL_RIGS[modelId];
+    if (!rig && isInitialBoot && await hasCachedModelGlb(modelId)) {
+      rig = { ...DEFAULT_RIG, ...(MODEL_MATERIAL_PROFILES[modelId] || {}), id: modelId };
+    }
+    if (!rig) {
       await refreshGarageCatalog();
+      rig = MODEL_RIGS[modelId];
+    }
+    if (!rig) return false;
+    if (catalog === undefined) {
+      if (!isInitialBoot) await refreshGarageCatalog();
       catalog = garageCatalogRows;
     }
     if (!state.ready && modelLoadStatus) modelLoadStatus.textContent = '正在准备云端 3D 车型…';
@@ -2570,7 +2574,7 @@ async function loadVehicleModelById(modelId, isInitialBoot = false, catalog) {
       onRevision: value => { revision = value; },
       validateDownload: async buffer => { gltfScene = await parseGlbArrayBuffer(buffer); },
     });
-    const latestRig = MODEL_RIGS[modelId];
+    const latestRig = MODEL_RIGS[modelId] || rig;
     if (!state.ready || activeRig.id !== modelId || activeModelRevision !== revision || appearanceMappingChanged(latestRig) || isInitialBoot) {
       mountVehicleObject(gltfScene || await parseGlbArrayBuffer(buf), latestRig, isInitialBoot);
       activeModelRevision = revision;
@@ -2673,13 +2677,14 @@ async function autoSelectVehicleModelByOnStar({ modelName: reportedName = '', vi
   const savedModel = localStorage.getItem('buick_car_model_v1') || '';
 
   let targetId = DEFAULT_MODEL_ID;
-  if (manualVin && savedModel && MODEL_RIGS[savedModel]) {
+  const savedModelAvailable = savedModel && (MODEL_RIGS[savedModel] || await hasCachedModelGlb(savedModel));
+  if (manualVin && savedModelAvailable) {
     targetId = savedModel;
   } else if (autoMatched && MODEL_RIGS[autoMatched]) {
     targetId = autoMatched;
     currentModelId = targetId;
     try { localStorage.setItem('buick_car_model_v1', targetId); } catch {}
-  } else if (savedModel && MODEL_RIGS[savedModel]) {
+  } else if (savedModelAvailable) {
     targetId = savedModel;
   }
   currentModelId = targetId;
@@ -6454,9 +6459,11 @@ function mergeGarageCatalog(rows) {
     ));
     const slidingDoors = Array.isArray(row.slidingDoors)
       ? row.slidingDoors.filter(k => ['lf', 'rf', 'lr', 'rr'].includes(k))
-      : null;
+      : [];
+    const slideDistance = typeof row.slideDistance === 'number' && Number.isFinite(row.slideDistance)
+      && row.slideDistance > 0 ? row.slideDistance : undefined;
     MODEL_RIGS[row.id] = {
-      ...(MODEL_RIGS[row.id] || DEFAULT_RIG),
+      ...DEFAULT_RIG,
       ...(MODEL_MATERIAL_PROFILES[row.id] || {}),
       id: row.id,
       finishMaterials,
@@ -6464,8 +6471,8 @@ function mergeGarageCatalog(rows) {
         front: normalizeModelMaterialRules(row.materials?.lights?.front),
         rear: normalizeModelMaterialRules(row.materials?.lights?.rear),
       },
-      ...(slidingDoors && slidingDoors.length ? { slidingDoors } : {}),
-      ...(row.slideDistance != null && Number.isFinite(Number(row.slideDistance)) ? { slideDistance: Number(row.slideDistance) } : {}),
+      slidingDoors,
+      slideDistance,
     };
     listed.set(row.id, { id: row.id, cloud: true, brand, series, year, trim });
   }
@@ -6547,7 +6554,8 @@ async function refreshGarageCatalog() {
       syncGaragePreview();
       const revision = getCloudModelRevision(rows.find(model => model.id === currentModelId));
       const modelChanged = revision && revision !== activeModelRevision;
-      if (state.ready && activeRig.id === currentModelId && (modelChanged || appearanceMappingChanged(MODEL_RIGS[currentModelId]))) {
+      const latestRig = MODEL_RIGS[currentModelId];
+      if (state.ready && activeRig.id === currentModelId && latestRig && (modelChanged || appearanceMappingChanged(latestRig))) {
         void loadVehicleModelById(currentModelId, false, rows).then(() => {
           if (garageModal && !garageModal.hidden) syncGaragePreview();
         });
@@ -8199,7 +8207,7 @@ window.buickDesktopSession = () => {
   const ttl = Math.min(appLicense.desktopLease(c.vin), c.expiresAt * 1000 - 15000) - Date.now();
   if (!(ttl > 0)) return null;
   return { vin: c.vin, pin: c.pin, ttl, headers: c.desktopHeaders(), commands: {
-    unlock: 'unlockDoor', lock: 'lockDoor', windows: 'openWindows',
+    unlock: 'unlockDoor', windows: 'openWindows',
     trunk: 'unlockTrunk', start: 'start', find: 'alert'
   }};
 };

@@ -10,7 +10,7 @@ test('Android-only release hides interoperability while normal Android keeps it'
 
 test('widget routes explicit vehicle commands and rejects unknown actions', async () => {
   const { widgetVehicleAction } = await import('../www/vehicle-widget.mjs');
-  assert.equal(widgetVehicleAction('lock'), 'lock');
+  assert.equal(widgetVehicleAction('lock'), null);
   assert.equal(widgetVehicleAction('windows'), 'openWindows');
   assert.equal(widgetVehicleAction('trunk'), 'openTrunk');
   assert.equal(widgetVehicleAction('start'), 'start');

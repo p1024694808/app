@@ -304,7 +304,7 @@ struct BuickDesktopCommand: AppIntent {
             return .result()
         }
         if !action.hasPrefix("confirm:") {
-            guard let s = BuickDesktopSession.current, s.valid, !BuickDesktopSession.busy,
+            guard action != "lock", let s = BuickDesktopSession.current, s.valid, !BuickDesktopSession.busy,
                   let cmd = s.commands[action], let label = BuickDesktopSession.labels[cmd] else {
                 if !BuickDesktopSession.busy {
                     VehicleReceipt(action: "车控", confirmed: false, date: Date(), status: "请打开 App 刷新").publish()
