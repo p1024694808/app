@@ -345,3 +345,11 @@ export const buildRkeCommand = (token, action) => [0x02, 0x03, 0x02, 0x05, actio
 
 /** CardAuthParam（9F31 的值）：FFFFFFFF || guid || duid[1:] */
 export const buildCardAuthParam = (guid, duid) => cat([0xff, 0xff, 0xff, 0xff], utf8(guid), utf8(String(duid).slice(1)));
+
+/**
+ * iOS 版 CardAuthParam（已用 2026-12-18 10:40 握手 + DK_DUIDString 验证）：
+ * iOS 的 duid 是 16 字节二进制（= 32 位 hex 的 DK_DUIDString），取 duid[2:] 这 14 字节拼在 guid 后面。
+ * 与安卓「文本 duid 去首位」的规则不同。
+ */
+export const buildCardAuthParamFromDuidHex = (guid, duidHex) =>
+  cat([0xff, 0xff, 0xff, 0xff], utf8(guid), fromHex(String(duidHex).replace(/[^0-9a-fA-F]/g, '')).slice(2));

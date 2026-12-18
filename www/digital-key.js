@@ -6,7 +6,7 @@ import { toHex } from './icce-codec.mjs';
 import {
   deriveKs, deriveSessionKey, parseCarGetData, buildCardGetDataResponse, parseCarChallenge2,
   buildAuthResponse, buildPrivateKeyTail, parseCarStatus, buildIcceFrame, consumeFramesFromStream,
-  decryptBody, buildCardAuthParam, fromHex,
+  decryptBody, buildCardAuthParam, buildCardAuthParamFromDuidHex, fromHex,
 } from './icce-auth.mjs';
 
 const UI_KEY = 'buick_digital_key_ui_v1';
@@ -312,9 +312,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       vin: String(src.vin || ''),
     };
     if (!norm.cardAuthParam && norm.guid && src.duid) {
-      norm.cardAuthParam = toHex(buildCardAuthParam(norm.guid, src.duid));
+      // iOS：duid 是 16 字节二进制（32 hex 的 DK_DUIDString）→ 用 buildCardAuthParamFromDuidHex；
+      // 安卓：文本 duid（带连字符）→ 用 buildCardAuthParam。
+      const isHexDuid = /^[0-9a-fA-F]{32}$/.test(String(src.duid).trim());
+      norm.cardAuthParam = toHex(isHexDuid
+        ? buildCardAuthParamFromDuidHex(norm.guid, src.duid)
+        : buildCardAuthParam(norm.guid, src.duid));
     }
-    // iOS 日志不输出 duid / cardAuthParam：用日志里的设备 ID 按几种猜测规则各算一个，连车时依次尝试
+    // iOS 日志不输出 duid / cardAuthParam：用设备 ID 按已验规则（+旧猜测规则）各算一个，连车时依次尝试
     norm.cardAuthCandidates = (!norm.cardAuthParam && norm.guid)
       ? cardAuthCandidates(norm.guid, src.deviceId || src.activeDevice) : [];
     if (norm.csk.length !== 64 || norm.vk.length !== 512 || norm.vkId.length !== 16 || (!IS_IOS && norm.cardAuthParam.length !== 60)) return null;
@@ -324,7 +329,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   // 已验证：安卓样本的 activeDevice 解码为「7A828170-4D92-62」，duid = 去首位 → 「A828170-4D92-62」(15 位)
-  // iPhone 的设备 ID 是不带连字符的 UUID，按同一结构推测，并附几种变体；全部未经车辆验证，连车时逐个尝试
+  // 已验证（2026-12-18 iOS 握手 + DK_DUIDString）：iOS 的 duid 是 16 字节二进制（deviceId 的 32 hex → 字节），
+  //   cardAuthParam = FFFFFFFF || guid || duid[2:]；所以下面把这条放第一位，旧的猜测规则作为兜底。
   function cardAuthCandidates(guid, deviceId) {
     const d = String(deviceId || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
     const out = [];
@@ -333,6 +339,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       if (hex && !out.some((x) => x.hex === hex)) out.push({ name, hex });
     };
     if (d.length !== 32) return out;
+    out.push({ name: 'iOS 16字节duid', hex: toHex(buildCardAuthParamFromDuidHex(guid, d)) });
     const u = `${d.slice(0, 8)}-${d.slice(8, 12)}-${d.slice(12, 16)}-${d.slice(16, 20)}-${d.slice(20)}`;
     push('A 设备ID前16位去首位', u.slice(1, 16));
     push('B 设备ID原样', d);

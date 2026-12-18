@@ -29902,7 +29902,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "3.5.11";
+  var APP_BASE_VERSION = "3.5.12";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30713,6 +30713,7 @@ void main() {
     return b[3] === 5 && b[b.length - 1] === 0 && b[b.length - 2] === 0;
   }
   var buildCardAuthParam = (guid, duid) => cat([255, 255, 255, 255], utf8(guid), utf8(String(duid).slice(1)));
+  var buildCardAuthParamFromDuidHex = (guid, duidHex) => cat([255, 255, 255, 255], utf8(guid), fromHex(String(duidHex).replace(/[^0-9a-fA-F]/g, "")).slice(2));
 
   // www/digital-key.js
   var UI_KEY = "buick_digital_key_ui_v1";
@@ -31001,7 +31002,8 @@ void main() {
         vin: String(src.vin || "")
       };
       if (!norm.cardAuthParam && norm.guid && src.duid) {
-        norm.cardAuthParam = toHex(buildCardAuthParam(norm.guid, src.duid));
+        const isHexDuid = /^[0-9a-fA-F]{32}$/.test(String(src.duid).trim());
+        norm.cardAuthParam = toHex(isHexDuid ? buildCardAuthParamFromDuidHex(norm.guid, src.duid) : buildCardAuthParam(norm.guid, src.duid));
       }
       norm.cardAuthCandidates = !norm.cardAuthParam && norm.guid ? cardAuthCandidates(norm.guid, src.deviceId || src.activeDevice) : [];
       if (norm.csk.length !== 64 || norm.vk.length !== 512 || norm.vkId.length !== 16 || !IS_IOS && norm.cardAuthParam.length !== 60) return null;
@@ -31017,6 +31019,7 @@ void main() {
         if (hex && !out.some((x) => x.hex === hex)) out.push({ name, hex });
       };
       if (d.length !== 32) return out;
+      out.push({ name: "iOS 16\u5B57\u8282duid", hex: toHex(buildCardAuthParamFromDuidHex(guid, d)) });
       const u = `${d.slice(0, 8)}-${d.slice(8, 12)}-${d.slice(12, 16)}-${d.slice(16, 20)}-${d.slice(20)}`;
       push("A \u8BBE\u5907ID\u524D16\u4F4D\u53BB\u9996\u4F4D", u.slice(1, 16));
       push("B \u8BBE\u5907ID\u539F\u6837", d);

@@ -3,7 +3,7 @@ import {
   aesEncryptBlock, aesCbcDecrypt, decryptBody, deriveKs, deriveSessionKey, parseCarGetData,
   buildCardGetDataResponse, parseCarChallenge2, buildAuthResponse, buildPrivateKeyTail, parseCarStatus,
   buildIcceFrame, parseIcceFrame, framesFromStream, encryptBody, buildRkeRequest, parseRkeChallenge,
-  buildRkeCommand, buildCardAuthParam, findTlv, toHex, fromHex, unpadM2,
+  buildRkeCommand, buildCardAuthParam, buildCardAuthParamFromDuidHex, findTlv, toHex, fromHex, unpadM2,
 } from '../www/icce-auth.mjs';
 
 import { readFileSync } from 'node:fs';
@@ -70,6 +70,19 @@ const tok = fromHex('59D18FD6');
 check('RKE 挑战解析', toHex(parseRkeChallenge(fromHex('0204000100010459D18FD6'))) === '59D18FD6');
 check('RKE 解锁帧 body', toHex(buildRkeCommand(tok, 'unlock')) === '020302050359D18FD6' && toHex(buildRkeCommand(tok, 'lock')) === '0203020501' + '59D18FD6');
 check('CardAuthParam', toHex(buildCardAuthParam('IDPCE244F161', 'A828170-4D92-62')) === PARAM);
+
+// 5. iOS 版 CardAuthParam：duid = 16 字节二进制（DK_DUIDString），取 duid[2:]。
+const IOS_PARAM = 'FFFFFFFF494450434532343446313631983631F64B8196A197860DF270D5';
+check('iOS CardAuthParam（16字节 duid → duid[2:]）',
+  toHex(buildCardAuthParamFromDuidHex('IDPCE244F161', '52A9983631F64B8196A197860DF270D5')) === IOS_PARAM);
+const iosAr = await buildAuthResponse({
+  cardAuthParam: fromHex(IOS_PARAM),
+  readerRnd: fromHex('B3F18DE0EE1EE229'),
+  k2: fromHex('49341B8C6ABDF809EB07AD3623E76288'),
+  iv: fromHex('B3F18DE0EE1EE2299684735405632817'),
+});
+check('iOS AuthResponse 与 12-18 10:40 实抓一致',
+  toHex(iosAr) === '0101000100013477309195561131D7BCEB64A8D73FEB983BEE946E31298CAEB727914FE63496834284570756AA11ECB57BE6546266C22305039000');
 
 const failed = results.filter((x) => !x).length;
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
