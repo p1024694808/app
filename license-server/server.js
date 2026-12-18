@@ -236,6 +236,8 @@ function listCloudModels() {
         ...(meta && {
           brand: meta.brand, series: meta.series, year: meta.year, trim: meta.trim,
           materials: meta.materials,
+          ...(Array.isArray(meta.slidingDoors) ? { slidingDoors: meta.slidingDoors } : {}),
+          ...(meta.slideDistance != null ? { slideDistance: meta.slideDistance } : {}),
         }),
       });
     } catch {}

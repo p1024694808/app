@@ -7,28 +7,34 @@
       "trim": "艾维亚",
       "published": true,
       "materials": {
-        "body": ["carpaint"],
-        "interior": ["seat", "interior"],
-        "wheels": ["rim2"],
+        "body": [
+          "carpaint"
+        ],
+        "interior": [
+          "seat",
+          "interior"
+        ],
+        "wheels": [
+          "rim2"
+        ],
         "lights": {
-          "front": [{"name": "light", "nodes": ["mesh_10_7_nr"]}],
-          "rear": [{"name": "light", "nodes": ["mesh_16_53_nr", "mesh_16_54_nr"]}]
-        }
-      }
-    },
-    "buick-gl8-phev-2024": {
-      "brand": "别克",
-      "series": "GL8 PHEV 陆尊",
-      "year": 2024,
-      "trim": "陆尊",
-      "published": true,
-      "materials": {
-        "body": ["carpaint"],
-        "interior": ["interior"],
-        "wheels": ["gl8_rim"],
-        "lights": {
-          "front": [{"name": "gl8_headlight", "nodes": ["mesh_0_37_nr_headlight"]}],
-          "rear": ["redglass"]
+          "front": [
+            {
+              "name": "light",
+              "nodes": [
+                "mesh_10_7_nr"
+              ]
+            }
+          ],
+          "rear": [
+            {
+              "name": "light",
+              "nodes": [
+                "mesh_16_53_nr",
+                "mesh_16_54_nr"
+              ]
+            }
+          ]
         }
       }
     },
@@ -38,7 +44,15 @@
       "year": 2026,
       "trim": "艾维亚",
       "published": true,
-      "materials": {"body": [], "interior": [], "wheels": [], "lights": {"front": [], "rear": []}}
+      "materials": {
+        "body": [],
+        "interior": [],
+        "wheels": [],
+        "lights": {
+          "front": [],
+          "rear": []
+        }
+      }
     },
     "buick-lacrosse-2025": {
       "brand": "别克",
@@ -47,20 +61,39 @@
       "trim": "艾维亚",
       "published": true,
       "materials": {
-        "body": ["mesh_8_57_nr.0"],
-        "interior": ["mesh_9_81_nr.0", "mesh_11_116_nr.0", "mesh_11_119_nr.0", "mesh_11_126_nr.0", "mesh_11_138_nr.0"],
-        "wheels": [{
-          "name": "mesh_7_21_nr.0",
-          "nodes": [
-            "mesh_7_22_nr_mesh_7_21_nr.0",
-            "mesh_7_22_nr.001_mesh_7_21_nr.0",
-            "mesh_7_22_nr.002_mesh_7_21_nr.0",
-            "mesh_7_22_nr.003_mesh_7_21_nr.0"
-          ]
-        }],
+        "body": [
+          "mesh_8_57_nr.0"
+        ],
+        "interior": [
+          "mesh_9_81_nr.0",
+          "mesh_11_116_nr.0",
+          "mesh_11_119_nr.0",
+          "mesh_11_126_nr.0",
+          "mesh_11_138_nr.0"
+        ],
+        "wheels": [
+          {
+            "name": "mesh_7_21_nr.0",
+            "nodes": [
+              "mesh_7_22_nr_mesh_7_21_nr.0",
+              "mesh_7_22_nr.001_mesh_7_21_nr.0",
+              "mesh_7_22_nr.002_mesh_7_21_nr.0",
+              "mesh_7_22_nr.003_mesh_7_21_nr.0"
+            ]
+          }
+        ],
         "lights": {
-          "front": [{"name": "mesh_6_11_nr.1", "nodes": ["mesh_6_11_nr_mesh_6_11_nr.1"]}],
-          "rear": ["mesh_6_11_nr.1"]
+          "front": [
+            {
+              "name": "mesh_6_11_nr.1",
+              "nodes": [
+                "mesh_6_11_nr_mesh_6_11_nr.1"
+              ]
+            }
+          ],
+          "rear": [
+            "mesh_6_11_nr.1"
+          ]
         }
       }
     },
@@ -78,15 +111,37 @@
       "trim": "GS / 纵享版",
       "published": true,
       "materials": {
-        "body": ["mesh_7_31_nr.0"],
-        "interior": ["mesh_10_97_nr.0", "mesh_11_108_nr.0"],
-        "wheels": ["wheel.6", {
-          "name": "mesh_8_57_nr.0",
-          "nodes": ["wheel_mesh_8_57_nr.0", "wheel.001_mesh_8_57_nr.0", "wheel.002_mesh_8_57_nr.0", "wheel.003_mesh_8_57_nr.0"]
-        }],
+        "body": [
+          "mesh_7_31_nr.0"
+        ],
+        "interior": [
+          "mesh_10_97_nr.0",
+          "mesh_11_108_nr.0"
+        ],
+        "wheels": [
+          "wheel.6",
+          {
+            "name": "mesh_8_57_nr.0",
+            "nodes": [
+              "wheel_mesh_8_57_nr.0",
+              "wheel.001_mesh_8_57_nr.0",
+              "wheel.002_mesh_8_57_nr.0",
+              "wheel.003_mesh_8_57_nr.0"
+            ]
+          }
+        ],
         "lights": {
-          "front": [{"name": "mesh_6_10_nr.1", "nodes": ["mesh_6_10_nr_mesh_6_10_nr.1"]}],
-          "rear": ["mesh_6_10_nr.1"]
+          "front": [
+            {
+              "name": "mesh_6_10_nr.1",
+              "nodes": [
+                "mesh_6_10_nr_mesh_6_10_nr.1"
+              ]
+            }
+          ],
+          "rear": [
+            "mesh_6_10_nr.1"
+          ]
         }
       }
     },
@@ -97,15 +152,40 @@
       "trim": "533T 乐趣版",
       "published": true,
       "materials": {
-        "body": ["mat_2"],
-        "interior": [
-          {"name": "mat_10", "nodes": ["mesh_12_96_nr", "mesh_12_97_nr", "mesh_12_98_nr", "mesh_12_100_nr"]},
-          {"name": "mat_11", "nodes": ["mesh_13_102_nr", "mesh_13_104_nr", "mesh_13_105_nr", "mesh_13_107_nr"]}
+        "body": [
+          "mat_2"
         ],
-        "wheels": ["mat_9"],
+        "interior": [
+          {
+            "name": "mat_10",
+            "nodes": [
+              "mesh_12_96_nr",
+              "mesh_12_97_nr",
+              "mesh_12_98_nr",
+              "mesh_12_100_nr"
+            ]
+          },
+          {
+            "name": "mat_11",
+            "nodes": [
+              "mesh_13_102_nr",
+              "mesh_13_104_nr",
+              "mesh_13_105_nr",
+              "mesh_13_107_nr"
+            ]
+          }
+        ],
+        "wheels": [
+          "mat_9"
+        ],
         "lights": {
-          "front": ["mat_14"],
-          "rear": ["mat_14", "rear_lens_reconstructed"]
+          "front": [
+            "mat_14"
+          ],
+          "rear": [
+            "mat_14",
+            "rear_lens_reconstructed"
+          ]
         }
       }
     },
@@ -119,6 +199,79 @@
         "body": [],
         "interior": [],
         "wheels": []
+      }
+    },
+    "buick-regal-2023": {
+      "brand": "别克",
+      "series": "君威",
+      "year": 2023,
+      "trim": "GS 28T 尊贵型",
+      "published": true,
+      "materials": {
+        "body": [
+          "Car_Paint"
+        ],
+        "interior": [
+          "Car_Cloth_shader",
+          "Car_Leather_shader",
+          "Car_Int_shader"
+        ],
+        "wheels": [
+          "Car_Wheel_shader"
+        ],
+        "lights": {
+          "front": [
+            {
+              "name": "Car_Glass_shader",
+              "nodes": [
+                "Lamp_Glass"
+              ]
+            }
+          ],
+          "rear": [
+            {
+              "name": "Car_Glass_shader",
+              "nodes": [
+                "Trunk_Lamp_Glass"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "buick-gl8-phev-2024": {
+      "brand": "别克",
+      "series": "GL8 PHEV 陆尊",
+      "year": 2024,
+      "trim": "陆尊",
+      "published": true,
+      "slidingDoors": [
+        "lr",
+        "rr"
+      ],
+      "materials": {
+        "body": [
+          "carpaint"
+        ],
+        "interior": [
+          "interior"
+        ],
+        "wheels": [
+          "gl8_rim"
+        ],
+        "lights": {
+          "front": [
+            {
+              "name": "gl8_headlight",
+              "nodes": [
+                "mesh_0_37_nr_headlight"
+              ]
+            }
+          ],
+          "rear": [
+            "redglass"
+          ]
+        }
       }
     }
   }

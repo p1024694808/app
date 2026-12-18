@@ -1172,117 +1172,67 @@ for (const side of [-1, 1]) {
 }
 
 // ---------- Multi-Model Mechanical Rigging Definitions ----------
-const MODEL_RIGS = {
+// ---------- 通用默认 rig（不写死任何车型；部件由 inferModelRig 按节点名 / 几何自动推） ----------
+const DEFAULT_RIG = {
+  id: '',
+  source: 'cloud-glb',
+  assetPreview: true,
+  useOriginalNodeNames: true,
+  useAssetMaterials: true,
+  customLightBars: false,
+  glassMat: 'glass',
+  hoodPivotPos: [0, 0, 0],
+  trunkPivotPos: [0, 0, 0],
+  sunroofBasePos: [0, 0, 0],
+  doorDefs: {
+    lf: { x: 0, z: 0, sign: -1, ids: [], mirrorIds: [], mirrorPivot: null },
+    rf: { x: 0, z: 0, sign: 1, ids: [], mirrorIds: [], mirrorPivot: null },
+    lr: { x: 0, z: 0, sign: -1, ids: [], mirrorIds: [], mirrorPivot: null },
+    rr: { x: 0, z: 0, sign: 1, ids: [], mirrorIds: [], mirrorPivot: null },
+  },
+  wheelDefs: {
+    lf: { ids: [], pos: [0, 0, 0] },
+    rf: { ids: [], pos: [0, 0, 0] },
+    lr: { ids: [], pos: [0, 0, 0] },
+    rr: { ids: [], pos: [0, 0, 0] },
+  },
+  trunkIds: new Set(),
+  hoodIds: new Set(),
+  sunroofIds: new Set(),
+  clearLensIds: new Set(),
+  mirrorLensIds: new Set(),
+  finishMaterials: {},
+  lights: { front: [], rear: [] },
+};
+// 材质/灯光表现参数（只含材质调校，不含任何零件动画清单——零件仍由 inferModelRig 自动推）。
+// 少了这些，车身会没有清漆/高光、玻璃发绿，看起来“变假”。
+const MODEL_MATERIAL_PROFILES = {
   'buick-lacrosse-2025': {
-    id: 'buick-lacrosse-2025',
-    source: 'cloud-glb',
-    useOriginalNodeNames: true,
-    customLightBars: true,
+    useAssetMaterials: false,
     paintMat: 'mesh_8_57_nr.0',
     tireMat: 'mesh_7_22_nr.2',
     rimMat: 'mesh_7_21_nr.0',
     glossMat: 'mesh_6_8_nr.0',
     interiorExtra: 'mesh_9_81_nr.0',
     wheelRegex: /^mesh_7_22_nr/,
-    hoodPivotPos: [0, 0.25, -1.01],
-    trunkPivotPos: [0, 0.37, 2.02],
-    sunroofBasePos: [0, 0.66, -0.02],
-    wheelDefs: {
-      rr: { prefix: 'mesh_7_22_nr_', pos: [0.769, -0.328, 1.468] },
-      rf: { prefix: 'mesh_7_22_nr.001_', pos: [0.769, -0.324, -1.320] },
-      lr: { prefix: 'mesh_7_22_nr.002_', pos: [-0.778, -0.328, 1.468] },
-      lf: { prefix: 'mesh_7_22_nr.003_', pos: [-0.776, -0.324, -1.320] },
-    },
-    doorDefs: {
-      lf: { x: -0.77, z: -0.85, sign: -1, ids: [41, 44, 45, 69, 72, 85, 108, 132, 144], windowId: 144, mirrorIds: [67, 145, 12, 40], mirrorPivot: [-0.80, 0.27, -0.70] },
-      rf: { x: 0.77, z: -0.85, sign: 1, ids: [28, 29, 30, 61, 62, 79, 100, 125, 152], windowId: 152, mirrorIds: [58, 153, 9, 27], mirrorPivot: [0.80, 0.27, -0.70] },
-      lr: { x: -0.77, z: 0.29, sign: -1, ids: [48, 49, 74, 75, 90, 114, 136, 143, 47], windowId: 143 },
-      rr: { x: 0.77, z: 0.29, sign: 1, ids: [34, 35, 64, 65, 80, 102, 128, 151, 33], windowId: 151 },
-    },
-    trunkIds: new Set([15, 16, 17, 50, 51, 53, 77, 78, 91, 137, 142]),
-    hoodIds: new Set([59]),
-    sunroofIds: new Set([150, 36]),
     clearLensIds: new Set([142, 149]),
     mirrorLensIds: new Set([145, 153]),
+    customLightBars: true,
   },
   'buick-regal-2024': {
-    id: 'buick-regal-2024',
-    source: 'cloud-glb',
-    customLightBars: false,
+    useAssetMaterials: false,
     paintMat: 'mesh_7_31_nr.0',
     tireMat: 'wheel.5',
     rimMat: 'wheel.6',
     glossMat: 'mesh_6_6_nr.1',
     interiorExtra: 'mesh_10_97_nr.0',
-    // GLTFLoader strips dots from node names, but leaves material names intact.
     wheelRegex: /^wheel(00[123])?_/,
-    hoodPivotPos: [0, 0.32, -1.10],
-    trunkPivotPos: [0, 0.42, 1.99],
-    sunroofBasePos: [0, 0.78, 0.12],
-    wheelDefs: {
-      rr: { prefix: 'wheel_', pos: [0.868, -0.299, 1.517] },
-      rf: { prefix: 'wheel001_', pos: [0.837, -0.302, -1.487] },
-      lr: { prefix: 'wheel002_', pos: [-0.852, -0.299, 1.518] },
-      lf: { prefix: 'wheel003_', pos: [-0.833, -0.302, -1.487] },
-    },
-    doorDefs: {
-      lf: { x: -0.955, z: -0.96, sign: -1, ids: [44, 46, 73, 75, 77, 94, 118, 131, 143], windowId: 143, mirrorIds: [43, 72, 142], mirrorPivot: [-0.82, 0.34, -0.77] },
-      rf: { x: 0.965, z: -0.96, sign: 1, ids: [32, 34, 60, 61, 62, 86, 107, 123, 149], windowId: 149, mirrorIds: [30, 55, 150], mirrorPivot: [0.83, 0.34, -0.77] },
-      lr: { x: -0.955, z: 0.24, sign: -1, ids: [47, 51, 78, 79, 84, 96, 121, 134, 140], windowId: 140 },
-      rr: { x: 0.965, z: 0.24, sign: 1, ids: [36, 37, 63, 64, 65, 87, 109, 125, 148], windowId: 148 },
-    },
-    trunkIds: new Set([14, 15, 49, 50, 81, 83, 106, 139]),
-    hoodIds: new Set([33]),
-    sunroofIds: new Set([70, 71, 99, 145]),
     clearLensIds: new Set([138, 139, 146]),
     mirrorLensIds: new Set([142, 150]),
   },
-  'buick-verano-pro-2022': {
-    id: 'buick-verano-pro-2022',
-    source: 'cloud-glb',
-    customLightBars: false,
-    useAssetMaterials: true,
-    glassMat: 'glass_reconstructed',
-    plateMeshIds: [61, 74],
-    // Face bounds in the shared GLB atlas (u0, v0, u1, v1).
-    plateAtlasRect: [0.51614, 0.00098, 0.98338, 0.15151],
-    wheelRadiusM: 0.316,
-    hoodPivotPos: [0, 0.28, -1.10],
-    trunkPivotPos: [0, 0.40, 1.68],
-    sunroofBasePos: [0, 0.78, 0.15],
-    wheelDefs: {
-      lf: { ids: [77, 78, 88, 92], pos: [-0.760, -0.349, -1.362] },
-      rf: { ids: [80, 81, 89, 93], pos: [0.771, -0.338, -1.362] },
-      lr: { ids: [82, 83, 90, 94], pos: [-0.760, -0.320, 1.319] },
-      rr: { ids: [85, 86, 91, 95], pos: [0.771, -0.310, 1.319] },
-    },
-    doorDefs: {
-      lf: { x: -0.82, z: -0.895, sign: -1, ids: [6, 23, 24, 44, 64, 96, 102, 125], windowId: 125, mirrorIds: [5, 22, 43, 62], mirrorPivot: [-0.84, 0.34, -0.78] },
-      rf: { x: 0.82, z: -0.895, sign: 1, ids: [9, 26, 27, 50, 66, 97, 104, 122], windowId: 122, mirrorIds: [7, 25, 45, 65], mirrorPivot: [0.84, 0.35, -0.78] },
-      lr: { x: -0.81, z: 0.16, sign: -1, ids: [28, 29, 49, 51, 68, 98, 105, 120], windowId: 120 },
-      rr: { x: 0.81, z: 0.16, sign: 1, ids: [35, 36, 54, 55, 70, 100, 107, 117], windowId: 117 },
-    },
-    trunkIds: new Set(),
-    hoodIds: new Set(),
-    sunroofIds: new Set(),
-  },
 };
-const lacrosseRig = MODEL_RIGS['buick-lacrosse-2025'];
-MODEL_RIGS['buick-lacrosse-platinum-2025'] = {
-  ...lacrosseRig,
-  id: 'buick-lacrosse-platinum-2025',
-  source: 'cloud-glb',
-  assetPreview: true,
-  useOriginalNodeNames: false,
-  useAssetMaterials: true,
-  customLightBars: false,
-  doorDefs: {},
-  wheelDefs: Object.fromEntries(Object.entries(lacrosseRig.wheelDefs).map(([key, { pos }]) => [key, { pos, ids: [] }])),
-  trunkIds: new Set(),
-  hoodIds: new Set(),
-  sunroofIds: new Set(),
-};
-let activeRig = MODEL_RIGS['buick-lacrosse-2025'];
+const MODEL_RIGS = {};
+let activeRig = DEFAULT_RIG;
 const doorDefs = activeRig.doorDefs;
 const trunkIds = activeRig.trunkIds;
 const hoodIds = activeRig.hoodIds;
@@ -1769,10 +1719,10 @@ const windows = [];
 // Exact 4-wheel rotation pivots (measured from 1.obj wheel mesh bounding centers, tire radius = 0.337 m)
 const WHEEL_RADIUS_M = 0.337;
 const wheelDefs = {
-  rr: { prefix: 'mesh_7_22_nr_', pos: [0.769, -0.328, 1.468] },
-  rf: { prefix: 'mesh_7_22_nr.001_', pos: [0.769, -0.324, -1.320] },
-  lr: { prefix: 'mesh_7_22_nr.002_', pos: [-0.778, -0.328, 1.468] },
-  lf: { prefix: 'mesh_7_22_nr.003_', pos: [-0.776, -0.324, -1.320] },
+  lf: { ids: [], pos: [0, 0, 0] },
+  rf: { ids: [], pos: [0, 0, 0] },
+  lr: { ids: [], pos: [0, 0, 0] },
+  rr: { ids: [], pos: [0, 0, 0] },
 };
 const wheelPivots = {};
 for (const [k, def] of Object.entries(wheelDefs)) {
@@ -1792,7 +1742,7 @@ for (const [k, d] of Object.entries(doorDefs)) {
   const p = new THREE.Group();
   p.position.set(d.x, 0, d.z);
   root.add(p);
-  doors[k] = { p, target: 0, sign: d.sign };
+  doors[k] = { p, target: 0, sign: d.sign, slide: false, slideProgress: 0, baseX: d.x, baseZ: d.z, slideDist: 0 };
   if (d.mirrorPivot) {
     const mp = new THREE.Group();
     mp.position.set(d.mirrorPivot[0] - d.x, d.mirrorPivot[1], d.mirrorPivot[2] - d.z);
@@ -2115,6 +2065,16 @@ function reconfigureRigPivots(rig) {
   activeRig = rig;
   hoodPivot.position.set(...rig.hoodPivotPos);
   hoodPivot.rotation.set(0, 0, 0);
+  // 机舱盖板：按自适配推出来的机盖包围盒摆位置/缩放（原来摆死在君越的坐标上，换车型会飘在外面）
+  if (Array.isArray(rig.hoodBox) && rig.hoodBox.length === 6) {
+    const [hx0, hy0, hz0, hx1, hy1, hz1] = rig.hoodBox;
+    const hw = Math.max(0.4, hx1 - hx0), hl = Math.max(0.4, hz1 - hz0);
+    engineBayGroup.position.set((hx0 + hx1) / 2, hy0 - 0.13, (hz0 + hz1) / 2 + 0.03);
+    engineBayGroup.scale.set(hw / 1.54, 1, hl / 1.09);
+  } else {
+    engineBayGroup.position.set(0, 0, 0);
+    engineBayGroup.scale.set(1, 1, 1);
+  }
   trunkPivot.position.set(...rig.trunkPivotPos);
   trunkPivot.rotation.set(0, 0, 0);
   sunroofBasePos.set(...rig.sunroofBasePos);
@@ -2130,6 +2090,12 @@ function reconfigureRigPivots(rig) {
       doors[k].p.position.set(d.x, 0, d.z);
       doors[k].p.rotation.set(0, 0, 0);
       doors[k].sign = d.sign;
+      doors[k].slide = Boolean(d.slide);
+      doors[k].slideProgress = 0;
+      doors[k].baseX = d.x;
+      doors[k].baseZ = d.z;
+      doors[k].slideDist = Number.isFinite(d.slideDist) ? d.slideDist : 0.95;
+      doors[k].target = 0;
     }
     if (d.mirrorPivot && mirrors[k]) {
       mirrors[k].p.position.set(d.mirrorPivot[0] - d.x, d.mirrorPivot[1], d.mirrorPivot[2] - d.z);
@@ -2176,14 +2142,16 @@ function meshIdFromName(rawName) {
   const s = String(rawName || '');
   const m = s.match(/^mesh_\d+_(\d+)_nr/);
   if (m) return Number(m[1]);
-  return /^\d+$/.test(s) ? Number(s) : -1;
+  if (/^\d+$/.test(s)) return Number(s);
+  return s || -1;
 }
 
 // 通用自适配 rig：catalog 新车型没有手写 doorDefs/trunkIds/sunroofIds 时，
 // 从 GLB 节点名（lf_door / rf_window / sunroof / lf_rim …）和几何位置自动推一套（不写死某个车型）。
-function inferModelRig(rig, obj) {
+function inferModelRig(rig, obj, skipFlip = false) {
   if (!rig || !obj) return rig;
-  if ((rig.doorDefs && Object.keys(rig.doorDefs).length) || rig.trunkIds?.size || rig.sunroofIds?.size) return rig;
+  const hasDoorIds = rig.doorDefs && Object.values(rig.doorDefs).some(d => d && Array.isArray(d.ids) && d.ids.length);
+  if (hasDoorIds || rig.trunkIds?.size || rig.sunroofIds?.size) return rig;
   obj.updateWorldMatrix(true, true);
   const entries = [];
   const whole = new THREE.Box3();
@@ -2193,7 +2161,7 @@ function inferModelRig(rig, obj) {
     if (!o.geometry.boundingBox) return;
     const nm = (rig.useOriginalNodeNames && o.userData.name) || o.name || '';
     const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
-    entries.push({ nm, id: meshIdFromName(nm), bb });
+    entries.push({ nm, id: meshIdFromName(nm), bb, mesh: o });
     whole.union(bb);
   });
   if (!entries.length || whole.isEmpty()) return rig;
@@ -2208,6 +2176,8 @@ function inferModelRig(rig, obj) {
   const trunkIds = [];
   const trunkBox = new THREE.Box3();
   const hoodIds = [];
+  const hoodBox = new THREE.Box3();
+  const ps = { lb: 'lr', rb: 'rr' };
   for (const e of entries) {
     const low = e.nm.toLowerCase();
     const w = low.match(/_(lf|rf|lr|rr)_(rim|tire|wheel_detail|wheel)(?:_|$)/);
@@ -2216,9 +2186,70 @@ function inferModelRig(rig, obj) {
     if (d) { doorIds[d[1]].push(e.id); doorBox[d[1]].union(e.bb); }
     const wd = low.match(/_(lf|rf|lr|rr)_window$/);
     if (wd) winIds[wd[1]] = e.id;
+    // Pascal 语义名（君越 2022 / 君威 2023）：Door_LF_* / Wheel_LB_* / Roof_SkyGlass / Body_Hood / Trunk_*
+    const pd = low.match(/^door_(lf|rf|lb|rb)(?:_|$)/);
+    if (pd) {
+      const k = ps[pd[1]] || pd[1];
+      doorIds[k].push(e.id); doorBox[k].union(e.bb);
+      if (/^door_(?:lf|rf|lb|rb)_glass$/.test(low)) winIds[k] = e.id;
+    }
+    const pw = low.match(/^wheel_(lf|rf|lb|rb)(?:_|$)/);
+    if (pw) {
+      const k = ps[pw[1]] || pw[1];
+      wheelIds[k].push(e.id); wheelBox[k].union(e.bb);
+    }
+    if (/^roof_sky/.test(low)) { sunIds.push(e.id); sunBox.union(e.bb); }
     if (/sunroof/.test(low)) { sunIds.push(e.id); sunBox.union(e.bb); }
     if (/(?:^|_)(trunk|tailgate|liftgate|hatch)(?:_|$)/.test(low)) { trunkIds.push(e.id); trunkBox.union(e.bb); }
-    if (/(?:^|_)(hood|bonnet)(?:_|$)/.test(low)) hoodIds.push(e.id);
+    if (/(?:^|_)(hood|bonnet)(?:_|$)/.test(low)) { hoodIds.push(e.id); hoodBox.union(e.bb); }
+  }
+  // 有些模型的朝向是「车头 +Z」（如君越 2022 / 君威 2023 的 Pascal 命名模型），
+  // 这里按 hood/trunk 的 z 位置判断，若不是「车头 -Z」就整体绕 Y 转 180° 再推一次。
+  if (!skipFlip) {
+    const midZ = (whole.min.z + whole.max.z) / 2;
+    let flip = false;
+    if (trunkIds.length) flip = (trunkBox.min.z + trunkBox.max.z) / 2 < midZ;
+    else if (hoodIds.length) flip = (hoodBox.min.z + hoodBox.max.z) / 2 > midZ;
+    if (flip) {
+      obj.rotation.y += Math.PI;
+      obj.updateWorldMatrix(true, true);
+      return inferModelRig(rig, obj, true);
+    }
+  }
+  // 车轮兜底：节点名读不出轮子时（君越 2025 / 君威 2024 这类纯数字名），用 catalog 的
+  // materials.wheels 规则找轮毂网格 → 按 x/z 象限分 4 组 → 把轮心附近的轮胎/细节件一起圈进来。
+  // 这些模型的数字 id 可能重复，所以这组节点用「节点名」匹配（wheelDefs[].names）。
+  const wheelNames = {};
+  if (!keys.some(k => wheelIds[k].length)) {
+    const wrules = rig.finishMaterials?.wheels;
+    if (Array.isArray(wrules) && wrules.length) {
+      const mid = whole.getCenter(new THREE.Vector3());
+      const groups = {};
+      for (const e of entries) {
+        const mats = Array.isArray(e.mesh?.material) ? e.mesh.material : [e.mesh?.material];
+        if (!mats.some(m => matchesModelMaterial(wrules, m, e.mesh))) continue;
+        const c = e.bb.getCenter(new THREE.Vector3());
+        const k = (c.x < mid.x ? 'l' : 'r') + (c.z < mid.z ? 'f' : 'r');
+        (groups[k] ||= new THREE.Box3()).union(e.bb);
+      }
+      const hasLeft = Object.keys(groups).some(k => k[0] === 'l');
+      const hasRight = Object.keys(groups).some(k => k[0] === 'r');
+      // 有的模型（如至境 E7）轮毂网格是「左右合并成一个」，中心在车身中线上，分不出四组 → 放弃兜底
+      if (hasLeft && hasRight) {
+        for (const [k, gb] of Object.entries(groups)) {
+          const c = gb.getCenter(new THREE.Vector3());
+          const dim = gb.getSize(new THREE.Vector3());
+          const rad = Math.max(0.28, Math.max(dim.x, dim.y, dim.z) * 0.65);
+          const names = [];
+          for (const e of entries) {
+            if (e.bb.getCenter(new THREE.Vector3()).distanceTo(c) > rad) continue;
+            names.push(e.nm); wheelBox[k].union(e.bb);
+          }
+          if (!names.length) continue;
+          wheelNames[k] = names;
+        }
+      }
+    }
   }
   const size = whole.getSize(new THREE.Vector3());
   if (!trunkIds.length) {
@@ -2240,15 +2271,26 @@ function inferModelRig(rig, obj) {
     const x = (b.min.x + b.max.x) / 2;
     const def = { x, z: b.min.z, sign: x < 0 ? -1 : 1, ids: doorIds[k].slice() };
     if (winIds[k] != null) { def.ids.push(winIds[k]); def.windowId = winIds[k]; }
+    if (Array.isArray(rig.slidingDoors) && rig.slidingDoors.includes(k)) {
+      def.slide = true;
+      def.slideDist = Number.isFinite(rig.slideDistance) ? rig.slideDistance : Math.max(0.6, (b.max.z - b.min.z) * 0.72);
+    }
     doorDefs[k] = def;
   }
   const wheelDefs = {};
   for (const k of keys) {
-    if (!wheelIds[k].length) continue;
+    if (!wheelIds[k].length && !wheelNames[k]?.length) continue;
     const c = wheelBox[k].getCenter(new THREE.Vector3());
-    wheelDefs[k] = { ids: wheelIds[k].slice(), pos: [c.x, c.y, c.z] };
+    wheelDefs[k] = wheelNames[k]?.length
+      ? { names: wheelNames[k], pos: [c.x, c.y, c.z] }
+      : { ids: wheelIds[k].slice(), pos: [c.x, c.y, c.z] };
   }
-  const out = { ...rig, doorDefs, wheelDefs, autoLampFlares: true };
+  const out = {
+    ...rig,
+    doorDefs: Object.keys(doorDefs).length ? doorDefs : rig.doorDefs,
+    wheelDefs: Object.keys(wheelDefs).length ? wheelDefs : rig.wheelDefs,
+    autoLampFlares: true,
+  };
   if (sunIds.length) {
     out.sunroofIds = new Set(sunIds);
     out.sunroofBasePos = [0, sunBox.max.y, sunBox.min.z];
@@ -2257,12 +2299,65 @@ function inferModelRig(rig, obj) {
     out.trunkIds = new Set(trunkIds);
     out.trunkPivotPos = [0, trunkBox.max.y, trunkBox.min.z];
   }
-  if (hoodIds.length) out.hoodIds = new Set(hoodIds);
+  if (hoodIds.length) {
+    out.hoodIds = new Set(hoodIds);
+    // 机盖铰链在后缘（靠挡风玻璃那侧）：z 取最大，y 取最高
+    out.hoodPivotPos = [(hoodBox.min.x + hoodBox.max.x) / 2, hoodBox.max.y, hoodBox.max.z];
+    out.hoodBox = [hoodBox.min.x, hoodBox.min.y, hoodBox.min.z, hoodBox.max.x, hoodBox.max.y, hoodBox.max.z];
+  }
   return out;
+}
+
+// 通用对齐：把整车包围盒对齐到标准坐标（底部 y=-baseRootY、居中、必要时按长度缩放）
+function modelBoxAlignment(box) {
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+  const scale = (maxDim > 0 && (maxDim < 2.5 || maxDim > 8.0)) ? (4.85 / maxDim) : 1;
+  const offY = -baseRootY - box.min.y * scale;
+  const offX = Math.abs(center.x * scale) > 0.2 ? -center.x * scale : 0;
+  const offZ = Math.abs(center.z * scale) > 0.4 ? -center.z * scale : 0;
+  if (scale === 1 && Math.abs(offY) <= 0.05 && offX === 0 && offZ === 0) return null;
+  return new THREE.Matrix4().makeTranslation(offX, offY, offZ)
+    .multiply(new THREE.Matrix4().makeScale(scale, scale, scale));
+}
+
+// 场景里所有网格的世界包围盒（排除烘焙阴影小片）
+function sceneMeshWorldBox(obj) {
+  obj.updateWorldMatrix(true, true);
+  const box = new THREE.Box3();
+  obj.traverse(o => {
+    if (!o.isMesh || !o.geometry || isBakedShadowMesh(o)) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    if (o.geometry.boundingBox && !o.geometry.boundingBox.isEmpty()) {
+      box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+    }
+  });
+  return box;
+}
+
+// 已挂载网格的几何包围盒并集
+function mountedGeometryBox(meshes) {
+  const box = new THREE.Box3();
+  for (const m of meshes) {
+    if (!m.geometry) continue;
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    if (m.geometry.boundingBox && !m.geometry.boundingBox.isEmpty()) box.union(m.geometry.boundingBox);
+  }
+  return box;
 }
 
 function mountVehicleObject(obj, rig, isInitialBoot = false) {
   clearMountedVehicle();
+  if (rig && rig.assetPreview) {
+    // 先按整车包围盒把模型对齐到标准坐标，再做自适配推理 ——
+    // 否则枢轴坐标(门/轮/机盖…)会落在“对齐前”的坐标系里，动画时零件会飞。
+    const alignMatrix = modelBoxAlignment(sceneMeshWorldBox(obj));
+    if (alignMatrix) {
+      obj.applyMatrix4(alignMatrix);
+      obj.updateWorldMatrix(true, true);
+    }
+  }
   rig = inferModelRig(rig, obj);
   reconfigureRigPivots(rig);
 
@@ -2278,7 +2373,7 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     if (rig.assetPreview) mesh.geometry = bakeWorldGeometry(mesh.geometry, mesh.matrixWorld);
     const rawName = (rig.useOriginalNodeNames && mesh.userData.name) || mesh.name || (mesh.parent && mesh.parent.name) || '';
     const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
-    const id = match ? Number(match[1]) : (/^\d+$/.test(rawName) ? Number(rawName) : -1);
+    const id = match ? Number(match[1]) : (/^\d+$/.test(rawName) ? Number(rawName) : (rawName || -1));
     const glassMat = rig.glassMat || 'glass';
     const isGlass = Array.isArray(mesh.material)
       ? mesh.material.some(m => m && m.name === glassMat)
@@ -2310,7 +2405,10 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     // 1. Check 4 wheels
     let wheelAttached = false;
     for (const [wk, wdef] of Object.entries(rig.wheelDefs)) {
-      if (wdef.ids ? wdef.ids.includes(id) : rawName.startsWith(wdef.prefix)) {
+      const wheelHit = wdef.names
+        ? wdef.names.includes(rawName)
+        : wdef.ids ? wdef.ids.includes(id) : rawName.startsWith(wdef.prefix);
+      if (wheelHit) {
         const wp = wheelPivots[wk];
         wp.add(mesh);
         mesh.position.sub(wp.position);
@@ -2377,35 +2475,35 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     }
   }
 
-  if (rig.assetPreview && mountedCarMeshes.length) {
-    const previewBox = new THREE.Box3();
-    for (const m of mountedCarMeshes) {
-      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-      if (m.geometry.boundingBox && !m.geometry.boundingBox.isEmpty()) {
-        previewBox.union(m.geometry.boundingBox);
-      }
-    }
-    if (!previewBox.isEmpty()) {
-      const size = previewBox.getSize(new THREE.Vector3());
-      const center = previewBox.getCenter(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z);
-      const scaleFactor = (maxDim > 0 && (maxDim < 2.5 || maxDim > 8.0)) ? (4.85 / maxDim) : 1;
-      const offsetY = -baseRootY - previewBox.min.y * scaleFactor;
-      const offsetX = Math.abs(center.x * scaleFactor) > 0.2 ? -center.x * scaleFactor : 0;
-      const offsetZ = Math.abs(center.z * scaleFactor) > 0.4 ? -center.z * scaleFactor : 0;
-      if (scaleFactor !== 1 || Math.abs(offsetY) > 0.05 || offsetX !== 0 || offsetZ !== 0) {
-        const alignMatrix = new THREE.Matrix4().makeTranslation(offsetX, offsetY, offsetZ)
-          .multiply(new THREE.Matrix4().makeScale(scaleFactor, scaleFactor, scaleFactor));
-        for (const m of mountedCarMeshes) {
-          m.geometry.applyMatrix4(alignMatrix);
-          m.geometry.computeBoundingBox();
-          m.geometry.computeBoundingSphere();
+  buildLampFlares(rig);
+  // 车牌：模型自带车牌网格（zeekr 材质 / catalog plateMeshIds）时用自带的；
+  // 否则按整车包围盒在车头/车尾各合成一块车牌（可点、可改号）。
+  if (!plateHitMeshes.length) {
+    const carBox = mountedGeometryBox(mountedCarMeshes);
+    if (!carBox.isEmpty()) {
+      const sz = carBox.getSize(new THREE.Vector3());
+      const addPlate = (z, y, rotY) => {
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0xffffff, roughness: 0.4, metalness: 0.15, side: THREE.DoubleSide,
+        });
+        const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.14), mat);
+        plate.position.set(0, y, z);
+        plate.rotation.y = rotY;
+        // 车头那块面向 -Z（旋转了 180°），纹理会左右镜像 → 把 U 翻回来
+        if (rotY) {
+          const uv = plate.geometry.attributes.uv;
+          for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+          uv.needsUpdate = true;
         }
-      }
+        root.add(plate);
+        mountedCarMeshes.push(plate);
+        plateHitMeshes.push(plate);
+        plateMaterials.push(mat);
+      };
+      addPlate(carBox.min.z - 0.003, carBox.min.y + sz.y * 0.30, Math.PI);
+      addPlate(carBox.max.z + 0.003, carBox.min.y + sz.y * 0.50, 0);
     }
   }
-
-  buildLampFlares(rig);
   vehicleFraming.capture(mountedCarMeshes);
   applySavedGarageColors(rig.id);
   state.ready = true;
@@ -2436,7 +2534,12 @@ function appearanceMappingChanged(rig) {
 
 async function loadVehicleModelById(modelId, isInitialBoot = false, catalog) {
   if (modelLoadBusy) return false;
-  const rig = MODEL_RIGS[modelId];
+  let rig = MODEL_RIGS[modelId];
+  if (!rig) {
+    // 写死的车型 rig 已移除：首次打开时先从云端目录把车型条目建出来
+    await refreshGarageCatalog();
+    rig = MODEL_RIGS[modelId];
+  }
   if (!rig) return false;
   modelLoadBusy = true;
   try {
@@ -2795,7 +2898,7 @@ function syncUIState() {
 
 function updateDoorTarget(k, open) {
   state.doors[k] = open;
-  if (doors[k]) doors[k].target = open ? doors[k].sign * 1.0 : 0;
+  if (doors[k]) doors[k].target = doors[k].slide ? (open ? 1 : 0) : (open ? doors[k].sign * 1.0 : 0);
 }
 
 function setAllWindows(open) {
@@ -6349,14 +6452,20 @@ function mergeGarageCatalog(rows) {
     const finishMaterials = Object.fromEntries(Object.keys(garageFinishMaterials).map(key =>
       [key, normalizeModelMaterialRules(row.materials?.[key])]
     ));
+    const slidingDoors = Array.isArray(row.slidingDoors)
+      ? row.slidingDoors.filter(k => ['lf', 'rf', 'lr', 'rr'].includes(k))
+      : null;
     MODEL_RIGS[row.id] = {
-      ...(MODEL_RIGS[row.id] || MODEL_RIGS['buick-lacrosse-platinum-2025']),
+      ...(MODEL_RIGS[row.id] || DEFAULT_RIG),
+      ...(MODEL_MATERIAL_PROFILES[row.id] || {}),
       id: row.id,
       finishMaterials,
       lights: {
         front: normalizeModelMaterialRules(row.materials?.lights?.front),
         rear: normalizeModelMaterialRules(row.materials?.lights?.rear),
       },
+      ...(slidingDoors && slidingDoors.length ? { slidingDoors } : {}),
+      ...(row.slideDistance != null && Number.isFinite(Number(row.slideDistance)) ? { slideDistance: Number(row.slideDistance) } : {}),
     };
     listed.set(row.id, { id: row.id, cloud: true, brand, series, year, trim });
   }
@@ -8371,6 +8480,18 @@ renderer.setAnimationLoop(() => {
   // 5. Mechanical Animations: Doors, Mirrors, Hood, Trunk, Sunroof, Windows + On-Demand Shadow Refresh
   let shadowDirty = introAnim.active;
   for (const d of Object.values(doors)) {
+    if (d.slide) {
+      // 侧滑门（GL8 第二排）：沿 z 向车尾平移（导轨），同时略微向外让开车身
+      const diff = d.target - d.slideProgress;
+      if (Math.abs(diff) > 0.001) {
+        d.slideProgress += diff * 0.09;
+        const p = Math.min(1, Math.max(0, d.slideProgress));
+        d.p.position.z = d.baseZ + p * d.slideDist;
+        d.p.position.x = d.baseX + d.sign * Math.min(0.05, p * 0.05);
+        shadowDirty = true;
+      }
+      continue;
+    }
     const diff = d.target - d.p.rotation.y;
     if (Math.abs(diff) > 0.001) {
       d.p.rotation.y += diff * 0.11;
@@ -8390,7 +8511,7 @@ renderer.setAnimationLoop(() => {
     hoodPivot.rotation.x += hoodDiff * 0.095;
     shadowDirty = true;
   }
-  engineBayGroup.visible = hoodPivot.rotation.x > 0.025;
+  engineBayGroup.visible = false; // 机舱盖板不再显示（多车型下这块格子感太假）
 
   const targetTrunkAngle = state.trunkOpen ? -1.04 : 0;
   const trunkDiff = targetTrunkAngle - trunkPivot.rotation.x;
