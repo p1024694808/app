@@ -88,7 +88,7 @@ const card = reg('digitalKeyCard', 'details');
 [
   'dkBadge', 'dkIosNotice', 'dkGuidePanel', 'dkReadyPanel', 'dkHero', 'dkStatusTap',
   'dkKeyMeta', 'dkStep3Status', 'dkSignalPill', 'dkSignalBars', 'dkSignalText',
-  'dkMasterSwitch', 'dkRetryBtn', 'dkSettingsPanel', 'dkFreqGroup', 'dkFreqDesc', 'dkCopyDiagnostic', 'dkDiagnosticText',
+  'dkMasterSwitch', 'dkRetryBtn', 'dkSettingsPanel', 'dkFreqGroup', 'dkFreqDesc', 'dkCopyDiagnostic', 'dkDiagnosticText', 'dkReadVehicleStatus', 'dkVehicleStatus',
   'dkConnectRangeRow', 'dkConnectRangeVal', 'dkConnectRangeHint', 'dkConnectRange',
   'dkCarSignalMarker', 'dkConnectLiveNote', 'dkAutoCtrlGroup', 'dkAutoUnlockSwitch', 'dkUnlockRangeRow',
   'dkUnlockRangeVal', 'dkUnlockRangeHint', 'dkUnlockRange', 'dkAutoLockSwitch',
@@ -161,6 +161,7 @@ let commandAttempts = 0;
 let unlockAttempts = 0;
 let readFailures = 0;
 let connectCount = 0;
+let queryCount = 0;
 const earlyDrop = process.env.DK_EARLY_DROP === '1';
 let disconnectedAt = 0;
 let duringRead = false;
@@ -249,6 +250,23 @@ const mockPlugin = {
   },
   async bleWrite({ hex }) {
     const parsed = parseIcceFrame(fromHex(hex));
+    if (parsed.encrypted && sessionK2
+        && toHex(parsed.body) === toHex(encryptBody(sessionK2, sessionIv, [0x80, 0x11, 1, 1, 0]))) {
+      queryCount++;
+      const payload = Array(81).fill(0);
+      payload.splice(0, 8, 3, 2, 3, 77, 0x56, 0x49, 0x50, 1);
+      payload[45] = 2;
+      payload[46] = 0x55;
+      payload[61] = 8;
+      const oldPayload = payload.slice();
+      oldPayload[45] = 1;
+      oldPayload[61] = 0;
+      for (const plain of [oldPayload, [0x80, 0x11, 0, 1, 0, 1, 1, 0], payload]) {
+        const frame = buildIcceFrame(0, plain, sessionK2, sessionIv);
+        pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(frame)}`);
+      }
+      return { ok: true, connected: true };
+    }
     if (failCommand && parsed.encrypted && toHex(parsed.body) === toHex(encryptBody(sessionK2, sessionIv, [2, 4, 1, 1, 3]))) {
       unlockAttempts++;
       return { ok: false, message: '模拟解锁未确认' };
@@ -364,6 +382,23 @@ assert.equal(connected, true, '扩大范围到 100 后应动态刷新并自动�
 assert.equal(attemptedAddress, CAR_MAC);
 assert.ok(!storedBeforeAuth, '不能在认证通过前记住候选设备');
 assert.equal(dk.state.bleDevice, CAR_MAC);
+const digitalKey = window.BuickDigitalKey;
+assert.equal(digitalKey.isConnectedToVehicle(CAR_VIN.toLowerCase()), true);
+assert.equal(digitalKey.isConnectedToVehicle(''), false);
+const otherVin = 'LSGZJ55L9SS3DEE8F';
+assert.equal(digitalKey.isConnectedToVehicle(otherVin), false);
+await assert.rejects(digitalKey.runBleAction('bleLock', { connectedVin: otherVin }));
+assert.equal(connectCount, 1, '首页蓝牙车控不能为不匹配的车辆重新建链');
+els.get('dkReadVehicleStatus').dispatch('click');
+const readUntil = Date.now() + 4000;
+while (els.get('dkReadVehicleStatus').disabled && Date.now() < readUntil) {
+  await new Promise((r) => setTimeout(r, 30));
+}
+assert.equal(queryCount, 1);
+assert.equal(connectCount, 1, '读取只复用当前连接');
+assert.match(els.get('dkVehicleStatus').textContent, /读取快照.*手机接收.*耗时/);
+assert.match(els.get('dkVehicleStatus').textContent, /左前 未锁 · 未关严/);
+assert.match(els.get('dkVehicleStatus').textContent, /右后 已锁 · 未验证/);
 assert.equal(els.get('dkAutoCtrlGroup').hidden, false, '连接成功后应显示靠近自动解锁/离开自动落锁分组');
 assert.equal(localStorage.getItem(`buick.dk.atc.${VK_ID}`), '00000002', '认证成功后必须立刻持久化递增后的 ATC');
 assert.ok(answered0201Count >= 2, `连续 2 条完全相同的加密心跳帧必须都被应答（实际 ${answered0201Count}）`);

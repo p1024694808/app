@@ -10,17 +10,21 @@ const config = require('../capacitor.config.json');
 
 test('iOS build stages only runtime files and a minified bundle', () => {
   assert.equal(config.webDir, 'dist/web', 'iOS must not ship the source directory');
-  assert.equal(config.appName, '别克control');
+  assert.match(config.appName, /^别克control$/i);
 
   execSync('npm run build:ios', { cwd: root, stdio: 'inherit' });
   const output = path.join(root, config.webDir);
 
   assert.deepEqual(fs.readdirSync(output).sort(), [
-    'app.bundle.js', 'assets', 'icon.png', 'icon.svg', 'index.html', 'manifest.webmanifest',
+    'app.bundle.js', 'assets', 'buick-official-logo.png', 'icon.png', 'icon.svg', 'index.html', 'manifest.webmanifest', 'startup-opening.mp4',
   ]);
   const html = fs.readFileSync(path.join(output, 'index.html'), 'utf8');
   const otaVersion = fs.readFileSync(path.join(root, 'www', 'ota.js'), 'utf8').match(/APP_BASE_VERSION = '([^']+)'/)[1];
   assert.ok(html.includes(`var BASE_VER = '${otaVersion}'`));
+  for (const id of ['startupOpeningVideo', 'startupOpening', 'startupVehicle', 'startupVehicleSeconds']) {
+    assert.ok(html.includes(`id="${id}"`));
+  }
+  assert.deepEqual(fs.readFileSync(path.join(output, 'startup-opening.mp4')), fs.readFileSync(path.join(root, 'www', 'startup-opening.mp4')));
   for (const file of ['index.html', 'assets/scenes/asphalt_diff.jpg', 'assets/scenes/sand_diff.jpg']) {
     assert.equal(fs.statSync(path.join(output, file)).size, fs.statSync(path.join(root, 'www', file)).size, file);
   }

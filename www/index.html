@@ -612,10 +612,21 @@
       display: grid;
       place-items: center;
     }
-    .intro-overlay img {
-      width: 112px;
-      height: 112px;
-      object-fit: contain;
+    .intro-overlay video {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+      object-position: center;
+    }
+    .startup-motion-seconds {
+      width: 4.6em;
+      padding: 5px 7px;
+      color: var(--text-primary);
+      background: var(--surface-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      font: inherit;
     }
     .intro-overlay.reveal { opacity: 0; }
 
@@ -3699,7 +3710,9 @@
   <div class="diy-bg-layer" id="diyBgLayer"></div>
 
   <!-- Seamless Obsidian Veil (Dissolves Straight Into Real 3D Car Welcome Light Ignition — Zero Fake 2D SVG!) -->
-  <div class="intro-overlay" id="introOverlay"><img src="./buick-official-logo.png" alt="别克"></div>
+  <div class="intro-overlay" id="introOverlay" aria-hidden="true">
+    <video id="startupOpeningVideo" playsinline muted preload="auto" disablepictureinpicture></video>
+  </div>
 
   <!-- Transient Sync Pill (Only shown briefly during active OnStar requests) -->
   <div class="sync-banner" id="syncBanner" hidden style="cursor:pointer">
@@ -4529,8 +4542,10 @@
               <button class="dk-retry-inline" id="dkReimportBtn" type="button" hidden style="color:#f59e0b;border-color:rgba(245,158,11,0.45)">重新获取钥匙</button>
               <span style="flex:1"></span>
               <button class="dk-foot-action" id="dkCopyDiagnostic" type="button">复制诊断记录</button>
+              <button class="dk-foot-action" id="dkReadVehicleStatus" type="button">读取蓝牙车况</button>
               <button class="dk-foot-action" id="dkOpenBleSettingsBtnReady" type="button">防 iBuick 抢连 ›</button>
               <textarea id="dkDiagnosticText" aria-label="蓝牙诊断记录" readonly rows="6" hidden></textarea>
+              <div class="dk-live-note" id="dkVehicleStatus" role="status" style="width:100%;white-space:pre-line"></div>
             </div>
           </div>
         </div>
@@ -4748,6 +4763,20 @@
                 <div class="log-list" id="actionLog">
                   <div class="log-item"><div class="log-main"><span class="log-tag info">系统</span><span>3D 智能展厅初始化完成</span></div><span class="log-time">刚刚</span></div>
                 </div>
+              </div>
+            </details>
+
+            <details class="me-row-fold">
+              <summary>
+                <span class="me-row-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4z"/></svg></span>
+                <span class="section-title">动画设置</span>
+              </summary>
+              <div class="me-fold-content diag-list">
+                <label class="diag-row"><span>开屏动画</span><input id="startupOpening" type="checkbox" role="switch" checked></label>
+                <label class="diag-row"><span>开屏时长（秒）</span><input class="startup-motion-seconds" id="startupOpeningSeconds" type="number" min="0.5" max="10" step="0.1" value="5"></label>
+                <label class="diag-row"><span>播放开屏原声</span><input id="startupOpeningSound" type="checkbox" role="switch"></label>
+                <label class="diag-row"><span>车辆进场</span><input id="startupVehicle" type="checkbox" role="switch" checked></label>
+                <label class="diag-row"><span>进场时长（秒）</span><input class="startup-motion-seconds" id="startupVehicleSeconds" type="number" min="0.5" max="10" step="0.1" value="3.8"></label>
               </div>
             </details>
 

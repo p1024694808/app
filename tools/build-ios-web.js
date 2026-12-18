@@ -6,7 +6,7 @@ const root = fs.realpathSync(path.resolve(__dirname, '..'));
 const source = path.join(root, 'www');
 const dist = path.join(root, 'dist');
 const output = path.join(dist, 'web');
-const staticFiles = ['index.html', 'icon.svg', 'icon.png', 'buick-official-logo.png', 'manifest.webmanifest'];
+const staticFiles = ['index.html', 'icon.svg', 'icon.png', 'buick-official-logo.png', 'startup-opening.mp4', 'manifest.webmanifest'];
 const assetExtensions = new Set(['.glb', '.jpg', '.png']);
 
 function isRuntimeAsset(file) {

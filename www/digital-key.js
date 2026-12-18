@@ -4,6 +4,7 @@
 
 import { toHex } from './icce-codec.mjs';
 import { createBleTrip } from './ble-trip.mjs';
+import { parseBleVehicleStatus } from './ble-vehicle-status.mjs';
 import {
   deriveKs, deriveSessionKey, parseCarGetData, buildCardGetDataResponse, parseCarChallenge2,
   buildAuthResponse, buildPrivateKeyTail, parseCarStatus, buildIcceFrame, consumeFramesFromStream,
@@ -505,6 +506,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let legacyMark = 0; // 兼容旧版未返回 seq 的插件
   let stream = [];
   let frameQueue = [];
+  let frameOrder = 0;
 
   function isFffeUuid(uuid) {
     const low = String(uuid || '').toLowerCase();
@@ -567,7 +569,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       for (const n of fresh) stream = stream.concat(fromHex(n.hex));
       const { frames, remaining } = consumeFramesFromStream(stream);
       stream = remaining;
-      for (const f of frames) frameQueue.push(f);
+      for (const f of frames) frameQueue.push({ ...f, order: ++frameOrder });
       if (frameQueue.length > 120) frameQueue = frameQueue.slice(-80);
     }
     return lines;
@@ -610,12 +612,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         if (f.encrypted && session.k2) {
           try { plain = decryptBody(session.k2, session.iv, body); } catch { continue; }
         }
-        if (match({ flags: f.flags, body, plain, encrypted: f.encrypted })) {
+        if (match({ flags: f.flags, body, plain, encrypted: f.encrypted, order: f.order })) {
           frameQueue.splice(i, 1);
           return { ...f, plain };
         }
         // 等车控结果也要响应保活，仍由同一个消费者按顺序读写。
-        if (rkeBusy && isSessionFrame({ ...f, plain })) {
+        if ((rkeBusy || statusQueryBusy) && isSessionFrame({ ...f, plain })) {
           frameQueue.splice(i--, 1);
           await answerSessionFrame({ ...f, plain });
           continue;
@@ -932,6 +934,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   let rkeBusy = false;
+  let statusQueryBusy = false;
+  const STATUS_ACK = [3, 2, 0, 1, 0, 3, 1, 0];
   async function rke(action, atc, m) {
     rkeBusy = true;
     try {
@@ -944,7 +948,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       const want = cmd === 0x01 ? [0x01, 0x01, 0x01, 0x01] : [0x02, 0x02, 0x02, 0x02];
       const ok = want.every((v, i) => done.plain[14 + i] === v);
       await writeFrame(0x00, [0x03, 0x03, 0x00, 0x01, 0x00, 0x01, 0x03, 0x01, 0x01, 0x00], true).catch(() => {});
-      await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, 0x03, 0x01, 0x00], true).catch(() => {});
+      await writeFrame(0x00, STATUS_ACK, true).catch(() => {});
       if (ok) {
         m.atc = atc;
         saveMaterial(m);
@@ -1663,7 +1667,13 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   /* ---------------- 蓝牙创想室统一动作入口（iOS / Android 通用） ---------------- */
-  async function runBleAction(type) {
+  function isConnectedToVehicle(vin) {
+    const target = String(vin || '').trim().toUpperCase();
+    return /^[A-HJ-NPR-Z0-9]{17}$/.test(target) && keyEnabled && linkConnected
+      && String(liveSession?.m?.vin || '').trim().toUpperCase() === target;
+  }
+
+  async function withManualBle(operation) {
     if (manualBusy) throw new Error('蓝牙通道正忙，请稍后再试');
     if (!keyEnabled) throw new Error('请先开启蓝牙钥匙');
     manualBusy = true;
@@ -1673,16 +1683,74 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       while (loopRunning && keyEnabled && Date.now() < deadline) await sleep(100);
       if (loopRunning) throw new Error('正在连接，请稍候');
       if (!keyEnabled) throw new Error('USER_CANCELLED');
-      return await performBleAction(type);
-    } catch (err) {
-      throw new Error(friendlyErr(err));
+      return await operation();
     } finally {
       manualBusy = false;
       if (keyEnabled) scheduleNextTick(0);
     }
   }
 
-  async function performBleAction(type) {
+  async function runBleAction(type, { connectedVin } = {}) {
+    try {
+      return await withManualBle(() => performBleAction(type, connectedVin));
+    } catch (err) {
+      throw new Error(friendlyErr(err));
+    }
+  }
+
+  async function refreshBleVehicleStatus() {
+    const output = $('dkVehicleStatus');
+    const button = $('dkReadVehicleStatus');
+    if (!output || !button || button.disabled) return;
+    const current = liveSession;
+    output.textContent = '正在读取当前蓝牙连接的车况…';
+    button.disabled = true;
+    try {
+      await withManualBle(async () => {
+        if (!current || current !== liveSession || !(await linkUp())) {
+          throw new Error('请先连接蓝牙钥匙，再读取车况');
+        }
+        statusQueryBusy = true;
+        try {
+          // 已排队的旧快照和查询回执不能当作此次刷新结果。
+          frameQueue = frameQueue.filter((f) => {
+            if (!f.encrypted) return true;
+            try {
+              const p = decryptBody(session.k2, session.iv, f.body);
+              return !(p[0] === 3 && p[1] === 2) && !(p[0] === 0x80 && p[1] === 0x11);
+            } catch { return true; }
+          });
+          const begin = performance.now();
+          await writeFrame(0x10, [0x80, 0x11, 1, 1, 0], true);
+          const ack = [0x80, 0x11, 0, 1, 0, 1, 1, 0];
+          const confirmation = await waitFrame((f) => f.encrypted && f.plain.length === ack.length
+            && ack.every((v, i) => f.plain[i] === v), 1800, '蓝牙车况查询确认');
+          const frame = await waitFrame((f) => f.order > confirmation.order && f.encrypted && f.plain[0] === 3
+            && f.plain[1] === 2 && f.plain.length > 8, 1800, '蓝牙车况状态');
+          const received = new Date();
+          const elapsed = Math.round(performance.now() - begin);
+          const status = parseBleVehicleStatus(frame.plain);
+          await writeFrame(0x00, STATUS_ACK, true);
+          if (!status) throw new Error('收到车况，但格式与第 13 节样本不同');
+          if (!keyEnabled || current !== liveSession) throw new Error('蓝牙连接已变更，请重新读取');
+          const rows = ['左前', '右前', '左后', '右后'].map((door, i) =>
+            `${door} ${status.locks[i]} · ${status.doors[i]}`);
+          output.textContent = [`读取快照 · 手机接收 ${received.toLocaleTimeString()} · 耗时 ${elapsed} ms`, ...rows].join('\n');
+          note(`车况只读 ${elapsed} ms · ${rows.join(' / ')}`);
+        } finally {
+          statusQueryBusy = false;
+        }
+      });
+    } catch (err) {
+      const message = String(err?.message || '');
+      output.textContent = /请先连接|格式|变更|正忙/.test(message) ? message : '这次未读到车况，请检查蓝牙连接再试';
+      note('车况只读未完成');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function performBleAction(type, connectedVin) {
     if (type !== 'bleLock' && type !== 'bleUnlock') {
       throw new Error(`未知蓝牙动作：${type}`);
     }
@@ -1692,7 +1760,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       throw new Error('当前环境不支持蓝牙数字钥匙');
     }
 
-    if (!(liveSession && (await linkUp()))) {
+    if (connectedVin !== undefined) {
+      if (!isConnectedToVehicle(connectedVin) || !(await linkUp()) || !isConnectedToVehicle(connectedVin)) {
+        throw new Error('车端断开连接，蓝牙链路中断');
+      }
+    } else if (!(liveSession && (await linkUp()))) {
       let targetAddr = state.bleDevice || (lastSeenCar && Date.now() - lastSeenCar.seenAt < 30000 ? lastSeenCar.address : '');
       if (!targetAddr || IS_IOS) {
         const picked = await scanForCar({ durationMs: 4500, scanMode: 'low_latency' }, -105, expectedCarName());
@@ -1721,12 +1793,21 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
     const action = type === 'bleLock' ? 'lock' : 'unlock';
     if (!keyEnabled || !liveSession) throw new Error('USER_CANCELLED');
+    if (connectedVin !== undefined) {
+      // 即使回执丢失，随后也不能由自动控制接着发出相反指令。
+      trip.attempt(action);
+      resetDeparture();
+      lockConfirmed = false;
+      note(action === 'lock' ? '首页蓝牙锁车请求' : '首页蓝牙解锁请求');
+    }
     const ok = await rke(action, liveSession.atc, liveSession.m);
     if (ok) {
       lockConfirmed = action === 'lock';
-      trip.attempt(action);
-      resetDeparture();
-      addActionLog(`蓝牙创想室：${action === 'lock' ? '蓝牙上锁' : '蓝牙解锁'}成功`, 'ok');
+      if (connectedVin === undefined) {
+        trip.attempt(action);
+        resetDeparture();
+        addActionLog(`蓝牙创想室：${action === 'lock' ? '蓝牙上锁' : '蓝牙解锁'}成功`, 'ok');
+      }
     }
     paintAll();
     return Boolean(ok);
@@ -1734,6 +1815,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   window.BuickDigitalKey = Object.assign(window.BuickDigitalKey || {}, {
     runBleAction,
+    isConnectedToVehicle,
     bleReadyState: getBleSnapshot,
     subscribeBleState: (fn) => {
       if (typeof fn !== 'function') return () => {};
@@ -1795,6 +1877,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   function bindEvents() {
     $('dkCopyDiagnostic')?.addEventListener('click', copyDiagnostics);
+    $('dkReadVehicleStatus')?.addEventListener('click', refreshBleVehicleStatus);
     const vpnBtn = $('dkVpnTestBtn');
     const vpnStateEl = $('dkVpnStatus');
     const caBtn = $('dkCaptureCaBtn');

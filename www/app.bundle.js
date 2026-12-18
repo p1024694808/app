@@ -1,4 +1,91 @@
 (() => {
+  // www/startup-motion.js
+  var STORAGE_KEY = "buick_startup_motion_v1";
+  var DEFAULTS = { opening: true, openingSeconds: 5, vehicle: true, vehicleSeconds: 3.8, sound: false };
+  function duration(value, fallback) {
+    return Number.isFinite(value) ? Math.min(10, Math.max(0.5, value)) : fallback;
+  }
+  function configureStartupMotion(video) {
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    } catch {
+    }
+    const settings = {
+      opening: typeof saved?.opening === "boolean" ? saved.opening : DEFAULTS.opening,
+      openingSeconds: duration(saved?.openingSeconds, DEFAULTS.openingSeconds),
+      vehicle: typeof saved?.vehicle === "boolean" ? saved.vehicle : DEFAULTS.vehicle,
+      vehicleSeconds: duration(
+        !saved?.pacingVersion && saved?.vehicleSeconds === 2.4 ? void 0 : saved?.vehicleSeconds,
+        DEFAULTS.vehicleSeconds
+      ),
+      sound: saved?.sound === true
+    };
+    const controls2 = {
+      opening: document.querySelector("#startupOpening"),
+      openingSeconds: document.querySelector("#startupOpeningSeconds"),
+      vehicle: document.querySelector("#startupVehicle"),
+      vehicleSeconds: document.querySelector("#startupVehicleSeconds"),
+      sound: document.querySelector("#startupOpeningSound")
+    };
+    function updateControls() {
+      for (const [name, input] of Object.entries(controls2)) {
+        if (!input) continue;
+        if (input.type === "checkbox") input.checked = settings[name];
+        else input.value = String(settings[name]);
+      }
+      if (controls2.openingSeconds) controls2.openingSeconds.disabled = !settings.opening;
+      if (controls2.sound) controls2.sound.disabled = !settings.opening;
+      if (controls2.vehicleSeconds) controls2.vehicleSeconds.disabled = !settings.vehicle;
+    }
+    updateControls();
+    for (const [name, input] of Object.entries(controls2)) {
+      input?.addEventListener("change", () => {
+        settings[name] = input.type === "checkbox" ? input.checked : duration(input.valueAsNumber, DEFAULTS[name]);
+        updateControls();
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, pacingVersion: 1 }));
+        } catch {
+        }
+      });
+    }
+    const opening = settings.opening && video ? playOpening(video, settings) : Promise.resolve();
+    return { opening, vehicleMs: settings.vehicle ? settings.vehicleSeconds * 1e3 : 0 };
+  }
+  function playOpening(video, { openingSeconds, sound }) {
+    return new Promise((resolve) => {
+      let finished = false;
+      let deadline = setTimeout(finish, Math.ceil(openingSeconds * 1e3) + 1800);
+      function finish() {
+        if (finished) return;
+        finished = true;
+        clearTimeout(deadline);
+        video.removeEventListener("playing", onPlaying);
+        video.removeEventListener("ended", finish);
+        video.removeEventListener("error", finish);
+        video.pause();
+        resolve();
+      }
+      function onPlaying() {
+        clearTimeout(deadline);
+        deadline = setTimeout(finish, openingSeconds * 1e3 + 250);
+      }
+      video.addEventListener("playing", onPlaying, { once: true });
+      video.addEventListener("ended", finish, { once: true });
+      video.addEventListener("error", finish, { once: true });
+      video.muted = !sound;
+      video.defaultPlaybackRate = 5 / openingSeconds;
+      video.playbackRate = video.defaultPlaybackRate;
+      video.src = new URL("startup-opening.mp4", document.baseURI).href;
+      video.play().catch(() => {
+        if (finished) return;
+        if (video.muted) return finish();
+        video.muted = true;
+        return video.play().catch(finish);
+      });
+    });
+  }
+
   // node_modules/three/build/three.module.js
   var REVISION = "170";
   var MOUSE = { LEFT: 0, MIDDLE: 1, RIGHT: 2, ROTATE: 0, DOLLY: 1, PAN: 2 };
@@ -21452,10 +21539,10 @@ void main() {
   };
   VectorKeyframeTrack.prototype.ValueTypeName = "vector";
   var AnimationClip = class {
-    constructor(name = "", duration = -1, tracks = [], blendMode = NormalAnimationBlendMode) {
+    constructor(name = "", duration2 = -1, tracks = [], blendMode = NormalAnimationBlendMode) {
       this.name = name;
       this.tracks = tracks;
-      this.duration = duration;
+      this.duration = duration2;
       this.blendMode = blendMode;
       this.uuid = generateUUID();
       if (this.duration < 0) {
@@ -21568,7 +21655,7 @@ void main() {
       const clipName = animation.name || "default";
       const fps = animation.fps || 30;
       const blendMode = animation.blendMode;
-      let duration = animation.length || -1;
+      let duration2 = animation.length || -1;
       const hierarchyTracks = animation.hierarchy || [];
       for (let h = 0; h < hierarchyTracks.length; h++) {
         const animationKeys = hierarchyTracks[h].keys;
@@ -21593,7 +21680,7 @@ void main() {
             }
             tracks.push(new NumberKeyframeTrack(".morphTargetInfluence[" + morphTargetName + "]", times, values));
           }
-          duration = morphTargetNames.length * fps;
+          duration2 = morphTargetNames.length * fps;
         } else {
           const boneName = ".bones[" + bones[h].name + "]";
           addNonemptyTrack(
@@ -21622,17 +21709,17 @@ void main() {
       if (tracks.length === 0) {
         return null;
       }
-      const clip = new this(clipName, duration, tracks, blendMode);
+      const clip = new this(clipName, duration2, tracks, blendMode);
       return clip;
     }
     resetDuration() {
       const tracks = this.tracks;
-      let duration = 0;
+      let duration2 = 0;
       for (let i = 0, n = tracks.length; i !== n; ++i) {
         const track = this.tracks[i];
-        duration = Math.max(duration, track.times[track.times.length - 1]);
+        duration2 = Math.max(duration2, track.times[track.times.length - 1]);
       }
-      this.duration = duration;
+      this.duration = duration2;
       return this;
     }
     trim() {
@@ -25525,14 +25612,14 @@ void main() {
         return this.sourceCache[sourceIndex].then((texture) => texture.clone());
       }
       const sourceDef = json.images[sourceIndex];
-      const URL = self.URL || self.webkitURL;
+      const URL2 = self.URL || self.webkitURL;
       let sourceURI = sourceDef.uri || "";
       let isObjectURL = false;
       if (sourceDef.bufferView !== void 0) {
         sourceURI = parser.getDependency("bufferView", sourceDef.bufferView).then(function(bufferView) {
           isObjectURL = true;
           const blob = new Blob([bufferView], { type: sourceDef.mimeType });
-          sourceURI = URL.createObjectURL(blob);
+          sourceURI = URL2.createObjectURL(blob);
           return sourceURI;
         });
       } else if (sourceDef.uri === void 0) {
@@ -25552,7 +25639,7 @@ void main() {
         });
       }).then(function(texture) {
         if (isObjectURL === true) {
-          URL.revokeObjectURL(sourceURI);
+          URL2.revokeObjectURL(sourceURI);
         }
         assignExtrasToUserData(texture, sourceDef);
         texture.userData.mimeType = sourceDef.mimeType || getImageURIMimeType(sourceDef.uri);
@@ -30514,6 +30601,24 @@ void main() {
     };
   }
 
+  // www/ble-vehicle-status.mjs
+  function parseBleVehicleStatus(plain) {
+    if (plain.length !== 81 || plain[0] !== 3 || plain[1] !== 2 || plain[2] !== 3 || plain[3] !== 77 || plain[4] !== 86 || plain[5] !== 73 || plain[6] !== 80 || plain[7] !== 1) return null;
+    const driverLock = plain[45];
+    const otherLocks = plain[46];
+    const ajar = plain[61];
+    const otherLock = [84, 85].includes(otherLocks) ? "\u5DF2\u9501" : otherLocks === 168 ? "\u672A\u9501" : "\u672A\u9A8C\u8BC1";
+    return {
+      locks: [
+        driverLock === 1 ? "\u5DF2\u9501" : driverLock === 2 ? "\u672A\u9501" : "\u672A\u9A8C\u8BC1",
+        otherLock,
+        otherLock,
+        otherLock
+      ],
+      doors: [ajar === 0 ? "\u5DF2\u5173\u4E25" : ajar === 8 ? "\u672A\u5173\u4E25" : "\u672A\u9A8C\u8BC1", "\u672A\u9A8C\u8BC1", "\u672A\u9A8C\u8BC1", "\u672A\u9A8C\u8BC1"]
+    };
+  }
+
   // www/icce-auth.mjs
   var cat = (...parts) => parts.flatMap((p) => Array.isArray(p) || p instanceof Uint8Array ? Array.from(p) : fromHex(p));
   var u8 = (b) => Uint8Array.from(b);
@@ -30795,7 +30900,7 @@ void main() {
   var RANGE_KEY = "buick.dk.range";
   var COLLAPSED_KEY = "buick.dk.collapsed";
   var DKLOG_KEY = "buick.dk.logbuf";
-  var DEFAULTS = {
+  var DEFAULTS2 = {
     step3Done: false,
     savedAt: "",
     bleDevice: ""
@@ -30891,7 +30996,7 @@ void main() {
       lockLiveNote: $("dkLockLiveNote"),
       openBleSettingsBtnReady: $("dkOpenBleSettingsBtnReady")
     };
-    const state2 = Object.assign({}, DEFAULTS, safeParse(localStorage.getItem(UI_KEY), {}));
+    const state2 = Object.assign({}, DEFAULTS2, safeParse(localStorage.getItem(UI_KEY), {}));
     function persist() {
       try {
         localStorage.setItem(UI_KEY, JSON.stringify(state2));
@@ -31253,6 +31358,7 @@ void main() {
     let legacyMark = 0;
     let stream = [];
     let frameQueue = [];
+    let frameOrder = 0;
     function isFffeUuid(uuid) {
       const low = String(uuid || "").toLowerCase();
       return low === "fffe" || low.startsWith("0000fffe-");
@@ -31308,7 +31414,7 @@ void main() {
         for (const n of fresh) stream = stream.concat(fromHex(n.hex));
         const { frames, remaining } = consumeFramesFromStream(stream);
         stream = remaining;
-        for (const f of frames) frameQueue.push(f);
+        for (const f of frames) frameQueue.push({ ...f, order: ++frameOrder });
         if (frameQueue.length > 120) frameQueue = frameQueue.slice(-80);
       }
       return lines;
@@ -31351,11 +31457,11 @@ void main() {
               continue;
             }
           }
-          if (match({ flags: f.flags, body, plain, encrypted: f.encrypted })) {
+          if (match({ flags: f.flags, body, plain, encrypted: f.encrypted, order: f.order })) {
             frameQueue.splice(i, 1);
             return { ...f, plain };
           }
-          if (rkeBusy && isSessionFrame({ ...f, plain })) {
+          if ((rkeBusy || statusQueryBusy) && isSessionFrame({ ...f, plain })) {
             frameQueue.splice(i--, 1);
             await answerSessionFrame({ ...f, plain });
             continue;
@@ -31653,6 +31759,8 @@ void main() {
       }
     }
     let rkeBusy = false;
+    let statusQueryBusy = false;
+    const STATUS_ACK = [3, 2, 0, 1, 0, 3, 1, 0];
     async function rke(action, atc, m) {
       rkeBusy = true;
       try {
@@ -31666,7 +31774,7 @@ void main() {
         const ok = want.every((v, i) => done.plain[14 + i] === v);
         await writeFrame(0, [3, 3, 0, 1, 0, 1, 3, 1, 1, 0], true).catch(() => {
         });
-        await writeFrame(0, [3, 2, 0, 1, 0, 3, 1, 0], true).catch(() => {
+        await writeFrame(0, STATUS_ACK, true).catch(() => {
         });
         if (ok) {
           m.atc = atc;
@@ -31693,8 +31801,8 @@ void main() {
         note(`\u4F1A\u8BDD\u5E94\u7B54 #${sessionReplies} \xB7 \u5199\u5165\u8017\u65F6 ${lastReplyAt - started} ms`);
       }
     }
-    async function serviceKeepalive(duration, finished = null, idle = false) {
-      const end = Date.now() + duration;
+    async function serviceKeepalive(duration2, finished = null, idle = false) {
+      const end = Date.now() + duration2;
       while (keyEnabled && linkConnected && Date.now() < end && !finished?.() && !(idle && manualBusy)) {
         const interval = Math.min(finished ? 60 : 250, end - Date.now());
         const frame2 = await waitFrame(isSessionFrame, interval, "\u4FDD\u6D3B");
@@ -32308,7 +32416,11 @@ void main() {
       paintStatus();
       emitBleState();
     }
-    async function runBleAction(type) {
+    function isConnectedToVehicle(vin) {
+      const target = String(vin || "").trim().toUpperCase();
+      return /^[A-HJ-NPR-Z0-9]{17}$/.test(target) && keyEnabled && linkConnected && String(liveSession?.m?.vin || "").trim().toUpperCase() === target;
+    }
+    async function withManualBle(operation) {
       if (manualBusy) throw new Error("\u84DD\u7259\u901A\u9053\u6B63\u5FD9\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5");
       if (!keyEnabled) throw new Error("\u8BF7\u5148\u5F00\u542F\u84DD\u7259\u94A5\u5319");
       manualBusy = true;
@@ -32318,15 +32430,69 @@ void main() {
         while (loopRunning && keyEnabled && Date.now() < deadline) await sleep2(100);
         if (loopRunning) throw new Error("\u6B63\u5728\u8FDE\u63A5\uFF0C\u8BF7\u7A0D\u5019");
         if (!keyEnabled) throw new Error("USER_CANCELLED");
-        return await performBleAction(type);
-      } catch (err) {
-        throw new Error(friendlyErr(err));
+        return await operation();
       } finally {
         manualBusy = false;
         if (keyEnabled) scheduleNextTick(0);
       }
     }
-    async function performBleAction(type) {
+    async function runBleAction(type, { connectedVin } = {}) {
+      try {
+        return await withManualBle(() => performBleAction(type, connectedVin));
+      } catch (err) {
+        throw new Error(friendlyErr(err));
+      }
+    }
+    async function refreshBleVehicleStatus() {
+      const output = $("dkVehicleStatus");
+      const button = $("dkReadVehicleStatus");
+      if (!output || !button || button.disabled) return;
+      const current = liveSession;
+      output.textContent = "\u6B63\u5728\u8BFB\u53D6\u5F53\u524D\u84DD\u7259\u8FDE\u63A5\u7684\u8F66\u51B5\u2026";
+      button.disabled = true;
+      try {
+        await withManualBle(async () => {
+          if (!current || current !== liveSession || !await linkUp()) {
+            throw new Error("\u8BF7\u5148\u8FDE\u63A5\u84DD\u7259\u94A5\u5319\uFF0C\u518D\u8BFB\u53D6\u8F66\u51B5");
+          }
+          statusQueryBusy = true;
+          try {
+            frameQueue = frameQueue.filter((f) => {
+              if (!f.encrypted) return true;
+              try {
+                const p = decryptBody(session.k2, session.iv, f.body);
+                return !(p[0] === 3 && p[1] === 2) && !(p[0] === 128 && p[1] === 17);
+              } catch {
+                return true;
+              }
+            });
+            const begin = performance.now();
+            await writeFrame(16, [128, 17, 1, 1, 0], true);
+            const ack = [128, 17, 0, 1, 0, 1, 1, 0];
+            const confirmation = await waitFrame((f) => f.encrypted && f.plain.length === ack.length && ack.every((v, i) => f.plain[i] === v), 1800, "\u84DD\u7259\u8F66\u51B5\u67E5\u8BE2\u786E\u8BA4");
+            const frame2 = await waitFrame((f) => f.order > confirmation.order && f.encrypted && f.plain[0] === 3 && f.plain[1] === 2 && f.plain.length > 8, 1800, "\u84DD\u7259\u8F66\u51B5\u72B6\u6001");
+            const received = /* @__PURE__ */ new Date();
+            const elapsed = Math.round(performance.now() - begin);
+            const status = parseBleVehicleStatus(frame2.plain);
+            await writeFrame(0, STATUS_ACK, true);
+            if (!status) throw new Error("\u6536\u5230\u8F66\u51B5\uFF0C\u4F46\u683C\u5F0F\u4E0E\u7B2C 13 \u8282\u6837\u672C\u4E0D\u540C");
+            if (!keyEnabled || current !== liveSession) throw new Error("\u84DD\u7259\u8FDE\u63A5\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6");
+            const rows = ["\u5DE6\u524D", "\u53F3\u524D", "\u5DE6\u540E", "\u53F3\u540E"].map((door, i) => `${door} ${status.locks[i]} \xB7 ${status.doors[i]}`);
+            output.textContent = [`\u8BFB\u53D6\u5FEB\u7167 \xB7 \u624B\u673A\u63A5\u6536 ${received.toLocaleTimeString()} \xB7 \u8017\u65F6 ${elapsed} ms`, ...rows].join("\n");
+            note(`\u8F66\u51B5\u53EA\u8BFB ${elapsed} ms \xB7 ${rows.join(" / ")}`);
+          } finally {
+            statusQueryBusy = false;
+          }
+        });
+      } catch (err) {
+        const message = String(err?.message || "");
+        output.textContent = /请先连接|格式|变更|正忙/.test(message) ? message : "\u8FD9\u6B21\u672A\u8BFB\u5230\u8F66\u51B5\uFF0C\u8BF7\u68C0\u67E5\u84DD\u7259\u8FDE\u63A5\u518D\u8BD5";
+        note("\u8F66\u51B5\u53EA\u8BFB\u672A\u5B8C\u6210");
+      } finally {
+        button.disabled = false;
+      }
+    }
+    async function performBleAction(type, connectedVin) {
       if (type !== "bleLock" && type !== "bleUnlock") {
         throw new Error(`\u672A\u77E5\u84DD\u7259\u52A8\u4F5C\uFF1A${type}`);
       }
@@ -32335,7 +32501,11 @@ void main() {
       if (!plugin || typeof plugin.bleWrite !== "function") {
         throw new Error("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u84DD\u7259\u6570\u5B57\u94A5\u5319");
       }
-      if (!(liveSession && await linkUp())) {
+      if (connectedVin !== void 0) {
+        if (!isConnectedToVehicle(connectedVin) || !await linkUp() || !isConnectedToVehicle(connectedVin)) {
+          throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
+        }
+      } else if (!(liveSession && await linkUp())) {
         let targetAddr = state2.bleDevice || (lastSeenCar && Date.now() - lastSeenCar.seenAt < 3e4 ? lastSeenCar.address : "");
         if (!targetAddr || IS_IOS) {
           const picked = await scanForCar({ durationMs: 4500, scanMode: "low_latency" }, -105, expectedCarName());
@@ -32363,18 +32533,27 @@ void main() {
       }
       const action = type === "bleLock" ? "lock" : "unlock";
       if (!keyEnabled || !liveSession) throw new Error("USER_CANCELLED");
+      if (connectedVin !== void 0) {
+        trip.attempt(action);
+        resetDeparture();
+        lockConfirmed = false;
+        note(action === "lock" ? "\u9996\u9875\u84DD\u7259\u9501\u8F66\u8BF7\u6C42" : "\u9996\u9875\u84DD\u7259\u89E3\u9501\u8BF7\u6C42");
+      }
       const ok = await rke(action, liveSession.atc, liveSession.m);
       if (ok) {
         lockConfirmed = action === "lock";
-        trip.attempt(action);
-        resetDeparture();
-        addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\uFF1A${action === "lock" ? "\u84DD\u7259\u4E0A\u9501" : "\u84DD\u7259\u89E3\u9501"}\u6210\u529F`, "ok");
+        if (connectedVin === void 0) {
+          trip.attempt(action);
+          resetDeparture();
+          addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\uFF1A${action === "lock" ? "\u84DD\u7259\u4E0A\u9501" : "\u84DD\u7259\u89E3\u9501"}\u6210\u529F`, "ok");
+        }
       }
       paintAll();
       return Boolean(ok);
     }
     window.BuickDigitalKey = Object.assign(window.BuickDigitalKey || {}, {
       runBleAction,
+      isConnectedToVehicle,
       bleReadyState: getBleSnapshot,
       subscribeBleState: (fn) => {
         if (typeof fn !== "function") return () => {
@@ -32437,6 +32616,7 @@ void main() {
     };
     function bindEvents() {
       $("dkCopyDiagnostic")?.addEventListener("click", copyDiagnostics);
+      $("dkReadVehicleStatus")?.addEventListener("click", refreshBleVehicleStatus);
       const vpnBtn = $("dkVpnTestBtn");
       const vpnStateEl = $("dkVpnStatus");
       const caBtn = $("dkCaptureCaBtn");
@@ -32878,7 +33058,7 @@ void main() {
   }
 
   // www/ble-scenes.js
-  var STORAGE_KEY = "buick.bleScenes";
+  var STORAGE_KEY2 = "buick.bleScenes";
   var INIT_FLAG_KEY = "buick.bleScenes.init";
   var RSSI_ABS_MIN = 40;
   var RSSI_ABS_MAX = 110;
@@ -33033,7 +33213,7 @@ void main() {
     const triggerRuntime = /* @__PURE__ */ new Map();
     function loadScenes() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(STORAGE_KEY2);
         if (raw !== null) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) {
@@ -33042,7 +33222,7 @@ void main() {
         }
         if (localStorage.getItem(INIT_FLAG_KEY) !== "1") {
           const starters = DEFAULT_SCENES.map((s) => normalizeScene(JSON.parse(JSON.stringify(s)))).filter(Boolean);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(starters));
+          localStorage.setItem(STORAGE_KEY2, JSON.stringify(starters));
           localStorage.setItem(INIT_FLAG_KEY, "1");
           return starters;
         }
@@ -33052,7 +33232,7 @@ void main() {
     }
     function persistScenes() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(scenes));
+        localStorage.setItem(STORAGE_KEY2, JSON.stringify(scenes));
         localStorage.setItem(INIT_FLAG_KEY, "1");
       } catch {
       }
@@ -34303,7 +34483,7 @@ void main() {
     return { rows, distance: total("distance"), cost: total("cost"), trips: total("count") ?? 0 };
   }
 
-  // www/app.js
+  // www/www/app.js
   var getLicenseVin = () => "";
   var latestNativeProfile = null;
   var editingOnStarLogin = false;
@@ -34401,20 +34581,18 @@ void main() {
   if (barEl) {
     barEl.innerHTML = Array.from({ length: 21 }, () => "<i></i>").join("");
   }
-  var pageBootAt = performance.now();
+  var startupMotion = configureStartupMotion(document.querySelector("#startupOpeningVideo"));
   var introAnim = {
     started: false,
+    played: false,
     active: false,
     done: false,
-    startedAt: 0,
-    igniteMs: 2100,
-    // Phase 1: Pitch-dark FRONT-ON view, real 3D DRL sweeps outer->inner + 3D matrix pods ignite bottom->top + optical bloom!
-    driveMs: 2700,
-    // Phase 2: Car drives forward from head-on while camera smoothly orbits around to side 3/4 showroom pose!
-    startZ: 2.9,
-    prevZ: 2.9
+    elapsedMs: 0,
+    startZ: 8,
+    prevZ: 8,
+    fov: 26
   };
-  function finishBootShowroomReveal() {
+  function showBootShowroom() {
     document.documentElement.classList.remove("boot-dark");
     applyShowroomTheme();
     rimLight.intensity = 0.95;
@@ -34422,48 +34600,43 @@ void main() {
     camera.position.copy(cameraViews.home.pos);
     controls.target.copy(cameraViews.home.target);
     controls.update();
-    if (typeof worldEnvGroup !== "undefined") {
-      worldEnvGroup.visible = state.sceneMode !== "studio" && state.activeView !== "top";
-    }
-    if (typeof enforceStartupLicenseGate === "function") {
-      enforceStartupLicenseGate();
-    }
+    worldEnvGroup.visible = state.sceneMode !== "studio" && state.activeView !== "top";
   }
-  function startIntroReveal() {
+  function finishBootShowroomReveal() {
+    introAnim.active = false;
+    introAnim.done = true;
+    root.position.z = 0;
+    controls.autoRotate = state.autoRotate;
+    renderer.shadowMap.needsUpdate = true;
+    showBootShowroom();
+    enforceStartupLicenseGate();
+  }
+  function startVehicleArrival() {
+    introAnim.played = true;
+    introAnim.active = true;
+    introAnim.done = false;
+    introAnim.elapsedMs = 0;
+    introAnim.prevZ = introAnim.startZ;
+    controls.autoRotate = false;
+    root.position.z = 0;
+    showBootShowroom();
+    introAnim.fov = vehicleFraming.fitFov(camera, preferredCameraFov, framingDistance - controls.getDistance());
+    root.position.z = introAnim.startZ;
+  }
+  async function startIntroReveal() {
+    await startupMotion.opening;
     if (introAnim.started) return;
     introAnim.started = true;
+    finishBootShowroomReveal();
     if (introOverlay) {
       introOverlay.classList.add("reveal");
       setTimeout(() => {
-        if (introOverlay) introOverlay.hidden = true;
-      }, 600);
+        introOverlay.hidden = true;
+      }, 350);
     }
-    introAnim.active = true;
-    introAnim.startedAt = performance.now();
-    introAnim.prevZ = introAnim.startZ;
-    root.position.z = introAnim.startZ;
-    controls.autoRotate = false;
-    camera.position.set(0, 1.12, -6.35);
-    controls.target.set(0, 0.48, introAnim.startZ * 0.45);
-    controls.update();
-    scene.environmentIntensity = 0;
-    keyLight.intensity = 0;
-    hemiLight.intensity = 0;
-    rimLight.intensity = 0;
-    fillLight.intensity = 0;
-    shadowMat.opacity = 0;
-    renderer.shadowMap.needsUpdate = true;
   }
   setTimeout(() => {
-    if (!introAnim.done) {
-      if (introOverlay) {
-        introOverlay.classList.add("reveal");
-        setTimeout(() => {
-          if (introOverlay) introOverlay.hidden = true;
-        }, 950);
-      }
-      finishBootShowroomReveal();
-    }
+    void startIntroReveal();
   }, 9500);
   var state = {
     ready: false,
@@ -34720,7 +34893,7 @@ void main() {
     return MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(13.2)) * Math.max(1, 1.28 / Math.max(camera.aspect, 0.5))));
   }
   var cameraTween = null;
-  function flyCameraTo(viewName, duration = 740) {
+  function flyCameraTo(viewName, duration2 = 740) {
     const preset = cameraViews[viewName];
     if (!preset) return;
     framingDistance = preset.pos.distanceTo(preset.target);
@@ -34736,7 +34909,7 @@ void main() {
       startFov: camera.fov,
       endFov: targetFov,
       startTime: performance.now(),
-      duration
+      duration: duration2
     };
     if (state.inCabin) {
       controls.autoRotate = false;
@@ -36548,7 +36721,7 @@ void main() {
     buildInteractiveHotspots();
     syncUIState();
     if (isInitialBoot) {
-      setTimeout(() => startIntroReveal(), 120);
+      void startIntroReveal();
     }
   }
   function parseGlbArrayBuffer(arrayBuffer) {
@@ -36708,12 +36881,8 @@ void main() {
     currentModelId = targetId;
     syncModelHeaderLabels();
     if (await hasCachedModelGlb(targetId) && await loadVehicleModelById(targetId, true)) return;
-    introAnim.started = true;
-    introAnim.done = true;
-    root.position.z = 0;
-    if (introOverlay) introOverlay.hidden = true;
     if (modelLoadPlaceholder) modelLoadPlaceholder.hidden = false;
-    finishBootShowroomReveal();
+    void startIntroReveal();
   })();
   function triggerSignalFlash(pulses = 2) {
     state.signalPulsePeriod = 340;
@@ -38308,7 +38477,7 @@ void main() {
     diagnostics: "\u5524\u9192\u8F66\u673A\u5237\u65B0\u8F66\u51B5"
   };
   var commandBusy = false;
-  async function dispatchVehicleCommand(action, expectedVehicle) {
+  async function dispatchVehicleCommand(action, expectedVehicle, bluetooth = false) {
     try {
       await appLicense.verify(false);
     } catch (err) {
@@ -38325,7 +38494,7 @@ void main() {
       return { ok: false };
     }
     if (commandBusy || vehicleSwitching || passwordLoginBusy) {
-      showToast("\u4E0A\u4E00\u6761\u5B89\u5409\u661F\u6307\u4EE4\u6B63\u5728\u6267\u884C\u4E2D\uFF0C\u8BF7\u7A0D\u5019\u2026");
+      showToast("\u4E0A\u4E00\u6761\u8F66\u63A7\u6307\u4EE4\u6B63\u5728\u6267\u884C\u4E2D\uFF0C\u8BF7\u7A0D\u5019\u2026");
       return { ok: false };
     }
     if (expectedVehicle && (expectedVehicle.username !== accountBinding.username || expectedVehicle.vin !== accountBinding.vin)) {
@@ -38333,6 +38502,30 @@ void main() {
       return { ok: false };
     }
     const label = ACTION_NAME_CN[action] || action;
+    if (bluetooth) {
+      commandBusy = true;
+      const actionType = action === "lock" ? "bleLock" : "bleUnlock";
+      try {
+        setBanner(`\u901A\u8FC7\u84DD\u7259\u6267\u884C\u300C${label}\u300D\uFF0C\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u2026`, "busy");
+        const ok = await window.BuickDigitalKey.runBleAction(actionType, { connectedVin: expectedVehicle.vin || "" });
+        if (ok && expectedVehicle.username === accountBinding.username && expectedVehicle.vin === accountBinding.vin) {
+          state.locked = action === "lock";
+          syncUIState();
+          setBanner(`\u84DD\u7259\u300C${label}\u300D\u5DF2\u83B7\u8F66\u8F86\u786E\u8BA4`);
+          addActionLog(`\u84DD\u7259\u300C${label}\u300D\u5DF2\u83B7\u8F66\u8F86\u786E\u8BA4`, "ok");
+          return { ok: true, confirmed: true };
+        }
+        setBanner(`\u84DD\u7259\u300C${label}\u300D\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u8F86\u5B9E\u9645\u72B6\u6001`, "alert");
+        showToast("\u8F66\u8F86\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u9501\u72B6\u6001");
+        return { ok: false };
+      } catch (err) {
+        setBanner(`\u84DD\u7259\u300C${label}\u300D\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u8F86\u5B9E\u9645\u72B6\u6001`, "alert");
+        showToast(err?.message || "\u84DD\u7259\u6307\u4EE4\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u9501\u72B6\u6001");
+        return { ok: false };
+      } finally {
+        commandBusy = false;
+      }
+    }
     commandBusy = true;
     setBanner(`\u6B63\u5728\u5411\u5B89\u5409\u661F\u4E0B\u53D1\u300C${label}\u300D\uFF0C\u7B49\u5F85\u8F66\u8F86\u771F\u5B9E\u56DE\u6267\u2026`, "busy");
     showToast(`\u6B63\u5728\u53D1\u9001\u300C${label}\u300D\uFF0C\u7B49\u5F85\u5B9E\u8F66\u56DE\u6267\u2026`);
@@ -39458,19 +39651,19 @@ void main() {
   function setTripDetails(trip) {
     const numberWithUnit = (value, digits, unit) => value != null && String(value).trim() && Number.isFinite(Number(value)) ? Number(value).toFixed(digits) + " " + unit : "\u2014";
     const seconds = Math.floor(Number(trip?.tripTime) / 1e3);
-    const duration = seconds > 0 ? Math.floor(seconds / 60) + " \u5206 " + seconds % 60 + " \u79D2" : "\u2014";
+    const duration2 = seconds > 0 ? Math.floor(seconds / 60) + " \u5206 " + seconds % 60 + " \u79D2" : "\u2014";
     const distance = numberWithUnit(trip?.tripMileage, 2, "km");
     const fields = {
       tripDetailTime: trip?._date || "",
       tripDetailStart: trip?.ignitionPOIAddress || trip?.ignitionPOI || "\u2014",
       tripDetailEnd: trip?.parkPOIAddress || trip?.parkPOI || "\u2014",
       tripDetailDistance: distance,
-      tripDetailDuration: duration,
+      tripDetailDuration: duration2,
       tripDetailMaxSpeed: numberWithUnit(trip?.speedMaximum, 0, "km/h"),
       tripDetailAvgSpeed: numberWithUnit(trip?.speedAverage, 1, "km/h")
     };
     for (const [id, value] of Object.entries(fields)) document.getElementById(id).textContent = value;
-    mapTripSummary.textContent = [distance, duration].filter((value) => value !== "\u2014").join(" \xB7 ") || "\u884C\u7A0B\u8F68\u8FF9";
+    mapTripSummary.textContent = [distance, duration2].filter((value) => value !== "\u2014").join(" \xB7 ") || "\u884C\u7A0B\u8F68\u8FF9";
   }
   async function openTripDetails(trip) {
     const requestId = ++trackRequestId;
@@ -39992,18 +40185,19 @@ void main() {
       return false;
     }
     let expectedVehicle;
+    const bluetooth = confirm && rawAct === "toggleLock" && window.BuickDigitalKey?.isConnectedToVehicle(accountBinding.vin);
     if (confirm) {
       const { username, vin, url } = accountBinding;
       expectedVehicle = { username, vin, url };
       const confirmed = await showConfirmCommandModal({
-        title: "\u5B9E\u8F66\u8FDC\u7A0B\u63A7\u5236\u786E\u8BA4",
+        title: bluetooth ? "\u84DD\u7259\u8F66\u63A7\u786E\u8BA4" : "\u5B9E\u8F66\u8FDC\u7A0B\u63A7\u5236\u786E\u8BA4",
         desc: `\u662F\u5426\u786E\u5B9A\u6267\u884C\u300C${ACTION_NAME_CN[resolvedAct]}\u300D\uFF1F`
       });
       if (!confirmed) return false;
     }
-    const res = await dispatchVehicleCommand(resolvedAct, expectedVehicle);
+    const res = await dispatchVehicleCommand(resolvedAct, expectedVehicle, bluetooth);
     if (!res.ok || !res.confirmed) return false;
-    executeAction(resolvedAct, true);
+    if (!bluetooth) executeAction(resolvedAct, true);
     return true;
   }
   var confirmCmdModal = document.querySelector("#confirmCmdModal");
@@ -41886,99 +42080,24 @@ void main() {
     const time = performance.now();
     const dt = prevAnimTime ? Math.min(0.05, Math.max(1e-3, (time - prevAnimTime) / 1e3)) : 0.016;
     prevAnimTime = time;
-    let introLightsOn = !introAnim.done;
+    let introLightsOn = false;
     let introLampScale = 1;
-    if (introAnim.active) {
-      const elapsedMs = time - introAnim.startedAt;
-      if (elapsedMs < introAnim.igniteMs) {
-        const p = elapsedMs / introAnim.igniteMs;
-        const sweepP = MathUtils.clamp((p - 0.05) / 0.45, 0, 1);
-        const sweepEase = sweepP * sweepP * (3 - 2 * sweepP);
-        for (const g of drlUpperTubeGeos) {
-          const total = g.index ? g.index.count : g.attributes.position.count;
-          g.setDrawRange(0, Math.floor(total * sweepEase));
-        }
-        stripMaterial.opacity = Math.min(1, sweepP * 2.2);
-        haloMaterial.opacity = sweepEase * 0.28;
-        const botP = MathUtils.clamp((p - 0.42) / 0.18, 0, 1);
-        const midP = MathUtils.clamp((p - 0.56) / 0.18, 0, 1);
-        const topP = MathUtils.clamp((p - 0.7) / 0.18, 0, 1);
-        drlTierMats[0].opacity = botP;
-        drlTierHaloMats[0].opacity = botP * 0.38;
-        drlTierMats[1].opacity = midP;
-        drlTierHaloMats[1].opacity = midP * 0.38;
-        drlTierMats[2].opacity = topP;
-        drlTierHaloMats[2].opacity = topP * 0.38;
-        const bloomP = MathUtils.clamp((p - 0.48) / 0.42, 0, 1);
-        for (const fm of drlOpticalFlares) fm.opacity = bloomP * 0.78;
-        introLampScale = MathUtils.clamp((p - 0.25) / 0.65, 0, 1);
-        const nightKiss = MathUtils.clamp((p - 0.65) / 0.35, 0, 1);
-        scene.environmentIntensity = nightKiss * 0.08;
-        keyLight.intensity = nightKiss * 0.1;
-        hemiLight.intensity = nightKiss * 0.04;
-        rimLight.intensity = nightKiss * 0.14;
-        fillLight.intensity = 0;
-        shadowMat.opacity = 0;
-        camera.position.set(0, 1.12, -6.35);
-        controls.target.set(0, 0.48, introAnim.startZ * 0.45);
-        introLightsOn = true;
-      } else {
-        for (const g of drlUpperTubeGeos) g.setDrawRange(0, Infinity);
-        for (let i = 0; i < 3; i++) {
-          drlTierMats[i].opacity = 1;
-          drlTierHaloMats[i].opacity = 0.34;
-        }
-        stripMaterial.opacity = 1;
-        haloMaterial.opacity = 0.24;
-        introLampScale = 1;
-        const rawT = Math.min(1, (elapsedMs - introAnim.igniteMs) / introAnim.driveMs);
-        const easeOut = 1 - Math.pow(1 - rawT, 3.6);
-        const nextZ = introAnim.startZ * (1 - easeOut);
-        const deltaForward = introAnim.prevZ - nextZ;
-        introAnim.prevZ = nextZ;
-        root.position.z = nextZ;
-        if (deltaForward > 1e-4) {
-          const introWheelDelta = deltaForward / (activeRig.wheelRadiusM || WHEEL_RADIUS_M);
-          for (const wp of Object.values(wheelPivots)) {
-            wp.rotation.x -= introWheelDelta;
-          }
-        }
-        const camEase = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
-        const startAz = Math.PI;
-        const endAz = Math.atan2(cameraViews.home.pos.x, cameraViews.home.pos.z);
-        const targetAz = endAz < 0 ? endAz + Math.PI * 2 : endAz;
-        const curAz = MathUtils.lerp(startAz, targetAz, camEase);
-        const startR = 6.35;
-        const endR = Math.hypot(cameraViews.home.pos.x, cameraViews.home.pos.z);
-        const curR = MathUtils.lerp(startR, endR, camEase);
-        const curY = MathUtils.lerp(1.12, cameraViews.home.pos.y, camEase);
-        camera.position.set(Math.sin(curAz) * curR, curY, Math.cos(curAz) * curR);
-        controls.target.set(
-          0,
-          MathUtils.lerp(0.48, cameraViews.home.target.y, camEase),
-          MathUtils.lerp(introAnim.startZ * 0.45, cameraViews.home.target.z, camEase)
-        );
-        const litT = Math.min(1, rawT * 1.12);
-        const litEase = litT * litT * (3 - 2 * litT);
-        scene.environmentIntensity = 0.08 + litEase * 0.92;
-        keyLight.intensity = 0.1 + litEase * 1.25;
-        hemiLight.intensity = 0.04 + litEase * 0.24;
-        rimLight.intensity = 0.14 + litEase * 0.81;
-        fillLight.intensity = litEase * 0.24;
-        shadowMat.opacity = litEase * 0.95;
-        for (const fm of drlOpticalFlares) fm.opacity = MathUtils.lerp(0.75, 0.28, litEase);
-        introLightsOn = rawT < 0.95;
-        if (rawT >= 1) {
-          introAnim.active = false;
-          introAnim.done = true;
-          root.position.z = 0;
-          renderer.shadowMap.needsUpdate = true;
-          finishBootShowroomReveal();
-          if (state.ready && state.autoRotate) {
-            controls.autoRotate = true;
-          }
-        }
+    const arrivalVisible = introAnim.started && state.ready && (!introOverlay || introOverlay.hidden) && document.documentElement.dataset.activeTab === "home" && !state.inCabin && (!garageModal || garageModal.hidden) && (!licenseGateModal || licenseGateModal.hidden);
+    if (arrivalVisible && !introAnim.played && startupMotion.vehicleMs > 0) startVehicleArrival();
+    if (introAnim.active && arrivalVisible && (!introOverlay || introOverlay.hidden)) {
+      introAnim.elapsedMs += dt * 1e3;
+      const progress = Math.min(1, introAnim.elapsedMs / startupMotion.vehicleMs);
+      const approach = MathUtils.smoothstep(progress, 0.03, 0.98);
+      const nextZ = introAnim.startZ * (1 - approach);
+      const distance = introAnim.prevZ - nextZ;
+      introAnim.prevZ = nextZ;
+      root.position.z = nextZ;
+      for (const wheel of Object.values(wheelPivots)) {
+        wheel.rotation.x -= distance / (activeRig.wheelRadiusM || WHEEL_RADIUS_M);
       }
+      introLampScale = MathUtils.smoothstep(progress, 0.66, 0.93) * 0.65;
+      introLightsOn = introLampScale > 0 && progress < 1;
+      if (progress >= 1) finishBootShowroomReveal();
     }
     if (state.driveMode === "telemetry" && !state.telemetryDriving && state.telemetryDriveUntil > 0 && time >= state.telemetryDriveUntil) {
       state.driveMode = "off";
@@ -42125,7 +42244,7 @@ void main() {
     floorReflector.visible = state.sceneMode === "studio" && !driving && !introAnim.active && touchMode === "none";
     const speedMs = state.currentSpeedKmh / 3.6;
     const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
-    worldEnvGroup.visible = introAnim.done && state.sceneMode !== "studio" && state.activeView !== "top";
+    worldEnvGroup.visible = (introAnim.done || introAnim.active) && state.sceneMode !== "studio" && state.activeView !== "top";
     if (worldEnvGroup.visible && state.sceneMode === "city") {
       if (worldScrollStep > 0) {
         cityAsphaltTex.offset.y += worldScrollStep * 0.24;
@@ -42223,7 +42342,7 @@ void main() {
       if (Math.abs(touchVelPhi) <= 1e-4) touchVelPhi = 0;
     }
     controls.update();
-    const fittedFov = !state.inCabin && introAnim.done ? vehicleFraming.fitFov(camera, preferredCameraFov, framingDistance - controls.getDistance()) : preferredCameraFov;
+    const fittedFov = !state.inCabin && introAnim.done ? vehicleFraming.fitFov(camera, preferredCameraFov, framingDistance - controls.getDistance()) : introAnim.active ? introAnim.fov : preferredCameraFov;
     if (Math.abs(camera.fov - fittedFov) > 0.01) {
       camera.fov = fittedFov;
       camera.updateProjectionMatrix();
