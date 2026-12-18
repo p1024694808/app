@@ -16,6 +16,22 @@
         }
       }
     },
+    "buick-gl8-phev-2024": {
+      "brand": "别克",
+      "series": "GL8 PHEV 陆尊",
+      "year": 2024,
+      "trim": "陆尊",
+      "published": true,
+      "materials": {
+        "body": ["carpaint"],
+        "interior": ["interior"],
+        "wheels": ["gl8_rim"],
+        "lights": {
+          "front": [{"name": "gl8_headlight", "nodes": ["mesh_0_37_nr_headlight"]}],
+          "rear": ["redglass"]
+        }
+      }
+    },
     "buick-envision-20251": {
       "brand": "别克",
       "series": "2023-2026昂科威Plus",

@@ -608,6 +608,15 @@
       transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: opacity;
     }
+    .intro-overlay:not([hidden]) {
+      display: grid;
+      place-items: center;
+    }
+    .intro-overlay img {
+      width: 112px;
+      height: 112px;
+      object-fit: contain;
+    }
     .intro-overlay.reveal { opacity: 0; }
 
     /* Live 3D State Badges on Stage (Only shown when bound / moving) */
@@ -3690,7 +3699,7 @@
   <div class="diy-bg-layer" id="diyBgLayer"></div>
 
   <!-- Seamless Obsidian Veil (Dissolves Straight Into Real 3D Car Welcome Light Ignition — Zero Fake 2D SVG!) -->
-  <div class="intro-overlay" id="introOverlay"></div>
+  <div class="intro-overlay" id="introOverlay"><img src="./buick-official-logo.png" alt="别克"></div>
 
   <!-- Transient Sync Pill (Only shown briefly during active OnStar requests) -->
   <div class="sync-banner" id="syncBanner" hidden style="cursor:pointer">
@@ -5131,7 +5140,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '4.0.1';
+      var BASE_VER = '4.0.2';
       var DB_NAME = 'buick_ota_db_v1';
       var STORE = 'bundles';
       var FAILS_KEY = 'buick_ota_pending_fails';

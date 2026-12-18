@@ -152,14 +152,6 @@ function finishBootShowroomReveal() {
 function startIntroReveal() {
   if (introAnim.started) return;
   introAnim.started = true;
-  if (state.theme === 'light') {
-    introAnim.done = true;
-    root.position.z = 0;
-    controls.autoRotate = state.autoRotate;
-    if (introOverlay) introOverlay.hidden = true;
-    finishBootShowroomReveal();
-    return;
-  }
   if (introOverlay) {
     introOverlay.classList.add('reveal');
     setTimeout(() => {
@@ -1869,6 +1861,10 @@ function updateTpms3dCardTexts() {
 }
 
 const lamps = [];
+const lampFlareSprites = [];
+const lampFlareGroup = new THREE.Group();
+lampFlareGroup.visible = false;
+root.add(lampFlareGroup);
 let renderedLights = null;
 const mirrorSignalMats = [];
 const tintedGlassMats = [];
@@ -1893,12 +1889,12 @@ function matchesModelMaterial(rules, material, mesh) {
     : rule.name === material?.name && rule.nodes.includes(nodeName));
 }
 
-function createLampMaterial(source, front) {
+function createLampMaterial(source, front, mesh) {
   const material = source.clone();
   material.emissive.set(front ? 0xe4f1ff : 0xff261b);
   material.emissiveMap = source.emissiveMap || source.map;
   material.emissiveIntensity = 0;
-  lamps.push({ material, intensity: front ? 5 : 3, front });
+  lamps.push({ material, intensity: front ? 5 : 3, front, mesh });
   return material;
 }
 
@@ -1916,13 +1912,49 @@ function splitLampMesh(mesh, material) {
     const side = positions.getZ(a) + positions.getZ(b) + positions.getZ(c) < 0 ? front : rear;
     side.push(a, b, c);
   }
-  if (!front.length || !rear.length) return createLampMaterial(material, Boolean(front.length));
+  if (!front.length || !rear.length) return createLampMaterial(material, Boolean(front.length), mesh);
   mesh.geometry = geometry.clone();
   mesh.geometry.setIndex(front.concat(rear));
   mesh.geometry.clearGroups();
   mesh.geometry.addGroup(0, front.length, 0);
   mesh.geometry.addGroup(front.length, rear.length, 1);
-  return [createLampMaterial(material, true), createLampMaterial(material, false)];
+  return [createLampMaterial(material, true, mesh), createLampMaterial(material, false, mesh)];
+}
+
+// 没有自带 DRL/尾灯灯带的车型（自适配车型 / catalog 新车型）：用灯罩网格的包围盒加柔光光斑
+function buildLampFlares(rig) {
+  while (lampFlareGroup.children.length) {
+    const sp = lampFlareGroup.children[lampFlareGroup.children.length - 1];
+    lampFlareGroup.remove(sp);
+    sp.material.dispose();
+  }
+  lampFlareSprites.length = 0;
+  if (!rig?.autoLampFlares) return;
+  for (const lamp of lamps) {
+    const geo = lamp.mesh?.geometry;
+    if (!geo) continue;
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox;
+    if (!bb || bb.isEmpty()) continue;
+    const c = bb.getCenter(new THREE.Vector3());
+    const size = bb.getSize(new THREE.Vector3());
+    const xs = size.x > 0.9 ? [c.x - size.x * 0.32, c.x + size.x * 0.32] : [c.x];
+    for (const x of xs) {
+      const mat = new THREE.SpriteMaterial({
+        map: headlightFlareTex,
+        color: lamp.front ? 0xeef7ff : 0xff3a2a,
+        transparent: true,
+        opacity: lamp.front ? 0.55 : 0.45,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(x, c.y, c.z + (lamp.front ? -0.03 : 0.03));
+      sp.scale.set(lamp.front ? 0.8 : 0.55, lamp.front ? 0.5 : 0.35, 1);
+      lampFlareGroup.add(sp);
+      lampFlareSprites.push(sp);
+    }
+  }
 }
 
 function mapMaterial(material, mesh, id, rig = activeRig) {
@@ -2071,6 +2103,12 @@ function clearMountedVehicle() {
   }
   for (const lamp of lamps) lamp.material.dispose();
   lamps.length = 0;
+  while (lampFlareGroup.children.length) {
+    const sp = lampFlareGroup.children[lampFlareGroup.children.length - 1];
+    lampFlareGroup.remove(sp);
+    sp.material.dispose();
+  }
+  lampFlareSprites.length = 0;
   renderedLights = null;
   mirrorSignalMats.length = 0;
   tintedGlassMats.length = 0;
@@ -2142,8 +2180,98 @@ function isBakedShadowMesh(mesh) {
   return count > 0 && count <= 64;
 }
 
+function meshIdFromName(rawName) {
+  const s = String(rawName || '');
+  const m = s.match(/^mesh_\d+_(\d+)_nr/);
+  if (m) return Number(m[1]);
+  return /^\d+$/.test(s) ? Number(s) : -1;
+}
+
+// 通用自适配 rig：catalog 新车型没有手写 doorDefs/trunkIds/sunroofIds 时，
+// 从 GLB 节点名（lf_door / rf_window / sunroof / lf_rim …）和几何位置自动推一套（不写死某个车型）。
+function inferModelRig(rig, obj) {
+  if (!rig || !obj) return rig;
+  if ((rig.doorDefs && Object.keys(rig.doorDefs).length) || rig.trunkIds?.size || rig.sunroofIds?.size) return rig;
+  obj.updateWorldMatrix(true, true);
+  const entries = [];
+  const whole = new THREE.Box3();
+  obj.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    o.geometry.computeBoundingBox();
+    if (!o.geometry.boundingBox) return;
+    const nm = (rig.useOriginalNodeNames && o.userData.name) || o.name || '';
+    const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+    entries.push({ nm, id: meshIdFromName(nm), bb });
+    whole.union(bb);
+  });
+  if (!entries.length || whole.isEmpty()) return rig;
+  const keys = ['lf', 'rf', 'lr', 'rr'];
+  const doorIds = { lf: [], rf: [], lr: [], rr: [] };
+  const doorBox = { lf: new THREE.Box3(), rf: new THREE.Box3(), lr: new THREE.Box3(), rr: new THREE.Box3() };
+  const winIds = {};
+  const wheelIds = { lf: [], rf: [], lr: [], rr: [] };
+  const wheelBox = { lf: new THREE.Box3(), rf: new THREE.Box3(), lr: new THREE.Box3(), rr: new THREE.Box3() };
+  const sunIds = [];
+  const sunBox = new THREE.Box3();
+  const trunkIds = [];
+  const trunkBox = new THREE.Box3();
+  const hoodIds = [];
+  for (const e of entries) {
+    const low = e.nm.toLowerCase();
+    const w = low.match(/_(lf|rf|lr|rr)_(rim|tire|wheel_detail|wheel)(?:_|$)/);
+    if (w) { wheelIds[w[1]].push(e.id); wheelBox[w[1]].union(e.bb); }
+    const d = low.match(/_(lf|rf|lr|rr)_door$/);
+    if (d) { doorIds[d[1]].push(e.id); doorBox[d[1]].union(e.bb); }
+    const wd = low.match(/_(lf|rf|lr|rr)_window$/);
+    if (wd) winIds[wd[1]] = e.id;
+    if (/sunroof/.test(low)) { sunIds.push(e.id); sunBox.union(e.bb); }
+    if (/(?:^|_)(trunk|tailgate|liftgate|hatch)(?:_|$)/.test(low)) { trunkIds.push(e.id); trunkBox.union(e.bb); }
+    if (/(?:^|_)(hood|bonnet)(?:_|$)/.test(low)) hoodIds.push(e.id);
+  }
+  const size = whole.getSize(new THREE.Vector3());
+  if (!trunkIds.length) {
+    // 没点名 tailgate 的模型：取车尾 12% 内、且中心高于整车 55% 高度的部件（避开车尾保险杠/排气）
+    const zMin = whole.max.z - size.z * 0.12;
+    const yMin = whole.min.y + size.y * 0.55;
+    for (const e of entries) {
+      if (e.id < 0) continue;
+      const c = e.bb.getCenter(new THREE.Vector3());
+      if (c.z < zMin || c.y < yMin) continue;
+      trunkIds.push(e.id);
+      trunkBox.union(e.bb);
+    }
+  }
+  const doorDefs = {};
+  for (const k of keys) {
+    if (!doorIds[k].length) continue;
+    const b = doorBox[k];
+    const x = (b.min.x + b.max.x) / 2;
+    const def = { x, z: b.min.z, sign: x < 0 ? -1 : 1, ids: doorIds[k].slice() };
+    if (winIds[k] != null) { def.ids.push(winIds[k]); def.windowId = winIds[k]; }
+    doorDefs[k] = def;
+  }
+  const wheelDefs = {};
+  for (const k of keys) {
+    if (!wheelIds[k].length) continue;
+    const c = wheelBox[k].getCenter(new THREE.Vector3());
+    wheelDefs[k] = { ids: wheelIds[k].slice(), pos: [c.x, c.y, c.z] };
+  }
+  const out = { ...rig, doorDefs, wheelDefs, autoLampFlares: true };
+  if (sunIds.length) {
+    out.sunroofIds = new Set(sunIds);
+    out.sunroofBasePos = [0, sunBox.max.y, sunBox.min.z];
+  }
+  if (trunkIds.length) {
+    out.trunkIds = new Set(trunkIds);
+    out.trunkPivotPos = [0, trunkBox.max.y, trunkBox.min.z];
+  }
+  if (hoodIds.length) out.hoodIds = new Set(hoodIds);
+  return out;
+}
+
 function mountVehicleObject(obj, rig, isInitialBoot = false) {
   clearMountedVehicle();
+  rig = inferModelRig(rig, obj);
   reconfigureRigPivots(rig);
 
   const meshes = [];
@@ -2158,7 +2286,7 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     if (rig.assetPreview) mesh.geometry = bakeWorldGeometry(mesh.geometry, mesh.matrixWorld);
     const rawName = (rig.useOriginalNodeNames && mesh.userData.name) || mesh.name || (mesh.parent && mesh.parent.name) || '';
     const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
-    const id = match ? Number(match[1]) : -1;
+    const id = match ? Number(match[1]) : (/^\d+$/.test(rawName) ? Number(rawName) : -1);
     const glassMat = rig.glassMat || 'glass';
     const isGlass = Array.isArray(mesh.material)
       ? mesh.material.some(m => m && m.name === glassMat)
@@ -2170,7 +2298,7 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
       const rear = matchesModelMaterial(rig.lights?.rear, source, mesh);
       if (mapped.emissive) {
         if (front && rear && !multiMaterial) return splitLampMesh(mesh, mapped);
-        if (Boolean(front) !== Boolean(rear)) return createLampMaterial(mapped, Boolean(front));
+        if (Boolean(front) !== Boolean(rear)) return createLampMaterial(mapped, Boolean(front), mesh);
       }
       const zone = Object.keys(garageFinishMaterials).find(key => matchesModelMaterial(rig.finishMaterials?.[key], source, mesh));
       return zone ? trackGarageMaterial(zone, mapped === source ? mapped.clone() : mapped) : mapped;
@@ -2285,6 +2413,7 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     }
   }
 
+  buildLampFlares(rig);
   vehicleFraming.capture(mountedCarMeshes);
   applySavedGarageColors(rig.id);
   state.ready = true;
@@ -8272,6 +8401,7 @@ renderer.setAnimationLoop(() => {
     frontDRLGroup.visible = lightsVisible && showCustomBars;
     rearFenderTailGroup.visible = lightsVisible && showCustomBars;
     rearTrunkTailGroup.visible = lightsVisible && showCustomBars;
+    lampFlareGroup.visible = Boolean(lightsVisible && activeRig?.autoLampFlares && lampFlareSprites.length);
     const scale = introAnim.active ? introLampScale : 1;
     if (!introAnim.active) {
       for (const g of drlUpperTubeGeos) g.setDrawRange(0, Infinity);
