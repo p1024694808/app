@@ -24,6 +24,7 @@ const DEFAULTS = {
   step3Done: false,
   savedAt: '',
   bleDevice: '',
+  carBleName: 'SGM3DEE8E',
 };
 
 const RANGE_MIN = 40;
@@ -484,8 +485,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   function expectedCarName() {
-    const vin = String(loadMaterial()?.vin || '').replace(/[^0-9A-Za-z]/g, '');
-    return vin.length >= 6 ? `SGM${vin.slice(-6).toUpperCase()}` : '';
+    return String(state.carBleName || 'SGM3DEE8E').trim().toUpperCase();
   }
 
   /* ---------------- 日志与错误语义化 ---------------- */
@@ -1372,17 +1372,17 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   function pickTargetCar(cars) {
     if (!Array.isArray(cars) || !cars.length) return null;
     cars = cars.filter((d) => d?.address && validSignal(d.rssi));
-    if (state.bleDevice) {
-      const byAddr = cars.find((d) => String(d.address || '').toUpperCase() === String(state.bleDevice).toUpperCase());
-      if (byAddr) return byAddr;
-    }
     const wantName = expectedCarName();
     if (wantName) {
       const byName = cars.find((d) => String(d.name || '').toUpperCase() === wantName);
       if (byName) return byName;
+      // 已锁定本车蓝牙名时，绝不退而求其次连周围其他 SGM 车辆。
+      return null;
     }
-    // 真车广播名通常是 SGM + 蓝牙 MAC 后 6 位（如 SGM3dee8e），不一定等于 VIN 后 6 位；
-    // 只在 SGM* 车辆候选里挑信号最强的，绝不误连周围耳机/手表/未知设备
+    if (state.bleDevice) {
+      const byAddr = cars.find((d) => String(d.address || '').toUpperCase() === String(state.bleDevice).toUpperCase());
+      if (byAddr) return byAddr;
+    }
     const sgmCars = cars.filter((d) => isSgmCarDevice(d) && typeof d.rssi === 'number' && d.rssi < 0 && d.rssi !== 127);
     if (sgmCars.length) {
       return sgmCars.slice().sort((a, b) => (Number(b.rssi) || -127) - (Number(a.rssi) || -127))[0];
@@ -2368,6 +2368,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           },
         ];
       tutBody.innerHTML = steps.map((s) => `<div class="dk-tut-item"><div class="dk-tut-item-h">${s.h}</div><div class="dk-tut-item-p">${s.p}</div></div>`).join('');
+      const carNameEl = $('dkCarBleNameInput');
+      if (carNameEl) carNameEl.value = expectedCarName();
       tutModal.hidden = false;
     };
     const closeTutorialModal = () => { if (tutModal) tutModal.hidden = true; };
@@ -2376,6 +2378,19 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     tutModal?.addEventListener('click', (e) => { if (e.target === tutModal) closeTutorialModal(); });
     // 测试/更换钥匙：从 JSON 文件导入完整物料，导入前备份当前物料。
     const materialFileInput = $('dkMaterialFileInput');
+    $('dkCarBleNameSaveBtn')?.addEventListener('click', () => {
+      const input = $('dkCarBleNameInput');
+      const v = String(input?.value || '').trim().toUpperCase();
+      if (!/^SGM[A-Z0-9]{6}$/.test(v)) {
+        showToast('车辆蓝牙名格式应类似 SGM3DEE8E');
+        return;
+      }
+      if (v !== expectedCarName()) state.bleDevice = '';
+      state.carBleName = v;
+      lastSeenCar = null;
+      persist();
+      showToast(`已锁定车辆蓝牙名 ${v}`);
+    });
     $('dkImportKeyFileBtn')?.addEventListener('click', () => {
       if (keyEnabled) {
         showToast('请先关闭蓝牙钥匙开关再导入');
@@ -2409,7 +2424,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           await plugin?.dkSecureSet?.({ key: 'material_backup', value: JSON.stringify(materialCache) });
         }
         applyImportedMaterial(mat);
-        state.bleDevice = '';
         trip.reset();
         persist();
         showToast(`已导入钥匙 ${String(mat.vkId).toUpperCase()}，请打开开关测试`);
@@ -2428,7 +2442,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         if (!parsed || !Array.isArray(parsed.list) || !parsed.list.length) throw new Error('没有备份');
         const active = parsed.list.find((x) => String(x.vkId) === String(parsed.activeId)) || parsed.list[0];
         applyImportedMaterial(active);
-        state.bleDevice = '';
         trip.reset();
         persist();
         showToast('已恢复上次钥匙');

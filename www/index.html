@@ -4446,8 +4446,13 @@
                 <button class="chip-btn" id="dkImportKeyFileBtn" type="button">从文件导入钥匙</button>
                 <button class="chip-btn" id="dkRestoreKeyBackupBtn" type="button">恢复上次钥匙</button>
               </div>
+              <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+                <input id="dkCarBleNameInput" autocomplete="off" placeholder="车辆蓝牙名，如 SGM3DEE8E"
+                  style="flex:1;min-width:0;background:rgba(255,255,255,0.06);border:1px solid var(--border);color:var(--text-primary);border-radius:10px;padding:8px 10px;font-size:13px">
+                <button class="chip-btn" id="dkCarBleNameSaveBtn" type="button">保存车辆名</button>
+              </div>
               <div style="font-size:12px;color:var(--text-secondary);line-height:1.6;margin-top:8px">
-                导入前请先关闭钥匙开关；会自动备份当前钥匙，导入失败可点“恢复上次钥匙”。
+                只连接这个名字的车辆，避免附近其他 Buick 抢连接。导入前请先关闭钥匙开关；会自动备份当前钥匙，导入失败可点“恢复上次钥匙”。
               </div>
               <input type="file" id="dkMaterialFileInput" accept=".json,application/json" hidden>
             </div>
@@ -5179,7 +5184,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '5.9.25';
+      var BASE_VER = '5.9.26';
       var DB_NAME = 'buick_ota_db_v1';
       var STORE = 'bundles';
       var FAILS_KEY = 'buick_ota_pending_fails';

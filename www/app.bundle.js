@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.25";
-  var APP_BUILD = "198";
+  var APP_BASE_VERSION = "5.9.26";
+  var APP_BUILD = "199";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30903,7 +30903,8 @@ void main() {
   var DEFAULTS2 = {
     step3Done: false,
     savedAt: "",
-    bleDevice: ""
+    bleDevice: "",
+    carBleName: "SGM3DEE8E"
   };
   var RANGE_MIN = 40;
   var RANGE_MAX = 110;
@@ -31336,8 +31337,7 @@ void main() {
       throw new Error("\u8BA4\u8BC1\u7B97\u6CD5\u5C1D\u8BD5\u6B21\u6570\u8D85\u9650");
     }
     function expectedCarName() {
-      const vin = String(loadMaterial()?.vin || "").replace(/[^0-9A-Za-z]/g, "");
-      return vin.length >= 6 ? `SGM${vin.slice(-6).toUpperCase()}` : "";
+      return String(state2.carBleName || "SGM3DEE8E").trim().toUpperCase();
     }
     try {
       localStorage.removeItem(DKLOG_KEY);
@@ -32180,14 +32180,15 @@ void main() {
     function pickTargetCar(cars) {
       if (!Array.isArray(cars) || !cars.length) return null;
       cars = cars.filter((d) => d?.address && validSignal(d.rssi));
-      if (state2.bleDevice) {
-        const byAddr = cars.find((d) => String(d.address || "").toUpperCase() === String(state2.bleDevice).toUpperCase());
-        if (byAddr) return byAddr;
-      }
       const wantName = expectedCarName();
       if (wantName) {
         const byName = cars.find((d) => String(d.name || "").toUpperCase() === wantName);
         if (byName) return byName;
+        return null;
+      }
+      if (state2.bleDevice) {
+        const byAddr = cars.find((d) => String(d.address || "").toUpperCase() === String(state2.bleDevice).toUpperCase());
+        if (byAddr) return byAddr;
       }
       const sgmCars = cars.filter((d) => isSgmCarDevice(d) && typeof d.rssi === "number" && d.rssi < 0 && d.rssi !== 127);
       if (sgmCars.length) {
@@ -33091,6 +33092,8 @@ void main() {
           }
         ];
         tutBody.innerHTML = steps.map((s) => `<div class="dk-tut-item"><div class="dk-tut-item-h">${s.h}</div><div class="dk-tut-item-p">${s.p}</div></div>`).join("");
+        const carNameEl = $("dkCarBleNameInput");
+        if (carNameEl) carNameEl.value = expectedCarName();
         tutModal.hidden = false;
       };
       const closeTutorialModal = () => {
@@ -33102,6 +33105,19 @@ void main() {
         if (e.target === tutModal) closeTutorialModal();
       });
       const materialFileInput = $("dkMaterialFileInput");
+      $("dkCarBleNameSaveBtn")?.addEventListener("click", () => {
+        const input = $("dkCarBleNameInput");
+        const v = String(input?.value || "").trim().toUpperCase();
+        if (!/^SGM[A-Z0-9]{6}$/.test(v)) {
+          showToast2("\u8F66\u8F86\u84DD\u7259\u540D\u683C\u5F0F\u5E94\u7C7B\u4F3C SGM3DEE8E");
+          return;
+        }
+        if (v !== expectedCarName()) state2.bleDevice = "";
+        state2.carBleName = v;
+        lastSeenCar = null;
+        persist();
+        showToast2(`\u5DF2\u9501\u5B9A\u8F66\u8F86\u84DD\u7259\u540D ${v}`);
+      });
       $("dkImportKeyFileBtn")?.addEventListener("click", () => {
         if (keyEnabled) {
           showToast2("\u8BF7\u5148\u5173\u95ED\u84DD\u7259\u94A5\u5319\u5F00\u5173\u518D\u5BFC\u5165");
@@ -33132,7 +33148,6 @@ void main() {
             await plugin?.dkSecureSet?.({ key: "material_backup", value: JSON.stringify(materialCache) });
           }
           applyImportedMaterial(mat);
-          state2.bleDevice = "";
           trip.reset();
           persist();
           showToast2(`\u5DF2\u5BFC\u5165\u94A5\u5319 ${String(mat.vkId).toUpperCase()}\uFF0C\u8BF7\u6253\u5F00\u5F00\u5173\u6D4B\u8BD5`);
@@ -33151,7 +33166,6 @@ void main() {
           if (!parsed || !Array.isArray(parsed.list) || !parsed.list.length) throw new Error("\u6CA1\u6709\u5907\u4EFD");
           const active = parsed.list.find((x) => String(x.vkId) === String(parsed.activeId)) || parsed.list[0];
           applyImportedMaterial(active);
-          state2.bleDevice = "";
           trip.reset();
           persist();
           showToast2("\u5DF2\u6062\u590D\u4E0A\u6B21\u94A5\u5319");
