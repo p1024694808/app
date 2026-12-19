@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.16";
-  var APP_BUILD = "189";
+  var APP_BASE_VERSION = "5.9.17";
+  var APP_BUILD = "190";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31386,8 +31386,6 @@ void main() {
     let statusSeen = 0;
     let statusReplies = 0;
     let auxAcks = 0;
-    let postSession = false;
-    let sessionEstablishedAt = 0;
     let lastWriteMode = "";
     let rxTrace = [];
     let txTrace = [];
@@ -31516,7 +31514,7 @@ void main() {
             await acknowledgeVehicleStatus();
             continue;
           }
-          if (postSession && f.receivedAt >= sessionEstablishedAt && decoded.encrypted && plain.length >= 5 && plain[0] === 3 && plain[1] === 2 && plain[2] === 1 && plain[3] === 1 && plain[4] === 8) {
+          if (decoded.encrypted && plain.length >= 4 && plain[0] === 3 && (plain[1] === 2 || plain[1] === 3)) {
             frameQueue.splice(i--, 1);
             await acknowledgeAuxFrame(plain);
             continue;
@@ -31622,8 +31620,6 @@ void main() {
           statusSeen = 0;
           statusReplies = 0;
           auxAcks = 0;
-          postSession = false;
-          sessionEstablishedAt = 0;
           lastWriteMode = "";
           rxTrace = [];
           txTrace = [];
@@ -31932,10 +31928,6 @@ void main() {
       else await writeFrame(0, [128, 1, 0, 1, 0, 1, 1, 0], true);
       lastReplyAt = Date.now();
       sessionReplies++;
-      if (!postSession && sessionReplies >= 3) {
-        postSession = true;
-        sessionEstablishedAt = performance.now();
-      }
       if (sessionReplies <= 8 || lastReplyAt - started >= 300) {
         note(`\u4F1A\u8BDD\u5E94\u7B54 #${sessionReplies} \xB7 ${kind} \xB7 \u5165\u961F\u7B49\u5F85 ${queuedMs} ms \xB7 \u5199\u5165\u8017\u65F6 ${lastReplyAt - started} ms`);
       }

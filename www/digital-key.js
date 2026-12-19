@@ -538,8 +538,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let statusSeen = 0;
   let statusReplies = 0;
   let auxAcks = 0;
-  let postSession = false;
-  let sessionEstablishedAt = 0;
   let lastWriteMode = '';
   let rxTrace = [];
   let txTrace = [];
@@ -678,11 +676,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           await acknowledgeVehicleStatus();
           continue;
         }
-        // 会话建立（收到并回复第 5 个会话帧）之后再回应持续的 0302 010108；
-        // 会话建立前插入该回执会让车端状态机提前结束。
-        if (postSession && f.receivedAt >= sessionEstablishedAt
-          && decoded.encrypted && plain.length >= 5 && plain[0] === 0x03
-          && plain[1] === 0x02 && plain[2] === 0x01 && plain[3] === 0x01 && plain[4] === 0x08) {
+        // 车端其它 0302/0303 通知/结果也要回执；短 0302 按载荷整体回显（020154 / 010108 等），
+        // 不能再把不同事件都回成与认证成功相同的 00 01 00 02 01 00。
+        if (decoded.encrypted && plain.length >= 4 && plain[0] === 0x03
+          && (plain[1] === 0x02 || plain[1] === 0x03)) {
           frameQueue.splice(i--, 1);
           await acknowledgeAuxFrame(plain);
           continue;
@@ -800,8 +797,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         statusSeen = 0;
         statusReplies = 0;
         auxAcks = 0;
-        postSession = false;
-        sessionEstablishedAt = 0;
         lastWriteMode = '';
         rxTrace = [];
         txTrace = [];
@@ -1127,10 +1122,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     else await writeFrame(0x00, [0x80, 0x01, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00], true);
     lastReplyAt = Date.now();
     sessionReplies++;
-    if (!postSession && sessionReplies >= 3) {
-      postSession = true;
-      sessionEstablishedAt = performance.now();
-    }
     if (sessionReplies <= 8 || lastReplyAt - started >= 300) {
       note(`会话应答 #${sessionReplies} · ${kind} · 入队等待 ${queuedMs} ms · 写入耗时 ${lastReplyAt - started} ms`);
     }
