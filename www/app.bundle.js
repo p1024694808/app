@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.10";
-  var APP_BUILD = "175";
+  var APP_BASE_VERSION = "5.11";
+  var APP_BUILD = "176";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31769,7 +31769,7 @@ void main() {
           m.cardAuthParam = cap;
         }
         await writeFrame(0, buildPrivateKeyTail(m.vk), false);
-        const authFrame = await waitFrame((f) => f.encrypted && f.plain[0] === 3 && f.plain[1] === 2 && !isVehicleStatusFrame(f), 1e4, "\u8BA4\u8BC1\u7ED3\u679C");
+        const authFrame = await waitFrame((f) => f.encrypted && f.plain.length === 5 && f.plain[0] === 3 && f.plain[1] === 2 && f.plain[2] === 2 && f.plain[3] === 1 && f.plain[4] === 0, 1e4, "\u8BA4\u8BC1\u7ED3\u679C");
         note(`\u6536\u5230\u94A5\u5319\u8BA4\u8BC1\u7ED3\u679C ${toHex(authFrame.plain)}`);
         atcBumps = 0;
         m.atc = atc;

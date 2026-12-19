@@ -322,7 +322,7 @@ const mockPlugin = {
       pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(buildIcceFrame(0x00, stBody))}`);
     } else if (!parsed.encrypted && body[0] === 0x01 && body[1] === 0x01 && body[6] === 0x81 && body[7] === 0xb2) {
       // 收到私钥尾，车回加密 03 02 认证成功 + 02 06 + 连续 2 条完全相同的加密心跳帧 02 01
-      pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(buildIcceFrame(0x00, [0x03, 0x02, 0x01, 0x00], sessionK2, sessionIv))}`);
+      pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${toHex(buildIcceFrame(0x00, [0x03, 0x02, 0x02, 0x01, 0x00], sessionK2, sessionIv))}`);
       const f0206 = toHex(buildIcceFrame(0x00, [0x02, 0x06, 0x01, 0x00], sessionK2, sessionIv));
       const hb = toHex(buildIcceFrame(0x00, [0x02, 0x01, 0x01, 0x00], sessionK2, sessionIv));
       pushLine(`notify 0000fffe-0000-1000-8000-00805f9b34fb <- ${f0206}`);
@@ -499,7 +499,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
 } });
 els.get('dkCopyDiagnostic').dispatch('click');
 await Promise.resolve();
-assert.match(copied, /应用资源 5\.10/);
+assert.match(copied, /应用资源 5\.11/);
 assert.match(copied, /连接信号 -75 dBm/);
 assert.match(copied, /系统码 42/);
 assert.match(copied, /接通后 \d+ ms · 已回复 \d+ 次/);

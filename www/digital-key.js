@@ -941,8 +941,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
       // 握手第 5 步：发送私钥尾部，等待加密认证结果 03 02
       await writeFrame(0x00, buildPrivateKeyTail(m.vk), false);
-      const authFrame = await waitFrame((f) => f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x02
-        && !isVehicleStatusFrame(f), 10000, '认证结果');
+      // 只认真正的认证成功结果 03 02 02 01 00；其它 0302 是车端事件通知，不能当成认证结果。
+      const authFrame = await waitFrame((f) => f.encrypted && f.plain.length === 5
+        && f.plain[0] === 0x03 && f.plain[1] === 0x02 && f.plain[2] === 0x02
+        && f.plain[3] === 0x01 && f.plain[4] === 0x00, 10000, '认证结果');
       note(`收到钥匙认证结果 ${toHex(authFrame.plain)}`);
 
       // 认证成功立刻落盘新计数器，避免下次连车发旧 ATC 被车端拒认
