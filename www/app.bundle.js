@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.18";
-  var APP_BUILD = "191";
+  var APP_BASE_VERSION = "5.9.19";
+  var APP_BUILD = "192";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31395,6 +31395,7 @@ void main() {
     let statusSeen = 0;
     let statusReplies = 0;
     let auxAcks = 0;
+    let postAuth = false;
     let lastWriteMode = "";
     let rxTrace = [];
     let txTrace = [];
@@ -31524,9 +31525,12 @@ void main() {
             continue;
           }
           if (decoded.encrypted && plain.length >= 4 && plain[0] === 3 && (plain[1] === 2 || plain[1] === 3)) {
-            frameQueue.splice(i--, 1);
-            await acknowledgeAuxFrame(plain);
-            continue;
+            const early010108 = plain[1] === 2 && plain.length >= 5 && plain[2] === 1 && plain[3] === 1 && plain[4] === 8 && !postAuth;
+            if (!early010108) {
+              frameQueue.splice(i--, 1);
+              await acknowledgeAuxFrame(plain);
+              continue;
+            }
           }
           if ((rkeBusy || statusQueryBusy) && isSessionFrame({ ...f, plain })) {
             frameQueue.splice(i--, 1);
@@ -31629,6 +31633,7 @@ void main() {
           statusSeen = 0;
           statusReplies = 0;
           auxAcks = 0;
+          postAuth = false;
           lastWriteMode = "";
           rxTrace = [];
           txTrace = [];
@@ -31806,6 +31811,7 @@ void main() {
         note("\u5DF2\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
         await writeFrame(16, fromHex(CAPABILITY_8002), true, true);
         note("\u5DF2\u5199\u5165\u4F1A\u8BDD\u80FD\u529B\u58F0\u660E");
+        postAuth = true;
         let saw0206 = false;
         let saw0201 = false;
         note("\u94A5\u5319\u9A8C\u8BC1\u901A\u8FC7\uFF0C\u7B49\u5F85\u4F1A\u8BDD\u5E94\u7B54");
@@ -31879,12 +31885,8 @@ void main() {
       let ack;
       let label;
       if (cid === 2) {
-        if (plain.length <= 5) {
-          ack = [3, 2, 0, 1, 0, ...plain.slice(2)];
-        } else {
-          const evt = plain.length > 2 ? plain[2] : 3;
-          ack = [3, 2, 0, 1, 0, evt, 1, 0];
-        }
+        const evt = plain.length > 2 ? plain[2] : 3;
+        ack = [3, 2, 0, 1, 0, evt, 1, 0];
         label = `03/02 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
       } else {
         const cls = plain.length > 4 ? plain[4] : 1;

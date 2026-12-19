@@ -546,6 +546,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let statusSeen = 0;
   let statusReplies = 0;
   let auxAcks = 0;
+  let postAuth = false;
   let lastWriteMode = '';
   let rxTrace = [];
   let txTrace = [];
@@ -684,13 +685,18 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           await acknowledgeVehicleStatus();
           continue;
         }
-        // 车端其它 0302/0303 通知/结果也要回执；短 0302 按载荷整体回显（020154 / 010108 等），
-        // 不能再把不同事件都回成与认证成功相同的 00 01 00 02 01 00。
+        // 020154/0303 立即回执；010108 认证完成前不回，认证后再回。
+        // 固定格式（00 01 00 <tag> 01 00）在 5.9.15 已确认能让 010108 停止重发；
+        // 全量回显载荷（5.9.16/17）车端反而不认。
         if (decoded.encrypted && plain.length >= 4 && plain[0] === 0x03
           && (plain[1] === 0x02 || plain[1] === 0x03)) {
-          frameQueue.splice(i--, 1);
-          await acknowledgeAuxFrame(plain);
-          continue;
+          const early010108 = plain[1] === 0x02 && plain.length >= 5
+            && plain[2] === 0x01 && plain[3] === 0x01 && plain[4] === 0x08 && !postAuth;
+          if (!early010108) {
+            frameQueue.splice(i--, 1);
+            await acknowledgeAuxFrame(plain);
+            continue;
+          }
         }
         // 等车控结果也要响应保活，仍由同一个消费者按顺序读写。
         if ((rkeBusy || statusQueryBusy) && isSessionFrame({ ...f, plain })) {
@@ -805,6 +811,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         statusSeen = 0;
         statusReplies = 0;
         auxAcks = 0;
+        postAuth = false;
         lastWriteMode = '';
         rxTrace = [];
         txTrace = [];
@@ -993,6 +1000,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       // iBuick 的 8002 capability 是加密请求（flags 0x18，isEncrypt=true），必须带会话密钥发送。
       await writeFrame(0x10, fromHex(CAPABILITY_8002), true, true);
       note('已写入会话能力声明');
+      postAuth = true;
 
       let saw0206 = false;
       let saw0201 = false;
@@ -1070,14 +1078,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     let ack;
     let label;
     if (cid === 0x02) {
-      // 短 0302 通知（len≤3）回执时把载荷整体回显：00 01 00 + payload。
-      // 例如 010108 -> 00 01 00 01 01 08；长状态帧仍只回 00 01 00 <tag> 01 00。
-      if (plain.length <= 5) {
-        ack = [0x03, 0x02, 0x00, 0x01, 0x00, ...plain.slice(2)];
-      } else {
-        const evt = plain.length > 2 ? plain[2] : 0x03;
-        ack = [0x03, 0x02, 0x00, 0x01, 0x00, evt, 0x01, 0x00];
-      }
+      const evt = plain.length > 2 ? plain[2] : 0x03;
+      ack = [0x03, 0x02, 0x00, 0x01, 0x00, evt, 0x01, 0x00];
       label = `03/02 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
     } else {
       const cls = plain.length > 4 ? plain[4] : 0x01;
