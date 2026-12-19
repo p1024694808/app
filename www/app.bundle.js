@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.27";
-  var APP_BUILD = "200";
+  var APP_BASE_VERSION = "5.9.28";
+  var APP_BUILD = "201";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30849,10 +30849,11 @@ void main() {
     if (!readerRnd) throw new Error("\u8F66\u7AEF GET DATA \u91CC\u6CA1\u6709 9F37");
     return { readerId: findTlv(b, [159, 30]), readerRnd, readerKeyParam: findTlv(b, [159, 12]) };
   }
-  function buildCardGetDataResponse({ vkId, cardRnd, vk, atc, readerRnd, k2, iv }) {
+  function buildCardGetDataResponse({ vkId, cardRnd, vk, atc, readerRnd, k2, iv, duid }) {
     const s1 = encryptBody(k2, iv, tlv([159, 54], cat(atc).slice(0, 4)).concat(tlv([159, 55], readerRnd)));
+    const phoneId = duid && duid.length ? duid : new Array(8).fill(0);
     const content = [
-      ...tlv([90], new Array(8).fill(0)),
+      ...tlv([90], phoneId),
       ...tlv([159, 59], vkId),
       ...tlv([159, 62], cardRnd),
       ...tlv([159, 5], cat(vk).slice(0, 80)),
@@ -31293,7 +31294,8 @@ void main() {
         cardAuthParam: String(src.cardAuthParam || "").replace(/[^0-9a-fA-F]/g, ""),
         atc: String(src.cardATC || src.atc || "00000000").replace(/[^0-9a-fA-F]/g, "").padStart(8, "0"),
         calibration: String(src.calibration || "").replace(/[^0-9a-fA-F]/g, ""),
-        vin: String(src.vin || "")
+        vin: String(src.vin || ""),
+        deviceId: String(src.deviceId || src.activeDevice || "").replace(/[^0-9a-fA-F]/g, "").toUpperCase()
       };
       if (!norm.cardAuthParam && norm.guid && src.duid) {
         const isHexDuid = /^[0-9a-fA-F]{32}$/.test(String(src.duid).trim());
@@ -31830,7 +31832,8 @@ void main() {
           atc,
           readerRnd,
           k2: session.k2,
-          iv: session.iv
+          iv: session.iv,
+          duid: IS_IOS && /^[0-9A-F]{32}$/i.test(m.deviceId || "") ? fromHex(m.deviceId) : null
         }), false);
         let c2 = null;
         let c2CarAtc = null;

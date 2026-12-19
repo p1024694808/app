@@ -429,6 +429,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       atc: String(src.cardATC || src.atc || '00000000').replace(/[^0-9a-fA-F]/g, '').padStart(8, '0'),
       calibration: String(src.calibration || '').replace(/[^0-9a-fA-F]/g, ''),
       vin: String(src.vin || ''),
+      deviceId: String(src.deviceId || src.activeDevice || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase(),
     };
     if (!norm.cardAuthParam && norm.guid && src.duid) {
       // iOS：duid 是 16 字节二进制（32 hex 的 DK_DUIDString）→ 用 buildCardAuthParamFromDuidHex；
@@ -998,6 +999,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       // 握手第 1 步：手机回 GET DATA 响应
       await writeFrame(0x00, buildCardGetDataResponse({
         vkId: m.vkId, cardRnd, vk: m.vk, atc, readerRnd, k2: session.k2, iv: session.iv,
+        duid: IS_IOS && /^[0-9A-F]{32}$/i.test(m.deviceId || '') ? fromHex(m.deviceId) : null,
       }), false);
 
       // 握手第 2 步：等车端 80 80 挑战（实时检查断链，断链绝不误增 ATC）

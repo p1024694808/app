@@ -284,10 +284,12 @@ export function parseCarGetData(body) {
 }
 
 /** 手机 → 车 第一条 */
-export function buildCardGetDataResponse({ vkId, cardRnd, vk, atc, readerRnd, k2, iv }) {
+export function buildCardGetDataResponse({ vkId, cardRnd, vk, atc, readerRnd, k2, iv, duid }) {
   const s1 = encryptBody(k2, iv, tlv([0x9f, 0x36], cat(atc).slice(0, 4)).concat(tlv([0x9f, 0x37], readerRnd)));
+  // 官方 iPhone iBuick 的 GetProcessData 比安卓多 8 字节：5A 字段从 8 字节零扩展为 16 字节手机 DUID。
+  const phoneId = duid && duid.length ? duid : new Array(8).fill(0);
   const content = [
-    ...tlv([0x5a], new Array(8).fill(0)),
+    ...tlv([0x5a], phoneId),
     ...tlv([0x9f, 0x3b], vkId),
     ...tlv([0x9f, 0x3e], cardRnd),
     ...tlv([0x9f, 0x05], cat(vk).slice(0, 80)),
