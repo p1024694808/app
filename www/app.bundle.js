@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.22";
-  var APP_BUILD = "195";
+  var APP_BASE_VERSION = "5.9.23";
+  var APP_BUILD = "196";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31067,7 +31067,12 @@ void main() {
       let keyLine = "";
       try {
         const km = loadMaterial();
-        if (km) keyLine = `\u94A5\u5319ID ${String(km.vkId).toUpperCase() === "1D9CE80F27B1C025" ? "\u4E0E iBuick \u65E5\u5FD7\u4E00\u81F4" : "\u4E0E iBuick \u65E5\u5FD7\u4E0D\u4E00\u81F4"}`;
+        if (km) {
+          const kid = String(km.vkId).toUpperCase();
+          const masked = kid.length >= 8 ? `${kid.slice(0, 4)}\u2026${kid.slice(-4)}` : kid;
+          const kind = kid === "1D9CE80F27B1C025" ? "iBuick \u5F53\u524D\u4E3B\u94A5\u5319" : kid === "1D9BC642E5699004" ? "iBuick \u7B2C\u4E8C\u628A\u94A5\u5319" : "\u5176\u4ED6\u94A5\u5319";
+          keyLine = `\u94A5\u5319ID ${masked} \xB7 ${kind}`;
+        }
       } catch {
       }
       let gattLines = [];
@@ -31085,6 +31090,7 @@ void main() {
         currentDigits,
         ...atcText ? [atcText] : [],
         ...keyLine ? [keyLine] : [],
+        ...lastCapabilityReply ? [`\u8F66\u7AEF\u80FD\u529B\u786E\u8BA4 ${lastCapabilityReply}`] : [],
         ...controlNotices.length ? [`\u63A7\u5236\u901A\u77E5 ${controlNotices.join(" ")}`] : [],
         ...gattLines,
         ...rxTrace.length ? [`\u6536\u5E27 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`] : [],
@@ -31410,6 +31416,7 @@ void main() {
     let lastAtc = "";
     let lastWriteMode = "";
     let controlNotices = [];
+    let lastCapabilityReply = "";
     let rxTrace = [];
     let txTrace = [];
     const typeTag = (p) => `${toHex(p.slice(0, 2))}/${p.length}`;
@@ -31554,6 +31561,7 @@ void main() {
               }
             }
           }
+          if (plain && plain[0] === 128 && plain[1] === 2) lastCapabilityReply = toHex(plain);
           if (f.encrypted) session.lastCipher = f.body;
           const data = plain && f.encrypted && plain.length >= 2 && plain[0] === 3 && (plain[1] === 2 || plain[1] === 3) && plain.length <= 13 ? toHex(plain) : !plain && rawInfo;
           rxTrace.push({ t: traceAt, type: tag, enc: f.encrypted, data });
@@ -31760,6 +31768,7 @@ void main() {
           postAuth = false;
           lastWriteMode = "";
           controlNotices = [];
+          lastCapabilityReply = "";
           rxTrace = [];
           txTrace = [];
           const conn = await bridge("bleConnect", { address: addr });

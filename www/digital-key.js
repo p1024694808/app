@@ -206,7 +206,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     let keyLine = '';
     try {
       const km = loadMaterial();
-      if (km) keyLine = `钥匙ID ${String(km.vkId).toUpperCase() === '1D9CE80F27B1C025' ? '与 iBuick 日志一致' : '与 iBuick 日志不一致'}`;
+      if (km) {
+        const kid = String(km.vkId).toUpperCase();
+        const masked = kid.length >= 8 ? `${kid.slice(0, 4)}…${kid.slice(-4)}` : kid;
+        const kind = kid === '1D9CE80F27B1C025'
+          ? 'iBuick 当前主钥匙'
+          : (kid === '1D9BC642E5699004' ? 'iBuick 第二把钥匙' : '其他钥匙');
+        keyLine = `钥匙ID ${masked} · ${kind}`;
+      }
     } catch { /* 读取失败就不显示 */ }
     let gattLines = [];
     try {
@@ -222,6 +229,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       currentDigits,
       ...(atcText ? [atcText] : []),
       ...(keyLine ? [keyLine] : []),
+      ...(lastCapabilityReply ? [`车端能力确认 ${lastCapabilityReply}`] : []),
       ...(controlNotices.length ? [`控制通知 ${controlNotices.join(' ')}`] : []),
       ...gattLines,
       ...(rxTrace.length ? [`收帧 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`] : []),
@@ -560,6 +568,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let lastAtc = '';
   let lastWriteMode = '';
   let controlNotices = [];
+  let lastCapabilityReply = '';
   let rxTrace = [];
   let txTrace = [];
   const typeTag = (p) => `${toHex(p.slice(0, 2))}/${p.length}`;
@@ -705,6 +714,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
             }
           }
         }
+        if (plain && plain[0] === 0x80 && plain[1] === 0x02) lastCapabilityReply = toHex(plain);
         if (f.encrypted) session.lastCipher = f.body;
         // 0302/0303 的短帧把明文附上，便于核对通知/结果类型与回执字节。
         const data = plain && f.encrypted && plain.length >= 2 && plain[0] === 0x03
@@ -924,6 +934,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         postAuth = false;
         lastWriteMode = '';
         controlNotices = [];
+        lastCapabilityReply = '';
         rxTrace = [];
         txTrace = [];
         const conn = await bridge('bleConnect', { address: addr });
