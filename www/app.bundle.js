@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.20";
-  var APP_BUILD = "193";
+  var APP_BASE_VERSION = "5.9.21";
+  var APP_BUILD = "194";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31062,7 +31062,8 @@ void main() {
     async function copyDiagnostics() {
       const platform = IS_IOS ? "iOS" : "Android";
       const currentDigits = `\u94FE\u8DEF ${linkConnected ? "\u5DF2\u8FDE\u63A5" : "\u672A\u8FDE\u63A5"} \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21 \xB7 \u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761 \xB7 \u9644\u52A0\u56DE\u6267 ${auxAcks} \u6761`;
-      const atcText = session.atc ? `ATC ${(session.atc >>> 0).toString(16).toUpperCase().padStart(8, "0")}` : "";
+      const atcValue = session.atc || lastAtc;
+      const atcText = atcValue ? `ATC ${String(atcValue).toUpperCase()}` : "";
       let gattLines = [];
       try {
         const g = await bridge("bleGattInfo");
@@ -31399,6 +31400,7 @@ void main() {
     let statusReplies = 0;
     let auxAcks = 0;
     let postAuth = false;
+    let lastAtc = "";
     let lastWriteMode = "";
     let controlNotices = [];
     let rxTrace = [];
@@ -31597,14 +31599,20 @@ void main() {
           const f = frameQueue[i];
           let body = f.body;
           let plain = body;
+          let zeroIv = false;
           if (f.encrypted && session.k2) {
             try {
               plain = decryptBody(session.k2, session.iv, body);
             } catch {
-              continue;
+              try {
+                plain = decryptBody(session.k2, new Array(16).fill(0), body);
+                zeroIv = true;
+              } catch {
+                continue;
+              }
             }
           }
-          const decoded = { ...f, plain };
+          const decoded = { ...f, plain, zeroIv };
           if (match(decoded)) {
             frameQueue.splice(i, 1);
             return decoded;
@@ -31612,6 +31620,11 @@ void main() {
           if (isVehicleStatusFrame(decoded)) {
             frameQueue.splice(i--, 1);
             await acknowledgeVehicleStatus();
+            continue;
+          }
+          if (zeroIv && plain.length >= 2 && plain[0] === 128 && plain[1] === 48) {
+            frameQueue.splice(i--, 1);
+            await answerRequest8030(plain);
             continue;
           }
           if (decoded.encrypted && plain.length >= 4 && plain[0] === 3 && (plain[1] === 2 || plain[1] === 3)) {
@@ -31642,10 +31655,15 @@ void main() {
       if (label === "\u4FDD\u6D3B") return null;
       throw new Error(`\u7B49\u5F85\u300C${label}\u300D\u8D85\u65F6`);
     }
-    async function writeFrame(flags, body, encrypted, reliable = false) {
+    async function writeFrame(flags, body, encrypted, reliable = false, ivOverride = null) {
       const service = await findServiceUuid();
       if (!service) throw new Error("\u6CA1\u627E\u5230\u8F66\u7AEF\u670D\u52A1 UUID\uFF0C\u5148\u626B\u63CF\u5E76\u8FDE\u63A5\u8F66\u8F86");
-      const frame2 = buildIcceFrame(flags, body, encrypted ? session.k2 : null, encrypted ? session.iv : null);
+      const frame2 = buildIcceFrame(
+        flags,
+        body,
+        encrypted ? session.k2 : null,
+        encrypted ? ivOverride || session.iv : null
+      );
       txTrace.push({ t: linkStartedAt ? Math.round(Date.now() - linkStartedAt) : 0, type: typeTag(body), enc: Boolean(encrypted) });
       if (txTrace.length > 80) txTrace = txTrace.slice(-60);
       const hex = toHex(frame2);
@@ -31775,6 +31793,7 @@ void main() {
         }
         const ks = deriveKs(m.csk);
         let atc = atcNext(m);
+        lastAtc = atc;
         const cardRnd = randomHex(8);
         const { readerRnd } = parseCarGetData(gd.encrypted ? gd.plain : gd.body);
         session.k2 = deriveSessionKey(ks, readerRnd, cardRnd);
@@ -31984,6 +32003,18 @@ void main() {
       }
       statusReplies++;
       note("\u5DF2\u5E94\u7B54\u8F66\u7AEF\u72B6\u6001\u901A\u77E5");
+    }
+    async function answerRequest8030(plain) {
+      if (!keyEnabled || !linkConnected) return;
+      const tag = plain.length > 2 ? plain[2] : 0;
+      const body = [128, 48, 0, 1, 0, tag, 1, 0];
+      try {
+        await writeFrame(0, body, true, false, new Array(16).fill(0));
+        note(`\u5DF2\u5E94\u7B54\u8F66\u7AEF80/30 ${toHex(plain.slice(2, Math.min(plain.length, 8)))}`);
+      } catch (err) {
+        note(`80/30 \u5E94\u7B54\u5931\u8D25 ${err?.message || err}`);
+        throw err;
+      }
     }
     async function acknowledgeAuxFrame(plain) {
       const cid = plain[1];

@@ -201,7 +201,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   async function copyDiagnostics() {
     const platform = IS_IOS ? 'iOS' : 'Android';
     const currentDigits = `链路 ${linkConnected ? '已连接' : '未连接'} · 已回复 ${sessionReplies} 次 · 通知 ${notificationsSeen} 段 · 完整帧 ${decodedFrames} 条 · 车况推送 ${statusSeen} 条 · 回执 ${statusReplies} 条 · 附加回执 ${auxAcks} 条`;
-    const atcText = session.atc ? `ATC ${(session.atc >>> 0).toString(16).toUpperCase().padStart(8, '0')}` : '';
+    const atcValue = session.atc || lastAtc;
+    const atcText = atcValue ? `ATC ${String(atcValue).toUpperCase()}` : '';
     let gattLines = [];
     try {
       const g = await bridge('bleGattInfo');
@@ -550,6 +551,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let statusReplies = 0;
   let auxAcks = 0;
   let postAuth = false;
+  let lastAtc = '';
   let lastWriteMode = '';
   let controlNotices = [];
   let rxTrace = [];
@@ -751,10 +753,16 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         const f = frameQueue[i];
         let body = f.body;
         let plain = body;
+        let zeroIv = false;
         if (f.encrypted && session.k2) {
-          try { plain = decryptBody(session.k2, session.iv, body); } catch { continue; }
+          try { plain = decryptBody(session.k2, session.iv, body); }
+          catch {
+            // 车端的部分请求（如 80/30）用零 IV 加密。
+            try { plain = decryptBody(session.k2, new Array(16).fill(0), body); zeroIv = true; }
+            catch { continue; }
+          }
         }
-        const decoded = { ...f, plain };
+        const decoded = { ...f, plain, zeroIv };
         if (match(decoded)) {
           frameQueue.splice(i, 1);
           return decoded;
@@ -762,6 +770,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         if (isVehicleStatusFrame(decoded)) {
           frameQueue.splice(i--, 1);
           await acknowledgeVehicleStatus();
+          continue;
+        }
+        if (zeroIv && plain.length >= 2 && plain[0] === 0x80 && plain[1] === 0x30) {
+          frameQueue.splice(i--, 1);
+          await answerRequest8030(plain);
           continue;
         }
         // 020154/0303 立即回执；010108 认证完成前不回，认证后再回。
@@ -799,10 +812,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     throw new Error(`等待「${label}」超时`);
   }
 
-  async function writeFrame(flags, body, encrypted, reliable = false) {
+  async function writeFrame(flags, body, encrypted, reliable = false, ivOverride = null) {
     const service = await findServiceUuid();
     if (!service) throw new Error('没找到车端服务 UUID，先扫描并连接车辆');
-    const frame = buildIcceFrame(flags, body, encrypted ? session.k2 : null, encrypted ? session.iv : null);
+    const frame = buildIcceFrame(flags, body, encrypted ? session.k2 : null,
+      encrypted ? (ivOverride || session.iv) : null);
     txTrace.push({ t: linkStartedAt ? Math.round(Date.now() - linkStartedAt) : 0, type: typeTag(body), enc: Boolean(encrypted) });
     if (txTrace.length > 80) txTrace = txTrace.slice(-60);
     const hex = toHex(frame);
@@ -946,6 +960,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
       const ks = deriveKs(m.csk);
       let atc = atcNext(m);
+      lastAtc = atc;
       const cardRnd = randomHex(8);
 
       const { readerRnd } = parseCarGetData(gd.encrypted ? gd.plain : gd.body);
@@ -1164,6 +1179,20 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     }
     statusReplies++;
     note('已应答车端状态通知');
+  }
+  // 车端 80/30 请求（用零 IV 加密）：按 8001/8002 的确认格式回 80 30 00 01 00 <tag> 01 00，
+  // 同样用零 IV 加密回去。
+  async function answerRequest8030(plain) {
+    if (!keyEnabled || !linkConnected) return;
+    const tag = plain.length > 2 ? plain[2] : 0x00;
+    const body = [0x80, 0x30, 0x00, 0x01, 0x00, tag, 0x01, 0x00];
+    try {
+      await writeFrame(0x00, body, true, false, new Array(16).fill(0));
+      note(`已应答车端80/30 ${toHex(plain.slice(2, Math.min(plain.length, 8)))}`);
+    } catch (err) {
+      note(`80/30 应答失败 ${err?.message || err}`);
+      throw err;
+    }
   }
   // 通用回执：0302 通知按载荷首字节回 03 02 00 01 00 <type> 01 00；
   // 0303 结果按结果第 3 字节回 03 03 00 01 00 01 03 <class> 01 00。
