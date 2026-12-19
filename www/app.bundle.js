@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.24";
-  var APP_BUILD = "197";
+  var APP_BASE_VERSION = "5.9.25";
+  var APP_BUILD = "198";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -33100,6 +33100,64 @@ void main() {
       $("dkTutorialCloseBtn")?.addEventListener("click", closeTutorialModal);
       tutModal?.addEventListener("click", (e) => {
         if (e.target === tutModal) closeTutorialModal();
+      });
+      const materialFileInput = $("dkMaterialFileInput");
+      $("dkImportKeyFileBtn")?.addEventListener("click", () => {
+        if (keyEnabled) {
+          showToast2("\u8BF7\u5148\u5173\u95ED\u84DD\u7259\u94A5\u5319\u5F00\u5173\u518D\u5BFC\u5165");
+          return;
+        }
+        materialFileInput?.click();
+      });
+      materialFileInput?.addEventListener("change", async (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        ev.target.value = "";
+        if (!file) return;
+        try {
+          let text = "";
+          if (typeof file.text === "function") {
+            text = await file.text();
+          } else {
+            text = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result || ""));
+              reader.onerror = () => reject(new Error("\u8BFB\u53D6\u6587\u4EF6\u5931\u8D25"));
+              reader.readAsText(file);
+            });
+          }
+          const mat = JSON.parse(text);
+          const valid = /^[0-9a-fA-F]{16}$/.test(String(mat.vkId || "")) && /^[0-9a-fA-F]{64}$/.test(String(mat.csk || "")) && /^[0-9a-fA-F]{512}$/.test(String(mat.vk || "")) && /^[0-9a-fA-F]{60}$/.test(String(mat.cardAuthParam || ""));
+          if (!valid) throw new Error("\u94A5\u5319\u6587\u4EF6\u683C\u5F0F\u4E0D\u5B8C\u6574");
+          if (materialCache && Array.isArray(materialCache.list) && materialCache.list.length) {
+            await plugin?.dkSecureSet?.({ key: "material_backup", value: JSON.stringify(materialCache) });
+          }
+          applyImportedMaterial(mat);
+          state2.bleDevice = "";
+          trip.reset();
+          persist();
+          showToast2(`\u5DF2\u5BFC\u5165\u94A5\u5319 ${String(mat.vkId).toUpperCase()}\uFF0C\u8BF7\u6253\u5F00\u5F00\u5173\u6D4B\u8BD5`);
+        } catch (err) {
+          showToast2(`\u5BFC\u5165\u5931\u8D25\uFF1A${err?.message || err}`);
+        }
+      });
+      $("dkRestoreKeyBackupBtn")?.addEventListener("click", async () => {
+        if (keyEnabled) {
+          showToast2("\u8BF7\u5148\u5173\u95ED\u84DD\u7259\u94A5\u5319\u5F00\u5173\u518D\u6062\u590D");
+          return;
+        }
+        try {
+          const res = await plugin?.dkSecureGet?.({ key: "material_backup" });
+          const parsed = res?.value ? JSON.parse(res.value) : null;
+          if (!parsed || !Array.isArray(parsed.list) || !parsed.list.length) throw new Error("\u6CA1\u6709\u5907\u4EFD");
+          const active = parsed.list.find((x) => String(x.vkId) === String(parsed.activeId)) || parsed.list[0];
+          applyImportedMaterial(active);
+          state2.bleDevice = "";
+          trip.reset();
+          persist();
+          showToast2("\u5DF2\u6062\u590D\u4E0A\u6B21\u94A5\u5319");
+        } catch (err) {
+          showToast2(`\u6062\u590D\u5931\u8D25\uFF1A${err?.message || err}`);
+        }
       });
       $("dkCaptureShareBtn")?.addEventListener("click", async () => {
         try {

@@ -2374,6 +2374,68 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     $('dkTutorialOpenBtn')?.addEventListener('click', openTutorialModal);
     $('dkTutorialCloseBtn')?.addEventListener('click', closeTutorialModal);
     tutModal?.addEventListener('click', (e) => { if (e.target === tutModal) closeTutorialModal(); });
+    // 测试/更换钥匙：从 JSON 文件导入完整物料，导入前备份当前物料。
+    const materialFileInput = $('dkMaterialFileInput');
+    $('dkImportKeyFileBtn')?.addEventListener('click', () => {
+      if (keyEnabled) {
+        showToast('请先关闭蓝牙钥匙开关再导入');
+        return;
+      }
+      materialFileInput?.click();
+    });
+    materialFileInput?.addEventListener('change', async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (!file) return;
+      try {
+        let text = '';
+        if (typeof file.text === 'function') {
+          text = await file.text();
+        } else {
+          text = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('读取文件失败'));
+            reader.readAsText(file);
+          });
+        }
+        const mat = JSON.parse(text);
+        const valid = /^[0-9a-fA-F]{16}$/.test(String(mat.vkId || ''))
+          && /^[0-9a-fA-F]{64}$/.test(String(mat.csk || ''))
+          && /^[0-9a-fA-F]{512}$/.test(String(mat.vk || ''))
+          && /^[0-9a-fA-F]{60}$/.test(String(mat.cardAuthParam || ''));
+        if (!valid) throw new Error('钥匙文件格式不完整');
+        if (materialCache && Array.isArray(materialCache.list) && materialCache.list.length) {
+          await plugin?.dkSecureSet?.({ key: 'material_backup', value: JSON.stringify(materialCache) });
+        }
+        applyImportedMaterial(mat);
+        state.bleDevice = '';
+        trip.reset();
+        persist();
+        showToast(`已导入钥匙 ${String(mat.vkId).toUpperCase()}，请打开开关测试`);
+      } catch (err) {
+        showToast(`导入失败：${err?.message || err}`);
+      }
+    });
+    $('dkRestoreKeyBackupBtn')?.addEventListener('click', async () => {
+      if (keyEnabled) {
+        showToast('请先关闭蓝牙钥匙开关再恢复');
+        return;
+      }
+      try {
+        const res = await plugin?.dkSecureGet?.({ key: 'material_backup' });
+        const parsed = res?.value ? JSON.parse(res.value) : null;
+        if (!parsed || !Array.isArray(parsed.list) || !parsed.list.length) throw new Error('没有备份');
+        const active = parsed.list.find((x) => String(x.vkId) === String(parsed.activeId)) || parsed.list[0];
+        applyImportedMaterial(active);
+        state.bleDevice = '';
+        trip.reset();
+        persist();
+        showToast('已恢复上次钥匙');
+      } catch (err) {
+        showToast(`恢复失败：${err?.message || err}`);
+      }
+    });
     $('dkCaptureShareBtn')?.addEventListener('click', async () => {
       try {
         if (!plugin?.captureShareLatest) throw new Error('当前版本不支持导出官方日志抓包');

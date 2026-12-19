@@ -4442,6 +4442,14 @@
                 <button class="dk-tut-close" id="dkTutorialCloseBtn" type="button" aria-label="关闭">×</button>
               </div>
               <div class="dk-tut-steps" id="dkTutorialBody"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+                <button class="chip-btn" id="dkImportKeyFileBtn" type="button">从文件导入钥匙</button>
+                <button class="chip-btn" id="dkRestoreKeyBackupBtn" type="button">恢复上次钥匙</button>
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);line-height:1.6;margin-top:8px">
+                导入前请先关闭钥匙开关；会自动备份当前钥匙，导入失败可点“恢复上次钥匙”。
+              </div>
+              <input type="file" id="dkMaterialFileInput" accept=".json,application/json" hidden>
             </div>
           </div>
 
@@ -5171,7 +5179,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '5.9.24';
+      var BASE_VER = '5.9.25';
       var DB_NAME = 'buick_ota_db_v1';
       var STORE = 'bundles';
       var FAILS_KEY = 'buick_ota_pending_fails';
