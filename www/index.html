@@ -4541,6 +4541,7 @@
               <button class="dk-retry-inline" id="dkRetryBtn" type="button" hidden>立即刷新重连</button>
               <button class="dk-retry-inline" id="dkReimportBtn" type="button" hidden style="color:#f59e0b;border-color:rgba(245,158,11,0.45)">重新获取钥匙</button>
               <span style="flex:1"></span>
+              <button class="dk-foot-action" id="dkGattPairBtn" type="button">GATT/绑定</button>
               <button class="dk-foot-action" id="dkCopyDiagnostic" type="button">复制诊断记录</button>
               <button class="dk-foot-action" id="dkReadVehicleStatus" type="button">读取蓝牙车况</button>
               <button class="dk-foot-action" id="dkOpenBleSettingsBtnReady" type="button">防 iBuick 抢连 ›</button>
@@ -5169,7 +5170,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '5.9.17';
+      var BASE_VER = '5.9.18';
       var DB_NAME = 'buick_ota_db_v1';
       var STORE = 'bundles';
       var FAILS_KEY = 'buick_ota_pending_fails';

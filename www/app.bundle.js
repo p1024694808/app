@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.17";
-  var APP_BUILD = "190";
+  var APP_BASE_VERSION = "5.9.18";
+  var APP_BUILD = "191";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31062,11 +31062,20 @@ void main() {
     async function copyDiagnostics() {
       const platform = IS_IOS ? "iOS" : "Android";
       const currentDigits = `\u94FE\u8DEF ${linkConnected ? "\u5DF2\u8FDE\u63A5" : "\u672A\u8FDE\u63A5"} \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21 \xB7 \u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761 \xB7 \u9644\u52A0\u56DE\u6267 ${auxAcks} \u6761`;
+      let gattLines = [];
+      try {
+        const g = await bridge("bleGattInfo");
+        if (Array.isArray(g?.lines) && g.lines.length) {
+          gattLines = [`GATT ${g.lines.length} \u9879:`, ...g.lines.slice(-80).map((s) => `  ${s}`)];
+        }
+      } catch {
+      }
       const text = [
         `\u84DD\u7259\u94A5\u5319 \xB7 \u5E94\u7528\u8D44\u6E90 ${APP_BASE_VERSION} (${APP_BUILD}) \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
         `\u672C\u8F6E\u72B6\u6001 ${trip.phase}`,
         `\u8FDE\u63A5 ${nearDbm()} / \u89E3\u9501 ${autoUnlock ? unlockDbm() : "\u5173\u95ED"} / \u843D\u9501 ${autoLockAway ? walkAwayDbm() : "\u5173\u95ED"} dBm`,
         currentDigits,
+        ...gattLines,
         ...rxTrace.length ? [`\u6536\u5E27 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`] : [],
         ...txTrace.length ? [`\u53D1\u5E27 ${txTrace.length}: ${traceText(txTrace.slice(-20))}`] : [],
         "\u6700\u8FD1\u4E8B\u4EF6\uFF08UTC\uFF0C\u4EC5\u672C\u6B21\u6253\u5F00\u5E94\u7528\uFF09",
@@ -32748,6 +32757,15 @@ void main() {
     function bindEvents() {
       $("dkCopyDiagnostic")?.addEventListener("click", copyDiagnostics);
       $("dkReadVehicleStatus")?.addEventListener("click", refreshBleVehicleStatus);
+      $("dkGattPairBtn")?.addEventListener("click", async () => {
+        note("GATT \u7ED1\u5B9A\uFF1A\u7B49\u5F85\u8FDE\u63A5\u5E76\u8BFB\u53D6\u53EF\u8BFB\u7279\u5F81\uFF08\u53EF\u80FD\u5F39\u51FA\u7CFB\u7EDF\u914D\u5BF9\uFF09");
+        try {
+          const res = await bridge("blePair");
+          note(res?.ok ? `GATT \u7ED1\u5B9A\uFF1A${res.message || "\u5DF2\u53D1\u8D77"}` : `GATT \u7ED1\u5B9A\uFF1A${res?.message || "\u672A\u89E6\u53D1"}`);
+        } catch (err) {
+          note(`GATT \u7ED1\u5B9A\u5931\u8D25\uFF1A${err?.message || err}`);
+        }
+      });
       const vpnBtn = $("dkVpnTestBtn");
       const vpnStateEl = $("dkVpnStatus");
       const caBtn = $("dkCaptureCaBtn");

@@ -498,8 +498,8 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
   clipboard: { async writeText(text) { copied = text; } },
 } });
 els.get('dkCopyDiagnostic').dispatch('click');
-await Promise.resolve();
-assert.match(copied, /应用资源 5\.9\.17/);
+for (let i = 0; i < 50 && !copied; i += 1) await new Promise((r) => setTimeout(r, 10));
+assert.match(copied, /应用资源 5\.9\.18/);
 assert.match(copied, /连接信号 -75 dBm/);
 assert.match(copied, /系统码 42/);
 assert.match(copied, /接通后 \d+ ms · 已回复 \d+ 次/);
@@ -515,6 +515,7 @@ for (const secret of [CAR_MAC, CAR_SVC, CSK, VK, VK_ID, 'native internal', 'temp
 globalThis.navigator.clipboard = null;
 els.get('dkDiagnosticText').select = () => {};
 els.get('dkCopyDiagnostic').dispatch('click');
+for (let i = 0; i < 50 && els.get('dkDiagnosticText').hidden; i += 1) await new Promise((r) => setTimeout(r, 10));
 assert.equal(els.get('dkDiagnosticText').hidden, false);
 assert.match(els.get('dkDiagnosticText').value, /原生连接结束/);
 scanError = '系统蓝牙是关闭的';
