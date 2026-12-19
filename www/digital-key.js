@@ -9,7 +9,7 @@ import { parseBleVehicleStatus } from './ble-vehicle-status.mjs';
 import {
   deriveKs, deriveSessionKey, parseCarGetData, buildCardGetDataResponse, parseCarChallenge2,
   buildAuthResponse, buildPrivateKeyTail, parseCarStatus, buildIcceFrame, consumeFramesFromStream,
-  decryptBody, aesCbcDecrypt, buildCardAuthParam, buildCardAuthParamFromDuidHex, fromHex,
+  decryptBody, aesCbcDecrypt, unpadM2, buildCardAuthParam, buildCardAuthParamFromDuidHex, fromHex,
 } from './icce-auth.mjs';
 
 const UI_KEY = 'buick_digital_key_ui_v1';
@@ -201,6 +201,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   async function copyDiagnostics() {
     const platform = IS_IOS ? 'iOS' : 'Android';
     const currentDigits = `链路 ${linkConnected ? '已连接' : '未连接'} · 已回复 ${sessionReplies} 次 · 通知 ${notificationsSeen} 段 · 完整帧 ${decodedFrames} 条 · 车况推送 ${statusSeen} 条 · 回执 ${statusReplies} 条 · 附加回执 ${auxAcks} 条`;
+    const atcText = session.atc ? `ATC ${(session.atc >>> 0).toString(16).toUpperCase().padStart(8, '0')}` : '';
     let gattLines = [];
     try {
       const g = await bridge('bleGattInfo');
@@ -213,6 +214,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       `本轮状态 ${trip.phase}`,
       `连接 ${nearDbm()} / 解锁 ${autoUnlock ? unlockDbm() : '关闭'} / 落锁 ${autoLockAway ? walkAwayDbm() : '关闭'} dBm`,
       currentDigits,
+      ...(atcText ? [atcText] : []),
+      ...(controlNotices.length ? [`控制通知 ${controlNotices.join(' ')}`] : []),
       ...gattLines,
       ...(rxTrace.length ? [`收帧 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`] : []),
       ...(txTrace.length ? [`发帧 ${txTrace.length}: ${traceText(txTrace.slice(-20))}`] : []),
@@ -548,9 +551,72 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let auxAcks = 0;
   let postAuth = false;
   let lastWriteMode = '';
+  let controlNotices = [];
   let rxTrace = [];
   let txTrace = [];
   const typeTag = (p) => `${toHex(p.slice(0, 2))}/${p.length}`;
+
+  // 未解密帧排查：用当前会话的备用密钥/IV 组合试解，只返回命中的标签和协议明文前缀。
+  function trialDecryptFrame(body, prevCipher) {
+    if (!session.k2 || !body || body.length % 16 !== 0 || body.length > 64) return '';
+    const keys = [];
+    const addKey = (label, bytes) => {
+      if (bytes && bytes.length === 16) keys.push([label, Array.from(bytes)]);
+    };
+    addKey('k2', session.k2);
+    if (session.ks) addKey('ks', session.ks);
+    if (session.csk) {
+      addKey('c0', session.csk.slice(0, 16));
+      addKey('c1', session.csk.slice(16, 32));
+      addKey('c2', session.csk.slice(8, 24));
+    }
+    if (session.vk) {
+      addKey('v0', session.vk.slice(0, 16));
+      addKey('v1', session.vk.slice(16, 32));
+      addKey('v2', session.vk.slice(-16));
+    }
+    const ivs = [];
+    if (session.iv) {
+      const iv = Array.from(session.iv);
+      ivs.push(['iv', iv]);
+      ivs.push(['sw', iv.slice(8).concat(iv.slice(0, 8))]);
+    }
+    ivs.push(['z', new Array(16).fill(0)]);
+    if (prevCipher && prevCipher.length >= 16) {
+      ivs.push(['p0', Array.from(prevCipher.slice(0, 16))]);
+      ivs.push(['p1', Array.from(prevCipher.slice(-16))]);
+    }
+    const headerBytes = new Set([0x01, 0x02, 0x03, 0x80, 0x81]);
+    for (const [kl, k] of keys) {
+      for (const [il, iv] of ivs) {
+        let raw;
+        try {
+          raw = Array.from(aesCbcDecrypt(Uint8Array.from(k), Uint8Array.from(iv), Uint8Array.from(body)));
+        } catch { continue; }
+        try {
+          const unp = unpadM2(raw);
+          if (unp && unp.length >= 2) return `${kl}/${il}/m2=${toHex(unp.slice(0, 8))}`;
+        } catch { /* M2 不匹配 */ }
+        const pad = raw[raw.length - 1];
+        if (pad >= 1 && pad <= 16 && raw.length >= pad) {
+          let ok = true;
+          for (let i = raw.length - pad; i < raw.length; i += 1) {
+            if (raw[i] !== pad) { ok = false; break; }
+          }
+          if (ok) {
+            const un = raw.slice(0, raw.length - pad);
+            if (un.length >= 2 && headerBytes.has(un[0])) {
+              return `${kl}/${il}/p7=${toHex(un.slice(0, 8))}`;
+            }
+          }
+        }
+        if (raw.length >= 2 && headerBytes.has(raw[0])) {
+          return `${kl}/${il}/raw=${toHex(raw.slice(0, 16))}`;
+        }
+      }
+    }
+    return '';
+  }
   const traceText = (list) => list.map((x) => `${x.t}ms:${x.type}${x.enc ? 'e' : ''}${x.data ? `=${x.data}` : ''}`).join(' ');
   async function pullTranscriptDelta(waitMs = 0) {
     const live = await bridge('bleTranscript', { since: transcriptSeq, waitMs });
@@ -591,7 +657,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   async function ingest(waitMs = 0) {
     const lines = await pullTranscriptDelta(waitMs);
     // 只把 FFFE 通知拼进 ICCE 字节流，过滤 FFFC 状态通告避免打断分片或制造假 0x5A
-    const fresh = parseNotifications(lines).filter((n) => isFffeUuid(n.uuid));
+    const allNotifs = parseNotifications(lines);
+    for (const n of allNotifs) {
+      if (!isFffeUuid(n.uuid) && /fffc/i.test(n.uuid)) {
+        controlNotices.push(n.hex);
+        if (controlNotices.length > 12) controlNotices = controlNotices.slice(-12);
+      }
+    }
+    const fresh = allNotifs.filter((n) => isFffeUuid(n.uuid));
     if (fresh.length) {
       notificationsSeen += fresh.length;
       for (const n of fresh) stream = stream.concat(fromHex(n.hex));
@@ -602,6 +675,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       const traceAt = linkStartedAt ? Math.round(Date.now() - linkStartedAt) : 0;
       for (const f of frames) {
         frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
+        const prevCipher = session.lastCipher;
         let plain = null;
         let tag = `e:${f.body.length}`;
         let rawInfo = '';
@@ -614,14 +688,16 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
             tag = typeTag(plain);
           } catch {
             // 解密失败时保留原始密文和原始 AES 明文前缀，便于定位车端特殊帧（例如 M2 填充不同的帧）。
+            const trial = trialDecryptFrame(f.body, prevCipher);
             try {
               const rawPlain = aesCbcDecrypt(session.k2, session.iv, f.body);
-              rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} raw=${toHex(rawPlain.slice(0, 32))}`;
+              rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} raw=${toHex(rawPlain.slice(0, 32))}${trial ? ` trial=${trial}` : ''}`;
             } catch {
-              rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} rawerr`;
+              rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} rawerr${trial ? ` trial=${trial}` : ''}`;
             }
           }
         }
+        if (f.encrypted) session.lastCipher = f.body;
         // 0302/0303 的短帧把明文附上，便于核对通知/结果类型与回执字节。
         const data = plain && f.encrypted && plain.length >= 2 && plain[0] === 0x03
           && (plain[1] === 0x02 || plain[1] === 0x03) && plain.length <= 13
@@ -653,7 +729,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     return null;
   }
 
-  const session = { k2: null, iv: null };
+  const session = {
+    k2: null, iv: null, ks: null, csk: null, vk: null,
+    readerRnd: null, cardRnd: null, atc: 0, lastCipher: null,
+  };
 
   // 等待一条满足条件的车端帧（按队列顺序消费，不再按内容去重，确保周期心跳帧每次都被应答）
   async function waitFrame(match, timeoutMs, label, abortMatch) {
@@ -785,6 +864,13 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
       session.k2 = null;
       session.iv = null;
+      session.ks = null;
+      session.csk = null;
+      session.vk = null;
+      session.readerRnd = null;
+      session.cardRnd = null;
+      session.atc = 0;
+      session.lastCipher = null;
       serviceUuidCache = null;
       stream = [];
       frameQueue = [];
@@ -813,6 +899,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         auxAcks = 0;
         postAuth = false;
         lastWriteMode = '';
+        controlNotices = [];
         rxTrace = [];
         txTrace = [];
         const conn = await bridge('bleConnect', { address: addr });
@@ -864,6 +951,13 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       const { readerRnd } = parseCarGetData(gd.encrypted ? gd.plain : gd.body);
       session.k2 = deriveSessionKey(ks, readerRnd, cardRnd);
       session.iv = fromHex(toHex(readerRnd) + cardRnd);
+      session.ks = ks;
+      session.csk = fromHex(m.csk);
+      session.vk = fromHex(m.vk);
+      session.readerRnd = readerRnd;
+      session.cardRnd = cardRnd;
+      session.atc = atc;
+      session.lastCipher = null;
 
       // 握手第 1 步：手机回 GET DATA 响应
       await writeFrame(0x00, buildCardGetDataResponse({

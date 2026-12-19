@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.19";
-  var APP_BUILD = "192";
+  var APP_BASE_VERSION = "5.9.20";
+  var APP_BUILD = "193";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31062,6 +31062,7 @@ void main() {
     async function copyDiagnostics() {
       const platform = IS_IOS ? "iOS" : "Android";
       const currentDigits = `\u94FE\u8DEF ${linkConnected ? "\u5DF2\u8FDE\u63A5" : "\u672A\u8FDE\u63A5"} \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21 \xB7 \u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761 \xB7 \u9644\u52A0\u56DE\u6267 ${auxAcks} \u6761`;
+      const atcText = session.atc ? `ATC ${(session.atc >>> 0).toString(16).toUpperCase().padStart(8, "0")}` : "";
       let gattLines = [];
       try {
         const g = await bridge("bleGattInfo");
@@ -31075,6 +31076,8 @@ void main() {
         `\u672C\u8F6E\u72B6\u6001 ${trip.phase}`,
         `\u8FDE\u63A5 ${nearDbm()} / \u89E3\u9501 ${autoUnlock ? unlockDbm() : "\u5173\u95ED"} / \u843D\u9501 ${autoLockAway ? walkAwayDbm() : "\u5173\u95ED"} dBm`,
         currentDigits,
+        ...atcText ? [atcText] : [],
+        ...controlNotices.length ? [`\u63A7\u5236\u901A\u77E5 ${controlNotices.join(" ")}`] : [],
         ...gattLines,
         ...rxTrace.length ? [`\u6536\u5E27 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`] : [],
         ...txTrace.length ? [`\u53D1\u5E27 ${txTrace.length}: ${traceText(txTrace.slice(-20))}`] : [],
@@ -31397,9 +31400,76 @@ void main() {
     let auxAcks = 0;
     let postAuth = false;
     let lastWriteMode = "";
+    let controlNotices = [];
     let rxTrace = [];
     let txTrace = [];
     const typeTag = (p) => `${toHex(p.slice(0, 2))}/${p.length}`;
+    function trialDecryptFrame(body, prevCipher) {
+      if (!session.k2 || !body || body.length % 16 !== 0 || body.length > 64) return "";
+      const keys = [];
+      const addKey = (label, bytes) => {
+        if (bytes && bytes.length === 16) keys.push([label, Array.from(bytes)]);
+      };
+      addKey("k2", session.k2);
+      if (session.ks) addKey("ks", session.ks);
+      if (session.csk) {
+        addKey("c0", session.csk.slice(0, 16));
+        addKey("c1", session.csk.slice(16, 32));
+        addKey("c2", session.csk.slice(8, 24));
+      }
+      if (session.vk) {
+        addKey("v0", session.vk.slice(0, 16));
+        addKey("v1", session.vk.slice(16, 32));
+        addKey("v2", session.vk.slice(-16));
+      }
+      const ivs = [];
+      if (session.iv) {
+        const iv = Array.from(session.iv);
+        ivs.push(["iv", iv]);
+        ivs.push(["sw", iv.slice(8).concat(iv.slice(0, 8))]);
+      }
+      ivs.push(["z", new Array(16).fill(0)]);
+      if (prevCipher && prevCipher.length >= 16) {
+        ivs.push(["p0", Array.from(prevCipher.slice(0, 16))]);
+        ivs.push(["p1", Array.from(prevCipher.slice(-16))]);
+      }
+      const headerBytes = /* @__PURE__ */ new Set([1, 2, 3, 128, 129]);
+      for (const [kl, k] of keys) {
+        for (const [il, iv] of ivs) {
+          let raw;
+          try {
+            raw = Array.from(aesCbcDecrypt(Uint8Array.from(k), Uint8Array.from(iv), Uint8Array.from(body)));
+          } catch {
+            continue;
+          }
+          try {
+            const unp = unpadM2(raw);
+            if (unp && unp.length >= 2) return `${kl}/${il}/m2=${toHex(unp.slice(0, 8))}`;
+          } catch {
+          }
+          const pad = raw[raw.length - 1];
+          if (pad >= 1 && pad <= 16 && raw.length >= pad) {
+            let ok = true;
+            for (let i = raw.length - pad; i < raw.length; i += 1) {
+              if (raw[i] !== pad) {
+                ok = false;
+                break;
+              }
+            }
+            if (ok) {
+              const un = raw.slice(0, raw.length - pad);
+              if (un.length >= 2 && headerBytes.has(un[0])) {
+                return `${kl}/${il}/p7=${toHex(un.slice(0, 8))}`;
+              }
+            }
+          }
+          if (raw.length >= 2 && headerBytes.has(raw[0])) {
+            return `${kl}/${il}/raw=${toHex(raw.slice(0, 16))}`;
+          }
+        }
+      }
+      return "";
+    }
     const traceText = (list) => list.map((x) => `${x.t}ms:${x.type}${x.enc ? "e" : ""}${x.data ? `=${x.data}` : ""}`).join(" ");
     async function pullTranscriptDelta(waitMs = 0) {
       const live = await bridge("bleTranscript", { since: transcriptSeq, waitMs });
@@ -31436,7 +31506,14 @@ void main() {
     }
     async function ingest(waitMs = 0) {
       const lines = await pullTranscriptDelta(waitMs);
-      const fresh = parseNotifications(lines).filter((n) => isFffeUuid(n.uuid));
+      const allNotifs = parseNotifications(lines);
+      for (const n of allNotifs) {
+        if (!isFffeUuid(n.uuid) && /fffc/i.test(n.uuid)) {
+          controlNotices.push(n.hex);
+          if (controlNotices.length > 12) controlNotices = controlNotices.slice(-12);
+        }
+      }
+      const fresh = allNotifs.filter((n) => isFffeUuid(n.uuid));
       if (fresh.length) {
         notificationsSeen += fresh.length;
         for (const n of fresh) stream = stream.concat(fromHex(n.hex));
@@ -31447,6 +31524,7 @@ void main() {
         const traceAt = linkStartedAt ? Math.round(Date.now() - linkStartedAt) : 0;
         for (const f of frames) {
           frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
+          const prevCipher = session.lastCipher;
           let plain = null;
           let tag = `e:${f.body.length}`;
           let rawInfo = "";
@@ -31458,14 +31536,16 @@ void main() {
               plain = decryptBody(session.k2, session.iv, f.body);
               tag = typeTag(plain);
             } catch {
+              const trial = trialDecryptFrame(f.body, prevCipher);
               try {
                 const rawPlain = aesCbcDecrypt(session.k2, session.iv, f.body);
-                rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} raw=${toHex(rawPlain.slice(0, 32))}`;
+                rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} raw=${toHex(rawPlain.slice(0, 32))}${trial ? ` trial=${trial}` : ""}`;
               } catch {
-                rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} rawerr`;
+                rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} rawerr${trial ? ` trial=${trial}` : ""}`;
               }
             }
           }
+          if (f.encrypted) session.lastCipher = f.body;
           const data = plain && f.encrypted && plain.length >= 2 && plain[0] === 3 && (plain[1] === 2 || plain[1] === 3) && plain.length <= 13 ? toHex(plain) : !plain && rawInfo;
           rxTrace.push({ t: traceAt, type: tag, enc: f.encrypted, data });
         }
@@ -31491,7 +31571,17 @@ void main() {
       }
       return null;
     }
-    const session = { k2: null, iv: null };
+    const session = {
+      k2: null,
+      iv: null,
+      ks: null,
+      csk: null,
+      vk: null,
+      readerRnd: null,
+      cardRnd: null,
+      atc: 0,
+      lastCipher: null
+    };
     async function waitFrame(match, timeoutMs, label, abortMatch) {
       const deadline = Date.now() + timeoutMs;
       let stale = 0;
@@ -31610,6 +31700,13 @@ void main() {
         if (!addr) throw new Error("\u672A\u627E\u5230\u8F66\u8F86\u84DD\u7259\u5730\u5740");
         session.k2 = null;
         session.iv = null;
+        session.ks = null;
+        session.csk = null;
+        session.vk = null;
+        session.readerRnd = null;
+        session.cardRnd = null;
+        session.atc = 0;
+        session.lastCipher = null;
         serviceUuidCache = null;
         stream = [];
         frameQueue = [];
@@ -31635,6 +31732,7 @@ void main() {
           auxAcks = 0;
           postAuth = false;
           lastWriteMode = "";
+          controlNotices = [];
           rxTrace = [];
           txTrace = [];
           const conn = await bridge("bleConnect", { address: addr });
@@ -31681,6 +31779,13 @@ void main() {
         const { readerRnd } = parseCarGetData(gd.encrypted ? gd.plain : gd.body);
         session.k2 = deriveSessionKey(ks, readerRnd, cardRnd);
         session.iv = fromHex(toHex(readerRnd) + cardRnd);
+        session.ks = ks;
+        session.csk = fromHex(m.csk);
+        session.vk = fromHex(m.vk);
+        session.readerRnd = readerRnd;
+        session.cardRnd = cardRnd;
+        session.atc = atc;
+        session.lastCipher = null;
         await writeFrame(0, buildCardGetDataResponse({
           vkId: m.vkId,
           cardRnd,
