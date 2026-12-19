@@ -538,6 +538,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let statusSeen = 0;
   let statusReplies = 0;
   let auxAcks = 0;
+  let postAuth = false;
   let lastWriteMode = '';
   let rxTrace = [];
   let txTrace = [];
@@ -662,9 +663,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           await acknowledgeVehicleStatus();
           continue;
         }
-        // 车端其它 0302/0303 通知/结果也要回执，否则会重发并拖到超时。
-        if (decoded.encrypted && plain.length >= 4 && plain[0] === 0x03
-          && (plain[1] === 0x02 || plain[1] === 0x03)) {
+        // 认证完成后，只回应持续重发的 0302 010108 事件；认证前的 020154/0303 暂不回执，
+        // 避免在车端认证状态机尚未完成时插入其它 03 02/03 03 回执。
+        if (postAuth && decoded.encrypted && plain.length >= 5 && plain[0] === 0x03
+          && plain[1] === 0x02 && plain[2] === 0x01 && plain[3] === 0x01 && plain[4] === 0x08) {
           frameQueue.splice(i--, 1);
           await acknowledgeAuxFrame(plain);
           continue;
@@ -782,6 +784,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         statusSeen = 0;
         statusReplies = 0;
         auxAcks = 0;
+        postAuth = false;
         lastWriteMode = '';
         rxTrace = [];
         txTrace = [];
@@ -970,6 +973,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       // iBuick 的 8002 capability 是加密请求（flags 0x18，isEncrypt=true），必须带会话密钥发送。
       await writeFrame(0x10, fromHex(CAPABILITY_8002), true, true);
       note('已写入会话能力声明');
+      postAuth = true;
 
       let saw0206 = false;
       let saw0201 = false;
