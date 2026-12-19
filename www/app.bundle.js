@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.8";
-  var APP_BUILD = "181";
+  var APP_BASE_VERSION = "5.9.9";
+  var APP_BUILD = "182";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31061,7 +31061,7 @@ void main() {
     }
     async function copyDiagnostics() {
       const platform = IS_IOS ? "iOS" : "Android";
-      const currentDigits = `\u94FE\u8DEF ${linkConnected ? "\u5DF2\u8FDE\u63A5" : "\u672A\u8FDE\u63A5"} \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21 \xB7 \u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761 \xB7 \u9644\u52A0\u56DE\u6267 ${auxAcks} \u6761`;
+      const currentDigits = `\u94FE\u8DEF ${linkConnected ? "\u5DF2\u8FDE\u63A5" : "\u672A\u8FDE\u63A5"} \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21 \xB7 \u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761`;
       const text = [
         `\u84DD\u7259\u94A5\u5319 \xB7 \u5E94\u7528\u8D44\u6E90 ${APP_BASE_VERSION} (${APP_BUILD}) \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
         `\u672C\u8F6E\u72B6\u6001 ${trip.phase}`,
@@ -31385,7 +31385,6 @@ void main() {
     let decodedFrames = 0;
     let statusSeen = 0;
     let statusReplies = 0;
-    let auxAcks = 0;
     let lastWriteMode = "";
     let rxTrace = [];
     let txTrace = [];
@@ -31507,11 +31506,6 @@ void main() {
             await acknowledgeVehicleStatus();
             continue;
           }
-          if (decoded.encrypted && plain.length >= 4 && plain[0] === 3 && (plain[1] === 2 || plain[1] === 3)) {
-            frameQueue.splice(i--, 1);
-            await acknowledgeAuxFrame(plain);
-            continue;
-          }
           if ((rkeBusy || statusQueryBusy) && isSessionFrame({ ...f, plain })) {
             frameQueue.splice(i--, 1);
             await answerSessionFrame({ ...f, plain });
@@ -31612,7 +31606,6 @@ void main() {
           decodedFrames = 0;
           statusSeen = 0;
           statusReplies = 0;
-          auxAcks = 0;
           lastWriteMode = "";
           rxTrace = [];
           txTrace = [];
@@ -31786,7 +31779,7 @@ void main() {
         }
         note("\u5F00\u59CB\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
         const authKind = authFrame.plain.length > 2 ? authFrame.plain[2] : 2;
-        await writeFrame(0, [3, 2, 0, 1, 0, authKind, 1, 0], true);
+        await writeFrame(0, [3, 2, 0, 1, 0, authKind, 1, 0], true, true);
         note("\u5DF2\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
         await writeFrame(16, fromHex(CAPABILITY_8002), true, true);
         note("\u5DF2\u5199\u5165\u4F1A\u8BDD\u80FD\u529B\u58F0\u660E");
@@ -31858,29 +31851,6 @@ void main() {
       statusReplies++;
       note("\u5DF2\u5E94\u7B54\u8F66\u7AEF\u72B6\u6001\u901A\u77E5");
     }
-    async function acknowledgeAuxFrame(plain) {
-      const cid = plain[1];
-      let ack;
-      let label;
-      if (cid === 2) {
-        const evt = plain.length > 2 ? plain[2] : 3;
-        ack = [3, 2, 0, 1, 0, evt, 1, 0];
-        label = `03/02 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
-      } else {
-        const cls = plain.length > 4 ? plain[4] : 1;
-        ack = [3, 3, 0, 1, 0, 1, 3, cls, 1, 0];
-        label = `03/03 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
-      }
-      if (!keyEnabled || !linkConnected) return;
-      try {
-        await writeFrame(0, ack, true);
-        auxAcks++;
-        note(`\u5DF2\u5E94\u7B54\u8F66\u7AEF${label}`);
-      } catch (err) {
-        note(`\u9644\u52A0\u56DE\u6267\u5931\u8D25 ${label}`);
-        throw err;
-      }
-    }
     async function rke(action, atc, m) {
       rkeBusy = true;
       try {
@@ -31912,9 +31882,9 @@ void main() {
       const started = Date.now();
       const p = f.encrypted ? f.plain : f.body;
       const kind = p[0] === 128 ? "\u80FD\u529B\u786E\u8BA4" : p[1] === 6 ? "\u4F1A\u8BDD\u521D\u59CB\u5316" : "\u4F1A\u8BDD\u4FDD\u6D3B";
-      if (p[0] === 2 && p[1] === 6) await writeFrame(0, fromHex(resp0206Hex()), true);
-      else if (p[0] === 2 && p[1] === 1) await writeFrame(0, [2, 1, 0, 1, 0], true);
-      else await writeFrame(0, [128, 1, 0, 1, 0, 1, 1, 0], true);
+      if (p[0] === 2 && p[1] === 6) await writeFrame(0, fromHex(resp0206Hex()), true, true);
+      else if (p[0] === 2 && p[1] === 1) await writeFrame(0, [2, 1, 0, 1, 0], true, true);
+      else await writeFrame(0, [128, 1, 0, 1, 0, 1, 1, 0], true, true);
       lastReplyAt = Date.now();
       sessionReplies++;
       if (sessionReplies <= 8 || lastReplyAt - started >= 300) {
