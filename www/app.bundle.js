@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.13";
-  var APP_BUILD = "186";
+  var APP_BASE_VERSION = "5.9.14";
+  var APP_BUILD = "187";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31923,12 +31923,12 @@ void main() {
       const started = Date.now();
       const p = f.encrypted ? f.plain : f.body;
       const kind = p[0] === 128 ? "\u80FD\u529B\u786E\u8BA4" : p[1] === 6 ? "\u4F1A\u8BDD\u521D\u59CB\u5316" : "\u4F1A\u8BDD\u4FDD\u6D3B";
-      if (p[0] === 2 && p[1] === 6) await writeFrame(0, fromHex(resp0206Hex()), true, true);
-      else if (p[0] === 2 && p[1] === 1) await writeFrame(0, [2, 1, 0, 1, 0], true, true);
-      else await writeFrame(0, [128, 1, 0, 1, 0, 1, 1, 0], true, true);
+      if (p[0] === 2 && p[1] === 6) await writeFrame(0, fromHex(resp0206Hex()), true);
+      else if (p[0] === 2 && p[1] === 1) await writeFrame(0, [2, 1, 0, 1, 0], true);
+      else await writeFrame(0, [128, 1, 0, 1, 0, 1, 1, 0], true);
       lastReplyAt = Date.now();
       sessionReplies++;
-      if (!postSession && sessionReplies >= 5) {
+      if (!postSession && sessionReplies >= 4) {
         postSession = true;
         sessionEstablishedAt = performance.now();
       }

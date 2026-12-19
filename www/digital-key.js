@@ -1116,12 +1116,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     const started = Date.now();
     const p = f.encrypted ? f.plain : f.body;
     const kind = p[0] === 0x80 ? '能力确认' : p[1] === 0x06 ? '会话初始化' : '会话保活';
-    if (p[0] === 0x02 && p[1] === 0x06) await writeFrame(0x00, fromHex(resp0206Hex()), true, true);
-    else if (p[0] === 0x02 && p[1] === 0x01) await writeFrame(0x00, [0x02, 0x01, 0x00, 0x01, 0x00], true, true);
-    else await writeFrame(0x00, [0x80, 0x01, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00], true, true);
+    if (p[0] === 0x02 && p[1] === 0x06) await writeFrame(0x00, fromHex(resp0206Hex()), true);
+    else if (p[0] === 0x02 && p[1] === 0x01) await writeFrame(0x00, [0x02, 0x01, 0x00, 0x01, 0x00], true);
+    else await writeFrame(0x00, [0x80, 0x01, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00], true);
     lastReplyAt = Date.now();
     sessionReplies++;
-    if (!postSession && sessionReplies >= 5) {
+    if (!postSession && sessionReplies >= 4) {
       postSession = true;
       sessionEstablishedAt = performance.now();
     }
