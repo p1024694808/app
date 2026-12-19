@@ -499,7 +499,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
 } });
 els.get('dkCopyDiagnostic').dispatch('click');
 await Promise.resolve();
-assert.match(copied, /应用资源 5\.9\.11/);
+assert.match(copied, /应用资源 5\.9\.12/);
 assert.match(copied, /连接信号 -75 dBm/);
 assert.match(copied, /系统码 42/);
 assert.match(copied, /接通后 \d+ ms · 已回复 \d+ 次/);

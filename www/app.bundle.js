@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.11";
-  var APP_BUILD = "184";
+  var APP_BASE_VERSION = "5.9.12";
+  var APP_BUILD = "185";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31440,6 +31440,7 @@ void main() {
           frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
           let plain = null;
           let tag = `e:${f.body.length}`;
+          let rawInfo = "";
           if (!f.encrypted) {
             plain = f.body;
             tag = typeTag(plain);
@@ -31448,9 +31449,15 @@ void main() {
               plain = decryptBody(session.k2, session.iv, f.body);
               tag = typeTag(plain);
             } catch {
+              try {
+                const rawPlain = aesCbcDecrypt(session.k2, session.iv, f.body);
+                rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} raw=${toHex(rawPlain.slice(0, 32))}`;
+              } catch {
+                rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} rawerr`;
+              }
             }
           }
-          const data = plain && f.encrypted && plain.length >= 2 && plain[0] === 3 && (plain[1] === 2 || plain[1] === 3) && plain.length <= 13 ? toHex(plain) : "";
+          const data = plain && f.encrypted && plain.length >= 2 && plain[0] === 3 && (plain[1] === 2 || plain[1] === 3) && plain.length <= 13 ? toHex(plain) : !plain && rawInfo;
           rxTrace.push({ t: traceAt, type: tag, enc: f.encrypted, data });
         }
         if (rxTrace.length > 160) rxTrace = rxTrace.slice(-120);

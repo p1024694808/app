@@ -9,7 +9,7 @@ import { parseBleVehicleStatus } from './ble-vehicle-status.mjs';
 import {
   deriveKs, deriveSessionKey, parseCarGetData, buildCardGetDataResponse, parseCarChallenge2,
   buildAuthResponse, buildPrivateKeyTail, parseCarStatus, buildIcceFrame, consumeFramesFromStream,
-  decryptBody, buildCardAuthParam, buildCardAuthParamFromDuidHex, fromHex,
+  decryptBody, aesCbcDecrypt, buildCardAuthParam, buildCardAuthParamFromDuidHex, fromHex,
 } from './icce-auth.mjs';
 
 const UI_KEY = 'buick_digital_key_ui_v1';
@@ -596,15 +596,29 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
         let plain = null;
         let tag = `e:${f.body.length}`;
+        let rawInfo = '';
         if (!f.encrypted) {
           plain = f.body;
           tag = typeTag(plain);
         } else if (session.k2) {
-          try { plain = decryptBody(session.k2, session.iv, f.body); tag = typeTag(plain); } catch { /* 解密失败保留 e:len */ }
+          try {
+            plain = decryptBody(session.k2, session.iv, f.body);
+            tag = typeTag(plain);
+          } catch {
+            // 解密失败时保留原始密文和原始 AES 明文前缀，便于定位车端特殊帧（例如 M2 填充不同的帧）。
+            try {
+              const rawPlain = aesCbcDecrypt(session.k2, session.iv, f.body);
+              rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} raw=${toHex(rawPlain.slice(0, 32))}`;
+            } catch {
+              rawInfo = `flags=${f.flags} cipher=${toHex(f.body.slice(0, 32))} rawerr`;
+            }
+          }
         }
         // 0302/0303 的短帧把明文附上，便于核对通知/结果类型与回执字节。
         const data = plain && f.encrypted && plain.length >= 2 && plain[0] === 0x03
-          && (plain[1] === 0x02 || plain[1] === 0x03) && plain.length <= 13 ? toHex(plain) : '';
+          && (plain[1] === 0x02 || plain[1] === 0x03) && plain.length <= 13
+          ? toHex(plain)
+          : (!plain && rawInfo);
         rxTrace.push({ t: traceAt, type: tag, enc: f.encrypted, data });
       }
       if (rxTrace.length > 160) rxTrace = rxTrace.slice(-120);
