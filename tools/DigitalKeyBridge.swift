@@ -1330,12 +1330,12 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             completion(false, "指定的特征不可写")
             return
         }
-        // 小帧优先 writeWithoutResponse：不再每帧等 ATT 写回调（弱信号下 50~180ms）。
-        // 大帧（>96B，例如 193B 的私钥尾部）仍走 withResponse，保证长写和分包兼容。
+        // 官方 iPhone HCI 实测：FFFD 上从 0208、177 字节 GetProcessData、66 字节 Auth、
+        // 193 字节 ReadBinary 到会话帧，全部是 ATT Write Command（0x52，无响应）。
+        // 之前 >96B 强制 withResponse（0x12）虽能认证，但车端会额外发 020154/0303 等事件。
         let maxNoResp = p.maximumWriteValueLength(for: .withoutResponse)
-        let useNoResp = !reliable && chr.properties.contains(.writeWithoutResponse)
+        let useNoResp = chr.properties.contains(.writeWithoutResponse)
             && data.count <= maxNoResp
-            && (data.count <= 96 || !chr.properties.contains(.write))
         if useNoResp {
             lastWriteUsedNoResponse = true
             if p.canSendWriteWithoutResponse {

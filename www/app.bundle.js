@@ -1,90 +1,695 @@
 (() => {
-  // www/startup-motion.js
-  var STORAGE_KEY = "buick_startup_motion_v1";
-  var DEFAULTS = { opening: true, openingSeconds: 5, vehicle: true, vehicleSeconds: 3.8, sound: false };
-  function duration(value, fallback) {
-    return Number.isFinite(value) ? Math.min(10, Math.max(0.5, value)) : fallback;
-  }
-  function configureStartupMotion(video) {
-    let saved;
-    try {
-      saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    } catch {
-    }
-    const settings = {
-      opening: typeof saved?.opening === "boolean" ? saved.opening : DEFAULTS.opening,
-      openingSeconds: duration(saved?.openingSeconds, DEFAULTS.openingSeconds),
-      vehicle: typeof saved?.vehicle === "boolean" ? saved.vehicle : DEFAULTS.vehicle,
-      vehicleSeconds: duration(
-        !saved?.pacingVersion && saved?.vehicleSeconds === 2.4 ? void 0 : saved?.vehicleSeconds,
-        DEFAULTS.vehicleSeconds
-      ),
-      sound: saved?.sound === true
-    };
-    const controls2 = {
-      opening: document.querySelector("#startupOpening"),
-      openingSeconds: document.querySelector("#startupOpeningSeconds"),
-      vehicle: document.querySelector("#startupVehicle"),
-      vehicleSeconds: document.querySelector("#startupVehicleSeconds"),
-      sound: document.querySelector("#startupOpeningSound")
-    };
-    function updateControls() {
-      for (const [name, input] of Object.entries(controls2)) {
-        if (!input) continue;
-        if (input.type === "checkbox") input.checked = settings[name];
-        else input.value = String(settings[name]);
-      }
-      if (controls2.openingSeconds) controls2.openingSeconds.disabled = !settings.opening;
-      if (controls2.sound) controls2.sound.disabled = !settings.opening;
-      if (controls2.vehicleSeconds) controls2.vehicleSeconds.disabled = !settings.vehicle;
-    }
-    updateControls();
-    for (const [name, input] of Object.entries(controls2)) {
-      input?.addEventListener("change", () => {
-        settings[name] = input.type === "checkbox" ? input.checked : duration(input.valueAsNumber, DEFAULTS[name]);
-        updateControls();
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, pacingVersion: 1 }));
-        } catch {
+  // license-server/models/catalog.json
+  var models = {
+    "buick-electra-e7-2026": {
+      brand: "\u522B\u514B",
+      series: "\u81F3\u5883E7",
+      year: 2026,
+      trim: "\u827E\u7EF4\u4E9A",
+      published: true,
+      materials: {
+        body: [
+          "carpaint"
+        ],
+        interior: [
+          "seat",
+          "interior"
+        ],
+        wheels: [
+          "rim2"
+        ],
+        lights: {
+          front: [
+            {
+              name: "light",
+              nodes: [
+                "mesh_10_7_nr"
+              ]
+            }
+          ],
+          rear: [
+            {
+              name: "light",
+              nodes: [
+                "mesh_16_53_nr",
+                "mesh_16_54_nr"
+              ]
+            }
+          ]
+        },
+        rig: {
+          front: "-Z",
+          doors: {
+            lf: [
+              "mesh_12_26_nr",
+              "mesh_16_61_nr",
+              "mesh_13_32_nr",
+              "mesh_36_146_nr",
+              "mesh_14_43_nr",
+              "mesh_13_33_nr",
+              "mesh_12_30_nr",
+              "mesh_16_72_nr",
+              "mesh_16_84_nr",
+              "mesh_16_58_nr",
+              "mesh_14_49_nr"
+            ],
+            rf: [
+              "mesh_12_31_nr",
+              "mesh_16_62_nr",
+              "mesh_13_42_nr",
+              "mesh_14_44_nr",
+              "mesh_32_141_nr",
+              "mesh_16_57_nr",
+              "mesh_13_35_nr",
+              "mesh_16_66_nr",
+              "mesh_16_83_nr",
+              "mesh_12_29_nr",
+              "mesh_14_48_nr"
+            ],
+            lr: [
+              "mesh_13_37_nr",
+              "mesh_16_56_nr",
+              "mesh_16_67_nr",
+              "mesh_16_80_nr",
+              "mesh_12_21_nr"
+            ],
+            rr: [
+              "mesh_16_79_nr",
+              "mesh_16_59_nr",
+              "mesh_16_69_nr",
+              "mesh_13_36_nr",
+              "mesh_12_22_nr"
+            ]
+          },
+          windows: {
+            lf: [
+              "mesh_34_143_nr"
+            ],
+            rf: [
+              "mesh_32_140_nr"
+            ],
+            lr: [
+              "mesh_32_142_nr"
+            ],
+            rr: [
+              "mesh_29_138_nr"
+            ]
+          },
+          sunroof: [
+            "mesh_13_57_nr",
+            "mesh_23_105_nr"
+          ],
+          hood: [
+            "mesh_8_4_nr",
+            "mesh_10_9_nr",
+            "mesh_10_10_nr"
+          ],
+          trunk: [
+            "mesh_13_40_nr",
+            "mesh_28_113_nr",
+            "mesh_28_114_nr",
+            "mesh_8_13_nr",
+            "mesh_16_54_nr",
+            "mesh_16_73_nr",
+            "mesh_16_77_nr",
+            "mesh_16_88_nr",
+            "mesh_27_135_nr",
+            "mesh_8_10_nr",
+            "mesh_8_11_nr",
+            "mesh_8_15_nr",
+            "mesh_5_2_nr",
+            "mesh_13_39_nr",
+            "mesh_16_71_nr",
+            "mesh_22_118_nr",
+            "mesh_10_28_nr",
+            "mesh_10_29_nr",
+            "mesh_10_28_nr001",
+            "mesh_10_29_nr001"
+          ]
         }
-      });
+      },
+      legacySize: 7970176
+    },
+    "buick-envision-20251": {
+      brand: "\u522B\u514B",
+      series: "2023-2026\u6602\u79D1\u5A01Plus",
+      year: 2026,
+      trim: "\u827E\u7EF4\u4E9A",
+      published: true,
+      materials: {
+        body: [],
+        interior: [],
+        wheels: [],
+        lights: {
+          front: [],
+          rear: []
+        },
+        rig: {
+          front: "-Z",
+          doors: {
+            lf: [
+              "mesh_6_12_nr_mesh_6_8_nr.0"
+            ],
+            rf: [
+              "mesh_7_47_nr_mesh_7_21_nr.0"
+            ],
+            lr: [
+              "mesh_6_9_nr_mesh_6_8_nr.0"
+            ],
+            rr: [
+              "mesh_6_16_nr_mesh_6_8_nr.0"
+            ]
+          },
+          wheels: {
+            rf: [
+              "mesh_7_22_nr_mesh_7_21_nr.0"
+            ],
+            rr: [
+              "mesh_7_22_nr.001_mesh_7_21_nr.0"
+            ],
+            lf: [
+              "mesh_7_22_nr.002_mesh_7_21_nr.0"
+            ],
+            lr: [
+              "mesh_7_22_nr.003_mesh_7_21_nr.0"
+            ]
+          },
+          trunk: []
+        }
+      },
+      legacySize: 86462956
+    },
+    "buick-lacrosse-2025": {
+      brand: "\u522B\u514B",
+      series: "2023-2026\u541B\u8D8A",
+      year: 2025,
+      trim: "\u827E\u7EF4\u4E9A",
+      published: true,
+      materials: {
+        body: [
+          "mesh_8_57_nr.0"
+        ],
+        interior: [
+          "mesh_9_81_nr.0",
+          "mesh_11_116_nr.0",
+          "mesh_11_119_nr.0",
+          "mesh_11_126_nr.0",
+          "mesh_11_138_nr.0"
+        ],
+        wheels: [
+          {
+            name: "mesh_7_21_nr.0",
+            nodes: [
+              "mesh_7_22_nr_mesh_7_21_nr.0",
+              "mesh_7_22_nr.001_mesh_7_21_nr.0",
+              "mesh_7_22_nr.002_mesh_7_21_nr.0",
+              "mesh_7_22_nr.003_mesh_7_21_nr.0"
+            ]
+          }
+        ],
+        lights: {
+          front: [
+            {
+              name: "mesh_6_11_nr.1",
+              nodes: [
+                "mesh_6_11_nr_mesh_6_11_nr.1"
+              ]
+            }
+          ],
+          rear: [
+            "mesh_6_11_nr.1"
+          ]
+        },
+        rig: {
+          profile: {
+            paintMat: "mesh_8_57_nr.0",
+            tireMat: "mesh_7_22_nr.2",
+            rimMat: "mesh_7_21_nr.0",
+            glossMat: "mesh_6_8_nr.0",
+            interiorExtra: "mesh_9_81_nr.0",
+            wheelPrefix: "mesh_7_22_nr",
+            clearLensIds: [
+              142,
+              149
+            ],
+            mirrorLensIds: [
+              145,
+              153
+            ],
+            customLightBars: true
+          }
+        }
+      }
+    },
+    "buick-lacrosse-2022": {
+      brand: "\u522B\u514B",
+      series: "2018-2022\u541B\u8D8A",
+      year: 2022,
+      trim: "\u666E\u901A",
+      published: true,
+      materials: {
+        body: [
+          "Car_Paint"
+        ],
+        interior: [
+          "Car_Cloth_shader",
+          "Car_Leather_shader",
+          {
+            name: "Car_Int_shader",
+            nodes: [
+              "Body_Int",
+              "Door_LF_Int",
+              "Door_RF_Int",
+              "Door_LB_Int",
+              "Door_RB_Int"
+            ]
+          }
+        ],
+        wheels: [
+          {
+            name: "Car_ChromePlastic_shader",
+            nodes: [
+              "Wheel_LF_ChromePlastic",
+              "Wheel_RF_ChromePlastic",
+              "Wheel_LB_ChromePlastic",
+              "Wheel_RB_ChromePlastic"
+            ]
+          },
+          {
+            name: "M_Chrome",
+            nodes: [
+              "Wheel_LF_ChromePlastic",
+              "Wheel_RF_ChromePlastic",
+              "Wheel_LB_ChromePlastic",
+              "Wheel_RB_ChromePlastic"
+            ]
+          }
+        ],
+        lights: {
+          front: [
+            {
+              name: "Car_Glass_shader",
+              nodes: [
+                "Lamp_Glass"
+              ]
+            }
+          ],
+          rear: [
+            {
+              name: "Car_Glass_shader",
+              nodes: [
+                "Lamp_Glass"
+              ]
+            }
+          ]
+        },
+        rig: {
+          front: "+Z"
+        }
+      },
+      legacySize: 4398468
+    },
+    "buick-regal-2024": {
+      brand: "\u522B\u514B",
+      series: "\u541B\u5A01",
+      year: 2024,
+      trim: "GS / \u7EB5\u4EAB\u7248",
+      published: true,
+      materials: {
+        body: [
+          "mesh_7_31_nr.0"
+        ],
+        interior: [
+          "mesh_10_97_nr.0",
+          "mesh_11_108_nr.0"
+        ],
+        wheels: [
+          "wheel.6",
+          {
+            name: "mesh_8_57_nr.0",
+            nodes: [
+              "wheel_mesh_8_57_nr.0",
+              "wheel.001_mesh_8_57_nr.0",
+              "wheel.002_mesh_8_57_nr.0",
+              "wheel.003_mesh_8_57_nr.0"
+            ]
+          }
+        ],
+        lights: {
+          front: [
+            {
+              name: "mesh_6_10_nr.1",
+              nodes: [
+                "mesh_6_10_nr_mesh_6_10_nr.1"
+              ]
+            }
+          ],
+          rear: [
+            "mesh_6_10_nr.1"
+          ]
+        },
+        rig: {
+          profile: {
+            paintMat: "mesh_7_31_nr.0",
+            tireMat: "wheel.5",
+            rimMat: "wheel.6",
+            glossMat: "mesh_6_6_nr.1",
+            interiorExtra: "mesh_10_97_nr.0",
+            wheelPrefix: "wheel",
+            clearLensIds: [
+              138,
+              139,
+              146
+            ],
+            mirrorLensIds: [
+              142,
+              150
+            ],
+            customLightBars: false
+          }
+        }
+      }
+    },
+    "buick-verano-pro-2022": {
+      brand: "\u522B\u514B",
+      series: "\u5A01\u6717 Pro",
+      year: 2022,
+      trim: "533T \u4E50\u8DA3\u7248",
+      published: true,
+      materials: {
+        body: [
+          "mat_2"
+        ],
+        interior: [
+          {
+            name: "mat_10",
+            nodes: [
+              "mesh_12_96_nr",
+              "mesh_12_97_nr",
+              "mesh_12_98_nr",
+              "mesh_12_100_nr",
+              "mesh_0_1161_nr_lf_door",
+              "mesh_0_1162_nr_rf_door",
+              "mesh_0_1163_nr_lr_door",
+              "mesh_0_1164_nr_rr_door"
+            ]
+          },
+          {
+            name: "mat_11",
+            nodes: [
+              "mesh_13_102_nr",
+              "mesh_13_104_nr",
+              "mesh_13_105_nr",
+              "mesh_13_107_nr",
+              "mesh_0_1165_nr_lf_door",
+              "mesh_0_1166_nr_rf_door",
+              "mesh_0_1167_nr_lr_door",
+              "mesh_0_1168_nr_rr_door"
+            ]
+          }
+        ],
+        wheels: [
+          "mat_9"
+        ],
+        lights: {
+          front: [
+            "mat_14"
+          ],
+          rear: [
+            "mat_14",
+            "rear_lens_reconstructed"
+          ]
+        },
+        rig: {
+          front: "-Z"
+        }
+      },
+      legacySize: 7212388
+    },
+    "buick-lacrosse-platinum-2025": {
+      brand: "\u522B\u514B",
+      series: "2023-2026\u541B\u8D8A",
+      year: 2025,
+      trim: "\u767D\u91D1\u6B3E",
+      published: false,
+      materials: {
+        body: [],
+        interior: [],
+        wheels: []
+      }
+    },
+    "buick-regal-2023": {
+      brand: "\u522B\u514B",
+      series: "\u541B\u5A01",
+      year: 2023,
+      trim: "GS 28T \u5C0A\u8D35\u578B",
+      published: true,
+      materials: {
+        body: [
+          "Car_Paint"
+        ],
+        interior: [
+          "Car_Cloth_shader",
+          "Car_Leather_shader",
+          {
+            name: "Car_Int_shader",
+            nodes: [
+              "Body_Int",
+              "Door_LF_Int",
+              "Door_RF_Int",
+              "Door_LB_Int",
+              "Door_RB_Int"
+            ]
+          }
+        ],
+        wheels: [
+          {
+            name: "Car_ChromePlastic_shader",
+            nodes: [
+              "Wheel_LF_ChromePlastic",
+              "Wheel_RF_ChromePlastic",
+              "Wheel_LB_ChromePlastic",
+              "Wheel_RB_ChromePlastic"
+            ]
+          },
+          {
+            name: "Car_ChromePlastic",
+            nodes: [
+              "Wheel_LF_ChromePlastic",
+              "Wheel_RF_ChromePlastic",
+              "Wheel_LB_ChromePlastic",
+              "Wheel_RB_ChromePlastic"
+            ]
+          }
+        ],
+        lights: {
+          front: [
+            {
+              name: "Car_Glass_shader",
+              nodes: [
+                "Lamp_Glass"
+              ]
+            }
+          ],
+          rear: [
+            {
+              name: "Car_Glass_shader",
+              nodes: [
+                "Trunk_Lamp_Glass"
+              ]
+            }
+          ]
+        },
+        rig: {
+          front: "+Z"
+        }
+      },
+      legacySize: 4193028
+    },
+    "buick-gl8-phev-2024": {
+      brand: "\u522B\u514B",
+      series: "GL8 PHEV \u9646\u5C0A",
+      year: 2024,
+      trim: "\u9646\u5C0A",
+      published: true,
+      slidingDoors: [
+        "lr",
+        "rr"
+      ],
+      materials: {
+        body: [
+          "carpaint"
+        ],
+        interior: [
+          "interior"
+        ],
+        wheels: [
+          "gl8_rim"
+        ],
+        lights: {
+          front: [
+            {
+              name: "gl8_headlight",
+              nodes: [
+                "mesh_0_37_nr_headlight"
+              ]
+            }
+          ],
+          rear: [
+            "redglass"
+          ]
+        },
+        rig: {
+          front: "-Z",
+          trunk: [
+            "012",
+            "016",
+            "025",
+            "030",
+            "036",
+            "044",
+            "073",
+            "076",
+            "079",
+            "0113",
+            "0137"
+          ]
+        }
+      },
+      legacySize: 28943716
+    },
+    "buick-envisions-2023": {
+      brand: "\u522B\u514B",
+      series: "\u6602\u79D1\u5A01 S",
+      year: 2023,
+      trim: "GS \u56DB\u9A71\u8FD0\u52A8\u578B",
+      published: true,
+      materials: {
+        body: [
+          "Car_Paint"
+        ],
+        interior: [
+          "Car_Cloth",
+          "Car_Leather"
+        ],
+        wheels: [
+          {
+            name: "liangsuliao",
+            nodes: [
+              "Wheel_LF_ChromePlastic",
+              "Wheel_RF_ChromePlastic",
+              "Wheel_LB_ChromePlastic",
+              "Wheel_RB_ChromePlastic"
+            ]
+          },
+          {
+            name: "Car_ChromePlastic",
+            nodes: [
+              "Wheel_LF_ChromePlastic",
+              "Wheel_RF_ChromePlastic",
+              "Wheel_LB_ChromePlastic",
+              "Wheel_RB_ChromePlastic"
+            ]
+          },
+          {
+            name: "Car_Chrome",
+            nodes: [
+              "Wheel_LF_ChromePlastic",
+              "Wheel_RF_ChromePlastic",
+              "Wheel_LB_ChromePlastic",
+              "Wheel_RB_ChromePlastic"
+            ]
+          }
+        ],
+        lights: {
+          front: [
+            {
+              name: "Car_Glass03",
+              nodes: [
+                "Lamp_Glass"
+              ]
+            }
+          ],
+          rear: [
+            {
+              name: "Car_Glass03",
+              nodes: [
+                "Lamp_Glass",
+                "Trunk_Lamp_Glass"
+              ]
+            }
+          ]
+        },
+        rig: {
+          front: "+Z"
+        }
+      },
+      legacySize: 5829224
+    },
+    "buick-gl8-2023": {
+      brand: "\u522B\u514B",
+      series: "GL8",
+      year: 2023,
+      trim: "ES \u9646\u5C0A 2.0T \u65D7\u8230\u578B",
+      published: false,
+      materials: {
+        body: [
+          "Car_Paint"
+        ],
+        interior: [
+          "Car_Cloth",
+          "Car_Leather",
+          "Car_Leather_Int"
+        ],
+        wheels: [
+          {
+            name: "M_ChromePlastic_External1",
+            nodes: [
+              "Wheel_LF_ChromePlastic",
+              "Wheel_RF_ChromePlastic",
+              "Wheel_LB_ChromePlastic",
+              "Wheel_RB_ChromePlastic"
+            ]
+          },
+          {
+            name: "Car_Chrome",
+            nodes: [
+              "Wheel_LF_ChromePlastic",
+              "Wheel_RF_ChromePlastic",
+              "Wheel_LB_ChromePlastic",
+              "Wheel_RB_ChromePlastic"
+            ]
+          }
+        ],
+        lights: {
+          front: [
+            {
+              name: "Car_Glass03",
+              nodes: [
+                "Lamp_Glass"
+              ]
+            }
+          ],
+          rear: [
+            {
+              name: "Car_Glass03",
+              nodes: [
+                "Lamp_Glass",
+                "Trunk_Lamp_Glass"
+              ]
+            }
+          ]
+        },
+        rig: {
+          front: "+Z"
+        }
+      },
+      slidingDoors: [
+        "lr",
+        "rr"
+      ]
     }
-    const opening = settings.opening && video ? playOpening(video, settings) : Promise.resolve();
-    return { opening, vehicleMs: settings.vehicle ? settings.vehicleSeconds * 1e3 : 0 };
-  }
-  function playOpening(video, { openingSeconds, sound }) {
-    return new Promise((resolve) => {
-      let finished = false;
-      let deadline = setTimeout(finish, Math.ceil(openingSeconds * 1e3) + 1800);
-      function finish() {
-        if (finished) return;
-        finished = true;
-        clearTimeout(deadline);
-        video.removeEventListener("playing", onPlaying);
-        video.removeEventListener("ended", finish);
-        video.removeEventListener("error", finish);
-        video.pause();
-        resolve();
-      }
-      function onPlaying() {
-        clearTimeout(deadline);
-        deadline = setTimeout(finish, openingSeconds * 1e3 + 250);
-      }
-      video.addEventListener("playing", onPlaying, { once: true });
-      video.addEventListener("ended", finish, { once: true });
-      video.addEventListener("error", finish, { once: true });
-      video.muted = !sound;
-      video.defaultPlaybackRate = 5 / openingSeconds;
-      video.playbackRate = video.defaultPlaybackRate;
-      video.src = new URL("startup-opening.mp4", document.baseURI).href;
-      video.play().catch(() => {
-        if (finished) return;
-        if (video.muted) return finish();
-        video.muted = true;
-        return video.play().catch(finish);
-      });
-    });
-  }
+  };
 
   // node_modules/three/build/three.module.js
   var REVISION = "170";
@@ -23073,6 +23678,350 @@ void main() {
     }
   }
 
+  // www/vehicle-rig.mjs
+  function nodeNames(mesh) {
+    const names = [];
+    for (let node = mesh; node; node = node.parent) {
+      const name = node.userData.name || node.name;
+      if (name) names.push(name);
+    }
+    return names;
+  }
+  function matchesModelMaterial(rules, material, mesh) {
+    return rules?.some((rule) => typeof rule === "string" ? rule === material?.name : rule.name === material?.name && nodeNames(mesh).some((n) => rule.nodes.includes(n)));
+  }
+  var corners = ["lf", "rf", "lr", "rr"];
+  var rear = { lb: "lr", rb: "rr" };
+  function classify(names, config) {
+    const matches = (list) => Array.isArray(list) && names.some((n) => list.includes(n));
+    if (matches(config.fixed)) return ["fixed"];
+    for (const k of corners) {
+      if (matches(config.windows?.[k])) return ["window", k];
+      if (matches(config.doors?.[k])) return ["door", k];
+      if (matches(config.wheels?.[k])) return ["wheel", k];
+    }
+    for (const part of ["hood", "trunk", "sunroof"]) {
+      if (matches(config[part])) return [part];
+    }
+    const assembly = names.find((n) => /^door_(lf|rf|lb|rb|lr|rr)$/i.test(n));
+    for (const name of names) {
+      const low = name.toLowerCase();
+      const suffix = low.match(/(?:^|_)(lf|rf|lr|rr)_(rim|tire|wheel_detail|wheel|door|window)$/);
+      if (suffix) return [["door", "window"].includes(suffix[2]) ? suffix[2] : "wheel", suffix[1]];
+      const prefix = low.match(/^(door|wheel)_(lf|rf|lb|rb|lr|rr)(?:_|$)/);
+      if (prefix) {
+        const side = prefix[1] === "door" && assembly ? assembly.slice(-2).toLowerCase() : prefix[2];
+        return [prefix[1] === "door" && /_glass$/.test(low) ? "window" : prefix[1], rear[side] || side];
+      }
+      if (/^roof_sky|sunroof/.test(low)) return ["sunroof"];
+      if (/(?:^|_)(trunk|tailgate|liftgate|hatch)(?:_|$)/.test(low)) return ["trunk"];
+      if (/(?:^|_)(hood|bonnet)(?:_|$)/.test(low)) return ["hood"];
+    }
+    return [];
+  }
+  function inferModelRig(rig, obj, oriented = false) {
+    if (!rig || !obj) return rig;
+    const hasDoorIds = rig.doorDefs && Object.values(rig.doorDefs).some((d) => d && Array.isArray(d.ids) && d.ids.length);
+    if (hasDoorIds || rig.trunkIds?.size || rig.sunroofIds?.size) return rig;
+    obj.updateWorldMatrix(true, true);
+    const config = rig.mapping || {};
+    const entries = [];
+    const whole = new Box3();
+    obj.traverse((o) => {
+      if (!o.isMesh || !o.geometry || /shadow/i.test(o.name)) return;
+      o.geometry.computeBoundingBox();
+      if (!o.geometry.boundingBox) return;
+      const names = nodeNames(o);
+      const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+      entries.push({ id: o.uuid, part: classify(names, config), bb, mesh: o });
+      whole.union(bb);
+    });
+    if (!entries.length || whole.isEmpty()) return rig;
+    const keys = corners;
+    const doorIds = { lf: [], rf: [], lr: [], rr: [] };
+    const doorBox = { lf: new Box3(), rf: new Box3(), lr: new Box3(), rr: new Box3() };
+    const winIds = {};
+    const wheelIds = { lf: [], rf: [], lr: [], rr: [] };
+    const wheelBox = { lf: new Box3(), rf: new Box3(), lr: new Box3(), rr: new Box3() };
+    const sunIds = [];
+    const sunBox = new Box3();
+    const trunkIds2 = [];
+    const trunkBox = new Box3();
+    const hoodIds2 = [];
+    const hoodBox = new Box3();
+    for (const e of entries) {
+      const [part, k] = e.part;
+      if (part === "wheel") {
+        wheelIds[k].push(e.id);
+        wheelBox[k].union(e.bb);
+      }
+      if (part === "door" || part === "window") {
+        doorIds[k].push(e.id);
+        doorBox[k].union(e.bb);
+        if (part === "window") (winIds[k] ||= []).push(e.id);
+      }
+      if (part === "sunroof") {
+        sunIds.push(e.id);
+        sunBox.union(e.bb);
+      }
+      if (part === "trunk") {
+        trunkIds2.push(e.id);
+        trunkBox.union(e.bb);
+      }
+      if (part === "hood") {
+        hoodIds2.push(e.id);
+        hoodBox.union(e.bb);
+      }
+    }
+    if (!oriented) {
+      const midZ = whole.getCenter(new Vector3()).z;
+      const autoFlip = hoodIds2.length ? hoodBox.getCenter(new Vector3()).z > midZ : trunkIds2.length ? trunkBox.getCenter(new Vector3()).z < midZ : !wheelBox.lf.isEmpty() && wheelBox.lf.getCenter(new Vector3()).z > midZ;
+      const angle = (/* @__PURE__ */ new Map([["-Z", 0], ["+Z", Math.PI], ["+X", Math.PI / 2], ["-X", -Math.PI / 2]])).get(config.front) ?? (autoFlip ? Math.PI : 0);
+      if (angle) {
+        obj.applyMatrix4(new Matrix4().makeRotationY(angle));
+        return inferModelRig(rig, obj, true);
+      }
+    }
+    if (!keys.some((k) => wheelIds[k].length)) {
+      const wrules = rig.finishMaterials?.wheels;
+      if (Array.isArray(wrules) && wrules.length) {
+        const mid = whole.getCenter(new Vector3());
+        const groups = {};
+        for (const e of entries) {
+          const mats = Array.isArray(e.mesh?.material) ? e.mesh.material : [e.mesh?.material];
+          if (!mats.some((m) => matchesModelMaterial(wrules, m, e.mesh))) continue;
+          if (e.bb.min.x < mid.x && e.bb.max.x > mid.x) continue;
+          const c = e.bb.getCenter(new Vector3());
+          const k = (c.x < mid.x ? "l" : "r") + (c.z < mid.z ? "f" : "r");
+          (groups[k] ||= new Box3()).union(e.bb);
+        }
+        const hasLeft = Object.keys(groups).some((k) => k[0] === "l");
+        const hasRight = Object.keys(groups).some((k) => k[0] === "r");
+        if (hasLeft && hasRight) {
+          for (const [k, gb] of Object.entries(groups)) {
+            const c = gb.getCenter(new Vector3());
+            const dim = gb.getSize(new Vector3());
+            const rad = Math.max(0.28, Math.max(dim.x, dim.y, dim.z) * 0.65);
+            const names = [];
+            for (const e of entries) {
+              if (e.bb.getCenter(new Vector3()).distanceTo(c) > rad) continue;
+              if (e.part.length) continue;
+              names.push(e.id);
+              wheelBox[k].union(e.bb);
+            }
+            if (!names.length) continue;
+            wheelIds[k] = names;
+          }
+        }
+      }
+    }
+    const size = whole.getSize(new Vector3());
+    if (!trunkIds2.length && !Array.isArray(config.trunk)) {
+      const zMin = whole.max.z - size.z * 0.12;
+      const yMin = whole.min.y + size.y * 0.55;
+      for (const e of entries) {
+        if (e.part.length || keys.some((k) => wheelIds[k].includes(e.id))) continue;
+        const c = e.bb.getCenter(new Vector3());
+        if (c.z < zMin || c.y < yMin) continue;
+        trunkIds2.push(e.id);
+        trunkBox.union(e.bb);
+      }
+    }
+    const doorDefs2 = {};
+    for (const k of keys) {
+      if (!doorIds[k].length) continue;
+      const b = doorBox[k];
+      const x = (b.min.x + b.max.x) / 2;
+      const def = { x, z: b.min.z, sign: x < 0 ? -1 : 1, ids: doorIds[k].slice() };
+      def.windowIds = winIds[k] || [];
+      if (Array.isArray(rig.slidingDoors) && rig.slidingDoors.includes(k)) {
+        def.slide = true;
+        def.slideDist = Number.isFinite(rig.slideDistance) ? rig.slideDistance : Math.max(0.6, (b.max.z - b.min.z) * 0.72);
+      }
+      doorDefs2[k] = def;
+    }
+    const wheelDefs2 = {};
+    for (const k of keys) {
+      if (!wheelIds[k].length) continue;
+      const c = wheelBox[k].getCenter(new Vector3());
+      wheelDefs2[k] = { ids: wheelIds[k], pos: [c.x, c.y, c.z] };
+    }
+    const out = {
+      ...rig,
+      doorDefs: { ...rig.doorDefs, ...doorDefs2 },
+      wheelDefs: { ...rig.wheelDefs, ...wheelDefs2 },
+      autoLampFlares: true
+    };
+    if (sunIds.length) {
+      out.sunroofIds = new Set(sunIds);
+      out.sunroofBasePos = [0, sunBox.max.y, sunBox.min.z];
+    }
+    if (trunkIds2.length) {
+      out.trunkIds = new Set(trunkIds2);
+      out.trunkPivotPos = [0, trunkBox.max.y, trunkBox.min.z];
+    }
+    if (hoodIds2.length) {
+      out.hoodIds = new Set(hoodIds2);
+      out.hoodPivotPos = [(hoodBox.min.x + hoodBox.max.x) / 2, hoodBox.max.y, hoodBox.max.z];
+      out.hoodBox = [hoodBox.min.x, hoodBox.min.y, hoodBox.min.z, hoodBox.max.x, hoodBox.max.y, hoodBox.max.z];
+    }
+    return out;
+  }
+  function collectPlateAnchors(geometry, anchors) {
+    const point = new Vector3();
+    const positions = geometry.getAttribute("position");
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i);
+      const side = point.z < 0 ? "front" : "rear";
+      (anchors[side] ||= new Box3()).expandByPoint(point);
+    }
+  }
+  function mountPlate(side, bounds, anchor, root2, trunk, override) {
+    const front = side === "front";
+    const size = bounds.getSize(new Vector3());
+    const center = (anchor || bounds).getCenter(new Vector3());
+    const surface = anchor || bounds;
+    const height = anchor ? center.y : bounds.min.y + size.y * (front ? 0.3 : 0.5);
+    const z = front ? surface.min.z - 5e-3 : surface.max.z + 5e-3;
+    const width = anchor ? MathUtils.clamp(anchor.max.x - anchor.min.x, 0.4, 0.52) : 0.44;
+    const plate = new Mesh(
+      new PlaneGeometry(width, width * 0.318),
+      new MeshStandardMaterial({ roughness: 0.4, metalness: 0.15, side: DoubleSide })
+    );
+    const uv = plate.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
+    plate.rotation.y = front ? Math.PI : 0;
+    if (Array.isArray(override) && override.length === 3 && override.every(Number.isFinite)) {
+      plate.position.set(...override);
+    } else {
+      plate.position.set(center.x, height, z);
+    }
+    if (!front) plate.position.sub(trunk.position);
+    (front ? root2 : trunk).add(plate);
+    return plate;
+  }
+  function dequantizeVecAttribute(geometry, name, itemSize) {
+    const attr = geometry.getAttribute(name);
+    if (!attr) return;
+    if (attr.array instanceof Float32Array && !attr.normalized && !attr.isInterleavedBufferAttribute) return;
+    const out = new Float32Array(attr.count * itemSize);
+    for (let i = 0; i < attr.count; i++) {
+      out[i * itemSize] = attr.getX(i);
+      if (itemSize > 1) out[i * itemSize + 1] = attr.getY(i);
+      if (itemSize > 2) out[i * itemSize + 2] = attr.getZ(i);
+      if (itemSize > 3) out[i * itemSize + 3] = attr.getW(i);
+    }
+    geometry.setAttribute(name, new BufferAttribute(out, itemSize, false));
+  }
+  function bakeWorldGeometry(geometry, matrixWorld) {
+    const baked = geometry.clone();
+    dequantizeVecAttribute(baked, "position", 3);
+    dequantizeVecAttribute(baked, "normal", 3);
+    dequantizeVecAttribute(baked, "tangent", 4);
+    baked.applyMatrix4(matrixWorld);
+    if (matrixWorld.determinant() < 0) {
+      if (!baked.index) baked.setIndex(Array.from({ length: baked.attributes.position.count }, (_, i) => i));
+      const indices = baked.index.array;
+      for (let i = 0; i < indices.length; i += 3) {
+        const second = indices[i + 1];
+        indices[i + 1] = indices[i + 2];
+        indices[i + 2] = second;
+      }
+      const tangent = baked.attributes.tangent;
+      if (tangent) {
+        for (let i = 0; i < tangent.count; i++) tangent.setW(i, -tangent.getW(i));
+      }
+    }
+    return baked;
+  }
+
+  // www/startup-motion.js
+  var STORAGE_KEY = "buick_startup_motion_v1";
+  var DEFAULTS = { opening: true, openingSeconds: 5, vehicle: true, vehicleSeconds: 3.8, sound: false };
+  function duration(value, fallback) {
+    return Number.isFinite(value) ? Math.min(10, Math.max(0.5, value)) : fallback;
+  }
+  function configureStartupMotion(video) {
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    } catch {
+    }
+    const settings = {
+      opening: typeof saved?.opening === "boolean" ? saved.opening : DEFAULTS.opening,
+      openingSeconds: duration(saved?.openingSeconds, DEFAULTS.openingSeconds),
+      vehicle: typeof saved?.vehicle === "boolean" ? saved.vehicle : DEFAULTS.vehicle,
+      vehicleSeconds: duration(
+        !saved?.pacingVersion && saved?.vehicleSeconds === 2.4 ? void 0 : saved?.vehicleSeconds,
+        DEFAULTS.vehicleSeconds
+      ),
+      sound: saved?.sound === true
+    };
+    const controls2 = {
+      opening: document.querySelector("#startupOpening"),
+      openingSeconds: document.querySelector("#startupOpeningSeconds"),
+      vehicle: document.querySelector("#startupVehicle"),
+      vehicleSeconds: document.querySelector("#startupVehicleSeconds"),
+      sound: document.querySelector("#startupOpeningSound")
+    };
+    function updateControls() {
+      for (const [name, input] of Object.entries(controls2)) {
+        if (!input) continue;
+        if (input.type === "checkbox") input.checked = settings[name];
+        else input.value = String(settings[name]);
+      }
+      if (controls2.openingSeconds) controls2.openingSeconds.disabled = !settings.opening;
+      if (controls2.sound) controls2.sound.disabled = !settings.opening;
+      if (controls2.vehicleSeconds) controls2.vehicleSeconds.disabled = !settings.vehicle;
+    }
+    updateControls();
+    for (const [name, input] of Object.entries(controls2)) {
+      input?.addEventListener("change", () => {
+        settings[name] = input.type === "checkbox" ? input.checked : duration(input.valueAsNumber, DEFAULTS[name]);
+        updateControls();
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, pacingVersion: 1 }));
+        } catch {
+        }
+      });
+    }
+    const opening = settings.opening && video ? playOpening(video, settings) : Promise.resolve();
+    return { opening, vehicleMs: settings.vehicle ? settings.vehicleSeconds * 1e3 : 0 };
+  }
+  function playOpening(video, { openingSeconds, sound }) {
+    return new Promise((resolve) => {
+      let finished = false;
+      let deadline = setTimeout(finish, Math.ceil(openingSeconds * 1e3) + 1800);
+      function finish() {
+        if (finished) return;
+        finished = true;
+        clearTimeout(deadline);
+        video.removeEventListener("playing", onPlaying);
+        video.removeEventListener("ended", finish);
+        video.removeEventListener("error", finish);
+        video.pause();
+        resolve();
+      }
+      function onPlaying() {
+        clearTimeout(deadline);
+        deadline = setTimeout(finish, openingSeconds * 1e3 + 250);
+      }
+      video.addEventListener("playing", onPlaying, { once: true });
+      video.addEventListener("ended", finish, { once: true });
+      video.addEventListener("error", finish, { once: true });
+      video.muted = !sound;
+      video.defaultPlaybackRate = 5 / openingSeconds;
+      video.playbackRate = video.defaultPlaybackRate;
+      video.src = new URL("startup-opening.mp4", document.baseURI).href;
+      video.play().catch(() => {
+        if (finished) return;
+        if (video.muted) return finish();
+        video.muted = true;
+        return video.play().catch(finish);
+      });
+    });
+  }
+
   // node_modules/three/examples/jsm/controls/OrbitControls.js
   var _changeEvent = { type: "change" };
   var _startEvent = { type: "start" };
@@ -29988,8 +30937,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.29";
-  var APP_BUILD = "202";
+  var APP_BASE_VERSION = "5.9.30";
+  var APP_BUILD = "203";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30418,12 +31367,12 @@ void main() {
     const rootInverse = new Matrix4();
     const transform = new Matrix4();
     const cameraPoint = new Vector3();
-    const corners = [];
+    const corners2 = [];
     function capture(meshes) {
       root2.updateWorldMatrix(true, true);
       rootInverse.copy(root2.matrixWorld).invert();
       bounds.makeEmpty();
-      corners.length = 0;
+      corners2.length = 0;
       for (const mesh of meshes) {
         if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
         const box = mesh.geometry.boundingBox;
@@ -30434,17 +31383,17 @@ void main() {
       if (bounds.isEmpty()) return;
       for (const x of [bounds.min.x, bounds.max.x]) {
         for (const y of [bounds.min.y, bounds.max.y]) {
-          for (const z of [bounds.min.z, bounds.max.z]) corners.push(new Vector3(x, y, z));
+          for (const z of [bounds.min.z, bounds.max.z]) corners2.push(new Vector3(x, y, z));
         }
       }
     }
     function fitFov(camera2, preferredFov, depthOffset) {
-      if (corners.length === 0 || camera2.aspect <= 0) return preferredFov;
+      if (corners2.length === 0 || camera2.aspect <= 0) return preferredFov;
       root2.updateWorldMatrix(true, false);
       camera2.updateMatrixWorld();
       transform.multiplyMatrices(camera2.matrixWorldInverse, root2.matrixWorld);
       let halfFovTangent = Math.tan(MathUtils.degToRad(preferredFov / 2));
-      for (const corner of corners) {
+      for (const corner of corners2) {
         cameraPoint.copy(corner).applyMatrix4(transform);
         const depth = -cameraPoint.z + depthOffset;
         if (depth <= camera2.near) continue;
@@ -30849,12 +31798,12 @@ void main() {
     if (!readerRnd) throw new Error("\u8F66\u7AEF GET DATA \u91CC\u6CA1\u6709 9F37");
     return { readerId: findTlv(b, [159, 30]), readerRnd, readerKeyParam: findTlv(b, [159, 12]) };
   }
-  function buildCardGetDataResponse({ vkId, cardRnd, vk, atc, readerRnd, k2, iv, duid }) {
+  function buildCardGetDataResponse({ vkId, cardRnd, vk, atc, readerRnd, k2, iv, iosVkId16 }) {
     const s1 = encryptBody(k2, iv, tlv([159, 54], cat(atc).slice(0, 4)).concat(tlv([159, 55], readerRnd)));
-    const phoneId = duid && duid.length ? duid : new Array(8).fill(0);
+    const vkIdValue = iosVkId16 ? cat(vkId).concat(new Array(8).fill(255)) : vkId;
     const content = [
-      ...tlv([90], phoneId),
-      ...tlv([159, 59], vkId),
+      ...tlv([90], new Array(8).fill(0)),
+      ...tlv([159, 59], vkIdValue),
       ...tlv([159, 62], cardRnd),
       ...tlv([159, 5], cat(vk).slice(0, 80)),
       ...tlv([115], s1)
@@ -31833,7 +32782,7 @@ void main() {
           readerRnd,
           k2: session.k2,
           iv: session.iv,
-          duid: IS_IOS && /^[0-9A-F]{32}$/i.test(m.deviceId || "") ? fromHex(m.deviceId) : null
+          iosVkId16: IS_IOS
         }), false);
         let c2 = null;
         let c2CarAtc = null;
@@ -36006,31 +36955,30 @@ void main() {
     finishMaterials: {},
     lights: { front: [], rear: [] }
   };
-  var MODEL_MATERIAL_PROFILES = {
-    "buick-lacrosse-2025": {
-      useAssetMaterials: false,
-      paintMat: "mesh_8_57_nr.0",
-      tireMat: "mesh_7_22_nr.2",
-      rimMat: "mesh_7_21_nr.0",
-      glossMat: "mesh_6_8_nr.0",
-      interiorExtra: "mesh_9_81_nr.0",
-      wheelRegex: /^mesh_7_22_nr/,
-      clearLensIds: /* @__PURE__ */ new Set([142, 149]),
-      mirrorLensIds: /* @__PURE__ */ new Set([145, 153]),
-      customLightBars: true
-    },
-    "buick-regal-2024": {
-      useAssetMaterials: false,
-      paintMat: "mesh_7_31_nr.0",
-      tireMat: "wheel.5",
-      rimMat: "wheel.6",
-      glossMat: "mesh_6_6_nr.1",
-      interiorExtra: "mesh_10_97_nr.0",
-      wheelRegex: /^wheel(00[123])?_/,
-      clearLensIds: /* @__PURE__ */ new Set([138, 139, 146]),
-      mirrorLensIds: /* @__PURE__ */ new Set([142, 150])
+  function resolveCatalogModel(row) {
+    const fallback = models[row.id];
+    if (!fallback?.published || row.materials?.rig || row.rig) return row;
+    if (fallback.legacySize && fallback.legacySize === row.size) {
+      return { ...fallback, ...row, materials: fallback.materials };
     }
-  };
+    const profile = fallback.materials?.rig?.profile;
+    return profile ? { ...row, materials: { ...row.materials, rig: { profile } } } : row;
+  }
+  function materialProfile(profile) {
+    if (!profile || typeof profile.paintMat !== "string" || typeof profile.wheelPrefix !== "string") return {};
+    return {
+      useAssetMaterials: false,
+      paintMat: profile.paintMat,
+      tireMat: profile.tireMat,
+      rimMat: profile.rimMat,
+      glossMat: profile.glossMat,
+      interiorExtra: profile.interiorExtra,
+      wheelPrefix: profile.wheelPrefix,
+      clearLensIds: new Set(Array.isArray(profile.clearLensIds) ? profile.clearLensIds : []),
+      mirrorLensIds: new Set(Array.isArray(profile.mirrorLensIds) ? profile.mirrorLensIds : []),
+      customLightBars: profile.customLightBars === true
+    };
+  }
   var MODEL_RIGS = {};
   var activeRig = DEFAULT_RIG;
   var doorDefs = activeRig.doorDefs;
@@ -36554,10 +37502,6 @@ void main() {
     plateMaterials.push(material);
     return material;
   }
-  function matchesModelMaterial(rules, material, mesh) {
-    const nodeName = mesh.userData.name || mesh.name;
-    return rules?.some((rule) => typeof rule === "string" ? rule === material?.name : rule.name === material?.name && rule.nodes.includes(nodeName));
-  }
   function createLampMaterial(source, front, mesh) {
     const material = source.clone();
     material.emissive.set(front ? 15004159 : 16721435);
@@ -36571,20 +37515,20 @@ void main() {
     const positions = geometry.getAttribute("position");
     const index = geometry.getIndex();
     const front = [];
-    const rear = [];
+    const rear2 = [];
     for (let i = 0; i < (index?.count ?? positions.count); i += 3) {
       const a = index ? index.getX(i) : i;
       const b = index ? index.getX(i + 1) : i + 1;
       const c = index ? index.getX(i + 2) : i + 2;
-      const side = positions.getZ(a) + positions.getZ(b) + positions.getZ(c) < 0 ? front : rear;
+      const side = positions.getZ(a) + positions.getZ(b) + positions.getZ(c) < 0 ? front : rear2;
       side.push(a, b, c);
     }
-    if (!front.length || !rear.length) return createLampMaterial(material, Boolean(front.length), mesh);
+    if (!front.length || !rear2.length) return createLampMaterial(material, Boolean(front.length), mesh);
     mesh.geometry = geometry.clone();
-    mesh.geometry.setIndex(front.concat(rear));
+    mesh.geometry.setIndex(front.concat(rear2));
     mesh.geometry.clearGroups();
     mesh.geometry.addGroup(0, front.length, 0);
-    mesh.geometry.addGroup(front.length, rear.length, 1);
+    mesh.geometry.addGroup(front.length, rear2.length, 1);
     return [createLampMaterial(material, true, mesh), createLampMaterial(material, false, mesh)];
   }
   function buildLampFlares(rig) {
@@ -36624,7 +37568,7 @@ void main() {
   function mapMaterial(material, mesh, id, rig = activeRig) {
     const matName = material && material.name || "";
     if (rig.useAssetMaterials) {
-      if (rig.plateMeshIds?.includes(id)) return trackPlateMaterial(material.clone());
+      if (matName === "zeekr.1") return trackPlateMaterial(material.clone());
       if (matName === rig.glassMat && !tintedGlassMats.includes(material)) {
         tintedGlassMats.push(material);
       }
@@ -36682,7 +37626,7 @@ void main() {
       tintedGlassMats.push(tinted);
       return tinted;
     }
-    const isWheelMesh = rig.wheelRegex.test(mesh.name);
+    const isWheelMesh = mesh.name.startsWith(rig.wheelPrefix) || /_(lf|rf|lr|rr)_wheel$/.test(mesh.name);
     const mapped = matName === rig.glossMat ? new MeshPhysicalMaterial({
       name: matName,
       color: 14476012,
@@ -36802,7 +37746,7 @@ void main() {
         doors[k].baseX = d.x;
         doors[k].baseZ = d.z;
         doors[k].slideDist = Number.isFinite(d.slideDist) ? d.slideDist : 0.95;
-        doors[k].target = 0;
+        doors[k].target = state.doors[k] ? d.slide ? 1 : d.sign : 0;
       }
       if (d.mirrorPivot && mirrors[k]) {
         mirrors[k].p.position.set(d.mirrorPivot[0] - d.x, d.mirrorPivot[1], d.mirrorPivot[2] - d.z);
@@ -36813,26 +37757,6 @@ void main() {
       const wp = tMap[t.key];
       if (wp) t.pos.set(wp[0] * 1.04, wp[1] + 0.1, wp[2]);
     }
-  }
-  function dequantizeVecAttribute(geometry, name, itemSize) {
-    const attr = geometry.getAttribute(name);
-    if (!attr) return;
-    if (attr.array instanceof Float32Array && !attr.normalized && !attr.isInterleavedBufferAttribute) return;
-    const out = new Float32Array(attr.count * itemSize);
-    for (let i = 0; i < attr.count; i++) {
-      out[i * itemSize] = attr.getX(i);
-      if (itemSize > 1) out[i * itemSize + 1] = attr.getY(i);
-      if (itemSize > 2) out[i * itemSize + 2] = attr.getZ(i);
-      if (itemSize > 3) out[i * itemSize + 3] = attr.getW(i);
-    }
-    geometry.setAttribute(name, new BufferAttribute(out, itemSize, false));
-  }
-  function bakeWorldGeometry(geometry, matrixWorld) {
-    const baked = geometry.clone();
-    dequantizeVecAttribute(baked, "position", 3);
-    dequantizeVecAttribute(baked, "normal", 3);
-    dequantizeVecAttribute(baked, "tangent", 4);
-    return baked.applyMatrix4(matrixWorld);
   }
   function isBakedShadowMesh(mesh) {
     const names = [mesh.name, mesh.parent?.name, ...(Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => m?.name)];
@@ -36846,178 +37770,6 @@ void main() {
     if (m) return Number(m[1]);
     if (/^\d+$/.test(s)) return Number(s);
     return s || -1;
-  }
-  function inferModelRig(rig, obj, skipFlip = false) {
-    if (!rig || !obj) return rig;
-    const hasDoorIds = rig.doorDefs && Object.values(rig.doorDefs).some((d) => d && Array.isArray(d.ids) && d.ids.length);
-    if (hasDoorIds || rig.trunkIds?.size || rig.sunroofIds?.size) return rig;
-    obj.updateWorldMatrix(true, true);
-    const entries = [];
-    const whole = new Box3();
-    obj.traverse((o) => {
-      if (!o.isMesh || !o.geometry) return;
-      o.geometry.computeBoundingBox();
-      if (!o.geometry.boundingBox) return;
-      const nm = rig.useOriginalNodeNames && o.userData.name || o.name || "";
-      const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
-      entries.push({ nm, id: meshIdFromName(nm), bb, mesh: o });
-      whole.union(bb);
-    });
-    if (!entries.length || whole.isEmpty()) return rig;
-    const keys = ["lf", "rf", "lr", "rr"];
-    const doorIds = { lf: [], rf: [], lr: [], rr: [] };
-    const doorBox = { lf: new Box3(), rf: new Box3(), lr: new Box3(), rr: new Box3() };
-    const winIds = {};
-    const wheelIds = { lf: [], rf: [], lr: [], rr: [] };
-    const wheelBox = { lf: new Box3(), rf: new Box3(), lr: new Box3(), rr: new Box3() };
-    const sunIds = [];
-    const sunBox = new Box3();
-    const trunkIds2 = [];
-    const trunkBox = new Box3();
-    const hoodIds2 = [];
-    const hoodBox = new Box3();
-    const ps = { lb: "lr", rb: "rr" };
-    for (const e of entries) {
-      const low = e.nm.toLowerCase();
-      const w = low.match(/_(lf|rf|lr|rr)_(rim|tire|wheel_detail|wheel)(?:_|$)/);
-      if (w) {
-        wheelIds[w[1]].push(e.id);
-        wheelBox[w[1]].union(e.bb);
-      }
-      const d = low.match(/_(lf|rf|lr|rr)_door$/);
-      if (d) {
-        doorIds[d[1]].push(e.id);
-        doorBox[d[1]].union(e.bb);
-      }
-      const wd = low.match(/_(lf|rf|lr|rr)_window$/);
-      if (wd) winIds[wd[1]] = e.id;
-      const pd = low.match(/^door_(lf|rf|lb|rb)(?:_|$)/);
-      if (pd) {
-        const k = ps[pd[1]] || pd[1];
-        doorIds[k].push(e.id);
-        doorBox[k].union(e.bb);
-        if (/^door_(?:lf|rf|lb|rb)_glass$/.test(low)) winIds[k] = e.id;
-      }
-      const pw = low.match(/^wheel_(lf|rf|lb|rb)(?:_|$)/);
-      if (pw) {
-        const k = ps[pw[1]] || pw[1];
-        wheelIds[k].push(e.id);
-        wheelBox[k].union(e.bb);
-      }
-      if (/^roof_sky/.test(low)) {
-        sunIds.push(e.id);
-        sunBox.union(e.bb);
-      }
-      if (/sunroof/.test(low)) {
-        sunIds.push(e.id);
-        sunBox.union(e.bb);
-      }
-      if (/(?:^|_)(trunk|tailgate|liftgate|hatch)(?:_|$)/.test(low)) {
-        trunkIds2.push(e.id);
-        trunkBox.union(e.bb);
-      }
-      if (/(?:^|_)(hood|bonnet)(?:_|$)/.test(low)) {
-        hoodIds2.push(e.id);
-        hoodBox.union(e.bb);
-      }
-    }
-    if (!skipFlip) {
-      const midZ = (whole.min.z + whole.max.z) / 2;
-      let flip = false;
-      if (trunkIds2.length) flip = (trunkBox.min.z + trunkBox.max.z) / 2 < midZ;
-      else if (hoodIds2.length) flip = (hoodBox.min.z + hoodBox.max.z) / 2 > midZ;
-      if (flip) {
-        obj.rotation.y += Math.PI;
-        obj.updateWorldMatrix(true, true);
-        return inferModelRig(rig, obj, true);
-      }
-    }
-    const wheelNames = {};
-    if (!keys.some((k) => wheelIds[k].length)) {
-      const wrules = rig.finishMaterials?.wheels;
-      if (Array.isArray(wrules) && wrules.length) {
-        const mid = whole.getCenter(new Vector3());
-        const groups = {};
-        for (const e of entries) {
-          const mats = Array.isArray(e.mesh?.material) ? e.mesh.material : [e.mesh?.material];
-          if (!mats.some((m) => matchesModelMaterial(wrules, m, e.mesh))) continue;
-          const c = e.bb.getCenter(new Vector3());
-          const k = (c.x < mid.x ? "l" : "r") + (c.z < mid.z ? "f" : "r");
-          (groups[k] ||= new Box3()).union(e.bb);
-        }
-        const hasLeft = Object.keys(groups).some((k) => k[0] === "l");
-        const hasRight = Object.keys(groups).some((k) => k[0] === "r");
-        if (hasLeft && hasRight) {
-          for (const [k, gb] of Object.entries(groups)) {
-            const c = gb.getCenter(new Vector3());
-            const dim = gb.getSize(new Vector3());
-            const rad = Math.max(0.28, Math.max(dim.x, dim.y, dim.z) * 0.65);
-            const names = [];
-            for (const e of entries) {
-              if (e.bb.getCenter(new Vector3()).distanceTo(c) > rad) continue;
-              names.push(e.nm);
-              wheelBox[k].union(e.bb);
-            }
-            if (!names.length) continue;
-            wheelNames[k] = names;
-          }
-        }
-      }
-    }
-    const size = whole.getSize(new Vector3());
-    if (!trunkIds2.length) {
-      const zMin = whole.max.z - size.z * 0.12;
-      const yMin = whole.min.y + size.y * 0.55;
-      for (const e of entries) {
-        if (e.id < 0) continue;
-        const c = e.bb.getCenter(new Vector3());
-        if (c.z < zMin || c.y < yMin) continue;
-        trunkIds2.push(e.id);
-        trunkBox.union(e.bb);
-      }
-    }
-    const doorDefs2 = {};
-    for (const k of keys) {
-      if (!doorIds[k].length) continue;
-      const b = doorBox[k];
-      const x = (b.min.x + b.max.x) / 2;
-      const def = { x, z: b.min.z, sign: x < 0 ? -1 : 1, ids: doorIds[k].slice() };
-      if (winIds[k] != null) {
-        def.ids.push(winIds[k]);
-        def.windowId = winIds[k];
-      }
-      if (Array.isArray(rig.slidingDoors) && rig.slidingDoors.includes(k)) {
-        def.slide = true;
-        def.slideDist = Number.isFinite(rig.slideDistance) ? rig.slideDistance : Math.max(0.6, (b.max.z - b.min.z) * 0.72);
-      }
-      doorDefs2[k] = def;
-    }
-    const wheelDefs2 = {};
-    for (const k of keys) {
-      if (!wheelIds[k].length && !wheelNames[k]?.length) continue;
-      const c = wheelBox[k].getCenter(new Vector3());
-      wheelDefs2[k] = wheelNames[k]?.length ? { names: wheelNames[k], pos: [c.x, c.y, c.z] } : { ids: wheelIds[k].slice(), pos: [c.x, c.y, c.z] };
-    }
-    const out = {
-      ...rig,
-      doorDefs: Object.keys(doorDefs2).length ? doorDefs2 : rig.doorDefs,
-      wheelDefs: Object.keys(wheelDefs2).length ? wheelDefs2 : rig.wheelDefs,
-      autoLampFlares: true
-    };
-    if (sunIds.length) {
-      out.sunroofIds = new Set(sunIds);
-      out.sunroofBasePos = [0, sunBox.max.y, sunBox.min.z];
-    }
-    if (trunkIds2.length) {
-      out.trunkIds = new Set(trunkIds2);
-      out.trunkPivotPos = [0, trunkBox.max.y, trunkBox.min.z];
-    }
-    if (hoodIds2.length) {
-      out.hoodIds = new Set(hoodIds2);
-      out.hoodPivotPos = [(hoodBox.min.x + hoodBox.max.x) / 2, hoodBox.max.y, hoodBox.max.z];
-      out.hoodBox = [hoodBox.min.x, hoodBox.min.y, hoodBox.min.z, hoodBox.max.x, hoodBox.max.y, hoodBox.max.z];
-    }
-    return out;
   }
   function modelBoxAlignment(box) {
     const size = box.getSize(new Vector3());
@@ -37069,21 +37821,28 @@ void main() {
       if (rig.assetPreview && isBakedShadowMesh(o)) return;
       meshes.push(o);
     });
+    const anchors = {};
+    const nativePlates = /* @__PURE__ */ new Set();
     for (const mesh of meshes) {
       if (rig.assetPreview) mesh.geometry = bakeWorldGeometry(mesh.geometry, mesh.matrixWorld);
       const rawName = rig.useOriginalNodeNames && mesh.userData.name || mesh.name || mesh.parent && mesh.parent.name || "";
-      const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
-      const id = match ? Number(match[1]) : /^\d+$/.test(rawName) ? Number(rawName) : rawName || -1;
+      const id = mesh.uuid;
+      const materialId = meshIdFromName(rawName);
+      if (/^(?:trunk_)?body_plate$/i.test(rawName) || mesh.material?.name === "plate" || Array.isArray(rig.mapping?.plateNodes) && rig.mapping.plateNodes.includes(rawName)) {
+        collectPlateAnchors(mesh.geometry, anchors);
+        mesh.geometry.dispose();
+        continue;
+      }
       const glassMat = rig.glassMat || "glass";
       const isGlass = Array.isArray(mesh.material) ? mesh.material.some((m) => m && m.name === glassMat) : mesh.material && mesh.material.name === glassMat;
       const multiMaterial = Array.isArray(mesh.material);
       const mapMeshMaterial = (source) => {
-        const mapped = mapMaterial(source, mesh, id, rig);
+        const mapped = mapMaterial(source, mesh, materialId, rig);
         const front = matchesModelMaterial(rig.lights?.front, source, mesh);
-        const rear = matchesModelMaterial(rig.lights?.rear, source, mesh);
+        const rear2 = matchesModelMaterial(rig.lights?.rear, source, mesh);
         if (mapped.emissive) {
-          if (front && rear && !multiMaterial) return splitLampMesh(mesh, mapped);
-          if (Boolean(front) !== Boolean(rear)) return createLampMaterial(mapped, Boolean(front), mesh);
+          if (front && rear2 && !multiMaterial) return splitLampMesh(mesh, mapped);
+          if (Boolean(front) !== Boolean(rear2)) return createLampMaterial(mapped, Boolean(front), mesh);
         }
         const zone = Object.keys(garageFinishMaterials).find((key) => matchesModelMaterial(rig.finishMaterials?.[key], source, mesh));
         return zone ? trackGarageMaterial(zone, mapped === source ? mapped.clone() : mapped) : mapped;
@@ -37095,12 +37854,21 @@ void main() {
       mesh.rotation.set(0, 0, 0);
       mesh.scale.set(1, 1, 1);
       mountedCarMeshes.push(mesh);
-      if (/^zeekr/.test(rawName) || rig.plateMeshIds?.includes(id)) {
+      if (/^zeekr/.test(rawName) || plateMaterials.includes(mesh.material)) {
+        const nativeFace = plateMaterials.includes(mesh.material);
+        if (!nativeFace) collectPlateAnchors(mesh.geometry, anchors);
         plateHitMeshes.push(mesh);
+        const rear2 = mesh.geometry.boundingBox.getCenter(new Vector3()).z > 0;
+        if (nativeFace) nativePlates.add(rear2 ? "rear" : "front");
+        if (rear2) {
+          trunkPivot.add(mesh);
+          mesh.position.sub(trunkPivot.position);
+        } else root.add(mesh);
+        continue;
       }
       let wheelAttached = false;
       for (const [wk, wdef] of Object.entries(rig.wheelDefs)) {
-        const wheelHit = wdef.names ? wdef.names.includes(rawName) : wdef.ids ? wdef.ids.includes(id) : rawName.startsWith(wdef.prefix);
+        const wheelHit = wdef.ids.includes(id);
         if (wheelHit) {
           const wp = wheelPivots[wk];
           wp.add(mesh);
@@ -37140,7 +37908,7 @@ void main() {
         if (def.ids.includes(id)) {
           doors[k].p.add(mesh);
           mesh.position.sub(doors[k].p.position);
-          if (def.windowId === id) {
+          if (def.windowIds?.includes(id)) {
             windows.push({
               key: k,
               mesh,
@@ -37158,33 +37926,13 @@ void main() {
       }
     }
     buildLampFlares(rig);
-    if (!plateHitMeshes.length) {
-      const carBox = mountedGeometryBox(mountedCarMeshes);
-      if (!carBox.isEmpty()) {
-        const sz = carBox.getSize(new Vector3());
-        const addPlate = (z, y, rotY) => {
-          const mat = new MeshStandardMaterial({
-            color: 16777215,
-            roughness: 0.4,
-            metalness: 0.15,
-            side: DoubleSide
-          });
-          const plate = new Mesh(new PlaneGeometry(0.44, 0.14), mat);
-          plate.position.set(0, y, z);
-          plate.rotation.y = rotY;
-          if (rotY) {
-            const uv = plate.geometry.attributes.uv;
-            for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
-            uv.needsUpdate = true;
-          }
-          root.add(plate);
-          mountedCarMeshes.push(plate);
-          plateHitMeshes.push(plate);
-          plateMaterials.push(mat);
-        };
-        addPlate(carBox.min.z - 3e-3, carBox.min.y + sz.y * 0.3, Math.PI);
-        addPlate(carBox.max.z + 3e-3, carBox.min.y + sz.y * 0.5, 0);
-      }
+    const carBox = mountedGeometryBox(mountedCarMeshes);
+    for (const side of ["front", "rear"]) {
+      if (carBox.isEmpty() || nativePlates.has(side)) continue;
+      const plate = mountPlate(side, carBox, anchors[side], root, trunkPivot, rig.mapping?.plates?.[side]);
+      mountedCarMeshes.push(plate);
+      plateHitMeshes.push(plate);
+      plateMaterials.push(plate.material);
     }
     vehicleFraming.capture(mountedCarMeshes);
     applySavedGarageColors(rig.id);
@@ -37208,7 +37956,7 @@ void main() {
   var modelLoadBusy = false;
   var activeModelRevision = null;
   function appearanceMappingChanged(rig) {
-    return JSON.stringify(activeRig.finishMaterials || {}) !== JSON.stringify(rig?.finishMaterials || {}) || JSON.stringify(activeRig.lights || {}) !== JSON.stringify(rig?.lights || {}) || JSON.stringify(activeRig.slidingDoors || []) !== JSON.stringify(rig?.slidingDoors || []) || activeRig.slideDistance !== rig?.slideDistance;
+    return JSON.stringify(activeRig.finishMaterials || {}) !== JSON.stringify(rig?.finishMaterials || {}) || JSON.stringify(activeRig.mapping || {}) !== JSON.stringify(rig?.mapping || {}) || JSON.stringify(activeRig.lights || {}) !== JSON.stringify(rig?.lights || {}) || JSON.stringify(activeRig.slidingDoors || []) !== JSON.stringify(rig?.slidingDoors || []) || activeRig.slideDistance !== rig?.slideDistance;
   }
   async function loadVehicleModelById(modelId, isInitialBoot = false, catalog) {
     if (modelLoadBusy) return false;
@@ -37216,7 +37964,9 @@ void main() {
     try {
       let rig = MODEL_RIGS[modelId];
       if (!rig && isInitialBoot && await hasCachedModelGlb(modelId)) {
-        rig = { ...DEFAULT_RIG, ...MODEL_MATERIAL_PROFILES[modelId] || {}, id: modelId };
+        const bundled = models[modelId];
+        if (bundled?.published) mergeGarageCatalog([{ ...bundled, id: modelId }]);
+        rig = MODEL_RIGS[modelId] || { ...DEFAULT_RIG, id: modelId };
       }
       if (!rig) {
         await refreshGarageCatalog();
@@ -39422,7 +40172,7 @@ void main() {
       }
       if (autoPlate) {
         const saved = loadSavedPlateConfig();
-        const isDefaultShowroom = !saved || !saved.text || saved.text === "\u541B\u8D8A\u767D\u91D1\u6B3E" || saved.style === "showroom";
+        const isDefaultShowroom = !saved || !saved.text || saved.text === "\u541B\u8D8A\u767D\u91D1\u6B3E" && saved.style === "showroom";
         if (isDefaultShowroom) {
           applyCustomPlate({ style: guessPlateStyleFromText(realPlate), text: realPlate }, true);
           addActionLog(`\u5DF2\u81EA\u52A8\u540C\u6B65\u5B89\u5409\u661F\u767B\u8BB0\u8F66\u724C\u5230 3D \u8F66\u6A21\uFF1A${realPlate}`, "ok");
@@ -40763,8 +41513,10 @@ void main() {
     if (!Array.isArray(rows)) return null;
     const known = new Map(CAR_MODELS.map((model) => [model.id, model]));
     const listed = /* @__PURE__ */ new Map();
-    for (const row of rows) {
-      if (typeof row?.id !== "string" || !/^[a-z0-9-]{2,64}$/.test(row.id)) continue;
+    for (const entry of rows) {
+      if (typeof entry?.id !== "string" || !/^[a-z0-9-]{2,64}$/.test(entry.id)) continue;
+      const row = resolveCatalogModel(entry);
+      const mapping = row.materials?.rig || row.rig || {};
       const fallback = known.get(row.id);
       const text = (key, max) => (typeof row[key] === "string" ? row[key].trim().slice(0, max) : "") || fallback?.[key] || "";
       const brand = text("brand", 25);
@@ -40779,8 +41531,9 @@ void main() {
       const slideDistance = typeof row.slideDistance === "number" && Number.isFinite(row.slideDistance) && row.slideDistance > 0 ? row.slideDistance : void 0;
       MODEL_RIGS[row.id] = {
         ...DEFAULT_RIG,
-        ...MODEL_MATERIAL_PROFILES[row.id] || {},
+        ...materialProfile(mapping.profile),
         id: row.id,
+        mapping,
         finishMaterials,
         lights: {
           front: normalizeModelMaterialRules(row.materials?.lights?.front),
@@ -40859,10 +41612,10 @@ void main() {
   async function refreshGarageCatalog() {
     if (!garageCatalogRequest) {
       garageCatalogRequest = fetchCloudModelCatalog().then((rows) => {
-        const models = mergeGarageCatalog(rows);
-        if (!models) return;
+        const models2 = mergeGarageCatalog(rows);
+        if (!models2) return;
         garageCatalogRows = rows;
-        garageCatalog = models;
+        garageCatalog = models2;
         try {
           localStorage.setItem(GARAGE_CATALOG_KEY, JSON.stringify(rows));
         } catch {
@@ -40941,8 +41694,8 @@ void main() {
       section.append(title);
       const rows = document.createElement("div");
       rows.className = "garage-series-list";
-      for (const [name, models] of series) {
-        const sorted = [...models].sort((a, b) => b.year - a.year);
+      for (const [name, models2] of series) {
+        const sorted = [...models2].sort((a, b) => b.year - a.year);
         const current = sorted.find((item) => item.id === currentModelId);
         const model = current || sorted[0];
         const button = document.createElement("button");
@@ -42013,7 +42766,7 @@ void main() {
       heroModel.textContent = modelTxt && modelTxt !== "\u672A\u7ED1\u5B9A" && modelTxt !== "--" ? modelTxt : "\u5168\u65B0\u4E00\u4EE3\u541B\u8D8A";
       const realPlate = (document.querySelector("#profilePlateVal")?.textContent || "").trim();
       const customPlate = (document.querySelector("#mePlateText")?.textContent || "").trim();
-      const plate = realPlate && realPlate !== "--" ? realPlate : customPlate || "\u541B\u8D8A\u767D\u91D1\u6B3E";
+      const plate = customPlate && customPlate !== "\u541B\u8D8A\u767D\u91D1\u6B3E" ? customPlate : realPlate && realPlate !== "--" ? realPlate : "\u541B\u8D8A\u767D\u91D1\u6B3E";
       heroPlate.textContent = plate;
       const connTxt = (document.querySelector("#connModeBadge")?.textContent || "").trim();
       const remainEl = document.querySelector("#onstarRemainDaysBadge");
@@ -42710,7 +43463,7 @@ void main() {
       shadowDirty = true;
     }
     engineBayGroup.visible = false;
-    const targetTrunkAngle = state.trunkOpen ? -1.04 : 0;
+    const targetTrunkAngle = state.trunkOpen && activeRig.trunkIds.size ? -1.04 : 0;
     const trunkDiff = targetTrunkAngle - trunkPivot.rotation.x;
     if (Math.abs(trunkDiff) > 1e-3) {
       trunkPivot.rotation.x += trunkDiff * 0.095;
