@@ -203,6 +203,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     const currentDigits = `链路 ${linkConnected ? '已连接' : '未连接'} · 已回复 ${sessionReplies} 次 · 通知 ${notificationsSeen} 段 · 完整帧 ${decodedFrames} 条 · 车况推送 ${statusSeen} 条 · 回执 ${statusReplies} 条 · 附加回执 ${auxAcks} 条`;
     const atcValue = session.atc || lastAtc;
     const atcText = atcValue ? `ATC ${String(atcValue).toUpperCase()}` : '';
+    let keyLine = '';
+    try {
+      const km = loadMaterial();
+      if (km) keyLine = `钥匙ID ${String(km.vkId).toUpperCase() === '1D9CE80F27B1C025' ? '与 iBuick 日志一致' : '与 iBuick 日志不一致'}`;
+    } catch { /* 读取失败就不显示 */ }
     let gattLines = [];
     try {
       const g = await bridge('bleGattInfo');
@@ -216,6 +221,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       `连接 ${nearDbm()} / 解锁 ${autoUnlock ? unlockDbm() : '关闭'} / 落锁 ${autoLockAway ? walkAwayDbm() : '关闭'} dBm`,
       currentDigits,
       ...(atcText ? [atcText] : []),
+      ...(keyLine ? [keyLine] : []),
       ...(controlNotices.length ? [`控制通知 ${controlNotices.join(' ')}`] : []),
       ...gattLines,
       ...(rxTrace.length ? [`收帧 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`] : []),
@@ -840,7 +846,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   const randomHex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)))
     .map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  // 5.9.22 对照实验：iBuick 日志每次会话都用 00000001，而当前 App 已递增到 00000072。
+  // 本版固定使用 00000001，验证高 ATC 是否导致车端额外推送 020154/0303/010108 并提前结束。
+  const FORCE_ATC_ONE = true;
   const atcNext = (m) => {
+    if (FORCE_ATC_ONE) return '00000001';
     const v = (parseInt(m.atc, 16) + 1) & 0xffffffff;
     return v.toString(16).padStart(8, '0').toUpperCase();
   };

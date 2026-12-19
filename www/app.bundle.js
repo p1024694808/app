@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.21";
-  var APP_BUILD = "194";
+  var APP_BASE_VERSION = "5.9.22";
+  var APP_BUILD = "195";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31064,6 +31064,12 @@ void main() {
       const currentDigits = `\u94FE\u8DEF ${linkConnected ? "\u5DF2\u8FDE\u63A5" : "\u672A\u8FDE\u63A5"} \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21 \xB7 \u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761 \xB7 \u9644\u52A0\u56DE\u6267 ${auxAcks} \u6761`;
       const atcValue = session.atc || lastAtc;
       const atcText = atcValue ? `ATC ${String(atcValue).toUpperCase()}` : "";
+      let keyLine = "";
+      try {
+        const km = loadMaterial();
+        if (km) keyLine = `\u94A5\u5319ID ${String(km.vkId).toUpperCase() === "1D9CE80F27B1C025" ? "\u4E0E iBuick \u65E5\u5FD7\u4E00\u81F4" : "\u4E0E iBuick \u65E5\u5FD7\u4E0D\u4E00\u81F4"}`;
+      } catch {
+      }
       let gattLines = [];
       try {
         const g = await bridge("bleGattInfo");
@@ -31078,6 +31084,7 @@ void main() {
         `\u8FDE\u63A5 ${nearDbm()} / \u89E3\u9501 ${autoUnlock ? unlockDbm() : "\u5173\u95ED"} / \u843D\u9501 ${autoLockAway ? walkAwayDbm() : "\u5173\u95ED"} dBm`,
         currentDigits,
         ...atcText ? [atcText] : [],
+        ...keyLine ? [keyLine] : [],
         ...controlNotices.length ? [`\u63A7\u5236\u901A\u77E5 ${controlNotices.join(" ")}`] : [],
         ...gattLines,
         ...rxTrace.length ? [`\u6536\u5E27 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`] : [],
@@ -31685,7 +31692,9 @@ void main() {
       return hex;
     }
     const randomHex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n))).map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    const FORCE_ATC_ONE = true;
     const atcNext = (m) => {
+      if (FORCE_ATC_ONE) return "00000001";
       const v = parseInt(m.atc, 16) + 1 & 4294967295;
       return v.toString(16).padStart(8, "0").toUpperCase();
     };
