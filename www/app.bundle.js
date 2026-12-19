@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.11";
-  var APP_BUILD = "176";
+  var APP_BASE_VERSION = "5.12";
+  var APP_BUILD = "177";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31386,6 +31386,7 @@ void main() {
     let statusSeen = 0;
     let statusReplies = 0;
     let auxAcks = 0;
+    let lastWriteMode = "";
     let rxTrace = [];
     let txTrace = [];
     const typeTag = (p) => `${toHex(p.slice(0, 2))}/${p.length}`;
@@ -31542,6 +31543,10 @@ void main() {
       for (let i = 0; i < hex.length; i += chunkChars) {
         const chunk = hex.slice(i, i + chunkChars);
         const res = await bridge("bleWrite", { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk, compact: true });
+        if (res?.writeMode && res.writeMode !== lastWriteMode) {
+          lastWriteMode = res.writeMode;
+          note(`\u84DD\u7259\u5199\u5165\u65B9\u5F0F ${res.writeMode === "nr" ? "\u65E0\u54CD\u5E94" : "\u6709\u54CD\u5E94"}`);
+        }
         if (res?.connected === false) {
           await ingest();
           throw new Error("\u8F66\u7AEF\u65AD\u5F00\u8FDE\u63A5\uFF0C\u84DD\u7259\u94FE\u8DEF\u4E2D\u65AD");
@@ -31608,6 +31613,7 @@ void main() {
           statusSeen = 0;
           statusReplies = 0;
           auxAcks = 0;
+          lastWriteMode = "";
           rxTrace = [];
           txTrace = [];
           const conn = await bridge("bleConnect", { address: addr });

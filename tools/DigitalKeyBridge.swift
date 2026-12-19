@@ -840,7 +840,8 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let compact = call.getBool("compact") == true
         BuickBle.shared.write(service: service, characteristic: characteristic, hex: payload) { ok, message in
-            var result: [String: Any] = ["ok": ok, "message": message ?? "", "connected": BuickBle.shared.isConnected]
+            var result: [String: Any] = ["ok": ok, "message": message ?? "", "connected": BuickBle.shared.isConnected,
+                                         "writeMode": BuickBle.shared.lastWriteUsedNoResponse ? "nr" : "wr"]
             if !compact { result["transcript"] = BuickBle.shared.transcriptSnapshot() }
             call.resolve(result)
         }
@@ -884,6 +885,9 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private let maxTranscript = 1200
     private var writeCompletion: ((Bool, String?) -> Void)?
     private var writeTimeoutWork: DispatchWorkItem?
+    private var pendingNoRespWrite: (characteristic: CBCharacteristic, data: Data, completion: (Bool, String?) -> Void)?
+    private var noRespTimeoutWork: DispatchWorkItem?
+    private(set) var lastWriteUsedNoResponse = false
     private var rssiCompletion: ((Int, Bool) -> Void)?
     private var rssiTimeoutWork: DispatchWorkItem?
     private var fffcReady = false
@@ -1149,14 +1153,19 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         isConnecting = false
         writeTimeoutWork?.cancel()
         writeTimeoutWork = nil
+        noRespTimeoutWork?.cancel()
+        noRespTimeoutWork = nil
         rssiTimeoutWork?.cancel()
         rssiTimeoutWork = nil
         let write = writeCompletion
         let read = rssiCompletion
+        let noResp = pendingNoRespWrite
         writeCompletion = nil
         rssiCompletion = nil
+        pendingNoRespWrite = nil
         wakeReader()
         write?(false, "蓝牙连接已断开")
+        noResp?.completion(false, "蓝牙连接已断开")
         read?(127, false)
     }
 
@@ -1181,26 +1190,55 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             completion(false, "data 必须是十六进制字符串")
             return
         }
-        // 有 write 属性就走 withResponse（等 didWriteValueFor 再 resolve），否则用 withoutResponse
-        let type: CBCharacteristicWriteType = chr.properties.contains(.write) ? .withResponse : .withoutResponse
-        // 注意：这里必须是 "->"；JS 的通知解析只认 "<-"（收到），写成 "<-" 会把我们自己发的帧当成收到的
-        if type == .withResponse {
-            guard writeCompletion == nil else { completion(false, "蓝牙写入忙"); return }
-            writeCompletion = completion
-            let work = DispatchWorkItem { [weak self] in
-                guard let self = self, let cb = self.writeCompletion else { return }
-                self.writeCompletion = nil
-                self.disconnectReason = "write-timeout"
-                self.disconnect()
-                cb(false, "蓝牙写入超时")
-            }
-            writeTimeoutWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
-            p.writeValue(data, for: chr, type: type)
-        } else {
-            p.writeValue(data, for: chr, type: type)
-            completion(true, nil)
+        guard chr.properties.contains(.write) || chr.properties.contains(.writeWithoutResponse) else {
+            completion(false, "指定的特征不可写")
+            return
         }
+        // 小帧优先 writeWithoutResponse：不再每帧等 ATT 写回调（弱信号下 50~180ms）。
+        // 大帧（>96B，例如 193B 的私钥尾部）仍走 withResponse，保证长写和分包兼容。
+        let maxNoResp = p.maximumWriteValueLength(for: .withoutResponse)
+        let useNoResp = chr.properties.contains(.writeWithoutResponse)
+            && data.count <= maxNoResp
+            && (data.count <= 96 || !chr.properties.contains(.write))
+        if useNoResp {
+            lastWriteUsedNoResponse = true
+            if p.canSendWriteWithoutResponse {
+                p.writeValue(data, for: chr, type: .withoutResponse)
+                completion(true, nil)
+            } else {
+                guard pendingNoRespWrite == nil else { completion(false, "蓝牙写入忙"); return }
+                pendingNoRespWrite = (chr, data, completion)
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self = self, let pending = self.pendingNoRespWrite else { return }
+                    self.pendingNoRespWrite = nil
+                    self.noRespTimeoutWork = nil
+                    self.lastWriteUsedNoResponse = false
+                    pending.completion(false, "蓝牙写入超时")
+                }
+                noRespTimeoutWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+            }
+            return
+        }
+        lastWriteUsedNoResponse = false
+        guard chr.properties.contains(.write) else {
+            completion(false, "写入长度超过无响应上限")
+            return
+        }
+        // 有 write 属性就走 withResponse（等 didWriteValueFor 再 resolve）
+        // 注意：这里必须是 "->"；JS 的通知解析只认 "<-"（收到），写成 "<-" 会把我们自己发的帧当成收到的
+        guard writeCompletion == nil else { completion(false, "蓝牙写入忙"); return }
+        writeCompletion = completion
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, let cb = self.writeCompletion else { return }
+            self.writeCompletion = nil
+            self.disconnectReason = "write-timeout"
+            self.disconnect()
+            cb(false, "蓝牙写入超时")
+        }
+        writeTimeoutWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+        p.writeValue(data, for: chr, type: .withResponse)
     }
 
     /// 把 4 / 8 位短 UUID 补齐成 128 位全称，便于和 JS 侧比较
@@ -1380,6 +1418,16 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         writeTimeoutWork = nil
         writeCompletion = nil
         cb(error == nil, error?.localizedDescription)
+    }
+
+    func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        guard peripheral === active, isConnected else { return }
+        guard let pending = pendingNoRespWrite, peripheral.canSendWriteWithoutResponse else { return }
+        pendingNoRespWrite = nil
+        noRespTimeoutWork?.cancel()
+        noRespTimeoutWork = nil
+        peripheral.writeValue(pending.data, for: pending.characteristic, type: .withoutResponse)
+        pending.completion(true, nil)
     }
 
     func peripheral(_ peripheral: CBPeripheral,

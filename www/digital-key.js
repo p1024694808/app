@@ -538,6 +538,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let statusSeen = 0;
   let statusReplies = 0;
   let auxAcks = 0;
+  let lastWriteMode = '';
   let rxTrace = [];
   let txTrace = [];
   const typeTag = (p) => `${toHex(p.slice(0, 2))}/${p.length}`;
@@ -701,6 +702,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     for (let i = 0; i < hex.length; i += chunkChars) {
       const chunk = hex.slice(i, i + chunkChars);
       const res = await bridge('bleWrite', { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk, compact: true });
+      if (res?.writeMode && res.writeMode !== lastWriteMode) {
+        lastWriteMode = res.writeMode;
+        note(`蓝牙写入方式 ${res.writeMode === 'nr' ? '无响应' : '有响应'}`);
+      }
       if (res?.connected === false) {
         await ingest();
         throw new Error('车端断开连接，蓝牙链路中断');
@@ -777,6 +782,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         statusSeen = 0;
         statusReplies = 0;
         auxAcks = 0;
+        lastWriteMode = '';
         rxTrace = [];
         txTrace = [];
         const conn = await bridge('bleConnect', { address: addr });

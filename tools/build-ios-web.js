@@ -29,6 +29,12 @@ try {
     filter: isRuntimeAsset,
   });
 
+  // OTA 启动器的 BASE_VER 必须跟随当前包版本，否则旧 OTA 热更包可能覆盖新内置版本。
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const stagedIndex = path.join(staged, 'index.html');
+  const indexHtml = fs.readFileSync(stagedIndex, 'utf8').replace(/var BASE_VER = '[^']*';/, `var BASE_VER = '${pkg.version}';`);
+  fs.writeFileSync(stagedIndex, indexHtml);
+
   esbuild.buildSync({
     entryPoints: [path.join(source, 'app.js')],
     outfile: path.join(staged, 'app.bundle.js'),
