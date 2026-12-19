@@ -1121,7 +1121,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     else await writeFrame(0x00, [0x80, 0x01, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00], true);
     lastReplyAt = Date.now();
     sessionReplies++;
-    if (!postSession && sessionReplies >= 4) {
+    if (!postSession && sessionReplies >= 3) {
       postSession = true;
       sessionEstablishedAt = performance.now();
     }

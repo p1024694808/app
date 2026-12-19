@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.14";
-  var APP_BUILD = "187";
+  var APP_BASE_VERSION = "5.9.15";
+  var APP_BUILD = "188";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31928,7 +31928,7 @@ void main() {
       else await writeFrame(0, [128, 1, 0, 1, 0, 1, 1, 0], true);
       lastReplyAt = Date.now();
       sessionReplies++;
-      if (!postSession && sessionReplies >= 4) {
+      if (!postSession && sessionReplies >= 3) {
         postSession = true;
         sessionEstablishedAt = performance.now();
       }
