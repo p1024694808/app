@@ -999,7 +999,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       // 握手第 1 步：手机回 GET DATA 响应
       await writeFrame(0x00, buildCardGetDataResponse({
         vkId: m.vkId, cardRnd, vk: m.vk, atc, readerRnd, k2: session.k2, iv: session.iv,
-        duid: IS_IOS && /^[0-9A-F]{32}$/i.test(m.deviceId || '') ? fromHex(m.deviceId) : null,
+        iosVkId16: IS_IOS,
       }), false);
 
       // 握手第 2 步：等车端 80 80 挑战（实时检查断链，断链绝不误增 ATC）

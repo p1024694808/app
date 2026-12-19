@@ -284,13 +284,14 @@ export function parseCarGetData(body) {
 }
 
 /** 手机 → 车 第一条 */
-export function buildCardGetDataResponse({ vkId, cardRnd, vk, atc, readerRnd, k2, iv, duid }) {
+export function buildCardGetDataResponse({ vkId, cardRnd, vk, atc, readerRnd, k2, iv, iosVkId16 }) {
   const s1 = encryptBody(k2, iv, tlv([0x9f, 0x36], cat(atc).slice(0, 4)).concat(tlv([0x9f, 0x37], readerRnd)));
-  // 官方 iPhone iBuick 的 GetProcessData 比安卓多 8 字节：5A 字段从 8 字节零扩展为 16 字节手机 DUID。
-  const phoneId = duid && duid.length ? duid : new Array(8).fill(0);
+  // 官方 iPhone HCI 实测：5A 仍是 8 字节零；多出的 8 字节是 9F3B 从 8 字节 vkId
+  // 扩成 16 字节（vkId || 8 个 FF）。5.9.28 错把 5A 扩成 16 字节 DUID。
+  const vkIdValue = iosVkId16 ? cat(vkId).concat(new Array(8).fill(0xff)) : vkId;
   const content = [
-    ...tlv([0x5a], phoneId),
-    ...tlv([0x9f, 0x3b], vkId),
+    ...tlv([0x5a], new Array(8).fill(0)),
+    ...tlv([0x9f, 0x3b], vkIdValue),
     ...tlv([0x9f, 0x3e], cardRnd),
     ...tlv([0x9f, 0x05], cat(vk).slice(0, 80)),
     ...tlv([0x73], s1),

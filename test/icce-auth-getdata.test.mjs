@@ -12,12 +12,15 @@ const base = {
   iv: new Uint8Array(16),
 };
 
-test('iOS GetProcessData response includes 16-byte DUID and is 8 bytes longer', () => {
-  const duid = fromHex('52A9983631F64B8196A197860DF270D5');
-  const without = buildCardGetDataResponse(base);
-  const withDuid = buildCardGetDataResponse({ ...base, duid });
-  assert.equal(without.length, 162);
-  assert.equal(withDuid.length, 170);
-  const hex = Buffer.from(withDuid).toString('hex');
-  assert.ok(hex.includes('5a10' + '52a9983631f64b8196a197860df270d5'));
+test('iOS GetProcessData keeps 5A 8 zeros and extends 9F3B vkId to 16 bytes', () => {
+  const ios = buildCardGetDataResponse({ ...base, iosVkId16: true });
+  const android = buildCardGetDataResponse(base);
+  assert.equal(ios.length, 170);
+  assert.equal(android.length, 162);
+  const iosHex = Buffer.from(ios).toString('hex');
+  const androidHex = Buffer.from(android).toString('hex');
+  assert.ok(iosHex.includes('5a080000000000000000'));
+  assert.ok(iosHex.includes('9f3b101d9eb49bb41cd027ffffffffffffffff'));
+  assert.ok(!iosHex.includes('5a10'));
+  assert.ok(androidHex.includes('9f3b081d9eb49bb41cd027'));
 });
