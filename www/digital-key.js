@@ -200,7 +200,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   async function copyDiagnostics() {
     const platform = IS_IOS ? 'iOS' : 'Android';
-    const currentDigits = `链路 ${linkConnected ? '已连接' : '未连接'} · 已回复 ${sessionReplies} 次 · 通知 ${notificationsSeen} 段 · 完整帧 ${decodedFrames} 条 · 车况推送 ${statusSeen} 条 · 回执 ${statusReplies} 条`;
+    const currentDigits = `链路 ${linkConnected ? '已连接' : '未连接'} · 已回复 ${sessionReplies} 次 · 通知 ${notificationsSeen} 段 · 完整帧 ${decodedFrames} 条 · 车况推送 ${statusSeen} 条 · 回执 ${statusReplies} 条 · 附加回执 ${auxAcks} 条`;
     const text = [
       `蓝牙钥匙 · 应用资源 ${APP_BASE_VERSION} (${APP_BUILD}) · ${platform} · ${new Date().toISOString()}`,
       `本轮状态 ${trip.phase}`,
@@ -537,10 +537,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let decodedFrames = 0;
   let statusSeen = 0;
   let statusReplies = 0;
+  let auxAcks = 0;
   let rxTrace = [];
   let txTrace = [];
   const typeTag = (p) => `${toHex(p.slice(0, 2))}/${p.length}`;
-  const traceText = (list) => list.map((x) => `${x.t}ms:${x.type}${x.enc ? 'e' : ''}`).join(' ');
+  const traceText = (list) => list.map((x) => `${x.t}ms:${x.type}${x.enc ? 'e' : ''}${x.data ? `=${x.data}` : ''}`).join(' ');
   async function pullTranscriptDelta(waitMs = 0) {
     const live = await bridge('bleTranscript', { since: transcriptSeq, waitMs });
     if (typeof live?.connected !== 'boolean') throw new Error('暂时无法读取蓝牙状态');
@@ -588,16 +589,21 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       decodedFrames += frames.length;
       stream = remaining;
       const receivedAt = performance.now();
-      const traceAt = linkStartedAt ? Math.round(receivedAt - linkStartedAt) : 0;
+      const traceAt = linkStartedAt ? Math.round(Date.now() - linkStartedAt) : 0;
       for (const f of frames) {
         frameQueue.push({ ...f, order: ++frameOrder, receivedAt });
+        let plain = null;
         let tag = `e:${f.body.length}`;
         if (!f.encrypted) {
-          tag = typeTag(f.body);
+          plain = f.body;
+          tag = typeTag(plain);
         } else if (session.k2) {
-          try { tag = typeTag(decryptBody(session.k2, session.iv, f.body)); } catch { /* 解密失败保留 e:len */ }
+          try { plain = decryptBody(session.k2, session.iv, f.body); tag = typeTag(plain); } catch { /* 解密失败保留 e:len */ }
         }
-        rxTrace.push({ t: traceAt, type: tag, enc: f.encrypted });
+        // 0302/0303 的短帧把明文附上，便于核对通知/结果类型与回执字节。
+        const data = plain && f.encrypted && plain.length >= 2 && plain[0] === 0x03
+          && (plain[1] === 0x02 || plain[1] === 0x03) && plain.length <= 13 ? toHex(plain) : '';
+        rxTrace.push({ t: traceAt, type: tag, enc: f.encrypted, data });
       }
       if (rxTrace.length > 160) rxTrace = rxTrace.slice(-120);
       if (frameQueue.length > 120) frameQueue = frameQueue.slice(-80);
@@ -653,6 +659,13 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         if (isVehicleStatusFrame(decoded)) {
           frameQueue.splice(i--, 1);
           await acknowledgeVehicleStatus();
+          continue;
+        }
+        // 车端其它 0302/0303 通知/结果也要回执，否则会重发或超时清会话。
+        if (decoded.encrypted && plain.length >= 4 && plain[0] === 0x03
+          && (plain[1] === 0x02 || plain[1] === 0x03)) {
+          frameQueue.splice(i--, 1);
+          await acknowledgeAuxFrame(plain);
           continue;
         }
         // 等车控结果也要响应保活，仍由同一个消费者按顺序读写。
@@ -763,6 +776,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         decodedFrames = 0;
         statusSeen = 0;
         statusReplies = 0;
+        auxAcks = 0;
         rxTrace = [];
         txTrace = [];
         const conn = await bridge('bleConnect', { address: addr });
@@ -927,9 +941,9 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
       // 握手第 5 步：发送私钥尾部，等待加密认证结果 03 02
       await writeFrame(0x00, buildPrivateKeyTail(m.vk), false);
-      await waitFrame((f) => f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x02
+      const authFrame = await waitFrame((f) => f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x02
         && !isVehicleStatusFrame(f), 10000, '认证结果');
-      note('收到钥匙认证结果');
+      note(`收到钥匙认证结果 ${toHex(authFrame.plain)}`);
 
       // 认证成功立刻落盘新计数器，避免下次连车发旧 ATC 被车端拒认
       atcBumps = 0;
@@ -942,7 +956,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
       // 保留初始化应答和能力帧。车况回执由收到的状态帧触发。
       note('开始写入认证结果回执');
-      await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, 0x02, 0x01, 0x00], true);
+      const authKind = authFrame.plain.length > 2 ? authFrame.plain[2] : 0x02;
+      await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, authKind, 0x01, 0x00], true);
       note('已写入认证结果回执');
       // iBuick 的 8002 capability 是加密请求（flags 0x18，isEncrypt=true），必须带会话密钥发送。
       await writeFrame(0x10, fromHex(CAPABILITY_8002), true);
@@ -1016,6 +1031,31 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     }
     statusReplies++;
     note('已应答车端状态通知');
+  }
+  // 通用回执：0302 通知按载荷首字节回 03 02 00 01 00 <type> 01 00；
+  // 0303 结果按结果第 3 字节回 03 03 00 01 00 01 03 <class> 01 00。
+  async function acknowledgeAuxFrame(plain) {
+    const cid = plain[1];
+    let ack;
+    let label;
+    if (cid === 0x02) {
+      const evt = plain.length > 2 ? plain[2] : 0x03;
+      ack = [0x03, 0x02, 0x00, 0x01, 0x00, evt, 0x01, 0x00];
+      label = `03/02 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
+    } else {
+      const cls = plain.length > 4 ? plain[4] : 0x01;
+      ack = [0x03, 0x03, 0x00, 0x01, 0x00, 0x01, 0x03, cls, 0x01, 0x00];
+      label = `03/03 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
+    }
+    if (!keyEnabled || !linkConnected) return;
+    try {
+      await writeFrame(0x00, ack, true);
+      auxAcks++;
+      note(`已应答车端${label}`);
+    } catch (err) {
+      note(`附加回执失败 ${label}`);
+      throw err;
+    }
   }
   async function rke(action, atc, m) {
     rkeBusy = true;
