@@ -2453,7 +2453,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       try {
         if (!plugin?.captureShareLatest) throw new Error('当前版本不支持导出官方日志抓包');
         const res = await plugin.captureShareLatest();
-        showToast(`已打开分享：${res?.file || '抓包文件'}`);
+        const count = Number(res?.count) || 1;
+        showToast(`已打开分享：${res?.file || '抓包文件'}${count > 1 ? ` 等 ${count} 个文件` : ''}`);
       } catch (err) {
         showToast(err?.message || String(err));
       }

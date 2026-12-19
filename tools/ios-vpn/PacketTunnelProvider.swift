@@ -544,7 +544,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         let contentLength = Int(headers["content-length"] ?? "0") ?? 0
         let isChunked = (headers["transfer-encoding"] ?? "").lowercased().contains("chunked")
-        let isUpload = path.contains("/file/part/upload")
+        // iBuick 日志上传可能是 part/upload 也可能是单包 upload；抓取 fileservice 下所有带 body 的文件类请求。
+        let isUpload = (method == "POST" || method == "PUT")
+            && path.lowercased().contains("/file/")
+            && (contentLength > 0 || isChunked)
 
         if (headers["expect"] ?? "").lowercased().contains("100-continue") {
             _ = sslWriteAll(serverSSL, Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))

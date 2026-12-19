@@ -669,35 +669,41 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func captureShareLatest(_ call: CAPPluginCall) {
         DispatchQueue.global(qos: .userInitiated).async {
             var sources: [(name: String, url: URL)] = []
-            for file in self.captureFiles().prefix(4) {
+            for file in self.captureFiles().prefix(8) {
                 sources.append((file.lastPathComponent, file))
             }
             if sources.isEmpty {
-                for name in self.remoteCaptureList().prefix(4) {
+                for name in self.remoteCaptureList().prefix(8) {
                     let safe = (name as NSString).lastPathComponent
                     if let tmp = self.httpDownloadToTempSync("http://127.0.0.1:8899/captures/\(safe)", timeout: 25) {
                         sources.append((safe, tmp))
                     }
                 }
             }
-            guard let latest = sources.first else {
+            guard !sources.isEmpty else {
                 call.reject("还没有抓到上传日志：请保持抓包 VPN 开启，在 iBuick 提交一次日志后再点导出")
                 return
             }
-            let size = (try? FileManager.default.attributesOfItem(atPath: latest.url.path)[.size] as? NSNumber)?.intValue ?? 0
+            // 日志上传包通常最大；同时带上最大的前三个，避免抓错 part。
+            let ranked = sources.map { item -> (name: String, url: URL, size: Int) in
+                let size = (try? FileManager.default.attributesOfItem(atPath: item.url.path)[.size] as? NSNumber)?.intValue ?? 0
+                return (item.name, item.url, size)
+            }.sorted { $0.size > $1.size }.prefix(3)
+            let files = Array(ranked)
+            let size = files.first?.size ?? 0
             DispatchQueue.main.async {
                 guard let vc = self.bridge?.viewController else {
                     call.reject("无法打开分享界面")
                     return
                 }
-                let av = UIActivityViewController(activityItems: [latest.url], applicationActivities: nil)
+                let av = UIActivityViewController(activityItems: files.map { $0.url }, applicationActivities: nil)
                 if let pop = av.popoverPresentationController {
                     pop.sourceView = vc.view
                     pop.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.midY, width: 0, height: 0)
                     pop.permittedArrowDirections = []
                 }
                 vc.present(av, animated: true) {
-                    call.resolve(["file": latest.name, "size": size])
+                    call.resolve(["file": files.first?.name ?? "", "size": size, "count": files.count])
                 }
             }
         }
