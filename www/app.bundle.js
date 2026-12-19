@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.12";
-  var APP_BUILD = "185";
+  var APP_BASE_VERSION = "5.9.13";
+  var APP_BUILD = "186";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31386,7 +31386,8 @@ void main() {
     let statusSeen = 0;
     let statusReplies = 0;
     let auxAcks = 0;
-    let postAuth = false;
+    let postSession = false;
+    let sessionEstablishedAt = 0;
     let lastWriteMode = "";
     let rxTrace = [];
     let txTrace = [];
@@ -31515,7 +31516,7 @@ void main() {
             await acknowledgeVehicleStatus();
             continue;
           }
-          if (postAuth && decoded.encrypted && plain.length >= 5 && plain[0] === 3 && plain[1] === 2 && plain[2] === 1 && plain[3] === 1 && plain[4] === 8) {
+          if (postSession && f.receivedAt >= sessionEstablishedAt && decoded.encrypted && plain.length >= 5 && plain[0] === 3 && plain[1] === 2 && plain[2] === 1 && plain[3] === 1 && plain[4] === 8) {
             frameQueue.splice(i--, 1);
             await acknowledgeAuxFrame(plain);
             continue;
@@ -31621,7 +31622,8 @@ void main() {
           statusSeen = 0;
           statusReplies = 0;
           auxAcks = 0;
-          postAuth = false;
+          postSession = false;
+          sessionEstablishedAt = 0;
           lastWriteMode = "";
           rxTrace = [];
           txTrace = [];
@@ -31799,7 +31801,6 @@ void main() {
         note("\u5DF2\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
         await writeFrame(16, fromHex(CAPABILITY_8002), true, true);
         note("\u5DF2\u5199\u5165\u4F1A\u8BDD\u80FD\u529B\u58F0\u660E");
-        postAuth = true;
         let saw0206 = false;
         let saw0201 = false;
         note("\u94A5\u5319\u9A8C\u8BC1\u901A\u8FC7\uFF0C\u7B49\u5F85\u4F1A\u8BDD\u5E94\u7B54");
@@ -31927,6 +31928,10 @@ void main() {
       else await writeFrame(0, [128, 1, 0, 1, 0, 1, 1, 0], true, true);
       lastReplyAt = Date.now();
       sessionReplies++;
+      if (!postSession && sessionReplies >= 5) {
+        postSession = true;
+        sessionEstablishedAt = performance.now();
+      }
       if (sessionReplies <= 8 || lastReplyAt - started >= 300) {
         note(`\u4F1A\u8BDD\u5E94\u7B54 #${sessionReplies} \xB7 ${kind} \xB7 \u5165\u961F\u7B49\u5F85 ${queuedMs} ms \xB7 \u5199\u5165\u8017\u65F6 ${lastReplyAt - started} ms`);
       }
