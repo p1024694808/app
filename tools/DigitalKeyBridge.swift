@@ -21,6 +21,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "installCaptureCa", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "checkCaptureCaTrusted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureImportKey", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "captureShareLatest", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearCaptures", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dkSecureSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dkSecureGet", returnType: CAPPluginReturnPromise),
@@ -661,6 +662,44 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.global(qos: .userInitiated).async {
             self.clearLocalCaptureFiles()
             call.resolve(["cleared": true])
+        }
+    }
+
+    // 导出最近一份 iBuick 日志上传抓包文件（不删除、不导入钥匙），用于对照官方 BLE 行为。
+    @objc func captureShareLatest(_ call: CAPPluginCall) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var sources: [(name: String, url: URL)] = []
+            for file in self.captureFiles().prefix(4) {
+                sources.append((file.lastPathComponent, file))
+            }
+            if sources.isEmpty {
+                for name in self.remoteCaptureList().prefix(4) {
+                    let safe = (name as NSString).lastPathComponent
+                    if let tmp = self.httpDownloadToTempSync("http://127.0.0.1:8899/captures/\(safe)", timeout: 25) {
+                        sources.append((safe, tmp))
+                    }
+                }
+            }
+            guard let latest = sources.first else {
+                call.reject("还没有抓到上传日志：请保持抓包 VPN 开启，在 iBuick 提交一次日志后再点导出")
+                return
+            }
+            let size = (try? FileManager.default.attributesOfItem(atPath: latest.url.path)[.size] as? NSNumber)?.intValue ?? 0
+            DispatchQueue.main.async {
+                guard let vc = self.bridge?.viewController else {
+                    call.reject("无法打开分享界面")
+                    return
+                }
+                let av = UIActivityViewController(activityItems: [latest.url], applicationActivities: nil)
+                if let pop = av.popoverPresentationController {
+                    pop.sourceView = vc.view
+                    pop.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.midY, width: 0, height: 0)
+                    pop.permittedArrowDirections = []
+                }
+                vc.present(av, animated: true) {
+                    call.resolve(["file": latest.name, "size": size])
+                }
+            }
         }
     }
 

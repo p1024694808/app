@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.23";
-  var APP_BUILD = "196";
+  var APP_BASE_VERSION = "5.9.24";
+  var APP_BUILD = "197";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -33100,6 +33100,15 @@ void main() {
       $("dkTutorialCloseBtn")?.addEventListener("click", closeTutorialModal);
       tutModal?.addEventListener("click", (e) => {
         if (e.target === tutModal) closeTutorialModal();
+      });
+      $("dkCaptureShareBtn")?.addEventListener("click", async () => {
+        try {
+          if (!plugin?.captureShareLatest) throw new Error("\u5F53\u524D\u7248\u672C\u4E0D\u652F\u6301\u5BFC\u51FA\u5B98\u65B9\u65E5\u5FD7\u6293\u5305");
+          const res = await plugin.captureShareLatest();
+          showToast2(`\u5DF2\u6253\u5F00\u5206\u4EAB\uFF1A${res?.file || "\u6293\u5305\u6587\u4EF6"}`);
+        } catch (err) {
+          showToast2(err?.message || String(err));
+        }
       });
       $("dkIosOpenIbuickBtn")?.addEventListener("click", async () => {
         const trusted = await refreshCaTrust();

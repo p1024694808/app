@@ -2374,6 +2374,15 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     $('dkTutorialOpenBtn')?.addEventListener('click', openTutorialModal);
     $('dkTutorialCloseBtn')?.addEventListener('click', closeTutorialModal);
     tutModal?.addEventListener('click', (e) => { if (e.target === tutModal) closeTutorialModal(); });
+    $('dkCaptureShareBtn')?.addEventListener('click', async () => {
+      try {
+        if (!plugin?.captureShareLatest) throw new Error('当前版本不支持导出官方日志抓包');
+        const res = await plugin.captureShareLatest();
+        showToast(`已打开分享：${res?.file || '抓包文件'}`);
+      } catch (err) {
+        showToast(err?.message || String(err));
+      }
+    });
     $('dkIosOpenIbuickBtn')?.addEventListener('click', async () => {
       const trusted = await refreshCaTrust();
       if (!trusted) {
