@@ -965,7 +965,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       // 保留初始化应答和能力帧。车况回执由收到的状态帧触发。
       note('开始写入认证结果回执');
       const authKind = authFrame.plain.length > 2 ? authFrame.plain[2] : 0x02;
-      await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, authKind, 0x01, 0x00], true, true);
+      await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, authKind, 0x01, 0x00], true);
       note('已写入认证结果回执');
       // iBuick 的 8002 capability 是加密请求（flags 0x18，isEncrypt=true），必须带会话密钥发送。
       await writeFrame(0x10, fromHex(CAPABILITY_8002), true, true);

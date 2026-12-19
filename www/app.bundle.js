@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.7";
-  var APP_BUILD = "180";
+  var APP_BASE_VERSION = "5.9.8";
+  var APP_BUILD = "181";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31786,7 +31786,7 @@ void main() {
         }
         note("\u5F00\u59CB\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
         const authKind = authFrame.plain.length > 2 ? authFrame.plain[2] : 2;
-        await writeFrame(0, [3, 2, 0, 1, 0, authKind, 1, 0], true, true);
+        await writeFrame(0, [3, 2, 0, 1, 0, authKind, 1, 0], true);
         note("\u5DF2\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
         await writeFrame(16, fromHex(CAPABILITY_8002), true, true);
         note("\u5DF2\u5199\u5165\u4F1A\u8BDD\u80FD\u529B\u58F0\u660E");
