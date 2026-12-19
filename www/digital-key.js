@@ -200,7 +200,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   async function copyDiagnostics() {
     const platform = IS_IOS ? 'iOS' : 'Android';
-    const currentDigits = `链路 ${linkConnected ? '已连接' : '未连接'} · 已回复 ${sessionReplies} 次 · 通知 ${notificationsSeen} 段 · 完整帧 ${decodedFrames} 条 · 车况推送 ${statusSeen} 条 · 回执 ${statusReplies} 条 · 附加回执 ${auxAcks} 条`;
+    const currentDigits = `链路 ${linkConnected ? '已连接' : '未连接'} · 已回复 ${sessionReplies} 次 · 通知 ${notificationsSeen} 段 · 完整帧 ${decodedFrames} 条 · 车况推送 ${statusSeen} 条 · 回执 ${statusReplies} 条`;
     const text = [
       `蓝牙钥匙 · 应用资源 ${APP_BASE_VERSION} (${APP_BUILD}) · ${platform} · ${new Date().toISOString()}`,
       `本轮状态 ${trip.phase}`,
@@ -537,7 +537,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let decodedFrames = 0;
   let statusSeen = 0;
   let statusReplies = 0;
-  let auxAcks = 0;
   let lastWriteMode = '';
   let rxTrace = [];
   let txTrace = [];
@@ -662,13 +661,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           await acknowledgeVehicleStatus();
           continue;
         }
-        // 车端其它 0302/0303 通知/结果也要回执，否则会重发或超时清会话。
-        if (decoded.encrypted && plain.length >= 4 && plain[0] === 0x03
-          && (plain[1] === 0x02 || plain[1] === 0x03)) {
-          frameQueue.splice(i--, 1);
-          await acknowledgeAuxFrame(plain);
-          continue;
-        }
         // 等车控结果也要响应保活，仍由同一个消费者按顺序读写。
         if ((rkeBusy || statusQueryBusy) && isSessionFrame({ ...f, plain })) {
           frameQueue.splice(i--, 1);
@@ -691,7 +683,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     throw new Error(`等待「${label}」超时`);
   }
 
-  async function writeFrame(flags, body, encrypted) {
+  async function writeFrame(flags, body, encrypted, reliable = false) {
     const service = await findServiceUuid();
     if (!service) throw new Error('没找到车端服务 UUID，先扫描并连接车辆');
     const frame = buildIcceFrame(flags, body, encrypted ? session.k2 : null, encrypted ? session.iv : null);
@@ -701,7 +693,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     const chunkChars = 480;
     for (let i = 0; i < hex.length; i += chunkChars) {
       const chunk = hex.slice(i, i + chunkChars);
-      const res = await bridge('bleWrite', { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk, compact: true });
+      const res = await bridge('bleWrite', { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk, compact: true, reliable });
       if (res?.writeMode && res.writeMode !== lastWriteMode) {
         lastWriteMode = res.writeMode;
         note(`蓝牙写入方式 ${res.writeMode === 'nr' ? '无响应' : '有响应'}`);
@@ -781,7 +773,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         decodedFrames = 0;
         statusSeen = 0;
         statusReplies = 0;
-        auxAcks = 0;
         lastWriteMode = '';
         rxTrace = [];
         txTrace = [];
@@ -965,10 +956,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       // 保留初始化应答和能力帧。车况回执由收到的状态帧触发。
       note('开始写入认证结果回执');
       const authKind = authFrame.plain.length > 2 ? authFrame.plain[2] : 0x02;
-      await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, authKind, 0x01, 0x00], true);
+      await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, authKind, 0x01, 0x00], true, true);
       note('已写入认证结果回执');
       // iBuick 的 8002 capability 是加密请求（flags 0x18，isEncrypt=true），必须带会话密钥发送。
-      await writeFrame(0x10, fromHex(CAPABILITY_8002), true);
+      await writeFrame(0x10, fromHex(CAPABILITY_8002), true, true);
       note('已写入会话能力声明');
 
       let saw0206 = false;
@@ -1039,31 +1030,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     }
     statusReplies++;
     note('已应答车端状态通知');
-  }
-  // 通用回执：0302 通知按载荷首字节回 03 02 00 01 00 <type> 01 00；
-  // 0303 结果按结果第 3 字节回 03 03 00 01 00 01 03 <class> 01 00。
-  async function acknowledgeAuxFrame(plain) {
-    const cid = plain[1];
-    let ack;
-    let label;
-    if (cid === 0x02) {
-      const evt = plain.length > 2 ? plain[2] : 0x03;
-      ack = [0x03, 0x02, 0x00, 0x01, 0x00, evt, 0x01, 0x00];
-      label = `03/02 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
-    } else {
-      const cls = plain.length > 4 ? plain[4] : 0x01;
-      ack = [0x03, 0x03, 0x00, 0x01, 0x00, 0x01, 0x03, cls, 0x01, 0x00];
-      label = `03/03 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
-    }
-    if (!keyEnabled || !linkConnected) return;
-    try {
-      await writeFrame(0x00, ack, true);
-      auxAcks++;
-      note(`已应答车端${label}`);
-    } catch (err) {
-      note(`附加回执失败 ${label}`);
-      throw err;
-    }
   }
   async function rke(action, atc, m) {
     rkeBusy = true;

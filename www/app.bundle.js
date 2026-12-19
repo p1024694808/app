@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.5";
-  var APP_BUILD = "178";
+  var APP_BASE_VERSION = "5.9.6";
+  var APP_BUILD = "179";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31061,7 +31061,7 @@ void main() {
     }
     async function copyDiagnostics() {
       const platform = IS_IOS ? "iOS" : "Android";
-      const currentDigits = `\u94FE\u8DEF ${linkConnected ? "\u5DF2\u8FDE\u63A5" : "\u672A\u8FDE\u63A5"} \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21 \xB7 \u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761 \xB7 \u9644\u52A0\u56DE\u6267 ${auxAcks} \u6761`;
+      const currentDigits = `\u94FE\u8DEF ${linkConnected ? "\u5DF2\u8FDE\u63A5" : "\u672A\u8FDE\u63A5"} \xB7 \u5DF2\u56DE\u590D ${sessionReplies} \u6B21 \xB7 \u901A\u77E5 ${notificationsSeen} \u6BB5 \xB7 \u5B8C\u6574\u5E27 ${decodedFrames} \u6761 \xB7 \u8F66\u51B5\u63A8\u9001 ${statusSeen} \u6761 \xB7 \u56DE\u6267 ${statusReplies} \u6761`;
       const text = [
         `\u84DD\u7259\u94A5\u5319 \xB7 \u5E94\u7528\u8D44\u6E90 ${APP_BASE_VERSION} (${APP_BUILD}) \xB7 ${platform} \xB7 ${(/* @__PURE__ */ new Date()).toISOString()}`,
         `\u672C\u8F6E\u72B6\u6001 ${trip.phase}`,
@@ -31385,7 +31385,6 @@ void main() {
     let decodedFrames = 0;
     let statusSeen = 0;
     let statusReplies = 0;
-    let auxAcks = 0;
     let lastWriteMode = "";
     let rxTrace = [];
     let txTrace = [];
@@ -31507,11 +31506,6 @@ void main() {
             await acknowledgeVehicleStatus();
             continue;
           }
-          if (decoded.encrypted && plain.length >= 4 && plain[0] === 3 && (plain[1] === 2 || plain[1] === 3)) {
-            frameQueue.splice(i--, 1);
-            await acknowledgeAuxFrame(plain);
-            continue;
-          }
           if ((rkeBusy || statusQueryBusy) && isSessionFrame({ ...f, plain })) {
             frameQueue.splice(i--, 1);
             await answerSessionFrame({ ...f, plain });
@@ -31532,7 +31526,7 @@ void main() {
       if (label === "\u4FDD\u6D3B") return null;
       throw new Error(`\u7B49\u5F85\u300C${label}\u300D\u8D85\u65F6`);
     }
-    async function writeFrame(flags, body, encrypted) {
+    async function writeFrame(flags, body, encrypted, reliable = false) {
       const service = await findServiceUuid();
       if (!service) throw new Error("\u6CA1\u627E\u5230\u8F66\u7AEF\u670D\u52A1 UUID\uFF0C\u5148\u626B\u63CF\u5E76\u8FDE\u63A5\u8F66\u8F86");
       const frame2 = buildIcceFrame(flags, body, encrypted ? session.k2 : null, encrypted ? session.iv : null);
@@ -31542,7 +31536,7 @@ void main() {
       const chunkChars = 480;
       for (let i = 0; i < hex.length; i += chunkChars) {
         const chunk = hex.slice(i, i + chunkChars);
-        const res = await bridge("bleWrite", { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk, compact: true });
+        const res = await bridge("bleWrite", { service, characteristic: DK_WRITE_CHAR, data: chunk, hex: chunk, compact: true, reliable });
         if (res?.writeMode && res.writeMode !== lastWriteMode) {
           lastWriteMode = res.writeMode;
           note(`\u84DD\u7259\u5199\u5165\u65B9\u5F0F ${res.writeMode === "nr" ? "\u65E0\u54CD\u5E94" : "\u6709\u54CD\u5E94"}`);
@@ -31612,7 +31606,6 @@ void main() {
           decodedFrames = 0;
           statusSeen = 0;
           statusReplies = 0;
-          auxAcks = 0;
           lastWriteMode = "";
           rxTrace = [];
           txTrace = [];
@@ -31786,9 +31779,9 @@ void main() {
         }
         note("\u5F00\u59CB\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
         const authKind = authFrame.plain.length > 2 ? authFrame.plain[2] : 2;
-        await writeFrame(0, [3, 2, 0, 1, 0, authKind, 1, 0], true);
+        await writeFrame(0, [3, 2, 0, 1, 0, authKind, 1, 0], true, true);
         note("\u5DF2\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
-        await writeFrame(16, fromHex(CAPABILITY_8002), true);
+        await writeFrame(16, fromHex(CAPABILITY_8002), true, true);
         note("\u5DF2\u5199\u5165\u4F1A\u8BDD\u80FD\u529B\u58F0\u660E");
         let saw0206 = false;
         let saw0201 = false;
@@ -31857,29 +31850,6 @@ void main() {
       }
       statusReplies++;
       note("\u5DF2\u5E94\u7B54\u8F66\u7AEF\u72B6\u6001\u901A\u77E5");
-    }
-    async function acknowledgeAuxFrame(plain) {
-      const cid = plain[1];
-      let ack;
-      let label;
-      if (cid === 2) {
-        const evt = plain.length > 2 ? plain[2] : 3;
-        ack = [3, 2, 0, 1, 0, evt, 1, 0];
-        label = `03/02 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
-      } else {
-        const cls = plain.length > 4 ? plain[4] : 1;
-        ack = [3, 3, 0, 1, 0, 1, 3, cls, 1, 0];
-        label = `03/03 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
-      }
-      if (!keyEnabled || !linkConnected) return;
-      try {
-        await writeFrame(0, ack, true);
-        auxAcks++;
-        note(`\u5DF2\u5E94\u7B54\u8F66\u7AEF${label}`);
-      } catch (err) {
-        note(`\u9644\u52A0\u56DE\u6267\u5931\u8D25 ${label}`);
-        throw err;
-      }
     }
     async function rke(action, atc, m) {
       rkeBusy = true;

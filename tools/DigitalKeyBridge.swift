@@ -839,7 +839,8 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let compact = call.getBool("compact") == true
-        BuickBle.shared.write(service: service, characteristic: characteristic, hex: payload) { ok, message in
+        let reliable = call.getBool("reliable") == true
+        BuickBle.shared.write(service: service, characteristic: characteristic, hex: payload, reliable: reliable) { ok, message in
             var result: [String: Any] = ["ok": ok, "message": message ?? "", "connected": BuickBle.shared.isConnected,
                                          "writeMode": BuickBle.shared.lastWriteUsedNoResponse ? "nr" : "wr"]
             if !compact { result["transcript"] = BuickBle.shared.transcriptSnapshot() }
@@ -1171,7 +1172,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     // MARK: 写入
 
-    func write(service: String, characteristic: String, hex: String, completion: @escaping (Bool, String?) -> Void) {
+    func write(service: String, characteristic: String, hex: String, reliable: Bool = false, completion: @escaping (Bool, String?) -> Void) {
         guard isConnected, let p = active, let services = p.services else {
             completion(false, "还没连接")
             return
@@ -1197,7 +1198,7 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         // 小帧优先 writeWithoutResponse：不再每帧等 ATT 写回调（弱信号下 50~180ms）。
         // 大帧（>96B，例如 193B 的私钥尾部）仍走 withResponse，保证长写和分包兼容。
         let maxNoResp = p.maximumWriteValueLength(for: .withoutResponse)
-        let useNoResp = chr.properties.contains(.writeWithoutResponse)
+        let useNoResp = !reliable && chr.properties.contains(.writeWithoutResponse)
             && data.count <= maxNoResp
             && (data.count <= 96 || !chr.properties.contains(.write))
         if useNoResp {
