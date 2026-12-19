@@ -1067,8 +1067,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     let ack;
     let label;
     if (cid === 0x02) {
-      const evt = plain.length > 2 ? plain[2] : 0x03;
-      ack = [0x03, 0x02, 0x00, 0x01, 0x00, evt, 0x01, 0x00];
+      // 短 0302 通知（len≤3）回执时把载荷整体回显：00 01 00 + payload。
+      // 例如 010108 -> 00 01 00 01 01 08；长状态帧仍只回 00 01 00 <tag> 01 00。
+      if (plain.length <= 5) {
+        ack = [0x03, 0x02, 0x00, 0x01, 0x00, ...plain.slice(2)];
+      } else {
+        const evt = plain.length > 2 ? plain[2] : 0x03;
+        ack = [0x03, 0x02, 0x00, 0x01, 0x00, evt, 0x01, 0x00];
+      }
       label = `03/02 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
     } else {
       const cls = plain.length > 4 ? plain[4] : 0x01;

@@ -29988,8 +29988,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "5.9.15";
-  var APP_BUILD = "188";
+  var APP_BASE_VERSION = "5.9.16";
+  var APP_BUILD = "189";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -31874,8 +31874,12 @@ void main() {
       let ack;
       let label;
       if (cid === 2) {
-        const evt = plain.length > 2 ? plain[2] : 3;
-        ack = [3, 2, 0, 1, 0, evt, 1, 0];
+        if (plain.length <= 5) {
+          ack = [3, 2, 0, 1, 0, ...plain.slice(2)];
+        } else {
+          const evt = plain.length > 2 ? plain[2] : 3;
+          ack = [3, 2, 0, 1, 0, evt, 1, 0];
+        }
         label = `03/02 ${toHex(plain.slice(2, Math.min(plain.length, 7)))}`;
       } else {
         const cls = plain.length > 4 ? plain[4] : 1;
