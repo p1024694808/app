@@ -499,6 +499,15 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         return r.location == NSNotFound ? nil : ns.substring(with: r)
     }
 
+    private func lastRegexGroup(_ pattern: String, in text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+        let ns = text as NSString
+        guard let match = regex.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)).last,
+              match.numberOfRanges > 1 else { return nil }
+        let r = match.range(at: 1)
+        return r.location == NSNotFound ? nil : ns.substring(with: r)
+    }
+
     private func mostCommonRegexGroup(_ pattern: String, in text: String) -> String? {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
         let ns = text as NSString
@@ -596,6 +605,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         var carry = Data()
         var window = ""
         var latestMaterial: [String: Any]?
+        var latestVkId = ""
         var finished = false
         var decodeFailed = false
 
@@ -616,6 +626,9 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             guard !buf.isEmpty else { return }
             let text = String(decoding: buf, as: UTF8.self)
             window.append(text)
+            if let id = lastRegexGroup("(?i)vkid[:：]\\s*([0-9a-f]{16})", in: window) {
+                latestVkId = id.uppercased()
+            }
             if window.contains("添加钥匙") {
                 if let mat = extractMaterial(fromLogText: window) {
                     latestMaterial = mat
@@ -666,7 +679,14 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         if window.contains("添加钥匙"), let mat = extractMaterial(fromLogText: window) {
             latestMaterial = mat
         }
-        if let mat = latestMaterial { return (mat, "") }
+        if let mat = latestMaterial {
+            if !latestVkId.isEmpty,
+               let materialId = (mat["vkId"] as? String)?.uppercased(),
+               materialId != latestVkId {
+                return (nil, "日志当前钥匙 ID 是 \(latestVkId)，但抓到的添加物料是旧钥匙 \(materialId)；已拒绝旧钥匙")
+            }
+            return (mat, "")
+        }
         if totalBytes == 0 && decodeFailed { return (nil, "解压失败") }
         return (nil, "日志里没有找到钥匙物料（日志大小 \(totalBytes) 字节）")
     }
