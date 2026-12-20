@@ -1,0 +1,16 @@
+{
+  "initial": {
+    "id": "buick-lacrosse-2025",
+    "brand": "别克",
+    "series": "君越",
+    "year": 2025,
+    "trim": "艾维亚",
+    "cloud": true
+  },
+  "legacyVinSeries": {
+    "LSGZE": "君威",
+    "LSGZF": "君威",
+    "LSGZM": "君威",
+    "LSGZJ": "君越"
+  }
+}
