@@ -410,6 +410,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             payload = (try? JSONSerialization.data(withJSONObject: names, options: [])) ?? Data("[]".utf8)
             contentType = "application/json"
             extraHeaders = ""
+        } else if reqPath.hasPrefix("/captures/clear") {
+            let fm = FileManager.default
+            for dir in [storeDir, groupDir].compactMap({ $0 }) {
+                let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+                for name in names where name.hasPrefix("upload-") && name.hasSuffix(".bin") {
+                    try? fm.removeItem(at: dir.appendingPathComponent(name))
+                }
+            }
+            payload = Data("{\"cleared\":true}".utf8)
+            contentType = "application/json"
+            extraHeaders = ""
         } else if reqPath.hasPrefix("/captures/") {
             let name = String(reqPath.dropFirst("/captures/".count)).components(separatedBy: "?")[0]
             let safeName = (name as NSString).lastPathComponent

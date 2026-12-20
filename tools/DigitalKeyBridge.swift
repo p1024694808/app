@@ -679,6 +679,8 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func clearCaptures(_ call: CAPPluginCall) {
         DispatchQueue.global(qos: .userInitiated).async {
+            // VPN 扩展自己的 storeDir 也要清，避免 App 侧清空后又从扩展缓存回退到旧抓包。
+            _ = self.httpGetSync("http://127.0.0.1:8899/captures/clear", timeout: 3)
             self.clearLocalCaptureFiles()
             call.resolve(["cleared": true])
         }
@@ -703,12 +705,11 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("还没有抓到上传日志：请保持抓包 VPN 开启，在 iBuick 提交一次日志后再点导出")
                 return
             }
-            // 日志上传包通常最大；同时带上最大的前三个，避免抓错 part。
-            let ranked = sources.map { item -> (name: String, url: URL, size: Int) in
+            // captureFiles()/remoteCaptureList() 都是新→旧；按最新前三个导出，避免旧的大文件挤掉新日志。
+            let files: [(name: String, url: URL, size: Int)] = sources.prefix(3).map { item in
                 let size = (try? FileManager.default.attributesOfItem(atPath: item.url.path)[.size] as? NSNumber)?.intValue ?? 0
                 return (item.name, item.url, size)
-            }.sorted { $0.size > $1.size }.prefix(3)
-            let files = Array(ranked)
+            }
             let size = files.first?.size ?? 0
             DispatchQueue.main.async {
                 guard let vc = self.bridge?.viewController else {
