@@ -22,7 +22,6 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "checkCaptureCaTrusted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureImportKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureShareLatest", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "captureShareApi", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearCaptures", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dkSecureSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dkSecureGet", returnType: CAPPluginReturnPromise),
@@ -368,17 +367,6 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             }
     }
 
-    private func apiCaptureFiles() -> [URL] {
-        guard let dir = captureDir() else { return [] }
-        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        return files.filter { $0.lastPathComponent.hasPrefix("api-") && $0.pathExtension == "txt" }
-            .sorted { a, b in
-                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date.distantPast
-                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date.distantPast
-                return da > db
-            }
-    }
-
     private func isCaptureCaTrusted() -> Bool {
         guard let plugIns = Bundle.main.builtInPlugInsURL else { return false }
         let derURL = plugIns.appendingPathComponent("CaptureVPN.appex").appendingPathComponent("ca.der")
@@ -684,7 +672,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func clearLocalCaptureFiles() {
-        for file in captureFiles() + apiCaptureFiles() {
+        for file in captureFiles() {
             try? FileManager.default.removeItem(at: file)
         }
     }
@@ -736,32 +724,6 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
                 vc.present(av, animated: true) {
                     call.resolve(["file": files.first?.name ?? "", "size": size, "count": files.count])
-                }
-            }
-        }
-    }
-
-    // 导出 vcvv 接口抓包（只用于排查钥匙下发接口，不参与钥匙导入）。
-    @objc func captureShareApi(_ call: CAPPluginCall) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let files = Array(self.apiCaptureFiles().prefix(5))
-            guard !files.isEmpty else {
-                call.reject("还没有抓到接口包：请保持 VPN 开启，在 iBuick 重新获取钥匙或 iKeyCare 开始扫描后再导出")
-                return
-            }
-            DispatchQueue.main.async {
-                guard let vc = self.bridge?.viewController else {
-                    call.reject("无法打开分享界面")
-                    return
-                }
-                let av = UIActivityViewController(activityItems: files.map { $0 as Any }, applicationActivities: nil)
-                if let pop = av.popoverPresentationController {
-                    pop.sourceView = vc.view
-                    pop.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.midY, width: 0, height: 0)
-                    pop.permittedArrowDirections = []
-                }
-                vc.present(av, animated: true) {
-                    call.resolve(["file": files.first?.lastPathComponent ?? "", "count": files.count])
                 }
             }
         }
@@ -825,13 +787,28 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func openAppSettings(_ call: CAPPluginCall) {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else {
-            call.reject("无法打开设置")
-            return
-        }
+        // iOS 不允许直接跳到别的 App 的权限页；先尝试系统蓝牙权限列表，最后回退到本 App 设置。
+        let candidates = [
+            "App-Prefs:root=Privacy&path=Bluetooth",
+            "App-Prefs:root=Bluetooth",
+            "App-Prefs:",
+            UIApplication.openSettingsURLString,
+        ]
         DispatchQueue.main.async {
-            UIApplication.shared.open(url, options: [:], completionHandler: nil)
-            call.resolve(["opened": true])
+            func attempt(_ index: Int) {
+                guard index < candidates.count, let url = URL(string: candidates[index]) else {
+                    call.reject("请到系统设置 → 隐私与安全性 → 蓝牙里关闭 iBuick")
+                    return
+                }
+                UIApplication.shared.open(url, options: [:]) { ok in
+                    if ok {
+                        call.resolve(["opened": true])
+                    } else {
+                        attempt(index + 1)
+                    }
+                }
+            }
+            attempt(0)
         }
     }
 

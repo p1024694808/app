@@ -373,11 +373,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let hostPort = target.split(separator: ":").map(String.init)
             let host = hostPort.first?.lowercased() ?? ""
             let port = UInt16(hostPort.count > 1 ? hostPort[1] : "443") ?? 443
-            let mitmHosts: Set<String> = [
-                "fileservice.apps.sgmlink.com",
-                "vcvv.apps.sgmlink.com",
-            ]
-            if !mitmHosts.contains(host) {
+            if host != "fileservice.apps.sgmlink.com" {
                 blindTunnel(fd, host: host, port: port)
                 return
             }
@@ -390,7 +386,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 SSLClose(serverSSL)
                 return
             }
-            relayHTTP(serverSSL: serverSSL, host: host)
+            relayHTTP(serverSSL: serverSSL)
             SSLClose(serverSSL)
             return
         }
@@ -418,8 +414,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let fm = FileManager.default
             for dir in [storeDir, groupDir].compactMap({ $0 }) {
                 let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
-                for name in names where (name.hasPrefix("upload-") && name.hasSuffix(".bin"))
-                    || (name.hasPrefix("api-") && name.hasSuffix(".txt")) {
+                for name in names where name.hasPrefix("upload-") && name.hasSuffix(".bin") {
                     try? fm.removeItem(at: dir.appendingPathComponent(name))
                 }
             }
@@ -538,7 +533,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    private func relayHTTP(serverSSL: SSLContext, host: String) {
+    private func relayHTTP(serverSSL: SSLContext) {
         var clientBuf = Data()
         let headerMarker = Data("\r\n\r\n".utf8)
         guard let head = readUntil(serverSSL, buffer: &clientBuf, marker: headerMarker, max: 1 << 20) else { return }
@@ -561,8 +556,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let contentLength = Int(headers["content-length"] ?? "0") ?? 0
         let isChunked = (headers["transfer-encoding"] ?? "").lowercased().contains("chunked")
         // iBuick 日志上传可能是 part/upload 也可能是单包 upload；抓取 fileservice 下所有带 body 的文件类请求。
-        let isUpload = host == "fileservice.apps.sgmlink.com"
-            && (method == "POST" || method == "PUT")
+        let isUpload = (method == "POST" || method == "PUT")
             && path.lowercased().contains("/file/")
             && (contentLength > 0 || isChunked)
 
@@ -613,7 +607,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             body = read
         }
 
-        guard let up = openUpstream(host: host, port: 443) else {
+        guard let up = openUpstream(host: "fileservice.apps.sgmlink.com", port: 443) else {
             return
         }
         defer { up.close() }
@@ -625,7 +619,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if savedURL != nil && (lower.hasPrefix("transfer-encoding:") || lower.hasPrefix("content-length:")) { continue }
             forwardHead += line + "\r\n"
         }
-        if headers["host"] == nil { forwardHead += "Host: \(host)\r\n" }
+        if headers["host"] == nil { forwardHead += "Host: fileservice.apps.sgmlink.com\r\n" }
         if savedURL != nil { forwardHead += "Content-Length: \(forwardedLength)\r\n" }
         forwardHead += "Connection: close\r\n\r\n"
         guard sslWriteAll(up.ssl, Data(forwardHead.utf8)) else { return }
@@ -645,20 +639,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard let parsed = parseResponseHead(rawHead) else { return }
         guard sslWriteAll(serverSSL, parsed.head) else { return }
 
-        var responseBody = Data()
-        let responseLimit = 4 * 1024 * 1024
-        func appendResponseBody(_ data: Data) {
-            guard responseBody.count < responseLimit else { return }
-            let remain = responseLimit - responseBody.count
-            responseBody.append(data.prefix(remain))
-        }
-
         if parsed.contentLength >= 0 {
             var remaining = parsed.contentLength
             if !leftover.isEmpty && remaining > 0 {
                 let piece = leftover.count > remaining ? leftover.subdata(in: 0..<remaining) : leftover
                 guard sslWriteAll(serverSSL, piece) else { return }
-                appendResponseBody(piece)
                 remaining -= piece.count
             }
             while remaining > 0 {
@@ -666,51 +651,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 if chunk.isEmpty { break }
                 let piece = chunk.count > remaining ? chunk.subdata(in: 0..<remaining) : chunk
                 guard sslWriteAll(serverSSL, piece) else { break }
-                appendResponseBody(piece)
                 remaining -= piece.count
             }
         } else {
-            if !leftover.isEmpty {
-                guard sslWriteAll(serverSSL, leftover) else { return }
-                appendResponseBody(leftover)
-            }
+            if !leftover.isEmpty { guard sslWriteAll(serverSSL, leftover) else { return } }
             while true {
                 let chunk = sslReadSome(up.ssl, max: 32768)
                 if chunk.isEmpty { break }
                 guard sslWriteAll(serverSSL, chunk) else { break }
-                appendResponseBody(chunk)
             }
-        }
-
-        if host == "vcvv.apps.sgmlink.com" {
-            saveApiCapture(host: host, method: method, path: path, requestHead: headText,
-                           requestBody: body, responseHead: rawHead, responseBody: responseBody)
-        }
-    }
-
-    private func saveApiCapture(host: String, method: String, path: String, requestHead: String,
-                                requestBody: Data, responseHead: Data, responseBody: Data) {
-        guard let dir = storeDir ?? groupDir else { return }
-        let stamp = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UInt32.random(in: 0..<65536))"
-        let name = "api-\(stamp).txt"
-        let finalURL = dir.appendingPathComponent(name)
-        let reqLimit = 2 * 1024 * 1024
-        let respLimit = 4 * 1024 * 1024
-        let reqData = Data(requestBody.prefix(reqLimit))
-        let respData = Data(responseBody.prefix(respLimit))
-        var text = ""
-        text += "URL: https://\(host)\(path)\n"
-        text += "METHOD: \(method)\n\n"
-        text += "REQUEST_HEAD:\n\(requestHead)\n\n"
-        text += "REQUEST_BODY_B64:\n\(reqData.base64EncodedString())\n\n"
-        text += "RESPONSE_HEAD:\n\(String(data: responseHead, encoding: .utf8) ?? "")\n\n"
-        text += "RESPONSE_BODY_B64:\n\(respData.base64EncodedString())\n"
-        guard let data = text.data(using: .utf8) else { return }
-        try? data.write(to: finalURL, options: .atomic)
-        if let g = groupDir, g.path != dir.path {
-            let dest = g.appendingPathComponent(name)
-            try? FileManager.default.removeItem(at: dest)
-            try? FileManager.default.copyItem(at: finalURL, to: dest)
         }
     }
 
