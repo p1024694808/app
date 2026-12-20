@@ -21,6 +21,8 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "installCaptureCa", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "checkCaptureCaTrusted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureImportKey", returnType: CAPPluginReturnPromise),
+        // TEMP_KEY_DEBUG
+        CAPPluginMethod(name: "captureDebugInfo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureShareLatest", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearCaptures", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dkSecureSet", returnType: CAPPluginReturnPromise),
@@ -779,6 +781,119 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject(err.isEmpty ? "抓到的文件里没有找到钥匙物料" : err)
         }
     }
+
+    // TEMP_KEY_DEBUG_START
+    private func debugDecodeUploadText(_ fileURL: URL) -> (String?, String) {
+        guard let data = try? Data(contentsOf: fileURL) else { return (nil, "读取抓包失败") }
+        guard let gzRange = data.range(of: Data([0x1f, 0x8b, 0x08])),
+              let offset = gzipPayloadOffset(in: data, gzStart: gzRange.lowerBound),
+              offset < data.count else { return (nil, "不是 gzip 抓包") }
+        let compressed = data.subdata(in: offset..<data.count)
+        let capacity = 128 * 1024 * 1024
+        let dst = UnsafeMutablePointer<UInt8>.allocate(capacity: capacity)
+        defer { dst.deallocate() }
+        let decoded = compressed.withUnsafeBytes { raw -> Int in
+            guard let src = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return compression_decode_buffer(dst, capacity, src, compressed.count, nil, COMPRESSION_ZLIB)
+        }
+        guard decoded > 0 else { return (nil, "日志解压失败或超过调试上限") }
+        return (String(decoding: Data(bytes: dst, count: decoded), as: UTF8.self), "")
+    }
+
+    private func debugAddBlocks(from text: String, currentVkId: String) -> [[String: Any]] {
+        var blocks: [[String: Any]] = []
+        var searchStart = text.startIndex
+        var index = 0
+        while index < 80, let range = text.range(of: "添加钥匙", options: [], range: searchStart..<text.endIndex) {
+            index += 1
+            let tail = String(text[range.lowerBound...].prefix(9000))
+            if let id = regexGroup("(?i)vkid[:：]\\s*([0-9a-f]{16})", in: tail) {
+                let vkId = id.uppercased()
+                var block: [String: Any] = [
+                    "index": index,
+                    "vkId": vkId,
+                    "matchesCurrent": currentVkId == vkId,
+                    "hasVk": regexGroup("(?i)vk[:：]\\s*[0-9A-Fa-f]{512}", in: tail) != nil,
+                    "hasCsk": regexGroup("(?i)csk[:：]\\s*[0-9A-Fa-f]{64}", in: tail) != nil,
+                    "hasGuid": regexGroup("(?i)guid[:：]\\s*[A-Za-z0-9]+", in: tail) != nil,
+                    "hasCardAuthParam": regexGroup("(?i)(?:getCardAuthParameter|cardAuthParam(?:eter)?)[:：]\\s*[0-9A-Fa-f]{60}", in: tail) != nil,
+                ]
+                let devText = tail.contains("activeDevice") || tail.contains("deviceId") ? tail : String(text.suffix(300_000))
+                if let dev = regexGroup("activeDevice[\"\\s:]+([0-9A-Fa-f]{32})", in: devText)
+                    ?? regexGroup("\\\"deviceId\\\"\\s*:\\s*\\\"([0-9A-Fa-f]{32})\\\"", in: devText)
+                    ?? regexGroup("G107[\"\\s:]+([0-9A-Fa-f]{32})", in: devText) {
+                    block["deviceFingerprint"] = String(dev.suffix(8)).uppercased()
+                }
+                if let vin = regexGroup("(?i)vin[:：]\\s*([A-Z0-9]{17})", in: tail) {
+                    block["vinSuffix"] = String(vin.suffix(6))
+                }
+                blocks.append(block)
+            }
+            searchStart = range.upperBound
+        }
+        return blocks
+    }
+
+    @objc func captureDebugInfo(_ call: CAPPluginCall) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            let files = Array(self.captureFiles().prefix(4))
+            if files.isEmpty {
+                call.reject("还没有抓包文件")
+                return
+            }
+            let iso = ISO8601DateFormatter()
+            var summaries: [[String: Any]] = []
+            var latest: [String: Any]?
+            for (index, file) in files.enumerated() {
+                let attrs = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+                var summary: [String: Any] = [
+                    "index": index + 1,
+                    "file": file.lastPathComponent,
+                    "mtime": iso.string(from: (attrs?.contentModificationDate ?? Date())),
+                    "size": attrs?.fileSize ?? 0,
+                ]
+                let (text, error) = self.debugDecodeUploadText(file)
+                if let text = text {
+                    let current = self.lastRegexGroup("(?i)vkid[:：]\\s*([0-9a-f]{16})", in: text)?.uppercased() ?? ""
+                    let blocks = self.debugAddBlocks(from: text, currentVkId: current)
+                    let lastId = (blocks.last?["vkId"] as? String) ?? ""
+                    summary["error"] = ""
+                    summary["currentVkId"] = current
+                    summary["addCount"] = blocks.count
+                    summary["latestBlockVkId"] = lastId
+                    summary["materialMatchesCurrent"] = !current.isEmpty && !lastId.isEmpty && current == lastId
+                    if index == 0 {
+                        latest = [
+                            "file": file.lastPathComponent,
+                            "mtime": summary["mtime"] ?? "",
+                            "size": summary["size"] ?? 0,
+                            "currentVkId": current,
+                            "addCount": blocks.count,
+                            "latestBlockVkId": lastId,
+                            "materialMatchesCurrent": summary["materialMatchesCurrent"] ?? false,
+                            "blocks": blocks,
+                        ]
+                    }
+                } else {
+                    summary["error"] = error
+                    summary["currentVkId"] = ""
+                    summary["addCount"] = 0
+                    summary["latestBlockVkId"] = ""
+                    summary["materialMatchesCurrent"] = false
+                }
+                summaries.append(summary)
+            }
+            var result: [String: Any] = [
+                "ok": true,
+                "generatedAt": iso.string(from: Date()),
+                "files": summaries,
+            ]
+            if let latest = latest { result["latest"] = latest }
+            call.resolve(result)
+        }
+    }
+    // TEMP_KEY_DEBUG_END
 
     @objc func ibuickInstalled(_ call: CAPPluginCall) {
         let installed = UIApplication.shared.canOpenURL(URL(string: "ibuick://")!)

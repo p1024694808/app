@@ -5,6 +5,8 @@
 import { toHex } from './icce-codec.mjs';
 import { createBleTrip } from './ble-trip.mjs';
 import { APP_BASE_VERSION, APP_BUILD } from './ota.js';
+// TEMP_KEY_DEBUG
+import { mountKeyDebug } from './key-debug.js';
 import {
   deriveKs, deriveSessionKey, parseCarGetData, buildCardGetDataResponse, parseCarChallenge2,
   buildAuthResponse, buildPrivateKeyTail, parseCarStatus, buildIcceFrame, consumeFramesFromStream,
@@ -2627,6 +2629,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   bindEvents();
+  // TEMP_KEY_DEBUG
+  mountKeyDebug({ plugin, getMaterial: loadMaterial, showToast });
   paintAll();
 
   void loadMaterialFromSecureStore().then(() => {

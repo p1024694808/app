@@ -30300,8 +30300,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.9";
-  var APP_BUILD = "224";
+  var APP_BASE_VERSION = "6.1.10";
+  var APP_BUILD = "225";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30911,6 +30911,124 @@ void main() {
         return rising || readings.slice(-3).every((v) => v >= threshold + 3);
       }
     };
+  }
+
+  // www/key-debug.js
+  function mountKeyDebug({ plugin, getMaterial, showToast: showToast2 = () => {
+  } } = {}) {
+    const button = document.getElementById("dkKeyDebugBtn");
+    const modal = document.getElementById("dkKeyDebugModal");
+    const output = document.getElementById("dkDebugOutput");
+    if (!button || !modal || !output) return;
+    if (typeof plugin?.captureDebugInfo !== "function") {
+      button.hidden = true;
+      return;
+    }
+    let last = null;
+    function bool(value) {
+      return value ? "\u662F" : "\u5426";
+    }
+    function render() {
+      if (!last) return;
+      const lines = [];
+      lines.push(`App \u5F53\u524D\u94A5\u5319: ${last.appVkId || "\u65E0"}`);
+      lines.push(`\u65E5\u5FD7\u751F\u6210\u65F6\u95F4: ${last.generatedAt || "\u672A\u77E5"}`);
+      const latest = last.latest;
+      if (!latest) {
+        lines.push(`\u6700\u65B0\u65E5\u5FD7: ${last.error || "\u6CA1\u6709\u53EF\u5206\u6790\u7684\u6700\u65B0\u65E5\u5FD7"}`);
+      } else {
+        lines.push(`\u6700\u65B0\u65E5\u5FD7: ${latest.file || "\u672A\u77E5"} \xB7 ${latest.mtime || "\u672A\u77E5"} \xB7 ${latest.size || 0} bytes`);
+        lines.push(`\u65E5\u5FD7\u5F53\u524D vkId: ${latest.currentVkId || "\u65E0"}`);
+        lines.push(`\u6700\u65B0\u6DFB\u52A0\u7269\u6599 vkId: ${latest.latestBlockVkId || "\u65E0"}`);
+        lines.push(`\u7269\u6599\u662F\u5426\u5339\u914D\u5F53\u524D key: ${bool(latest.materialMatchesCurrent)}`);
+        lines.push(`\u6DFB\u52A0\u94A5\u5319\u5757\u6570\u91CF: ${latest.addCount || 0}`);
+        const blocks = Array.isArray(latest.blocks) ? latest.blocks : [];
+        for (const block of blocks) {
+          lines.push([
+            `  #${block.index} vkId=${block.vkId}`,
+            `\u5F53\u524D=${bool(block.matchesCurrent)}`,
+            `\u672C\u673A=${bool(block.vkId === last.appVkId)}`,
+            `vk=${bool(block.hasVk)}/csk=${bool(block.hasCsk)}/guid=${bool(block.hasGuid)}`,
+            `cardAuth=${bool(block.hasCardAuthParam)}`,
+            block.deviceFingerprint ? `device=\u2026${block.deviceFingerprint}` : "device=\u672A\u77E5",
+            block.vinSuffix ? `vin=\u2026${block.vinSuffix}` : ""
+          ].filter(Boolean).join(" "));
+        }
+      }
+      lines.push("");
+      lines.push("\u6293\u5305\u6587\u4EF6\uFF08\u65B0\u2192\u65E7\uFF09:");
+      const files = Array.isArray(last.files) ? last.files : [];
+      if (!files.length) lines.push("  \u65E0");
+      for (const file of files) {
+        lines.push(`  ${file.index}. ${file.file} \xB7 ${file.mtime} \xB7 ${file.size} bytes \xB7 \u6DFB\u52A0\u5757=${file.addCount || 0} \xB7 \u5F53\u524D=${file.currentVkId || "\u65E0"} \xB7 \u7269\u6599=${file.latestBlockVkId || "\u65E0"}${file.error ? ` \xB7 \u9519\u8BEF=${file.error}` : ""}`);
+      }
+      output.textContent = lines.join("\n");
+    }
+    async function analyze() {
+      output.textContent = "\u6B63\u5728\u5206\u6790\u6700\u65B0\u6293\u5305\uFF08\u53EA\u8BFB\uFF09\u2026";
+      try {
+        if (typeof plugin?.captureDebugInfo !== "function") {
+          last = { error: "\u5F53\u524D\u7248\u672C\u6CA1\u6709 captureDebugInfo \u8C03\u8BD5\u63A5\u53E3" };
+          output.textContent = last.error;
+          return;
+        }
+        const result = await plugin.captureDebugInfo();
+        const mat = getMaterial?.();
+        last = { ...result, appVkId: mat?.vkId ? String(mat.vkId).toUpperCase() : "" };
+        render();
+      } catch (err) {
+        last = { error: String(err?.message || err || "\u5206\u6790\u5931\u8D25") };
+        output.textContent = last.error;
+      }
+    }
+    async function copyJson() {
+      if (!last) {
+        showToast2("\u5148\u70B9\u4E00\u6B21\u5206\u6790\u6700\u65B0\u65E5\u5FD7");
+        return;
+      }
+      const text = JSON.stringify(last, null, 2);
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          showToast2("\u8131\u654F\u8C03\u8BD5 JSON \u5DF2\u590D\u5236");
+          return;
+        }
+      } catch {
+      }
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand("copy");
+        showToast2("\u8131\u654F\u8C03\u8BD5 JSON \u5DF2\u590D\u5236");
+      } catch {
+        showToast2("\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u957F\u6309\u8F93\u51FA\u533A\u57DF\u624B\u52A8\u590D\u5236");
+      } finally {
+        area.remove();
+      }
+    }
+    function open() {
+      modal.hidden = false;
+      void analyze();
+    }
+    function close() {
+      modal.hidden = true;
+    }
+    button.addEventListener("click", open);
+    document.getElementById("dkDebugRefreshBtn")?.addEventListener("click", () => {
+      void analyze();
+    });
+    document.getElementById("dkDebugCopyBtn")?.addEventListener("click", () => {
+      void copyJson();
+    });
+    document.getElementById("dkKeyDebugCloseBtn")?.addEventListener("click", close);
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal) close();
+    });
   }
 
   // www/icce-auth.mjs
@@ -33675,6 +33793,7 @@ void main() {
       });
     }
     bindEvents();
+    mountKeyDebug({ plugin, getMaterial: loadMaterial, showToast: showToast2 });
     paintAll();
     void loadMaterialFromSecureStore().then(() => {
       paintAll();

@@ -4467,6 +4467,22 @@
             </div>
           </div>
 
+          <!-- TEMP_KEY_DEBUG_START -->
+          <div class="dk-tut-backdrop" id="dkKeyDebugModal" hidden>
+            <div class="dk-tut-sheet" role="dialog" aria-modal="true" aria-labelledby="dkKeyDebugTitle">
+              <div class="dk-tut-head">
+                <span class="dk-tut-title" id="dkKeyDebugTitle">钥匙调试（临时）</span>
+                <button class="dk-tut-close" id="dkKeyDebugCloseBtn" type="button" aria-label="关闭">×</button>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <button class="chip-btn active" id="dkDebugRefreshBtn" type="button">分析最新日志</button>
+                <button class="chip-btn" id="dkDebugCopyBtn" type="button">复制脱敏 JSON</button>
+              </div>
+              <pre id="dkDebugOutput" style="white-space:pre-wrap;word-break:break-all;font-size:11px;line-height:1.45;max-height:55vh;overflow:auto;margin:0;color:var(--text-secondary)"></pre>
+            </div>
+          </div>
+          <!-- TEMP_KEY_DEBUG_END -->
+
           <!-- 已有钥匙：极简一体化磨砂单卡（支持点击头栏折叠为单行状态条） -->
           <div class="dk-card is-collapsed" id="dkReadyPanel" data-state="off" hidden>
             <div class="dk-head" id="dkHeadToggle">
@@ -4564,6 +4580,9 @@
               <button class="dk-retry-inline" id="dkRetryBtn" type="button" hidden>立即刷新重连</button>
               <span style="flex:1"></span>
               <button class="dk-foot-action" id="dkOpenCaptureBtn" type="button">抓取日志</button>
+              <!-- TEMP_KEY_DEBUG_START -->
+              <button class="dk-foot-action" id="dkKeyDebugBtn" type="button" style="color:#f59e0b">钥匙调试</button>
+              <!-- TEMP_KEY_DEBUG_END -->
               <button class="dk-foot-action" id="dkCopyDiagnostic" type="button">复制诊断记录</button>
               <button class="dk-foot-action" id="dkOpenBleSettingsBtnReady" type="button">防 iBuick 抢连 ›</button>
               <button class="dk-foot-action" id="dkResetKeyDataBtn" type="button" style="color:#f87171;border-color:rgba(248,113,113,0.45)">清除钥匙数据</button>
@@ -5191,7 +5210,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '6.1.0';
+      var BASE_VER = '6.1.10';
       // 6.1.0 强制使用内置包，排除旧 OTA 缓存覆盖内置 UI 的情况。
       var FORCE_BUILTIN = true;
       var DB_NAME = 'buick_ota_db_v1';
