@@ -37,8 +37,6 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "bleRssi", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleWrite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleDisconnect", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "bleGattInfo", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "blePair", returnType: CAPPluginReturnPromise),
     ]
 
     // MARK: - Keychain 加密存储（替代明文 localStorage）
@@ -491,34 +489,32 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         return avail < expected ? avail : 0
     }
 
-    private func regexGroup(_ pattern: String, in text: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+    private func regexMatches(_ pattern: String, in text: String) -> [NSTextCheckingResult] {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return [] }
         let ns = text as NSString
-        guard let match = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)), match.numberOfRanges > 1 else { return nil }
+        return regex.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length))
+    }
+
+    private func regexGroup(at match: NSTextCheckingResult, in text: String) -> String? {
+        guard match.numberOfRanges > 1 else { return nil }
         let r = match.range(at: 1)
-        return r.location == NSNotFound ? nil : ns.substring(with: r)
+        guard r.location != NSNotFound else { return nil }
+        return (text as NSString).substring(with: r)
+    }
+
+    private func regexGroup(_ pattern: String, in text: String) -> String? {
+        regexMatches(pattern, in: text).first.flatMap { regexGroup(at: $0, in: text) }
     }
 
     private func lastRegexGroup(_ pattern: String, in text: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
-        let ns = text as NSString
-        guard let match = regex.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)).last,
-              match.numberOfRanges > 1 else { return nil }
-        let r = match.range(at: 1)
-        return r.location == NSNotFound ? nil : ns.substring(with: r)
+        regexMatches(pattern, in: text).last.flatMap { regexGroup(at: $0, in: text) }
     }
 
     private func mostCommonRegexGroup(_ pattern: String, in text: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
-        let ns = text as NSString
         var counts: [String: Int] = [:]
-        for match in regex.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
-            if match.numberOfRanges > 1 {
-                let r = match.range(at: 1)
-                if r.location != NSNotFound {
-                    let value = ns.substring(with: r)
-                    counts[value, default: 0] += 1
-                }
+        for match in regexMatches(pattern, in: text) {
+            if let value = regexGroup(at: match, in: text) {
+                counts[value, default: 0] += 1
             }
         }
         return counts.max(by: { $0.value < $1.value })?.key
@@ -957,25 +953,6 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["connected": false])
     }
 
-    @objc func bleGattInfo(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            var out: [String: Any] = ["connected": BuickBle.shared.isConnected]
-            out["lines"] = BuickBle.shared.gattTableLines()
-            call.resolve(out)
-        }
-    }
-
-    @objc func blePair(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            BuickBle.shared.requestPairing { ok, message in
-                call.resolve([
-                    "ok": ok,
-                    "message": message ?? "",
-                    "connected": BuickBle.shared.isConnected,
-                ])
-            }
-        }
-    }
 }
 
 // MARK: - 车辆 BLE 探查（CoreBluetooth）
@@ -1014,9 +991,6 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var fffcReady = false
     private var pendingFffe: CBCharacteristic?
     private var fffcFallbackWork: DispatchWorkItem?
-    private(set) var gattTable: [[String: Any]] = []
-    private var pendingPairCompletion: ((Bool, String?) -> Void)?
-    private var pairTimeoutWork: DispatchWorkItem?
 
     private(set) var isConnected = false
     private(set) var isConnecting = false
@@ -1211,7 +1185,6 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         fffcFallbackWork = nil
         pendingFffe = nil
         fffcReady = false
-        gattTable = []
         activeServiceUuid = nil
         isConnected = false
         disconnectReason = ""
@@ -1292,70 +1265,6 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         write?(false, "蓝牙连接已断开")
         noResp?.completion(false, "蓝牙连接已断开")
         read?(127, false)
-    }
-
-    // MARK: GATT 枚举与配对触发
-
-    private func propertiesText(_ p: CBCharacteristicProperties) -> String {
-        var out: [String] = []
-        if p.contains(.broadcast) { out.append("broadcast") }
-        if p.contains(.read) { out.append("read") }
-        if p.contains(.writeWithoutResponse) { out.append("writeNR") }
-        if p.contains(.write) { out.append("write") }
-        if p.contains(.notify) { out.append("notify") }
-        if p.contains(.indicate) { out.append("indicate") }
-        if p.contains(.authenticatedSignedWrites) { out.append("signed") }
-        if p.contains(.extendedProperties) { out.append("ext") }
-        if p.contains(.notifyEncryptionRequired) { out.append("notifyEnc") }
-        if p.contains(.indicateEncryptionRequired) { out.append("indicateEnc") }
-        return out.joined(separator: ",")
-    }
-
-    func gattTableLines() -> [String] {
-        gattTable.map { item in
-            let svc = item["service"] as? String ?? ""
-            let uuid = item["uuid"] as? String ?? ""
-            let props = item["props"] as? String ?? ""
-            return "\(svc) \(uuid) [\(props)]"
-        }
-    }
-
-    private func triggerPairing(completion: @escaping (Bool, String?) -> Void) {
-        guard isConnected, let p = active, let services = p.services else {
-            completion(false, "还没连接")
-            return
-        }
-        var count = 0
-        for svc in services {
-            let svcUuid = BuickBle.normalizeUuid(svc.uuid.uuidString)
-            if svcUuid.hasPrefix("00001800") || svcUuid.hasPrefix("00001801") { continue }
-            for chr in svc.characteristics ?? [] {
-                let chrUuid = BuickBle.normalizeUuid(chr.uuid.uuidString)
-                // 不读 ICCE 三个特征，避免把 ICCE 读回调误当成通知。
-                if chrUuid.hasPrefix("0000FFFC") || chrUuid.hasPrefix("0000FFFD") || chrUuid.hasPrefix("0000FFFE") { continue }
-                if chr.properties.contains(.read) {
-                    p.readValue(for: chr)
-                    count += 1
-                }
-            }
-        }
-        completion(count > 0, count > 0 ? "已发起 \(count) 个 GATT 读取；若系统弹出配对请确认" : "没有可读的非 ICCE 特征")
-    }
-
-    func requestPairing(completion: @escaping (Bool, String?) -> Void) {
-        if isConnected, activeServiceUuid != nil, !gattTable.isEmpty {
-            triggerPairing(completion: completion)
-            return
-        }
-        pendingPairCompletion = completion
-        pairTimeoutWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self = self, let cb = self.pendingPairCompletion else { return }
-            self.pendingPairCompletion = nil
-            cb(false, "等待连接超时")
-        }
-        pairTimeoutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: work)
     }
 
     // MARK: 写入
@@ -1563,7 +1472,6 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         var otherNotify: [CBCharacteristic] = []
         for chr in service.characteristics ?? [] {
             let fullChr = BuickBle.normalizeUuid(chr.uuid.uuidString)
-            gattTable.append(["service": fullSvc, "uuid": fullChr, "props": propertiesText(chr.properties)])
             if chr.properties.contains(.notify) || chr.properties.contains(.indicate) {
                 if isIcceSvc && fullChr.hasPrefix("0000FFFC") {
                     fffcChar = chr
@@ -1597,15 +1505,6 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
         for chr in otherNotify {
             peripheral.setNotifyValue(true, for: chr)
-        }
-        if pendingPairCompletion != nil {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                guard let self = self, let cb = self.pendingPairCompletion, self.isConnected else { return }
-                self.pendingPairCompletion = nil
-                self.pairTimeoutWork?.cancel()
-                self.pairTimeoutWork = nil
-                self.triggerPairing(completion: cb)
-            }
         }
     }
 
