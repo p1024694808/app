@@ -772,17 +772,15 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("还没有抓到上传日志：请保持抓包 VPN 开启，在 iBuick 提交一次日志后再点导入")
                 return
             }
-            var lastError = "抓到的文件里没有找到钥匙物料"
-            for src in sources {
-                let (material, err) = self.parseUploadFile(src.url)
-                if let material = material {
-                    self.clearLocalCaptureFiles()
-                    call.resolve(["material": material, "file": src.name])
-                    return
-                }
-                if !err.isEmpty { lastError = err }
+            // 只解析最新一次上传，避免“新日志没有物料”时回退到旧抓包，把旧钥匙当新钥匙。
+            let src = sources[0]
+            let (material, err) = self.parseUploadFile(src.url)
+            if let material = material {
+                self.clearLocalCaptureFiles()
+                call.resolve(["material": material, "file": src.name])
+                return
             }
-            call.reject(lastError)
+            call.reject(err.isEmpty ? "抓到的文件里没有找到钥匙物料" : err)
         }
     }
 
