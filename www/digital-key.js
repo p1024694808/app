@@ -5,7 +5,6 @@
 import { toHex } from './icce-codec.mjs';
 import { createBleTrip } from './ble-trip.mjs';
 import { APP_BASE_VERSION, APP_BUILD } from './ota.js';
-import { parseBleVehicleStatus } from './ble-vehicle-status.mjs';
 import {
   deriveKs, deriveSessionKey, parseCarGetData, buildCardGetDataResponse, parseCarChallenge2,
   buildAuthResponse, buildPrivateKeyTail, parseCarStatus, buildIcceFrame, consumeFramesFromStream,
@@ -24,7 +23,7 @@ const DEFAULTS = {
   step3Done: false,
   savedAt: '',
   bleDevice: '',
-  carBleName: 'SGM3DEE8E',
+  carBleName: '',
 };
 
 const RANGE_MIN = 40;
@@ -101,7 +100,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     signalText: $('dkSignalText'),
     masterSwitch: $('dkMasterSwitch'),
     retryBtn: $('dkRetryBtn'),
-    reimportBtn: $('dkReimportBtn'),
+    openCaptureBtn: $('dkOpenCaptureBtn'),
     settingsPanel: $('dkSettingsPanel'),
     freqGroup: $('dkFreqGroup'),
     freqDesc: $('dkFreqDesc'),
@@ -208,21 +207,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     try {
       const km = loadMaterial();
       if (km) {
-        const kid = String(km.vkId).toUpperCase();
+        const kid = keyIdOf(km);
         const masked = kid.length >= 8 ? `${kid.slice(0, 4)}…${kid.slice(-4)}` : kid;
-        const kind = kid === '1D9CE80F27B1C025'
-          ? 'iBuick 当前主钥匙'
-          : (kid === '1D9BC642E5699004' ? 'iBuick 第二把钥匙' : '其他钥匙');
-        keyLine = `钥匙ID ${masked} · ${kind}`;
+        keyLine = `钥匙ID ${masked}`;
       }
     } catch { /* 读取失败就不显示 */ }
-    let gattLines = [];
-    try {
-      const g = await bridge('bleGattInfo');
-      if (Array.isArray(g?.lines) && g.lines.length) {
-        gattLines = [`GATT ${g.lines.length} 项:`, ...g.lines.slice(-80).map((s) => `  ${s}`)];
-      }
-    } catch { /* Android 端没有这个诊断方法 */ }
     const text = [
       `蓝牙钥匙 · 应用资源 ${APP_BASE_VERSION} (${APP_BUILD}) · ${platform} · ${new Date().toISOString()}`,
       `本轮状态 ${trip.phase}`,
@@ -232,7 +221,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       ...(keyLine ? [keyLine] : []),
       ...(lastCapabilityReply ? [`车端能力确认 ${lastCapabilityReply}`] : []),
       ...(controlNotices.length ? [`控制通知 ${controlNotices.join(' ')}`] : []),
-      ...gattLines,
       ...(rxTrace.length ? [`收帧 ${rxTrace.length}: ${traceText(rxTrace.slice(-40))}`] : []),
       ...(txTrace.length ? [`发帧 ${txTrace.length}: ${traceText(txTrace.slice(-20))}`] : []),
       '最近事件（UTC，仅本次打开应用）',
@@ -364,8 +352,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   /* ---------------- 钥匙物料加密存储 ---------------- */
   const MATERIAL_KEY = 'dk_icce_material';
   const STORE_KEY = 'materials';
+  const keyIdOf = (value) => String(value && typeof value === 'object' ? value.vkId : value || '')
+    .replace(/[^0-9a-fA-F]/g, '').toUpperCase();
   let atcBumps = 0;
   let materialCache = null;
+  let showCaptureSetup = false;
 
   function rememberAtc(m) {
     try { localStorage.setItem('buick.dk.atc.' + m.vkId, String(m.atc).toUpperCase()); } catch { /* ignore */ }
@@ -391,7 +382,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (!materialCache || !Array.isArray(materialCache.list)) materialCache = { list: [], activeId: '' };
     if (m && m.vkId) {
       materialCache.list = [JSON.parse(JSON.stringify(m))];
-      materialCache.activeId = String(m.vkId);
+      materialCache.activeId = keyIdOf(m);
     }
     persistMaterials();
   }
@@ -418,7 +409,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   function loadMaterial() {
     const list = materialCache && Array.isArray(materialCache.list) ? materialCache.list : [];
-    const src = list.find((x) => String(x.vkId) === String(materialCache.activeId)) || null;
+    const src = list.find((x) => keyIdOf(x) === keyIdOf(materialCache.activeId)) || null;
     if (!src) return null;
     const norm = {
       csk: String(src.csk || '').replace(/[^0-9a-fA-F]/g, ''),
@@ -486,7 +477,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   function expectedCarName() {
-    return String(state.carBleName || 'SGM3DEE8E').trim().toUpperCase();
+    return String(state.carBleName || '').trim().toUpperCase();
   }
 
   /* ---------------- 日志与错误语义化 ---------------- */
@@ -808,7 +799,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           }
         }
         // 等车控结果也要响应保活，仍由同一个消费者按顺序读写。
-        if ((rkeBusy || statusQueryBusy) && isSessionFrame({ ...f, plain })) {
+        if (rkeBusy && isSessionFrame({ ...f, plain })) {
           frameQueue.splice(i--, 1);
           await answerSessionFrame({ ...f, plain });
           continue;
@@ -1129,16 +1120,17 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       const authKind = authFrame.plain.length > 2 ? authFrame.plain[2] : 0x02;
       await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, authKind, 0x01, 0x00], true, true);
       note('已写入认证结果回执');
-      // 安卓 iBuick 会主动发 8002 capability；官方 iPhone iBuick 不发，改用 87 字节个性化通知。
-      // iOS 上发这个额外 capability 会导致车端在会话建立后很快断开。
+      // 103 字节 8002 是 Android 格式；Android 也会断连，不能作为 iOS 参考。
+      // 官方 iPhone 在拿到车端状态后发 87 字节个性化通知；iOS 暂不发送 Android 消息，等抓 HCI 解密 87 字节实现。
       if (!IS_IOS) {
         await writeFrame(0x10, fromHex(CAPABILITY_8002), true, true);
-        note('已写入会话能力声明');
+        note('已写入个性化设置（Android 格式）');
       }
       postAuth = true;
 
       let saw0206 = false;
       let saw0201 = false;
+      let saw8001 = false;
       note('钥匙验证通过，等待会话应答');
       if (uiPhase === 'connecting') {
         uiStatusDetail = '钥匙已验证，正在建立车辆会话…';
@@ -1154,10 +1146,27 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         const p = f.encrypted ? f.plain : f.body;
         if (p[0] === 0x02 && p[1] === 0x06) saw0206 = true;
         if (p[0] === 0x02 && p[1] === 0x01) saw0201 = true;
+        if (p[0] === 0x80 && p[1] === 0x01) saw8001 = true;
         await answerSessionFrame(f);
       }
       if (!keyEnabled) throw new Error('USER_CANCELLED');
       if (!saw0206 || !saw0201) throw new Error('车辆会话建立超时');
+      // 官方 iPhone 的 87 字节个性化通知是在 0206/0201/8001 都回完之后发送的；
+      // 解密官方 HCI 后确认它就是这条 67 字节 payload，提前发会被车端当成能力确认并最终断开。
+      if (IS_IOS) {
+        if (!saw8001 && linkConnected && keyEnabled) {
+          const graceEnd = Date.now() + 500;
+          while (Date.now() < graceEnd && !saw8001 && linkConnected && keyEnabled) {
+            const f = await waitFrame(isSessionFrame, 100, '车辆能力确认').catch(() => null);
+            if (!f) continue;
+            const p = f.encrypted ? f.plain : f.body;
+            if (p[0] === 0x80 && p[1] === 0x01) saw8001 = true;
+            await answerSessionFrame(f);
+          }
+        }
+        await writeFrame(0x10, fromHex(CAPABILITY_8002), true, true);
+        note('已写入个性化设置');
+      }
       // 确认初始化后链路仍有效。期间持续收发心跳，不读取信号或发车控。
       note('初始应答完成，检查连接稳定性');
       try {
@@ -1184,7 +1193,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   }
 
   let rkeBusy = false;
-  let statusQueryBusy = false;
   const STATUS_ACK = [3, 2, 0, 1, 0, 3, 1, 0];
   function isVehicleStatusFrame({ encrypted, plain }) {
     return encrypted && plain[0] === 3 && plain[1] === 2 && plain.length > 8;
@@ -1917,9 +1925,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (el.retryBtn) {
       el.retryBtn.hidden = !keyEnabled || up || phase === 'connecting' || phase === 'expired';
     }
-    if (el.reimportBtn) {
-      el.reimportBtn.hidden = up;
-    }
 
     const validRssi = typeof lastRssi === 'number' && lastRssi < 0 && lastRssi !== 127;
     if (el.signalPill) {
@@ -1954,7 +1959,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   function paintKeyState() {
     const m = loadMaterial();
     // 安卓与 iOS 统一使用紧凑版内置抓包 VPN 向导
-    if (el.iosNotice) el.iosNotice.hidden = Boolean(m);
+    if (el.iosNotice) el.iosNotice.hidden = Boolean(m) && !showCaptureSetup;
+    if (el.openCaptureBtn) el.openCaptureBtn.hidden = !m;
     if (el.readyPanel) el.readyPanel.hidden = !m;
     const caDesc = $('dkCaptureCaDesc');
     if (caDesc) {
@@ -2006,58 +2012,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       return await withManualBle(() => performBleAction(type, connectedVin));
     } catch (err) {
       throw new Error(friendlyErr(err));
-    }
-  }
-
-  async function refreshBleVehicleStatus() {
-    const output = $('dkVehicleStatus');
-    const button = $('dkReadVehicleStatus');
-    if (!output || !button || button.disabled) return;
-    const current = liveSession;
-    output.textContent = '正在读取当前蓝牙连接的车况…';
-    button.disabled = true;
-    try {
-      await withManualBle(async () => {
-        if (!current || current !== liveSession || !(await linkUp())) {
-          throw new Error('请先连接蓝牙钥匙，再读取车况');
-        }
-        statusQueryBusy = true;
-        try {
-          // 保留旧通知供等待循环回执，只清掉旧的查询确认。
-          frameQueue = frameQueue.filter((f) => {
-            if (!f.encrypted) return true;
-            try {
-              const p = decryptBody(session.k2, session.iv, f.body);
-              return !(p[0] === 0x80 && p[1] === 0x11);
-            } catch { return true; }
-          });
-          const begin = performance.now();
-          await writeFrame(0x10, [0x80, 0x11, 1, 1, 0], true);
-          const ack = [0x80, 0x11, 0, 1, 0, 1, 1, 0];
-          const confirmation = await waitFrame((f) => f.encrypted && f.plain.length === ack.length
-            && ack.every((v, i) => f.plain[i] === v), 1800, '蓝牙车况查询确认');
-          const frame = await waitFrame((f) => f.order > confirmation.order
-            && isVehicleStatusFrame(f), 1800, '蓝牙车况状态');
-          const received = new Date();
-          const elapsed = Math.round(performance.now() - begin);
-          const status = parseBleVehicleStatus(frame.plain);
-          await acknowledgeVehicleStatus();
-          if (!status) throw new Error('收到车况，但格式与第 13 节样本不同');
-          if (!keyEnabled || current !== liveSession) throw new Error('蓝牙连接已变更，请重新读取');
-          const rows = ['左前', '右前', '左后', '右后'].map((door, i) =>
-            `${door} ${status.locks[i]} · ${status.doors[i]}`);
-          output.textContent = [`读取快照 · 手机接收 ${received.toLocaleTimeString()} · 耗时 ${elapsed} ms`, ...rows].join('\n');
-          note(`车况只读 ${elapsed} ms · ${rows.join(' / ')}`);
-        } finally {
-          statusQueryBusy = false;
-        }
-      });
-    } catch (err) {
-      const message = String(err?.message || '');
-      output.textContent = /请先连接|格式|变更|正忙/.test(message) ? message : '这次未读到车况，请检查蓝牙连接再试';
-      note('车况只读未完成');
-    } finally {
-      button.disabled = false;
     }
   }
 
@@ -2154,7 +2108,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   /* ---------------- 钥匙导入（内置抓包 VPN） ---------------- */
   function applyImportedMaterial(mat) {
-    if (mat?.vkId && String(mat.vkId) !== String(materialCache?.activeId)) trip.reset();
+    const capturedBleName = String(mat?.bleName || '').trim().toUpperCase();
+    if (/^SGM[0-9A-F]{6}$/.test(capturedBleName)) {
+      if (capturedBleName !== expectedCarName()) state.bleDevice = '';
+      state.carBleName = capturedBleName;
+      lastSeenCar = null;
+      persist();
+    }
+    if (mat?.vkId && keyIdOf(mat) !== keyIdOf(materialCache?.activeId)) trip.reset();
     const same = (materialCache && materialCache.list || []).find((x) => String(x.vkId) === String(mat && mat.vkId));
     const merged = Object.assign({}, same || {}, mat || {});
     saveMaterial(merged);
@@ -2167,11 +2128,11 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   async function openIbuickBleSettings() {
     try {
       await bridge('openAppSettings', { package: 'com.buick' });
-      showToast('已打开 iBuick 应用设置，可关闭其蓝牙权限防止抢连');
+      showToast(IS_IOS ? '已打开系统设置，请找到 iBuick → 蓝牙关闭' : '已打开 iBuick 应用设置，可关闭其蓝牙权限防止抢连');
     } catch {
       try {
         await bridge('openAppSettings', { package: 'com.shanghaigm.android.ibuick' });
-        showToast('已打开 iBuick 应用设置，可关闭其蓝牙权限防止抢连');
+        showToast(IS_IOS ? '已打开系统设置，请找到 iBuick → 蓝牙关闭' : '已打开 iBuick 应用设置，可关闭其蓝牙权限防止抢连');
       } catch {
         showToast('请到系统设置里关闭 iBuick 的蓝牙权限');
       }
@@ -2188,16 +2149,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   function bindEvents() {
     $('dkCopyDiagnostic')?.addEventListener('click', copyDiagnostics);
-    $('dkReadVehicleStatus')?.addEventListener('click', refreshBleVehicleStatus);
-    $('dkGattPairBtn')?.addEventListener('click', async () => {
-      note('GATT 绑定：等待连接并读取可读特征（可能弹出系统配对）');
-      try {
-        const res = await bridge('blePair');
-        note(res?.ok ? `GATT 绑定：${res.message || '已发起'}` : `GATT 绑定：${res?.message || '未触发'}`);
-      } catch (err) {
-        note(`GATT 绑定失败：${err?.message || err}`);
-      }
-    });
     const vpnBtn = $('dkVpnTestBtn');
     const vpnStateEl = $('dkVpnStatus');
     const caBtn = $('dkCaptureCaBtn');
@@ -2243,7 +2194,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     };
     const syncVpnPolling = (active) => {
       vpnActiveHint = Boolean(active);
-      if (vpnActiveHint && !loadMaterial()) startVpnCapturePoll();
+      if (vpnActiveHint) startVpnCapturePoll();
       else stopVpnCapturePoll();
     };
     const refreshVpnUi = async (clearStatus = false) => {
@@ -2255,7 +2206,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         else void refreshCaTrust();
         syncVpnPolling(st?.active);
         if (clearStatus) setVpnStatus('');
-        else if (st?.supported === false && st?.message) setVpnStatus('此版本暂时无法导入钥匙，请检查 VPN 授权或更新应用');
+        else if (st?.supported === false && st?.message) setVpnStatus('此版本暂时无法自动获取钥匙，请检查 VPN 授权或更新应用');
       } catch { /* ignore */ }
     };
     void refreshVpnUi(true);
@@ -2267,7 +2218,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     };
     vpnBtn?.addEventListener('click', async () => {
       if (!plugin?.startVpn) {
-        const msg = '当前版本不支持钥匙导入，请更新应用';
+        const msg = '当前版本不支持自动获取钥匙，请更新应用';
         setVpnStatus(msg);
         report(`开启抓包 VPN 失败：${msg}`, 'err');
         return;
@@ -2294,10 +2245,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         const rawMsg = String(err?.message || err || '未知错误');
         const signingFailure = isVpnSigningError(err, rawMsg);
         if (signingFailure) {
-          finalMessage = '此安装包无法使用钥匙导入功能，请更换支持该功能的版本';
+          finalMessage = '此安装包无法自动获取钥匙，请更换支持该功能的版本';
           showToast(finalMessage);
         } else {
-          finalMessage = '无法启动钥匙导入，请检查手机的 VPN 授权';
+          finalMessage = '无法启动钥匙自动获取，请检查手机的 VPN 授权';
           showToast(finalMessage);
         }
       }
@@ -2338,128 +2289,71 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       const steps = IS_IOS
         ? [
           {
-            h: '第 1 步：开启抓包 VPN',
-            p: '点「开启 VPN」，系统弹出「允许 VPN 配置」时点允许并输入锁屏密码。',
+            h: '第 1 步：关闭 iBuick 蓝牙权限',
+            p: '点「去关闭 iBuick 蓝牙权限」跳转系统设置，把 iBuick 的蓝牙权限关闭；iPhone 自己的蓝牙保持开启。自定义 App 使用自己的蓝牙权限，不受影响。',
           },
           {
-            h: '第 2 步：安装并开启系统级证书信任（仅首次）',
-            p: '保持 VPN 开启，点「下载证书」→ 允许下载描述文件 → 打开系统「设置 → 通用 → VPN 与设备管理」安装「Buick Capture CA」→ 再进「设置 → 通用 → 关于本机 → 证书信任设置」，打开「Buick Capture CA」的系统级完全信任开关。',
+            h: '第 2 步：开启抓包 VPN',
+            p: '回到 App，点「开启 VPN」，系统弹出「允许 VPN 配置」时点允许并输入锁屏密码。',
           },
           {
-            h: '第 3 步：在 iBuick 获取钥匙',
-            p: '保持 VPN 开启，点「打开 iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」，完成后在 iBuick「我的 → 意见反馈 → 提交日志」上传一次。',
+            h: '第 3 步：安装并开启系统级证书信任（仅首次）',
+            p: '保持 VPN 开启，点「安装证书」→ 允许下载描述文件 → 打开系统「设置 → 通用 → VPN 与设备管理」安装「Buick Capture CA」→ 再进「设置 → 通用 → 关于本机 → 证书信任设置」，打开「Buick Capture CA」的系统级完全信任开关。',
           },
           {
-            h: '第 4 步：切回自动导入并关闭 iBuick 蓝牙防抢连',
-            p: '切回本 App 后会自动导入并加密保存钥匙，随后自动关闭抓包 VPN。建议前往系统「设置 → iBuick」关闭 iBuick 的蓝牙权限，防止后台抢占车机连接。',
+            h: '第 4 步：iKeyCare 开始扫描',
+            p: '保持 VPN 开启，点「打开 iBuick」进入 iKeyCare 点「开始扫描」。页面提示「手机蓝牙权限未开启」或「检测手机蓝牙状态」是正常的，不要点「立即开启」；iBuick 会因权限被拒触发扫描失败并自动上传当前 VKMLog。',
+          },
+          {
+            h: '第 5 步：回 App 自动抓取',
+            p: '等几秒后切回本 App，会自动抓取并加密保存当前钥匙，随后自动关闭抓包 VPN。如果日志当前钥匙 ID 与抓到的添加物料不一致，App 会拒绝旧钥匙物料，不会用它覆盖；需要提供包含当前钥匙添加记录的日志。如果提示日志里没有「添加钥匙」记录，说明当前日志没有物料。',
           },
         ]
         : [
           {
-            h: '第 1 步：开启抓包 VPN',
+            h: '第 1 步：关闭 iBuick 蓝牙权限',
+            p: '点「去关闭 iBuick 蓝牙权限」跳转系统设置 → 应用 → iBuick → 权限 → 蓝牙关闭；手机自己的蓝牙保持开启。',
+          },
+          {
+            h: '第 2 步：开启抓包 VPN',
             p: '点「开启 VPN」，系统弹出 VPN 授权窗时点确定。',
           },
           {
-            h: '第 2 步：安装系统级 CA 证书（需 Root，仅首次）',
+            h: '第 3 步：安装系统级 CA 证书（需 Root，仅首次）',
             p: '点「安装证书」导出到 Download/buick-capture-ca.crt 并安装为 CA 证书，再通过 Root 证书模块（如 Move Certificates / KernelSU 模块）同步为系统级根证书。',
           },
           {
-            h: '第 3 步：在 iBuick 获取钥匙',
-            p: '保持 VPN 开启，点「打开 iBuick」进入：点击「设置」→「车辆使用管理」→ 点一下上方车辆图片 →「重新获取钥匙」，完成后在 iBuick「我的 → 意见反馈 → 提交日志」上传一次。',
+            h: '第 4 步：iKeyCare 开始扫描',
+            p: '保持 VPN 开启，点「打开 iBuick」进入 iKeyCare 点「开始扫描」。iBuick 蓝牙权限已关闭，扫描会因权限被拒失败并自动上传当前 VKMLog；不需要意见反馈提交日志。',
           },
           {
-            h: '第 4 步：切回自动导入并关闭 iBuick 蓝牙防抢连',
-            p: '切回本 App 后会自动导入并加密保存钥匙，随后自动关闭抓包 VPN。建议点「去关闭」关掉 iBuick 的蓝牙权限，防止后台抢占车机连接。',
+            h: '第 5 步：回 App 自动抓取',
+            p: '切回本 App 后会自动抓取并加密保存当前钥匙，随后自动关闭抓包 VPN。如果日志当前钥匙 ID 与抓到的添加物料不一致，App 会拒绝旧钥匙物料，不会用它覆盖；需要提供包含当前钥匙添加记录的日志。如果提示日志里没有「添加钥匙」记录，说明当前日志没有物料。',
           },
         ];
       tutBody.innerHTML = steps.map((s) => `<div class="dk-tut-item"><div class="dk-tut-item-h">${s.h}</div><div class="dk-tut-item-p">${s.p}</div></div>`).join('');
-      const carNameEl = $('dkCarBleNameInput');
-      if (carNameEl) carNameEl.value = expectedCarName();
       tutModal.hidden = false;
     };
     const closeTutorialModal = () => { if (tutModal) tutModal.hidden = true; };
     $('dkTutorialOpenBtn')?.addEventListener('click', openTutorialModal);
     $('dkTutorialCloseBtn')?.addEventListener('click', closeTutorialModal);
     tutModal?.addEventListener('click', (e) => { if (e.target === tutModal) closeTutorialModal(); });
-    // 测试/更换钥匙：从 JSON 文件导入完整物料，导入前备份当前物料。
-    const materialFileInput = $('dkMaterialFileInput');
-    $('dkCarBleNameSaveBtn')?.addEventListener('click', () => {
-      const input = $('dkCarBleNameInput');
-      const v = String(input?.value || '').trim().toUpperCase();
-      if (!/^SGM[A-Z0-9]{6}$/.test(v)) {
-        showToast('车辆蓝牙名格式应类似 SGM3DEE8E');
-        return;
-      }
-      if (v !== expectedCarName()) state.bleDevice = '';
-      state.carBleName = v;
-      lastSeenCar = null;
-      persist();
-      showToast(`已锁定车辆蓝牙名 ${v}`);
-    });
-    $('dkImportKeyFileBtn')?.addEventListener('click', () => {
-      if (keyEnabled) {
-        showToast('请先关闭蓝牙钥匙开关再导入');
-        return;
-      }
-      materialFileInput?.click();
-    });
-    materialFileInput?.addEventListener('change', async (ev) => {
-      const file = ev.target.files && ev.target.files[0];
-      ev.target.value = '';
-      if (!file) return;
-      try {
-        let text = '';
-        if (typeof file.text === 'function') {
-          text = await file.text();
-        } else {
-          text = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result || ''));
-            reader.onerror = () => reject(new Error('读取文件失败'));
-            reader.readAsText(file);
-          });
-        }
-        const mat = JSON.parse(text);
-        const valid = /^[0-9a-fA-F]{16}$/.test(String(mat.vkId || ''))
-          && /^[0-9a-fA-F]{64}$/.test(String(mat.csk || ''))
-          && /^[0-9a-fA-F]{512}$/.test(String(mat.vk || ''))
-          && /^[0-9a-fA-F]{60}$/.test(String(mat.cardAuthParam || ''));
-        if (!valid) throw new Error('钥匙文件格式不完整');
-        if (materialCache && Array.isArray(materialCache.list) && materialCache.list.length) {
-          await plugin?.dkSecureSet?.({ key: 'material_backup', value: JSON.stringify(materialCache) });
-        }
-        applyImportedMaterial(mat);
-        trip.reset();
-        persist();
-        showToast(`已导入钥匙 ${String(mat.vkId).toUpperCase()}，请打开开关测试`);
-      } catch (err) {
-        showToast(`导入失败：${err?.message || err}`);
-      }
-    });
-    $('dkRestoreKeyBackupBtn')?.addEventListener('click', async () => {
-      if (keyEnabled) {
-        showToast('请先关闭蓝牙钥匙开关再恢复');
-        return;
-      }
-      try {
-        const res = await plugin?.dkSecureGet?.({ key: 'material_backup' });
-        const parsed = res?.value ? JSON.parse(res.value) : null;
-        if (!parsed || !Array.isArray(parsed.list) || !parsed.list.length) throw new Error('没有备份');
-        const active = parsed.list.find((x) => String(x.vkId) === String(parsed.activeId)) || parsed.list[0];
-        applyImportedMaterial(active);
-        trip.reset();
-        persist();
-        showToast('已恢复上次钥匙');
-      } catch (err) {
-        showToast(`恢复失败：${err?.message || err}`);
-      }
-    });
+    $('dkTutorialOpenBleSettingsBtn')?.addEventListener('click', openIbuickBleSettings);
     $('dkCaptureShareBtn')?.addEventListener('click', async () => {
       try {
         if (!plugin?.captureShareLatest) throw new Error('当前版本不支持导出官方日志抓包');
         const res = await plugin.captureShareLatest();
         const count = Number(res?.count) || 1;
         showToast(`已打开分享：${res?.file || '抓包文件'}${count > 1 ? ` 等 ${count} 个文件` : ''}`);
+      } catch (err) {
+        showToast(err?.message || String(err));
+      }
+    });
+    $('dkClearCaptureBtn')?.addEventListener('click', async () => {
+      try {
+        if (!plugin?.clearCaptures) throw new Error('当前版本不支持清空抓包');
+        await plugin.clearCaptures();
+        showToast('旧抓包已清空，钥匙物料未动；请在 iBuick 提交日志后再导出');
       } catch (err) {
         showToast(err?.message || String(err));
       }
@@ -2474,6 +2368,16 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         showToast('请先完成第 2 步信任证书');
         return;
       }
+      try {
+        const st = await plugin?.vpnStatus?.();
+        if (!st?.active) {
+          await plugin?.startVpn?.();
+          await refreshVpnUi();
+        }
+      } catch (err) {
+        setVpnStatus('启动抓包 VPN 失败：' + (err?.message || err));
+        return;
+      }
       plugin?.openIbuick?.().catch(() => {});
     });
     let captureImporting = false;
@@ -2486,28 +2390,38 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         const res = await plugin.captureImportKey();
         const mat = res?.material;
         if (!mat || !mat.csk) throw new Error('抓包文件里没有钥匙物料');
+        const current = loadMaterial();
+        if (current && keyIdOf(mat) !== keyIdOf(current) && keyEnabled) {
+          try { await setKeyEnabled(false, true); } catch { /* ignore */ }
+        }
         applyImportedMaterial(mat);
-        // 导入成功后自动关闭抓包 VPN，避免用户忘记关一直挂着本地代理
+        showCaptureSetup = false;
+        paintAll();
+        // 获取成功后自动关闭抓包 VPN，避免用户忘记关一直挂着本地代理
         try { await plugin.stopVpn?.(); } catch { /* ignore */ }
         void refreshVpnUi();
-        if (statusEl) { statusEl.hidden = false; statusEl.textContent = '钥匙导入成功，已自动关闭抓包 VPN'; }
-        showToast('钥匙已导入，打开右上角开关即可自动连车');
+        if (statusEl) { statusEl.hidden = false; statusEl.textContent = '钥匙更新成功，已自动关闭抓包 VPN'; }
+        showToast('钥匙已更新，打开右上角开关即可自动连车');
         return true;
       } catch (err) {
         if (!silent && statusEl) {
           statusEl.hidden = false;
-          statusEl.textContent = '暂未读取到钥匙，请确认已按步骤完成授权后重试';
+          const em = String(err?.message || '');
+          statusEl.textContent = /旧钥匙/.test(em)
+            ? '日志里抓到的是旧钥匙物料，已拒绝；请使用包含当前钥匙「添加钥匙」记录的日志'
+            : /钥匙物料|没有找到钥匙|没有钥匙|添加钥匙/.test(em)
+              ? '当前日志里没有「添加钥匙」记录：请使用包含当前钥匙添加记录的日志'
+              : '暂未读取到钥匙，请确认已按步骤完成授权后重试';
         }
         return false;
       } finally {
         captureImporting = false;
       }
     };
-    // 仅在 VPN 已开启且尚未导入钥匙时，每 3 秒静默轮询自动导入；关闭 VPN 或导入成功后立即停表
+    // VPN 开启时每 3 秒静默轮询最新上传日志；成功后自动关闭 VPN 并停表。
     function startVpnCapturePoll() {
-      if (vpnPollTimer || loadMaterial()) return;
+      if (vpnPollTimer) return;
       vpnPollTimer = setInterval(async () => {
-        if (loadMaterial()) { stopVpnCapturePoll(); return; }
         if (document.visibilityState !== 'visible') return;
         try {
           const st = await plugin?.vpnStatus?.();
@@ -2518,8 +2432,34 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     };
     tryCaptureOnResume = () => {
       void refreshCaTrust();
-      if (vpnActiveHint && !loadMaterial()) void importFromCapture(true);
+      if (vpnActiveHint) void importFromCapture(true);
     };
+    const openCaptureSetup = async () => {
+      showCaptureSetup = true;
+      paintAll();
+      el.iosNotice?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      try {
+        const st = await plugin?.vpnStatus?.();
+        if (!st?.active) {
+          if (st?.supported === false) {
+            setVpnStatus(st?.message || '当前版本不支持启动抓包 VPN');
+            return;
+          }
+          await plugin?.startVpn?.();
+          await refreshVpnUi();
+        }
+        const trusted = await refreshCaTrust();
+        if (!trusted) {
+          setVpnStatus(IS_IOS ? '请先点第 3 步安装并信任证书' : '请先完成第 3 步 CA 证书');
+        } else {
+          setVpnStatus('VPN 已开启：关闭 iBuick 蓝牙权限后，点「打开 iBuick」在 iKeyCare 开始扫描');
+        }
+        if (!vpnPollTimer) startVpnCapturePoll();
+      } catch (err) {
+        setVpnStatus('启动抓包 VPN 失败：' + (err?.message || err));
+      }
+    };
+    el.openCaptureBtn?.addEventListener('click', () => { void openCaptureSetup(); });
     $('dkOpenBleSettingsBtnVpn')?.addEventListener('click', openIbuickBleSettings);
     el.openBleSettingsBtnReady?.addEventListener('click', openIbuickBleSettings);
 
@@ -2549,36 +2489,48 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       wakeEngine('retry');
     };
     el.retryBtn?.addEventListener('click', triggerImmediateRetry);
-    const reimportModal = $('dkReimportConfirmModal');
-    const closeReimportModal = () => { if (reimportModal) reimportModal.hidden = true; };
-    const performReimportReset = async () => {
-      closeReimportModal();
+    const resetDataModal = $('dkResetDataModal');
+    const openResetDataModal = () => { if (resetDataModal) resetDataModal.hidden = false; };
+    const closeResetDataModal = () => { if (resetDataModal) resetDataModal.hidden = true; };
+    const resetKeyData = async () => {
+      closeTutorialModal();
+      try {
+        if (keyEnabled || uiPhase === 'connecting') await setKeyEnabled(false, true);
+      } catch { /* ignore */ }
       keyRevoked = false;
       authRejectStreak = 0;
       uiPhase = 'off';
       uiStatusDetail = '';
-      try { await setKeyEnabled(false, true); } catch {}
       materialCache = { list: [], activeId: '' };
+      showCaptureSetup = false;
       trip.reset();
       state.bleDevice = '';
+      state.carBleName = '';
+      lastSeenCar = null;
       persist();
       persistMaterials();
-      try { localStorage.removeItem(MATERIAL_KEY); } catch {}
-      try { await plugin?.clearCaptures?.(); } catch {}
+      try { localStorage.removeItem(MATERIAL_KEY); } catch { /* ignore */ }
+      try {
+        for (const k of Object.keys(localStorage)) {
+          if (k.startsWith('buick.dk.atc.')) localStorage.removeItem(k);
+        }
+      } catch { /* ignore */ }
+      try { await plugin?.dkSecureRemove?.({ key: STORE_KEY }); } catch { /* ignore */ }
+      try { await plugin?.dkSecureRemove?.({ key: 'material' }); } catch { /* ignore */ }
+      try { await plugin?.dkSecureRemove?.({ key: 'material_backup' }); } catch { /* ignore */ }
+      try { await plugin?.clearCaptures?.(); } catch { /* ignore */ }
       paintAll();
       void refreshCaTrust();
-      showToast('已清除当前钥匙，请按 3 步流程在 iBuick 重新获取');
+      showToast('本机钥匙数据已清除，请从第 1 步重新开始');
     };
-    el.reimportBtn?.addEventListener('click', () => {
-      if (reimportModal) {
-        reimportModal.hidden = false;
-      } else {
-        void performReimportReset();
-      }
+    $('dkResetKeyDataBtn')?.addEventListener('click', openResetDataModal);
+    $('dkTutorialResetDataBtn')?.addEventListener('click', openResetDataModal);
+    $('dkResetDataCancelBtn')?.addEventListener('click', closeResetDataModal);
+    $('dkResetDataOkBtn')?.addEventListener('click', async () => {
+      closeResetDataModal();
+      await resetKeyData();
     });
-    $('dkReimportCancelBtn')?.addEventListener('click', closeReimportModal);
-    $('dkReimportOkBtn')?.addEventListener('click', () => { void performReimportReset(); });
-    reimportModal?.addEventListener('click', (e) => { if (e.target === reimportModal) closeReimportModal(); });
+    resetDataModal?.addEventListener('click', (e) => { if (e.target === resetDataModal) closeResetDataModal(); });
 
     // 三档频率切换
     el.freqGroup?.addEventListener('click', (e) => {

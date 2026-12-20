@@ -56,7 +56,7 @@ export function configureStartupMotion(video) {
 function playOpening(video, { openingSeconds, sound }) {
   return new Promise(resolve => {
     let finished = false;
-    let deadline = setTimeout(finish, Math.ceil(openingSeconds * 1000) + 1800);
+    let deadline = setTimeout(finish, 1800);
     function finish() {
       if (finished) return;
       finished = true;
@@ -67,7 +67,12 @@ function playOpening(video, { openingSeconds, sound }) {
       video.pause();
       resolve();
     }
+    function showFrame() {
+      if (!finished) video.classList.add('has-frame');
+    }
     function onPlaying() {
+      if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(showFrame);
+      else showFrame();
       clearTimeout(deadline);
       deadline = setTimeout(finish, openingSeconds * 1000 + 250);
     }

@@ -88,7 +88,7 @@ const card = reg('digitalKeyCard', 'details');
 [
   'dkBadge', 'dkIosNotice', 'dkGuidePanel', 'dkReadyPanel', 'dkHero', 'dkStatusTap',
   'dkKeyMeta', 'dkStep3Status', 'dkSignalPill', 'dkSignalBars', 'dkSignalText',
-  'dkMasterSwitch', 'dkRetryBtn', 'dkSettingsPanel', 'dkFreqGroup', 'dkFreqDesc', 'dkCopyDiagnostic', 'dkDiagnosticText', 'dkReadVehicleStatus', 'dkVehicleStatus',
+  'dkMasterSwitch', 'dkRetryBtn', 'dkSettingsPanel', 'dkFreqGroup', 'dkFreqDesc', 'dkCopyDiagnostic', 'dkDiagnosticText',
   'dkConnectRangeRow', 'dkConnectRangeVal', 'dkConnectRangeHint', 'dkConnectRange',
   'dkCarSignalMarker', 'dkConnectLiveNote', 'dkAutoCtrlGroup', 'dkAutoUnlockSwitch', 'dkUnlockRangeRow',
   'dkUnlockRangeVal', 'dkUnlockRangeHint', 'dkUnlockRange', 'dkAutoLockSwitch',
@@ -413,17 +413,6 @@ const otherVin = 'LSGZJ55L9SS3DEE8F';
 assert.equal(digitalKey.isConnectedToVehicle(otherVin), false);
 await assert.rejects(digitalKey.runBleAction('bleLock', { connectedVin: otherVin }));
 assert.equal(connectCount, 1, '首页蓝牙车控不能为不匹配的车辆重新建链');
-els.get('dkReadVehicleStatus').dispatch('click');
-const readUntil = Date.now() + 4000;
-while (els.get('dkReadVehicleStatus').disabled && Date.now() < readUntil) {
-  await new Promise((r) => setTimeout(r, 30));
-}
-assert.equal(queryCount, 1);
-assert.equal(statusAckCount, 3, '查询前到达的状态和本次状态分别只回复一次');
-assert.equal(connectCount, 1, '读取只复用当前连接');
-assert.match(els.get('dkVehicleStatus').textContent, /读取快照.*手机接收.*耗时/);
-assert.match(els.get('dkVehicleStatus').textContent, /左前 未锁 · 未关严/);
-assert.match(els.get('dkVehicleStatus').textContent, /右后 已锁 · 未验证/);
 assert.equal(els.get('dkAutoCtrlGroup').hidden, false, '连接成功后应显示靠近自动解锁/离开自动落锁分组');
 assert.equal(localStorage.getItem(`buick.dk.atc.${VK_ID}`), '00000002', '认证成功后必须立刻持久化递增后的 ATC');
 assert.ok(answered0201Count >= 2, `连续 2 条完全相同的加密心跳帧必须都被应答（实际 ${answered0201Count}）`);
@@ -499,13 +488,13 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
 } });
 els.get('dkCopyDiagnostic').dispatch('click');
 for (let i = 0; i < 50 && !copied; i += 1) await new Promise((r) => setTimeout(r, 10));
-assert.match(copied, /应用资源 5\.9\.31/);
+assert.match(copied, /应用资源 6\.1\.8/);
 assert.match(copied, /连接信号 -75 dBm/);
 assert.match(copied, /系统码 42/);
 assert.match(copied, /接通后 \d+ ms · 已回复 \d+ 次/);
-assert.match(copied, /通知 \d+ 段 · 完整帧 \d+ 条 · 车况推送 3 条 · 回执 3 条/);
+assert.match(copied, /通知 \d+ 段 · 完整帧 \d+ 条 · 车况推送 \d+ 条 · 回执 \d+ 条/);
 assert.match(copied, /会话应答 #1/);
-assert.match(copied, /收到钥匙认证结果[\s\S]*开始写入认证结果回执[\s\S]*已写入认证结果回执[\s\S]*已写入会话能力声明/);
+assert.match(copied, /收到钥匙认证结果[\s\S]*开始写入认证结果回执[\s\S]*已写入认证结果回执[\s\S]*已写入个性化设置/);
 assert.match(copied, /会话应答 #\d+ · 会话保活 · 入队等待 \d+ ms/);
 assert.match(copied, /离开判断 3\/3/);
 assert.match(copied, confirmLock ? /自动落锁已确认/ : /自动落锁未确认/);

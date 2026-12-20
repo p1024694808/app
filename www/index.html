@@ -619,6 +619,9 @@
       object-fit: cover;
       object-position: center;
     }
+    .intro-overlay video:not(.has-frame) {
+      opacity: 0;
+    }
     .startup-motion-seconds {
       width: 4.6em;
       padding: 5px 7px;
@@ -712,42 +715,6 @@
       background: #22d37a;
       box-shadow: 0 0 6px #22d37a;
     }
-
-    /* [TEMP_GPS_DEMO_START] */
-    .gps-demo-bar {
-      position: relative;
-      z-index: 4;
-      margin: 4px 16px 8px;
-      padding: 10px 12px;
-      border-radius: 14px;
-      background: var(--surface);
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      box-shadow: var(--shadow-card);
-      backdrop-filter: blur(16px);
-    }
-    .gps-demo-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 8px;
-      font-size: 12px;
-    }
-    .gps-demo-val { font-size: 16px; font-weight: 700; color: #38bdf8; font-variant-numeric: tabular-nums; }
-    .gps-demo-slider { width: 100%; accent-color: #38bdf8; cursor: pointer; }
-    .gps-demo-presets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-top: 8px; }
-    .gps-demo-preset {
-      padding: 5px 0;
-      border-radius: 8px;
-      border: 1px solid var(--border-strong);
-      background: var(--surface-elevated);
-      color: var(--text-primary);
-      font-size: 10.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .gps-demo-preset.active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
-    /* [TEMP_GPS_DEMO_END] */
 
     /* Home Stage Bottom Row: Right-Aligned Sleek Glass Pills (1:1 with Image 1!) */
     .stage-toolbar {
@@ -2879,6 +2846,12 @@
     .dk-vpn-row-actions .chip-btn {
       padding: 5px 10px; font-size: 11.5px; min-height: 28px; white-space: nowrap;
     }
+    .dk-vpn-row-stack {
+      flex-direction: column; align-items: stretch;
+    }
+    .dk-vpn-row-stack .dk-vpn-row-left { width: 100%; align-items: flex-start; }
+    .dk-vpn-row-stack .dk-vpn-row-copy { width: 100%; }
+    .dk-vpn-row-stack .dk-vpn-row-actions { width: 100%; flex-wrap: wrap; justify-content: flex-start; }
     .dk-vpn-live {
       font-size: 11.5px; color: var(--text-secondary); line-height: 1.45;
       padding: 0 2px;
@@ -3895,12 +3868,6 @@
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
             <span id="gpsBtnLabel">GPS</span>
           </button>
-          <!-- [TEMP_GPS_DEMO_START] -->
-          <button class="mini-pill-btn" id="gpsDemoToggleBtn" title="测试用：模拟 10~200 km/h 车速">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20a8 8 0 1 0-8-8"/><path d="M12 12l4-4"/></svg>
-            <span>模拟</span>
-          </button>
-          <!-- [TEMP_GPS_DEMO_END] -->
           <button class="mini-pill-btn active" id="spinBtn">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>
             <span>旋转</span>
@@ -3920,25 +3887,6 @@
         <button class="seg-view-btn" type="button" data-view="cabin">座舱</button>
       </div>
     </div>
-
-    <!-- [TEMP_GPS_DEMO_START] 临时 GPS 车速模拟调试面板（后续可整块删除） -->
-    <div class="gps-demo-bar" id="gpsDemoPanel" hidden>
-      <div class="gps-demo-head">
-        <span><strong>GPS 实时车速模拟（测试用）</strong></span>
-        <span class="gps-demo-val"><span id="gpsDemoSpeedText">80</span> <small style="font-size:11px;font-weight:500;color:var(--text-secondary)">km/h</small></span>
-        <button class="mini-pill-btn" id="gpsDemoCloseBtn" type="button">停止</button>
-      </div>
-      <input class="gps-demo-slider" id="gpsDemoSlider" type="range" min="10" max="200" step="1" value="80">
-      <div class="gps-demo-presets">
-        <button class="gps-demo-preset" type="button" data-demo-speed="10">10</button>
-        <button class="gps-demo-preset" type="button" data-demo-speed="30">30</button>
-        <button class="gps-demo-preset" type="button" data-demo-speed="60">60</button>
-        <button class="gps-demo-preset" type="button" data-demo-speed="100">100</button>
-        <button class="gps-demo-preset" type="button" data-demo-speed="160">160</button>
-        <button class="gps-demo-preset" type="button" data-demo-speed="200">200</button>
-      </div>
-    </div>
-    <!-- [TEMP_GPS_DEMO_END] -->
 
     <!-- Main Tab Panels -->
     <main class="content">
@@ -4384,7 +4332,7 @@
             <div class="dk-vpn-head">
               <div class="dk-vpn-title-wrap">
                 <span class="dk-vpn-title">蓝牙数字钥匙</span>
-                <span class="dk-vpn-tag">3步开启</span>
+                <span class="dk-vpn-tag">按步骤开启</span>
               </div>
               <button class="dk-vpn-help-btn" id="dkTutorialOpenBtn" type="button">详细教程 ›</button>
             </div>
@@ -4392,6 +4340,18 @@
               <div class="dk-vpn-row">
                 <div class="dk-vpn-row-left">
                   <span class="dk-guide-num">1</span>
+                  <div class="dk-vpn-row-copy">
+                    <span class="dk-vpn-row-title">关闭 iBuick 蓝牙权限</span>
+                    <span class="dk-vpn-row-sub">iPhone 蓝牙保持开启；只关 iBuick，扫描会失败并自动上传</span>
+                  </div>
+                </div>
+                <div class="dk-vpn-row-actions">
+                  <button class="chip-btn active" id="dkOpenBleSettingsBtnVpn" type="button">去设置</button>
+                </div>
+              </div>
+              <div class="dk-vpn-row">
+                <div class="dk-vpn-row-left">
+                  <span class="dk-guide-num">2</span>
                   <div class="dk-vpn-row-copy">
                     <span class="dk-vpn-row-title">开启抓包 VPN</span>
                     <span class="dk-vpn-row-sub">本机闭环代理，不改 Wi-Fi</span>
@@ -4403,7 +4363,7 @@
               </div>
               <div class="dk-vpn-row">
                 <div class="dk-vpn-row-left">
-                  <span class="dk-guide-num">2</span>
+                  <span class="dk-guide-num">3</span>
                   <div class="dk-vpn-row-copy">
                     <span class="dk-vpn-row-title">安装抓包证书</span>
                     <span class="dk-vpn-row-sub" id="dkCaptureCaDesc">信任 Buick Capture CA（仅需一次）</span>
@@ -4413,26 +4373,23 @@
                   <button class="chip-btn" id="dkCaptureCaBtn" type="button">安装证书</button>
                 </div>
               </div>
-              <div class="dk-vpn-row">
+              <div class="dk-vpn-row dk-vpn-row-stack">
                 <div class="dk-vpn-row-left">
-                  <span class="dk-guide-num">3</span>
+                  <span class="dk-guide-num">4</span>
                   <div class="dk-vpn-row-copy">
-                    <span class="dk-vpn-row-title">获取钥匙</span>
-                    <span class="dk-vpn-row-sub">在 iBuick 重新获取钥匙后切回自动导入</span>
+                    <span class="dk-vpn-row-title">iKeyCare 开始扫描</span>
+                    <span class="dk-vpn-row-sub">提示「手机蓝牙权限未开启」是正常的，别点立即开启；回 App 自动抓取</span>
                   </div>
                 </div>
                 <div class="dk-vpn-row-actions">
                   <button class="chip-btn active" id="dkIosOpenIbuickBtn" type="button">打开 iBuick</button>
                   <button class="chip-btn" id="dkCaptureShareBtn" type="button">导出日志</button>
+                  <button class="chip-btn" id="dkClearCaptureBtn" type="button">清空旧抓包</button>
                 </div>
               </div>
             </div>
             <div class="dk-vpn-live" id="dkVpnStatus" hidden></div>
             <div class="dk-vpn-live" id="dkCaptureStatus" hidden></div>
-            <div class="dk-foot-bar" id="dkVpnBleFoot" style="padding:4px 2px 0;border-top:none">
-              <span>连接前建议关闭 iBuick 蓝牙权限防抢连</span>
-              <button class="dk-foot-action" id="dkOpenBleSettingsBtnVpn" type="button">去关闭 ›</button>
-            </div>
           </div>
 
           <div class="dk-tut-backdrop" id="dkTutorialModal" hidden>
@@ -4443,18 +4400,9 @@
               </div>
               <div class="dk-tut-steps" id="dkTutorialBody"></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-                <button class="chip-btn" id="dkImportKeyFileBtn" type="button">从文件导入钥匙</button>
-                <button class="chip-btn" id="dkRestoreKeyBackupBtn" type="button">恢复上次钥匙</button>
+                <button class="chip-btn active" id="dkTutorialOpenBleSettingsBtn" type="button">去关闭 iBuick 蓝牙权限</button>
+                <button class="chip-btn" id="dkTutorialResetDataBtn" type="button">清除本机钥匙数据</button>
               </div>
-              <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
-                <input id="dkCarBleNameInput" autocomplete="off" placeholder="车辆蓝牙名，如 SGM3DEE8E"
-                  style="flex:1;min-width:0;background:rgba(255,255,255,0.06);border:1px solid var(--border);color:var(--text-primary);border-radius:10px;padding:8px 10px;font-size:13px">
-                <button class="chip-btn" id="dkCarBleNameSaveBtn" type="button">保存车辆名</button>
-              </div>
-              <div style="font-size:12px;color:var(--text-secondary);line-height:1.6;margin-top:8px">
-                只连接这个名字的车辆，避免附近其他 Buick 抢连接。导入前请先关闭钥匙开关；会自动备份当前钥匙，导入失败可点“恢复上次钥匙”。
-              </div>
-              <input type="file" id="dkMaterialFileInput" accept=".json,application/json" hidden>
             </div>
           </div>
 
@@ -4553,14 +4501,12 @@
 
             <div class="dk-foot-bar">
               <button class="dk-retry-inline" id="dkRetryBtn" type="button" hidden>立即刷新重连</button>
-              <button class="dk-retry-inline" id="dkReimportBtn" type="button" hidden style="color:#f59e0b;border-color:rgba(245,158,11,0.45)">重新获取钥匙</button>
               <span style="flex:1"></span>
-              <button class="dk-foot-action" id="dkGattPairBtn" type="button">GATT/绑定</button>
+              <button class="dk-foot-action" id="dkOpenCaptureBtn" type="button">抓取日志</button>
               <button class="dk-foot-action" id="dkCopyDiagnostic" type="button">复制诊断记录</button>
-              <button class="dk-foot-action" id="dkReadVehicleStatus" type="button">读取蓝牙车况</button>
               <button class="dk-foot-action" id="dkOpenBleSettingsBtnReady" type="button">防 iBuick 抢连 ›</button>
+              <button class="dk-foot-action" id="dkResetKeyDataBtn" type="button" style="color:#f87171;border-color:rgba(248,113,113,0.45)">清除钥匙数据</button>
               <textarea id="dkDiagnosticText" aria-label="蓝牙诊断记录" readonly rows="6" hidden></textarea>
-              <div class="dk-live-note" id="dkVehicleStatus" role="status" style="width:100%;white-space:pre-line"></div>
             </div>
           </div>
         </div>
@@ -4886,20 +4832,6 @@
     </div>
   </div>
 
-  <div class="wizard-backdrop" id="dkReimportConfirmModal" hidden>
-    <div class="wizard-sheet" style="gap:10px" role="dialog" aria-modal="true" aria-labelledby="dkReimportConfirmTitle">
-      <div class="section-head" style="margin-bottom:0">
-        <span class="section-title" id="dkReimportConfirmTitle" style="font-size:15.5px">重新获取蓝牙钥匙确认</span>
-      </div>
-      <div style="font-size:13.5px;color:var(--text-primary);line-height:1.58">确定清除当前本地蓝牙数字钥匙并重新获取吗？</div>
-      <div style="font-size:12px;color:var(--text-secondary);line-height:1.6">继续后将清除已保存的钥匙物料，您需要重新开启抓包 VPN、确认已信任抓包证书，并在 iBuick 内点击「重新获取钥匙」及上传日志完成重新导入。请谨慎操作，避免影响正常控车。</div>
-      <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:9px;margin-top:4px">
-        <button class="chip-btn" id="dkReimportCancelBtn" type="button" style="padding:11px">取消</button>
-        <button class="chip-btn active" id="dkReimportOkBtn" type="button" style="padding:11px">确认重新获取</button>
-      </div>
-    </div>
-  </div>
-
   <div class="wizard-backdrop" id="homeNameModal" role="dialog" aria-modal="true" aria-labelledby="homeNameLabel" hidden>
     <form class="wizard-sheet" id="homeNameForm">
       <label class="section-title" id="homeNameLabel" for="homeNameInput">修改车辆名称</label>
@@ -4909,6 +4841,20 @@
         <button class="chip-btn active" type="submit">保存</button>
       </div>
     </form>
+  </div>
+
+  <div class="wizard-backdrop" id="dkResetDataModal" hidden>
+    <div class="wizard-sheet" style="gap:10px" role="dialog" aria-modal="true" aria-labelledby="dkResetDataTitle">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="section-title" id="dkResetDataTitle" style="font-size:15.5px">清除本机钥匙数据</span>
+      </div>
+      <div style="font-size:13.5px;color:var(--text-primary);line-height:1.58">确定清除本机已保存的蓝牙钥匙、连接状态和本地抓包吗？</div>
+      <div style="font-size:12px;color:var(--text-secondary);line-height:1.6">只清除这台手机里的数据，不影响 iBuick 账号和车端钥匙。清除后按教程重新走：关闭 iBuick 蓝牙权限 → 打开 iBuick → iKeyCare 开始扫描 → 回 App 自动抓取。</div>
+      <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:9px;margin-top:4px">
+        <button class="chip-btn" id="dkResetDataCancelBtn" type="button" style="padding:11px">取消</button>
+        <button class="chip-btn active" id="dkResetDataOkBtn" type="button" style="padding:11px">确认清除</button>
+      </div>
+    </div>
   </div>
 
   <div class="wizard-backdrop" id="boundVehicleModal" hidden>
@@ -5184,7 +5130,9 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '5.9.31';
+      var BASE_VER = '6.1.0';
+      // 6.1.0 强制使用内置包，排除旧 OTA 缓存覆盖内置 UI 的情况。
+      var FORCE_BUILTIN = true;
       var DB_NAME = 'buick_ota_db_v1';
       var STORE = 'bundles';
       var FAILS_KEY = 'buick_ota_pending_fails';
@@ -5219,6 +5167,11 @@
             tx.objectStore(STORE).delete('active');
           }
         } catch (_) {}
+      }
+
+      if (FORCE_BUILTIN) {
+        bootBuiltIn();
+        return;
       }
 
       if (typeof indexedDB === 'undefined') {

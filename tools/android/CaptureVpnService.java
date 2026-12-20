@@ -57,7 +57,6 @@ public class CaptureVpnService extends VpnService {
     private static volatile boolean running = false;
     private static final String NOTIF_CHANNEL_ID = "buick_capture_vpn";
     private static final int NOTIF_ID = 0x6B20;
-    // [TEMP_VPN_DEBUG] 临时抓包排查日志缓冲，确认通了以后整体删除
 
     private ParcelFileDescriptor vpnInterface;
     private ServerSocket serverSocket;

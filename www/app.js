@@ -1,3 +1,6 @@
+import vehicleDefaults from './vehicle-defaults.json';
+import { selectCatalogModel, preferredModelId } from './vehicle-catalog.mjs';
+import { bakeWorldGeometry, inferModelRig, matchesModelMaterial, collectPlateAnchors, mountPlate } from './vehicle-rig.mjs';
 import { configureStartupMotion } from './startup-motion.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -99,13 +102,6 @@ const uploadDiyBgBtn = document.querySelector('#uploadDiyBgBtn');
 const resetDiyBgBtn = document.querySelector('#resetDiyBgBtn');
 const diyBgInput = document.querySelector('#diyBgInput');
 const gpsSpeedBtn = document.querySelector('#gpsSpeedBtn');
-// [TEMP_GPS_DEMO_START]
-const gpsDemoToggleBtn = document.querySelector('#gpsDemoToggleBtn');
-const gpsDemoPanel = document.querySelector('#gpsDemoPanel');
-const gpsDemoSlider = document.querySelector('#gpsDemoSlider');
-const gpsDemoSpeedText = document.querySelector('#gpsDemoSpeedText');
-const gpsDemoCloseBtn = document.querySelector('#gpsDemoCloseBtn');
-// [TEMP_GPS_DEMO_END]
 const speedHud = document.querySelector('#speedHud');
 const speedHudVal = document.querySelector('#speedHudVal');
 const speedHudMeta = document.querySelector('#speedHudMeta');
@@ -139,17 +135,30 @@ function showBootShowroom() {
   applyShowroomTheme();
   rimLight.intensity = 0.95;
   fillLight.intensity = 0.24;
-  camera.position.copy(cameraViews.home.pos);
-  controls.target.copy(cameraViews.home.target);
-  controls.update();
+  if (state.activeView === 'home') {
+    camera.position.copy(cameraViews.home.pos);
+    controls.target.copy(cameraViews.home.target);
+    controls.update();
+  }
   worldEnvGroup.visible = state.sceneMode !== 'studio' && state.activeView !== 'top';
+}
+
+// The homepage, health view and garage preview share the same scene.
+function finishVehicleArrival() {
+  if (!introAnim.active) return;
+  introAnim.active = false;
+  introAnim.done = true;
+  root.position.z = 0;
+  controls.autoRotate = state.autoRotate && !state.inCabin && state.activeView !== 'top';
+  renderer.shadowMap.needsUpdate = true;
+  renderedLights = null;
 }
 
 function finishBootShowroomReveal() {
   introAnim.active = false;
   introAnim.done = true;
   root.position.z = 0;
-  controls.autoRotate = state.autoRotate;
+  controls.autoRotate = state.autoRotate && !state.inCabin && state.activeView !== 'top';
   renderer.shadowMap.needsUpdate = true;
   showBootShowroom();
   enforceStartupLicenseGate();
@@ -213,8 +222,7 @@ const state = {
   lastTires: { lf: null, rf: null, lr: null, rr: null },
   lastTireStatus: { lf: '', rf: '', lr: '', rr: '' },
   // Driving & Wind-Tunnel Aerodynamics state
-  driveMode: 'off', // 'off' | 'gps_demo' | 'gps' | 'telemetry'
-  demoSpeedKmh: 0,
+  driveMode: 'off', // 'off' | 'gps' | 'telemetry'
   targetSpeedKmh: 0,
   currentSpeedKmh: 0,
   gpsWatching: false,
@@ -475,6 +483,7 @@ let cameraTween = null;
 function flyCameraTo(viewName, duration = 740) {
   const preset = cameraViews[viewName];
   if (!preset) return;
+  finishVehicleArrival();
   framingDistance = preset.pos.distanceTo(preset.target);
   state.activeView = viewName;
   state.inCabin = viewName === 'cabin';
@@ -1204,34 +1213,22 @@ const DEFAULT_RIG = {
   finishMaterials: {},
   lights: { front: [], rear: [] },
 };
-// 材质/灯光表现参数（只含材质调校，不含任何零件动画清单——零件仍由 inferModelRig 自动推）。
-// 少了这些，车身会没有清漆/高光、玻璃发绿，看起来“变假”。
-const MODEL_MATERIAL_PROFILES = {
-  'buick-lacrosse-2025': {
+function materialProfile(profile) {
+  if (!profile || typeof profile.paintMat !== 'string' || typeof profile.wheelPrefix !== 'string') return {};
+  return {
     useAssetMaterials: false,
-    paintMat: 'mesh_8_57_nr.0',
-    tireMat: 'mesh_7_22_nr.2',
-    rimMat: 'mesh_7_21_nr.0',
-    glossMat: 'mesh_6_8_nr.0',
-    interiorExtra: 'mesh_9_81_nr.0',
-    wheelRegex: /^mesh_7_22_nr/,
-    clearLensIds: new Set([142, 149]),
-    mirrorLensIds: new Set([145, 153]),
-    customLightBars: true,
-  },
-  'buick-regal-2024': {
-    useAssetMaterials: false,
-    paintMat: 'mesh_7_31_nr.0',
-    tireMat: 'wheel.5',
-    rimMat: 'wheel.6',
-    glossMat: 'mesh_6_6_nr.1',
-    interiorExtra: 'mesh_10_97_nr.0',
-    wheelRegex: /^wheel(00[123])?_/,
-    clearLensIds: new Set([138, 139, 146]),
-    mirrorLensIds: new Set([142, 150]),
-  },
-};
-const MODEL_RIGS = {};
+    paintMat: profile.paintMat,
+    tireMat: profile.tireMat,
+    rimMat: profile.rimMat,
+    glossMat: profile.glossMat,
+    interiorExtra: profile.interiorExtra,
+    wheelPrefix: profile.wheelPrefix,
+    clearLensIds: new Set(Array.isArray(profile.clearLensIds) ? profile.clearLensIds : []),
+    mirrorLensIds: new Set(Array.isArray(profile.mirrorLensIds) ? profile.mirrorLensIds : []),
+    customLightBars: profile.customLightBars === true,
+  };
+}
+let MODEL_RIGS = Object.create(null);
 let activeRig = DEFAULT_RIG;
 const doorDefs = activeRig.doorDefs;
 const trunkIds = activeRig.trunkIds;
@@ -1824,13 +1821,6 @@ function trackPlateMaterial(material) {
   return material;
 }
 
-function matchesModelMaterial(rules, material, mesh) {
-  const nodeName = mesh.userData.name || mesh.name;
-  return rules?.some(rule => typeof rule === 'string'
-    ? rule === material?.name
-    : rule.name === material?.name && rule.nodes.includes(nodeName));
-}
-
 function createLampMaterial(source, front, mesh) {
   const material = source.clone();
   material.emissive.set(front ? 0xe4f1ff : 0xff261b);
@@ -1902,7 +1892,7 @@ function buildLampFlares(rig) {
 function mapMaterial(material, mesh, id, rig = activeRig) {
   const matName = (material && material.name) || '';
   if (rig.useAssetMaterials) {
-    if (rig.plateMeshIds?.includes(id)) return trackPlateMaterial(material.clone());
+    if (matName === 'zeekr.1') return trackPlateMaterial(material.clone());
     if (matName === rig.glassMat && !tintedGlassMats.includes(material)) {
       tintedGlassMats.push(material);
     }
@@ -1962,7 +1952,7 @@ function mapMaterial(material, mesh, id, rig = activeRig) {
     return tinted;
   }
 
-  const isWheelMesh = rig.wheelRegex.test(mesh.name);
+  const isWheelMesh = mesh.name.startsWith(rig.wheelPrefix) || /_(lf|rf|lr|rr)_wheel$/.test(mesh.name);
   const mapped = matName === rig.glossMat
     ? new THREE.MeshPhysicalMaterial({
         name: matName,
@@ -2095,7 +2085,7 @@ function reconfigureRigPivots(rig) {
       doors[k].baseX = d.x;
       doors[k].baseZ = d.z;
       doors[k].slideDist = Number.isFinite(d.slideDist) ? d.slideDist : 0.95;
-      doors[k].target = 0;
+      doors[k].target = state.doors[k] ? (d.slide ? 1 : d.sign) : 0;
     }
     if (d.mirrorPivot && mirrors[k]) {
       mirrors[k].p.position.set(d.mirrorPivot[0] - d.x, d.mirrorPivot[1], d.mirrorPivot[2] - d.z);
@@ -2107,28 +2097,6 @@ function reconfigureRigPivots(rig) {
     const wp = tMap[t.key];
     if (wp) t.pos.set(wp[0] * 1.04, wp[1] + 0.1, wp[2]);
   }
-}
-
-function dequantizeVecAttribute(geometry, name, itemSize) {
-  const attr = geometry.getAttribute(name);
-  if (!attr) return;
-  if (attr.array instanceof Float32Array && !attr.normalized && !attr.isInterleavedBufferAttribute) return;
-  const out = new Float32Array(attr.count * itemSize);
-  for (let i = 0; i < attr.count; i++) {
-    out[i * itemSize] = attr.getX(i);
-    if (itemSize > 1) out[i * itemSize + 1] = attr.getY(i);
-    if (itemSize > 2) out[i * itemSize + 2] = attr.getZ(i);
-    if (itemSize > 3) out[i * itemSize + 3] = attr.getW(i);
-  }
-  geometry.setAttribute(name, new THREE.BufferAttribute(out, itemSize, false));
-}
-
-function bakeWorldGeometry(geometry, matrixWorld) {
-  const baked = geometry.clone();
-  dequantizeVecAttribute(baked, 'position', 3);
-  dequantizeVecAttribute(baked, 'normal', 3);
-  dequantizeVecAttribute(baked, 'tangent', 4);
-  return baked.applyMatrix4(matrixWorld);
 }
 
 function isBakedShadowMesh(mesh) {
@@ -2144,168 +2112,6 @@ function meshIdFromName(rawName) {
   if (m) return Number(m[1]);
   if (/^\d+$/.test(s)) return Number(s);
   return s || -1;
-}
-
-// 通用自适配 rig：catalog 新车型没有手写 doorDefs/trunkIds/sunroofIds 时，
-// 从 GLB 节点名（lf_door / rf_window / sunroof / lf_rim …）和几何位置自动推一套（不写死某个车型）。
-function inferModelRig(rig, obj, skipFlip = false) {
-  if (!rig || !obj) return rig;
-  const hasDoorIds = rig.doorDefs && Object.values(rig.doorDefs).some(d => d && Array.isArray(d.ids) && d.ids.length);
-  if (hasDoorIds || rig.trunkIds?.size || rig.sunroofIds?.size) return rig;
-  obj.updateWorldMatrix(true, true);
-  const entries = [];
-  const whole = new THREE.Box3();
-  obj.traverse((o) => {
-    if (!o.isMesh || !o.geometry) return;
-    o.geometry.computeBoundingBox();
-    if (!o.geometry.boundingBox) return;
-    const nm = (rig.useOriginalNodeNames && o.userData.name) || o.name || '';
-    const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
-    entries.push({ nm, id: meshIdFromName(nm), bb, mesh: o });
-    whole.union(bb);
-  });
-  if (!entries.length || whole.isEmpty()) return rig;
-  const keys = ['lf', 'rf', 'lr', 'rr'];
-  const doorIds = { lf: [], rf: [], lr: [], rr: [] };
-  const doorBox = { lf: new THREE.Box3(), rf: new THREE.Box3(), lr: new THREE.Box3(), rr: new THREE.Box3() };
-  const winIds = {};
-  const wheelIds = { lf: [], rf: [], lr: [], rr: [] };
-  const wheelBox = { lf: new THREE.Box3(), rf: new THREE.Box3(), lr: new THREE.Box3(), rr: new THREE.Box3() };
-  const sunIds = [];
-  const sunBox = new THREE.Box3();
-  const trunkIds = [];
-  const trunkBox = new THREE.Box3();
-  const hoodIds = [];
-  const hoodBox = new THREE.Box3();
-  const ps = { lb: 'lr', rb: 'rr' };
-  for (const e of entries) {
-    const low = e.nm.toLowerCase();
-    const w = low.match(/_(lf|rf|lr|rr)_(rim|tire|wheel_detail|wheel)(?:_|$)/);
-    if (w) { wheelIds[w[1]].push(e.id); wheelBox[w[1]].union(e.bb); }
-    const d = low.match(/_(lf|rf|lr|rr)_door$/);
-    if (d) { doorIds[d[1]].push(e.id); doorBox[d[1]].union(e.bb); }
-    const wd = low.match(/_(lf|rf|lr|rr)_window$/);
-    if (wd) winIds[wd[1]] = e.id;
-    // Pascal 语义名（君越 2022 / 君威 2023）：Door_LF_* / Wheel_LB_* / Roof_SkyGlass / Body_Hood / Trunk_*
-    const pd = low.match(/^door_(lf|rf|lb|rb)(?:_|$)/);
-    if (pd) {
-      const k = ps[pd[1]] || pd[1];
-      doorIds[k].push(e.id); doorBox[k].union(e.bb);
-      if (/^door_(?:lf|rf|lb|rb)_glass$/.test(low)) winIds[k] = e.id;
-    }
-    const pw = low.match(/^wheel_(lf|rf|lb|rb)(?:_|$)/);
-    if (pw) {
-      const k = ps[pw[1]] || pw[1];
-      wheelIds[k].push(e.id); wheelBox[k].union(e.bb);
-    }
-    if (/^roof_sky/.test(low)) { sunIds.push(e.id); sunBox.union(e.bb); }
-    if (/sunroof/.test(low)) { sunIds.push(e.id); sunBox.union(e.bb); }
-    if (/(?:^|_)(trunk|tailgate|liftgate|hatch)(?:_|$)/.test(low)) { trunkIds.push(e.id); trunkBox.union(e.bb); }
-    if (/(?:^|_)(hood|bonnet)(?:_|$)/.test(low)) { hoodIds.push(e.id); hoodBox.union(e.bb); }
-  }
-  // 有些模型的朝向是「车头 +Z」（如君越 2022 / 君威 2023 的 Pascal 命名模型），
-  // 这里按 hood/trunk 的 z 位置判断，若不是「车头 -Z」就整体绕 Y 转 180° 再推一次。
-  if (!skipFlip) {
-    const midZ = (whole.min.z + whole.max.z) / 2;
-    let flip = false;
-    if (trunkIds.length) flip = (trunkBox.min.z + trunkBox.max.z) / 2 < midZ;
-    else if (hoodIds.length) flip = (hoodBox.min.z + hoodBox.max.z) / 2 > midZ;
-    if (flip) {
-      obj.rotation.y += Math.PI;
-      obj.updateWorldMatrix(true, true);
-      return inferModelRig(rig, obj, true);
-    }
-  }
-  // 车轮兜底：节点名读不出轮子时（君越 2025 / 君威 2024 这类纯数字名），用 catalog 的
-  // materials.wheels 规则找轮毂网格 → 按 x/z 象限分 4 组 → 把轮心附近的轮胎/细节件一起圈进来。
-  // 这些模型的数字 id 可能重复，所以这组节点用「节点名」匹配（wheelDefs[].names）。
-  const wheelNames = {};
-  if (!keys.some(k => wheelIds[k].length)) {
-    const wrules = rig.finishMaterials?.wheels;
-    if (Array.isArray(wrules) && wrules.length) {
-      const mid = whole.getCenter(new THREE.Vector3());
-      const groups = {};
-      for (const e of entries) {
-        const mats = Array.isArray(e.mesh?.material) ? e.mesh.material : [e.mesh?.material];
-        if (!mats.some(m => matchesModelMaterial(wrules, m, e.mesh))) continue;
-        const c = e.bb.getCenter(new THREE.Vector3());
-        const k = (c.x < mid.x ? 'l' : 'r') + (c.z < mid.z ? 'f' : 'r');
-        (groups[k] ||= new THREE.Box3()).union(e.bb);
-      }
-      const hasLeft = Object.keys(groups).some(k => k[0] === 'l');
-      const hasRight = Object.keys(groups).some(k => k[0] === 'r');
-      // 有的模型（如至境 E7）轮毂网格是「左右合并成一个」，中心在车身中线上，分不出四组 → 放弃兜底
-      if (hasLeft && hasRight) {
-        for (const [k, gb] of Object.entries(groups)) {
-          const c = gb.getCenter(new THREE.Vector3());
-          const dim = gb.getSize(new THREE.Vector3());
-          const rad = Math.max(0.28, Math.max(dim.x, dim.y, dim.z) * 0.65);
-          const names = [];
-          for (const e of entries) {
-            if (e.bb.getCenter(new THREE.Vector3()).distanceTo(c) > rad) continue;
-            names.push(e.nm); wheelBox[k].union(e.bb);
-          }
-          if (!names.length) continue;
-          wheelNames[k] = names;
-        }
-      }
-    }
-  }
-  const size = whole.getSize(new THREE.Vector3());
-  if (!trunkIds.length) {
-    // 没点名 tailgate 的模型：取车尾 12% 内、且中心高于整车 55% 高度的部件（避开车尾保险杠/排气）
-    const zMin = whole.max.z - size.z * 0.12;
-    const yMin = whole.min.y + size.y * 0.55;
-    for (const e of entries) {
-      if (e.id < 0) continue;
-      const c = e.bb.getCenter(new THREE.Vector3());
-      if (c.z < zMin || c.y < yMin) continue;
-      trunkIds.push(e.id);
-      trunkBox.union(e.bb);
-    }
-  }
-  const doorDefs = {};
-  for (const k of keys) {
-    if (!doorIds[k].length) continue;
-    const b = doorBox[k];
-    const x = (b.min.x + b.max.x) / 2;
-    const def = { x, z: b.min.z, sign: x < 0 ? -1 : 1, ids: doorIds[k].slice() };
-    if (winIds[k] != null) { def.ids.push(winIds[k]); def.windowId = winIds[k]; }
-    if (Array.isArray(rig.slidingDoors) && rig.slidingDoors.includes(k)) {
-      def.slide = true;
-      def.slideDist = Number.isFinite(rig.slideDistance) ? rig.slideDistance : Math.max(0.6, (b.max.z - b.min.z) * 0.72);
-    }
-    doorDefs[k] = def;
-  }
-  const wheelDefs = {};
-  for (const k of keys) {
-    if (!wheelIds[k].length && !wheelNames[k]?.length) continue;
-    const c = wheelBox[k].getCenter(new THREE.Vector3());
-    wheelDefs[k] = wheelNames[k]?.length
-      ? { names: wheelNames[k], pos: [c.x, c.y, c.z] }
-      : { ids: wheelIds[k].slice(), pos: [c.x, c.y, c.z] };
-  }
-  const out = {
-    ...rig,
-    doorDefs: Object.keys(doorDefs).length ? doorDefs : rig.doorDefs,
-    wheelDefs: Object.keys(wheelDefs).length ? wheelDefs : rig.wheelDefs,
-    autoLampFlares: true,
-  };
-  if (sunIds.length) {
-    out.sunroofIds = new Set(sunIds);
-    out.sunroofBasePos = [0, sunBox.max.y, sunBox.min.z];
-  }
-  if (trunkIds.length) {
-    out.trunkIds = new Set(trunkIds);
-    out.trunkPivotPos = [0, trunkBox.max.y, trunkBox.min.z];
-  }
-  if (hoodIds.length) {
-    out.hoodIds = new Set(hoodIds);
-    // 机盖铰链在后缘（靠挡风玻璃那侧）：z 取最大，y 取最高
-    out.hoodPivotPos = [(hoodBox.min.x + hoodBox.max.x) / 2, hoodBox.max.y, hoodBox.max.z];
-    out.hoodBox = [hoodBox.min.x, hoodBox.min.y, hoodBox.min.z, hoodBox.max.x, hoodBox.max.y, hoodBox.max.z];
-  }
-  return out;
 }
 
 // 通用对齐：把整车包围盒对齐到标准坐标（底部 y=-baseRootY、居中、必要时按长度缩放）
@@ -2348,6 +2154,7 @@ function mountedGeometryBox(meshes) {
 }
 
 function mountVehicleObject(obj, rig, isInitialBoot = false) {
+  finishVehicleArrival();
   clearMountedVehicle();
   if (rig && rig.assetPreview) {
     // 先按整车包围盒把模型对齐到标准坐标，再做自适配推理 ——
@@ -2369,18 +2176,26 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     meshes.push(o);
   });
 
+  const anchors = {};
+  const nativePlates = new Set();
   for (const mesh of meshes) {
     if (rig.assetPreview) mesh.geometry = bakeWorldGeometry(mesh.geometry, mesh.matrixWorld);
     const rawName = (rig.useOriginalNodeNames && mesh.userData.name) || mesh.name || (mesh.parent && mesh.parent.name) || '';
-    const match = rawName.match(/^mesh_\d+_(\d+)_nr/);
-    const id = match ? Number(match[1]) : (/^\d+$/.test(rawName) ? Number(rawName) : (rawName || -1));
+    const id = mesh.uuid;
+    const materialId = meshIdFromName(rawName);
+    if (/^(?:trunk_)?body_plate$/i.test(rawName) || mesh.material?.name === 'plate' ||
+        (Array.isArray(rig.mapping?.plateNodes) && rig.mapping.plateNodes.includes(rawName))) {
+      collectPlateAnchors(mesh.geometry, anchors);
+      mesh.geometry.dispose();
+      continue;
+    }
     const glassMat = rig.glassMat || 'glass';
     const isGlass = Array.isArray(mesh.material)
       ? mesh.material.some(m => m && m.name === glassMat)
       : mesh.material && mesh.material.name === glassMat;
     const multiMaterial = Array.isArray(mesh.material);
     const mapMeshMaterial = source => {
-      const mapped = mapMaterial(source, mesh, id, rig);
+      const mapped = mapMaterial(source, mesh, materialId, rig);
       const front = matchesModelMaterial(rig.lights?.front, source, mesh);
       const rear = matchesModelMaterial(rig.lights?.rear, source, mesh);
       if (mapped.emissive) {
@@ -2398,16 +2213,23 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     mesh.scale.set(1, 1, 1);
     mountedCarMeshes.push(mesh);
 
-    if (/^zeekr/.test(rawName) || rig.plateMeshIds?.includes(id)) {
+    if (/^zeekr/.test(rawName) || plateMaterials.includes(mesh.material)) {
+      const nativeFace = plateMaterials.includes(mesh.material);
+      if (!nativeFace) collectPlateAnchors(mesh.geometry, anchors);
       plateHitMeshes.push(mesh);
+      const rear = mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).z > 0;
+      if (nativeFace) nativePlates.add(rear ? 'rear' : 'front');
+      if (rear) {
+        trunkPivot.add(mesh);
+        mesh.position.sub(trunkPivot.position);
+      } else root.add(mesh);
+      continue;
     }
 
     // 1. Check 4 wheels
     let wheelAttached = false;
     for (const [wk, wdef] of Object.entries(rig.wheelDefs)) {
-      const wheelHit = wdef.names
-        ? wdef.names.includes(rawName)
-        : wdef.ids ? wdef.ids.includes(id) : rawName.startsWith(wdef.prefix);
+      const wheelHit = wdef.ids.includes(id);
       if (wheelHit) {
         const wp = wheelPivots[wk];
         wp.add(mesh);
@@ -2457,7 +2279,7 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
       if (def.ids.includes(id)) {
         doors[k].p.add(mesh);
         mesh.position.sub(doors[k].p.position);
-        if (def.windowId === id) {
+        if (def.windowIds?.includes(id)) {
           windows.push({
             key: k,
             mesh,
@@ -2476,33 +2298,13 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
   }
 
   buildLampFlares(rig);
-  // 车牌：模型自带车牌网格（zeekr 材质 / catalog plateMeshIds）时用自带的；
-  // 否则按整车包围盒在车头/车尾各合成一块车牌（可点、可改号）。
-  if (!plateHitMeshes.length) {
-    const carBox = mountedGeometryBox(mountedCarMeshes);
-    if (!carBox.isEmpty()) {
-      const sz = carBox.getSize(new THREE.Vector3());
-      const addPlate = (z, y, rotY) => {
-        const mat = new THREE.MeshStandardMaterial({
-          color: 0xffffff, roughness: 0.4, metalness: 0.15, side: THREE.DoubleSide,
-        });
-        const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.14), mat);
-        plate.position.set(0, y, z);
-        plate.rotation.y = rotY;
-        // 车头那块面向 -Z（旋转了 180°），纹理会左右镜像 → 把 U 翻回来
-        if (rotY) {
-          const uv = plate.geometry.attributes.uv;
-          for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
-          uv.needsUpdate = true;
-        }
-        root.add(plate);
-        mountedCarMeshes.push(plate);
-        plateHitMeshes.push(plate);
-        plateMaterials.push(mat);
-      };
-      addPlate(carBox.min.z - 0.003, carBox.min.y + sz.y * 0.30, Math.PI);
-      addPlate(carBox.max.z + 0.003, carBox.min.y + sz.y * 0.50, 0);
-    }
+  const carBox = mountedGeometryBox(mountedCarMeshes);
+  for (const side of ['front', 'rear']) {
+    if (carBox.isEmpty() || nativePlates.has(side)) continue;
+    const plate = mountPlate(side, carBox, anchors[side], root, trunkPivot, rig.mapping?.plates?.[side]);
+    mountedCarMeshes.push(plate);
+    plateHitMeshes.push(plate);
+    plateMaterials.push(plate.material);
   }
   vehicleFraming.capture(mountedCarMeshes);
   applySavedGarageColors(rig.id);
@@ -2529,6 +2331,7 @@ let modelLoadBusy = false;
 let activeModelRevision = null;
 function appearanceMappingChanged(rig) {
   return JSON.stringify(activeRig.finishMaterials || {}) !== JSON.stringify(rig?.finishMaterials || {}) ||
+    JSON.stringify(activeRig.mapping || {}) !== JSON.stringify(rig?.mapping || {}) ||
     JSON.stringify(activeRig.lights || {}) !== JSON.stringify(rig?.lights || {}) ||
     JSON.stringify(activeRig.slidingDoors || []) !== JSON.stringify(rig?.slidingDoors || []) ||
     activeRig.slideDistance !== rig?.slideDistance;
@@ -2538,19 +2341,13 @@ async function loadVehicleModelById(modelId, isInitialBoot = false, catalog) {
   if (modelLoadBusy) return false;
   modelLoadBusy = true;
   try {
+    if (catalog === undefined && !isInitialBoot) await refreshGarageCatalog();
+    catalog ??= garageCatalogRows;
     let rig = MODEL_RIGS[modelId];
     if (!rig && isInitialBoot && await hasCachedModelGlb(modelId)) {
-      rig = { ...DEFAULT_RIG, ...(MODEL_MATERIAL_PROFILES[modelId] || {}), id: modelId };
-    }
-    if (!rig) {
-      await refreshGarageCatalog();
-      rig = MODEL_RIGS[modelId];
+      rig = { ...DEFAULT_RIG, id: modelId };
     }
     if (!rig) return false;
-    if (catalog === undefined) {
-      if (!isInitialBoot) await refreshGarageCatalog();
-      catalog = garageCatalogRows;
-    }
     if (!state.ready && modelLoadStatus) modelLoadStatus.textContent = '正在准备云端 3D 车型…';
     if (retryModelLoadBtn) retryModelLoadBtn.disabled = true;
     if (loadingOverlay && (!state.ready || !garageModal || garageModal.hidden)) {
@@ -2598,9 +2395,16 @@ async function loadVehicleModelById(modelId, isInitialBoot = false, catalog) {
 }
 
 async function loadShowroomModelIfNeeded() {
-  if (!state.ready && !modelLoadBusy && appLicense.getSummary().active) {
-    await loadVehicleModelById(currentModelId);
+  if (!appLicense.getSummary().active) return;
+  await refreshGarageCatalog();
+  if (state.ready || modelLoadBusy) return;
+  const manual = localStorage.getItem(MODEL_MANUAL_VIN_KEY);
+  const matched = !manual && matchCarModelFromOnStar(accountBinding || {});
+  if (matched || !MODEL_RIGS[currentModelId]) {
+    currentModelId = matched || preferredModelId(garageCatalog, DEFAULT_MODEL_ID);
+    syncModelHeaderLabels();
   }
+  await loadVehicleModelById(currentModelId, false, garageCatalogRows);
 }
 
 retryModelLoadBtn?.addEventListener('click', async () => {
@@ -2616,20 +2420,8 @@ retryModelLoadBtn?.addEventListener('click', async () => {
 // ---------- Automatic 3D Model Matching from OnStar Vehicle Metadata (perm_token -> real car) ----------
 const MODEL_MANUAL_VIN_KEY = 'buick_car_model_manual_vin_v1';
 
-function matchCarModelFromOnStar({ modelName = '', vin = '' } = {}) {
-  const txt = String(modelName || '').trim().toLowerCase();
-  const v = String(vin || '').trim().toUpperCase();
-  if (txt) {
-    if (/(威朗|verano)/i.test(txt)) return 'buick-verano-pro-2022';
-    if (/(君威|regal)/i.test(txt)) return 'buick-regal-2024';
-    if (/(君越|lacrosse)/i.test(txt)) return 'buick-lacrosse-2025';
-  }
-  if (/^[A-HJ-NPR-Z0-9]{17}$/.test(v)) {
-    // SAIC-GM China VIN platform prefix fallback when modelName hasn't loaded yet
-    if (/^LSGZ[EFM]/.test(v)) return 'buick-regal-2024';
-    if (/^LSGZJ/.test(v)) return 'buick-lacrosse-2025';
-  }
-  return null;
+function matchCarModelFromOnStar(vehicle) {
+  return selectCatalogModel(garageCatalog, vehicle, vehicleDefaults.legacyVinSeries);
 }
 
 async function autoSelectVehicleModelByOnStar({ modelName: reportedName = '', vin = '' } = {}, forceOnLogin = false) {
@@ -2642,7 +2434,7 @@ async function autoSelectVehicleModelByOnStar({ modelName: reportedName = '', vi
   const cleanVin = String(vin || '').trim().toUpperCase();
   const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || '';
   // Respect user's manual Garage pick for the same vehicle; reset when logging in with a new perm_token/VIN
-  if (!forceOnLogin && manualVin && (manualVin === cleanVin || (!cleanVin && manualVin === 'manual'))) {
+  if (manualVin && (manualVin === cleanVin || (!cleanVin && manualVin === 'manual'))) {
     return false;
   }
   if (forceOnLogin) {
@@ -2671,12 +2463,12 @@ async function autoSelectVehicleModelByOnStar({ modelName: reportedName = '', vi
 
 // ---------- Initial 3D Vehicle Boot ----------
 (async () => {
-  await Promise.resolve(); // Wait for top-level declarations (currentModelId / CAR_MODELS) to finish initializing
+  await Promise.resolve(); // Wait for top-level declarations (currentModelId / garageCatalog) to finish initializing
   const autoMatched = matchCarModelFromOnStar({ modelName: accountBinding.modelName, vin: accountBinding.vin });
   const manualVin = localStorage.getItem(MODEL_MANUAL_VIN_KEY) || '';
   const savedModel = localStorage.getItem('buick_car_model_v1') || '';
 
-  let targetId = DEFAULT_MODEL_ID;
+  let targetId = preferredModelId(garageCatalog, DEFAULT_MODEL_ID);
   const savedModelAvailable = savedModel && (MODEL_RIGS[savedModel] || await hasCachedModelGlb(savedModel));
   if (manualVin && savedModelAvailable) {
     targetId = savedModel;
@@ -2690,7 +2482,9 @@ async function autoSelectVehicleModelByOnStar({ modelName: reportedName = '', vi
   currentModelId = targetId;
   syncModelHeaderLabels();
 
-  if (await hasCachedModelGlb(targetId) && await loadVehicleModelById(targetId, true)) return;
+  if (await hasCachedModelGlb(targetId) && await loadVehicleModelById(targetId, true)) {
+    return;
+  }
   if (modelLoadPlaceholder) modelLoadPlaceholder.hidden = false;
   void startIntroReveal();
 })();
@@ -2754,8 +2548,6 @@ function syncUIState() {
       if (state.driveMode === 'gps') {
         const acc = state.gpsAccuracyM != null ? ` · ±${Math.round(state.gpsAccuracyM)}m` : '';
         speedHudMeta.textContent = `GPS 实速${acc}`;
-      } else if (state.driveMode === 'gps_demo') {
-        speedHudMeta.textContent = `GPS 模拟测试`;
       } else if (state.driveMode === 'telemetry') {
         speedHudMeta.textContent = state.telemetryDriving ? '安吉星 · 实车行驶中' : '里程感知行驶';
       } else {
@@ -2769,15 +2561,6 @@ function syncUIState() {
     if (gl) gl.textContent = state.gpsWatching ? 'GPS中' : 'GPS';
     else gpsSpeedBtn.textContent = state.gpsWatching ? 'GPS中' : 'GPS';
   }
-  // [TEMP_GPS_DEMO_START]
-  if (gpsDemoToggleBtn) {
-    gpsDemoToggleBtn.classList.toggle('active', state.driveMode === 'gps_demo');
-  }
-  if (gpsDemoPanel) {
-    gpsDemoPanel.hidden = state.driveMode !== 'gps_demo';
-  }
-  // [TEMP_GPS_DEMO_END]
-
   // Quick round buttons (iBuick)
   const ql = document.querySelector('#quickLockBtn');
   const qll = document.querySelector('#quickLockLabel');
@@ -4051,7 +3834,7 @@ function applyRemoteTelemetry(data, persist = true) {
     const odoEl = document.querySelector('#odoValue');
     if (odoEl) odoEl.textContent = nextOdo.toLocaleString();
     // Auto-detect vehicle movement when OnStar odometer increases between syncs
-    if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode !== 'gps' && state.driveMode !== 'gps_demo') {
+    if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode !== 'gps') {
       const deltaKm = Number((nextOdo - state.lastOdometer).toFixed(1));
       Object.keys(doors).forEach(k => updateDoorTarget(k, false));
       state.hoodOpen = false;
@@ -4073,7 +3856,7 @@ function applyRemoteTelemetry(data, persist = true) {
     data.isDriving === true ||
     (reportedSpeed != null && Number.isFinite(reportedSpeed) && reportedSpeed >= 2.5) ||
     /行驶中|DRIVING|MOVING/i.test(String(data.drivingStatusText || data.vehicleStatus || ''));
-  if (reportedDriving && state.driveMode !== 'gps' && state.driveMode !== 'gps_demo') {
+  if (reportedDriving && state.driveMode !== 'gps') {
     Object.keys(doors).forEach(k => updateDoorTarget(k, false));
     state.hoodOpen = false;
     state.trunkOpen = false;
@@ -4904,7 +4687,7 @@ function applyNativeVehicleProfile(profile, { persist = true, autoPlate = true }
     }
     if (autoPlate) {
       const saved = loadSavedPlateConfig();
-      const isDefaultShowroom = !saved || !saved.text || saved.text === '君越白金款' || saved.style === 'showroom';
+      const isDefaultShowroom = !saved || !saved.text || (saved.text === '君越白金款' && saved.style === 'showroom');
       if (isDefaultShowroom) {
         applyCustomPlate({ style: guessPlateStyleFromText(realPlate), text: realPlate }, true);
         addActionLog(`已自动同步安吉星登记车牌到 3D 车模：${realPlate}`, 'ok');
@@ -6417,16 +6200,9 @@ const PAINT_STORAGE_KEY = 'buick_paint_hex_v1';
 const PLATE_STORAGE_KEY = 'buick_custom_plate_v1';
 const MODEL_STORAGE_KEY = 'buick_car_model_v1';
 
-const DEFAULT_MODEL_ID = 'buick-lacrosse-2025';
+const DEFAULT_MODEL_ID = vehicleDefaults.initial.id;
 const GARAGE_CATALOG_KEY = 'buick_garage_catalog_v1';
 const GARAGE_FINISH_KEY = 'buick_garage_finishes_v1';
-const CAR_MODELS = [
-  { id: DEFAULT_MODEL_ID, brand: '别克', series: '君越', year: 2025, trim: '艾维亚', cloud: true },
-  { id: 'buick-lacrosse-platinum-2025', brand: '别克', series: '君越', year: 2025, trim: '白金款', cloud: true },
-  { id: 'buick-regal-2024', brand: '别克', series: '君威', year: 2024, trim: 'GS / 纵享版', cloud: true },
-  { id: 'buick-verano-pro-2022', brand: '别克', series: '威朗 Pro', year: 2022, trim: '533T 乐趣版', cloud: true },
-];
-
 function modelName(model) {
   return `${model.year}款 ${model.brand}${model.series} ${model.trim}`.trim();
 }
@@ -6443,11 +6219,12 @@ function normalizeModelMaterialRules(rules) {
 
 function mergeGarageCatalog(rows) {
   if (!Array.isArray(rows)) return null;
-  const known = new Map(CAR_MODELS.map(model => [model.id, model]));
+  const rigs = Object.create(null);
   const listed = new Map();
   for (const row of rows) {
-    if (typeof row?.id !== 'string' || !/^[a-z0-9-]{2,64}$/.test(row.id)) continue;
-    const fallback = known.get(row.id);
+    if (typeof row?.id !== 'string' || !/^[a-z0-9-]{2,64}$/.test(row.id) || row.published === false) continue;
+    const mapping = row.materials?.rig || row.rig || {};
+    const fallback = row.id === DEFAULT_MODEL_ID ? vehicleDefaults.initial : null;
     const text = (key, max) => (typeof row[key] === 'string' ? row[key].trim().slice(0, max) : '') || fallback?.[key] || '';
     const brand = text('brand', 25);
     const series = text('series', 35);
@@ -6462,10 +6239,11 @@ function mergeGarageCatalog(rows) {
       : [];
     const slideDistance = typeof row.slideDistance === 'number' && Number.isFinite(row.slideDistance)
       && row.slideDistance > 0 ? row.slideDistance : undefined;
-    MODEL_RIGS[row.id] = {
+    rigs[row.id] = {
       ...DEFAULT_RIG,
-      ...(MODEL_MATERIAL_PROFILES[row.id] || {}),
+      ...materialProfile(mapping.profile),
       id: row.id,
+      mapping,
       finishMaterials,
       lights: {
         front: normalizeModelMaterialRules(row.materials?.lights?.front),
@@ -6474,8 +6252,10 @@ function mergeGarageCatalog(rows) {
       slidingDoors,
       slideDistance,
     };
-    listed.set(row.id, { id: row.id, cloud: true, brand, series, year, trim });
+    listed.set(row.id, { id: row.id, cloud: true, brand, series, year, trim,
+      match: mapping.match, preferred: mapping.default === true });
   }
+  MODEL_RIGS = rigs;
   return [...listed.values()];
 }
 
@@ -6493,7 +6273,7 @@ let savedGarageFinishes = {};
 try { savedGarageFinishes = JSON.parse(localStorage.getItem(GARAGE_FINISH_KEY)) || {}; } catch {}
 
 function garageModel(id) {
-  return garageCatalog.find(model => model.id === id) || CAR_MODELS.find(model => model.id === id);
+  return garageCatalog.find(model => model.id === id);
 }
 
 function syncHomeVehicleTitle(original = defaultHomeName) {
@@ -6537,7 +6317,7 @@ homeNameForm?.addEventListener('submit', event => {
 });
 
 function syncModelHeaderLabels() {
-  const model = garageModel(currentModelId) || CAR_MODELS[0];
+  const model = garageModel(currentModelId) || vehicleDefaults.initial;
   if (modelSwitchLabel) modelSwitchLabel.textContent = `${model.series}${model.trim ? ` · ${model.trim}` : ''}`;
   syncHomeVehicleTitle(accountBinding?.modelName || `${model.series}${model.trim}`);
 }
@@ -6549,10 +6329,11 @@ async function refreshGarageCatalog() {
       if (!models) return;
       garageCatalogRows = rows;
       garageCatalog = models;
+      syncModelHeaderLabels();
       try { localStorage.setItem(GARAGE_CATALOG_KEY, JSON.stringify(rows)); } catch {}
       renderGarageModels();
       syncGaragePreview();
-      const revision = getCloudModelRevision(rows.find(model => model.id === currentModelId));
+      const revision = getCloudModelRevision(rows.find(model => model?.id === currentModelId));
       const modelChanged = revision && revision !== activeModelRevision;
       const latestRig = MODEL_RIGS[currentModelId];
       if (state.ready && activeRig.id === currentModelId && latestRig && (modelChanged || appearanceMappingChanged(latestRig))) {
@@ -6697,7 +6478,7 @@ async function selectGarageModel(model) {
 
 let garagePreviewSeries = null;
 function syncGaragePreview() {
-  const current = garageModel(currentModelId) || CAR_MODELS[0];
+  const current = garageModel(currentModelId) || vehicleDefaults.initial;
   const model = garagePreviewSeries || current;
   const pending = current.brand !== model.brand || current.series !== model.series;
   const title = document.querySelector('#garagePreviewTitle');
@@ -7143,6 +6924,7 @@ function syncPlateModalPreview() {
 
 function openGarageModal() {
   if (!garageModal) return;
+  finishVehicleArrival();
   garageEntryView = state.activeView;
   if (garageSearch) garageSearch.value = '';
   garageModal.hidden = false;
@@ -7339,7 +7121,6 @@ function startGpsSpeedWatch(silent = false) {
   }
   if (state.gpsWatching) return;
   state.driveMode = 'gps';
-  state.demoSpeedKmh = 0;
   state.targetSpeedKmh = 0;
   state.gpsWatching = true;
   lastGpsFix = null;
@@ -7413,59 +7194,6 @@ gpsSpeedBtn?.addEventListener('click', () => {
     startGpsSpeedWatch(false);
   }
 });
-
-// [TEMP_GPS_DEMO_START] 临时 GPS 实时车速模拟控制器（10~200 km/h，后续可直接整块删除）
-function applyGpsDemoSpeed(kmh) {
-  const clamped = Math.max(10, Math.min(200, Math.round(Number(kmh) || 10)));
-  if (state.gpsWatching) stopGpsSpeedWatch(true);
-  state.driveMode = 'gps_demo';
-  state.demoSpeedKmh = 0;
-  state.targetSpeedKmh = clamped;
-  if (gpsDemoSlider) gpsDemoSlider.value = String(clamped);
-  if (gpsDemoSpeedText) gpsDemoSpeedText.textContent = String(clamped);
-  document.querySelectorAll('[data-demo-speed]').forEach(b => {
-    b.classList.toggle('active', Number(b.dataset.demoSpeed) === clamped);
-  });
-  setBanner(`GPS 模拟测试中 · ${clamped} km/h · 车轮转速与风阻流线实时联动`, 'busy');
-  syncUIState();
-}
-
-function stopGpsDemoSpeed() {
-  if (state.driveMode === 'gps_demo') {
-    state.driveMode = 'off';
-    state.targetSpeedKmh = 0;
-    setBanner('已停止 GPS 车速模拟测试');
-    showToast('已停止模拟车速');
-    syncUIState();
-  }
-}
-
-gpsDemoToggleBtn?.addEventListener('click', () => {
-  if (state.driveMode === 'gps_demo') {
-    stopGpsDemoSpeed();
-  } else {
-    if (Object.values(state.doors).some(Boolean)) {
-      Object.keys(doors).forEach(k => updateDoorTarget(k, false));
-    }
-    const initVal = gpsDemoSlider ? Number(gpsDemoSlider.value) || 80 : 80;
-    flyCameraTo('side');
-    applyGpsDemoSpeed(initVal);
-    showToast(`GPS 模拟测试已开启（拖动滑杆调节 10~200 km/h）`);
-  }
-});
-
-gpsDemoSlider?.addEventListener('input', e => {
-  applyGpsDemoSpeed(e.target.value);
-});
-
-document.querySelectorAll('[data-demo-speed]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    applyGpsDemoSpeed(btn.dataset.demoSpeed);
-  });
-});
-
-gpsDemoCloseBtn?.addEventListener('click', stopGpsDemoSpeed);
-// [TEMP_GPS_DEMO_END]
 
 const themeToggle = document.querySelector('#themeToggle');
 function applyShowroomTheme() {
@@ -7781,7 +7509,8 @@ mountBleScenes({ showToast, addActionLog });
 
     const realPlate = (document.querySelector('#profilePlateVal')?.textContent || '').trim();
     const customPlate = (document.querySelector('#mePlateText')?.textContent || '').trim();
-    const plate = (realPlate && realPlate !== '--') ? realPlate : (customPlate || '君越白金款');
+    const plate = customPlate && customPlate !== '君越白金款' ? customPlate
+      : realPlate && realPlate !== '--' ? realPlate : '君越白金款';
     heroPlate.textContent = plate;
 
     const connTxt = (document.querySelector('#connModeBadge')?.textContent || '').trim();
@@ -7876,6 +7605,7 @@ function saveBackStageFrame(tabName) {
 
 function switchTab(tabName, recordHistory = true) {
   const previousTab = document.documentElement.dataset.activeTab;
+  if (previousTab !== tabName) finishVehicleArrival();
   if (previousTab !== tabName && !mapSheet.hidden) toggleMapSheet(false, true);
   if (tabName === 'trip' && !mapView.trip) {
     setTripDetails(null);
@@ -8355,13 +8085,14 @@ renderer.setAnimationLoop(() => {
   // Drive into the existing showroom camera framing.
   let introLightsOn = false;
   let introLampScale = 1;
-  const arrivalVisible = introAnim.started && state.ready && (!introOverlay || introOverlay.hidden) &&
-    document.documentElement.dataset.activeTab === 'home' && !state.inCabin &&
+  const arrivalVisible = introAnim.started && state.ready && (!introOverlay || introOverlay.hidden || introOverlay.classList.contains('reveal')) &&
+    document.documentElement.dataset.activeTab === 'home' && state.activeView === 'home' && !state.inCabin &&
     (!garageModal || garageModal.hidden) && (!licenseGateModal || licenseGateModal.hidden);
   if (arrivalVisible && !introAnim.played && startupMotion.vehicleMs > 0) startVehicleArrival();
   // WKWebView can stop rendering during opening playback and when the stage is hidden.
   // Count only frames where the arrival can be seen, so a stall cannot consume the animation.
-  if (introAnim.active && arrivalVisible && (!introOverlay || introOverlay.hidden)) {
+  if (introAnim.active && !arrivalVisible) finishVehicleArrival();
+  if (introAnim.active) {
     introAnim.elapsedMs += dt * 1000;
     const progress = Math.min(1, introAnim.elapsedMs / startupMotion.vehicleMs);
     const approach = THREE.MathUtils.smoothstep(progress, 0.03, 0.98);
@@ -8374,7 +8105,7 @@ renderer.setAnimationLoop(() => {
     }
     introLampScale = THREE.MathUtils.smoothstep(progress, 0.66, 0.93) * 0.65;
     introLightsOn = introLampScale > 0 && progress < 1;
-    if (progress >= 1) finishBootShowroomReveal();
+    if (progress >= 1) finishVehicleArrival();
   }
 
   // 0.5 Auto-finish temporary odometer-delta cruise (continuous telemetryDriving stays active until parked!)
@@ -8521,7 +8252,7 @@ renderer.setAnimationLoop(() => {
   }
   engineBayGroup.visible = false; // 机舱盖板不再显示（多车型下这块格子感太假）
 
-  const targetTrunkAngle = state.trunkOpen ? -1.04 : 0;
+  const targetTrunkAngle = state.trunkOpen && activeRig.trunkIds.size ? -1.04 : 0;
   const trunkDiff = targetTrunkAngle - trunkPivot.rotation.x;
   if (Math.abs(trunkDiff) > 0.001) {
     trunkPivot.rotation.x += trunkDiff * 0.095;

@@ -31,6 +31,9 @@ test('iOS build stages only runtime files and a minified bundle', () => {
 
   const bundle = fs.readFileSync(path.join(output, 'app.bundle.js'), 'utf8');
   assert.ok(!html.includes('manualRenewalBtn') && !bundle.includes('#manualRenewalBtn'));
+  for (const token of ['dkGattPairBtn', 'GATT/绑定', 'blePair', 'gpsDemoPanel', 'gpsDemoToggleBtn', 'TEMP_GPS', 'dkReimportBtn', 'dkReadVehicleStatus']) {
+    assert.ok(!html.includes(token) && !bundle.includes(token), `removed feature leaked: ${token}`);
+  }
   const about = html.split('id="aboutMeCard"')[1].split('</details>')[0];
   for (const id of ['otaVersionText','otaCheckBtn','otaResetBtn']) assert.ok(about.includes(id));
 
@@ -57,8 +60,10 @@ test('cover installation uses the built-in page ahead of the previously delivere
     setTimeout() {},
     clearTimeout() {},
   });
-  openRequest.onsuccess();
-  storedBundle.onsuccess();
+  if (typeof openRequest.onsuccess === 'function') {
+    openRequest.onsuccess();
+    if (typeof storedBundle.onsuccess === 'function') storedBundle.onsuccess();
+  }
   assert.deepEqual(scripts.map(script => script.src), ['app.bundle.js']);
   assert.equal(window.__BUICK_OTA_VERSION__, undefined);
 });

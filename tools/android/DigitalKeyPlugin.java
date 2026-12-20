@@ -135,6 +135,8 @@ public class DigitalKeyPlugin extends Plugin {
             java.util.regex.Pattern.compile("getCardAuthParameter:([0-9A-Fa-f]{60})");
     private static final java.util.regex.Pattern P_DUID =
             java.util.regex.Pattern.compile("duidHex:([0-9A-Fa-f]+)");
+    private static final java.util.regex.Pattern P_BLE_NAME =
+            java.util.regex.Pattern.compile("(SGM[0-9A-Fa-f]{6})");
 
     // ---- 钥匙加密存储：AES-GCM，密钥放在 Android Keystore，App 私有目录里也只有密文 ----
     private static final String DK_SECURE_PREF = "buick_dk_secure";
@@ -221,6 +223,7 @@ public class DigitalKeyPlugin extends Plugin {
             }
             if (h.cardAuthParam != null) material.put("cardAuthParam", h.cardAuthParam);
             if (h.duid != null) material.put("duid", h.duid);
+            if (h.bleName != null) material.put("bleName", h.bleName);
             JSObject out = new JSObject();
             out.put("material", material);
             out.put("files", files);
@@ -507,6 +510,7 @@ public class DigitalKeyPlugin extends Plugin {
         JSONObject deStr;
         String cardAuthParam;
         String duid;
+        String bleName;
     }
 
     private void scanLines(java.io.BufferedReader reader, ScanHolder h) {
@@ -537,6 +541,10 @@ public class DigitalKeyPlugin extends Plugin {
                         sb.append((char) Integer.parseInt(hex.substring(i, i + 2), 16));
                     }
                     h.duid = sb.toString();
+                }
+                m = P_BLE_NAME.matcher(line);
+                if (m.find()) {
+                    h.bleName = m.group(1).toUpperCase();
                 }
             }
         } catch (Exception ignored) {
