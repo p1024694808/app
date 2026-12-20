@@ -102,6 +102,13 @@ const uploadDiyBgBtn = document.querySelector('#uploadDiyBgBtn');
 const resetDiyBgBtn = document.querySelector('#resetDiyBgBtn');
 const diyBgInput = document.querySelector('#diyBgInput');
 const gpsSpeedBtn = document.querySelector('#gpsSpeedBtn');
+// [GPS_SPEED_SIM_START]
+const gpsSimToggleBtn = document.querySelector('#gpsSimToggleBtn');
+const gpsSimPanel = document.querySelector('#gpsSimPanel');
+const gpsSimSlider = document.querySelector('#gpsSimSlider');
+const gpsSimSpeedText = document.querySelector('#gpsSimSpeedText');
+const gpsSimCloseBtn = document.querySelector('#gpsSimCloseBtn');
+// [GPS_SPEED_SIM_END]
 const speedHud = document.querySelector('#speedHud');
 const speedHudVal = document.querySelector('#speedHudVal');
 const speedHudMeta = document.querySelector('#speedHudMeta');
@@ -222,7 +229,8 @@ const state = {
   lastTires: { lf: null, rf: null, lr: null, rr: null },
   lastTireStatus: { lf: '', rf: '', lr: '', rr: '' },
   // Driving & Wind-Tunnel Aerodynamics state
-  driveMode: 'off', // 'off' | 'gps' | 'telemetry'
+  driveMode: 'off', // 'off' | 'gps_sim' | 'gps' | 'telemetry'
+  simSpeedKmh: 0,
   targetSpeedKmh: 0,
   currentSpeedKmh: 0,
   gpsWatching: false,
@@ -2548,6 +2556,8 @@ function syncUIState() {
       if (state.driveMode === 'gps') {
         const acc = state.gpsAccuracyM != null ? ` · ±${Math.round(state.gpsAccuracyM)}m` : '';
         speedHudMeta.textContent = `GPS 实速${acc}`;
+      } else if (state.driveMode === 'gps_sim') {
+        speedHudMeta.textContent = `GPS 模拟车速`;
       } else if (state.driveMode === 'telemetry') {
         speedHudMeta.textContent = state.telemetryDriving ? '安吉星 · 实车行驶中' : '里程感知行驶';
       } else {
@@ -2561,6 +2571,13 @@ function syncUIState() {
     if (gl) gl.textContent = state.gpsWatching ? 'GPS中' : 'GPS';
     else gpsSpeedBtn.textContent = state.gpsWatching ? 'GPS中' : 'GPS';
   }
+  if (gpsSimToggleBtn) {
+    gpsSimToggleBtn.classList.toggle('active', state.driveMode === 'gps_sim');
+  }
+  if (gpsSimPanel) {
+    gpsSimPanel.hidden = state.driveMode !== 'gps_sim';
+  }
+
   // Quick round buttons (iBuick)
   const ql = document.querySelector('#quickLockBtn');
   const qll = document.querySelector('#quickLockLabel');
@@ -3834,7 +3851,7 @@ function applyRemoteTelemetry(data, persist = true) {
     const odoEl = document.querySelector('#odoValue');
     if (odoEl) odoEl.textContent = nextOdo.toLocaleString();
     // Auto-detect vehicle movement when OnStar odometer increases between syncs
-    if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode !== 'gps') {
+    if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode !== 'gps' && state.driveMode !== 'gps_sim') {
       const deltaKm = Number((nextOdo - state.lastOdometer).toFixed(1));
       Object.keys(doors).forEach(k => updateDoorTarget(k, false));
       state.hoodOpen = false;
@@ -3856,7 +3873,7 @@ function applyRemoteTelemetry(data, persist = true) {
     data.isDriving === true ||
     (reportedSpeed != null && Number.isFinite(reportedSpeed) && reportedSpeed >= 2.5) ||
     /行驶中|DRIVING|MOVING/i.test(String(data.drivingStatusText || data.vehicleStatus || ''));
-  if (reportedDriving && state.driveMode !== 'gps') {
+  if (reportedDriving && state.driveMode !== 'gps' && state.driveMode !== 'gps_sim') {
     Object.keys(doors).forEach(k => updateDoorTarget(k, false));
     state.hoodOpen = false;
     state.trunkOpen = false;
@@ -7121,6 +7138,7 @@ function startGpsSpeedWatch(silent = false) {
   }
   if (state.gpsWatching) return;
   state.driveMode = 'gps';
+  state.simSpeedKmh = 0;
   state.targetSpeedKmh = 0;
   state.gpsWatching = true;
   lastGpsFix = null;
@@ -7194,6 +7212,59 @@ gpsSpeedBtn?.addEventListener('click', () => {
     startGpsSpeedWatch(false);
   }
 });
+
+// [GPS_SPEED_SIM_START] GPS 实时车速模拟控制器（10~200 km/h）
+function applyGpsSimSpeed(kmh) {
+  const clamped = Math.max(10, Math.min(200, Math.round(Number(kmh) || 10)));
+  if (state.gpsWatching) stopGpsSpeedWatch(true);
+  state.driveMode = 'gps_sim';
+  state.simSpeedKmh = 0;
+  state.targetSpeedKmh = clamped;
+  if (gpsSimSlider) gpsSimSlider.value = String(clamped);
+  if (gpsSimSpeedText) gpsSimSpeedText.textContent = String(clamped);
+  document.querySelectorAll('[data-sim-speed]').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.simSpeed) === clamped);
+  });
+  setBanner(`GPS 模拟车速中 · ${clamped} km/h · 车轮转速与风阻流线实时联动`, 'busy');
+  syncUIState();
+}
+
+function stopGpsSimSpeed() {
+  if (state.driveMode === 'gps_sim') {
+    state.driveMode = 'off';
+    state.targetSpeedKmh = 0;
+    setBanner('已停止 GPS 车速模拟测试');
+    showToast('已停止模拟车速');
+    syncUIState();
+  }
+}
+
+gpsSimToggleBtn?.addEventListener('click', () => {
+  if (state.driveMode === 'gps_sim') {
+    stopGpsSimSpeed();
+  } else {
+    if (Object.values(state.doors).some(Boolean)) {
+      Object.keys(doors).forEach(k => updateDoorTarget(k, false));
+    }
+    const initVal = gpsSimSlider ? Number(gpsSimSlider.value) || 80 : 80;
+    flyCameraTo('side');
+    applyGpsSimSpeed(initVal);
+    showToast(`GPS 模拟车速已开启（拖动滑杆调节 10~200 km/h）`);
+  }
+});
+
+gpsSimSlider?.addEventListener('input', e => {
+  applyGpsSimSpeed(e.target.value);
+});
+
+document.querySelectorAll('[data-sim-speed]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    applyGpsSimSpeed(btn.dataset.simSpeed);
+  });
+});
+
+gpsSimCloseBtn?.addEventListener('click', stopGpsSimSpeed);
+// [GPS_SPEED_SIM_END]
 
 const themeToggle = document.querySelector('#themeToggle');
 function applyShowroomTheme() {

@@ -31,9 +31,10 @@ test('iOS build stages only runtime files and a minified bundle', () => {
 
   const bundle = fs.readFileSync(path.join(output, 'app.bundle.js'), 'utf8');
   assert.ok(!html.includes('manualRenewalBtn') && !bundle.includes('#manualRenewalBtn'));
-  for (const token of ['dkGattPairBtn', 'GATT/绑定', 'blePair', 'gpsDemoPanel', 'gpsDemoToggleBtn', 'TEMP_GPS', 'dkReimportBtn', 'dkReadVehicleStatus']) {
+  for (const token of ['dkGattPairBtn', 'GATT/绑定', 'blePair', 'dkReimportBtn', 'dkReadVehicleStatus']) {
     assert.ok(!html.includes(token) && !bundle.includes(token), `removed feature leaked: ${token}`);
   }
+  assert.ok(html.includes('gpsSimToggleBtn') && bundle.includes('gpsSimToggleBtn'), 'GPS speed simulation should remain available');
   const about = html.split('id="aboutMeCard"')[1].split('</details>')[0];
   for (const id of ['otaVersionText','otaCheckBtn','otaResetBtn']) assert.ok(about.includes(id));
 

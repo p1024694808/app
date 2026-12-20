@@ -716,6 +716,42 @@
       box-shadow: 0 0 6px #22d37a;
     }
 
+/* [GPS_SPEED_SIM_START] */
+    .gps-sim-bar {
+      position: relative;
+      z-index: 4;
+      margin: 4px 16px 8px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(16px);
+    }
+    .gps-sim-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+    .gps-sim-val { font-size: 16px; font-weight: 700; color: #38bdf8; font-variant-numeric: tabular-nums; }
+    .gps-sim-slider { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+    .gps-sim-presets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-top: 8px; }
+    .gps-sim-preset {
+      padding: 5px 0;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .gps-sim-preset.active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+    /* [GPS_SPEED_SIM_END] */
+
     /* Home Stage Bottom Row: Right-Aligned Sleek Glass Pills (1:1 with Image 1!) */
     .stage-toolbar {
       position: absolute;
@@ -3868,6 +3904,12 @@
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
             <span id="gpsBtnLabel">GPS</span>
           </button>
+<!-- [GPS_SPEED_SIM_START] -->
+          <button class="mini-pill-btn" id="gpsSimToggleBtn" title="模拟 10~200 km/h 车速">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20a8 8 0 1 0-8-8"/><path d="M12 12l4-4"/></svg>
+            <span>模拟</span>
+          </button>
+          <!-- [GPS_SPEED_SIM_END] -->
           <button class="mini-pill-btn active" id="spinBtn">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>
             <span>旋转</span>
@@ -3887,6 +3929,25 @@
         <button class="seg-view-btn" type="button" data-view="cabin">座舱</button>
       </div>
     </div>
+
+<!-- [GPS_SPEED_SIM_START] GPS 车速模拟面板 -->
+    <div class="gps-sim-bar" id="gpsSimPanel" hidden>
+      <div class="gps-sim-head">
+        <span><strong>GPS 实时车速模拟</strong></span>
+        <span class="gps-sim-val"><span id="gpsSimSpeedText">80</span> <small style="font-size:11px;font-weight:500;color:var(--text-secondary)">km/h</small></span>
+        <button class="mini-pill-btn" id="gpsSimCloseBtn" type="button">停止</button>
+      </div>
+      <input class="gps-sim-slider" id="gpsSimSlider" type="range" min="10" max="200" step="1" value="80">
+      <div class="gps-sim-presets">
+        <button class="gps-sim-preset" type="button" data-sim-speed="10">10</button>
+        <button class="gps-sim-preset" type="button" data-sim-speed="30">30</button>
+        <button class="gps-sim-preset" type="button" data-sim-speed="60">60</button>
+        <button class="gps-sim-preset" type="button" data-sim-speed="100">100</button>
+        <button class="gps-sim-preset" type="button" data-sim-speed="160">160</button>
+        <button class="gps-sim-preset" type="button" data-sim-speed="200">200</button>
+      </div>
+    </div>
+    <!-- [GPS_SPEED_SIM_END] -->
 
     <!-- Main Tab Panels -->
     <main class="content">

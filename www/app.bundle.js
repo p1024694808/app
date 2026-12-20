@@ -30300,8 +30300,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.8";
-  var APP_BUILD = "223";
+  var APP_BASE_VERSION = "6.1.9";
+  var APP_BUILD = "224";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -35214,6 +35214,11 @@ void main() {
   var resetDiyBgBtn = document.querySelector("#resetDiyBgBtn");
   var diyBgInput = document.querySelector("#diyBgInput");
   var gpsSpeedBtn = document.querySelector("#gpsSpeedBtn");
+  var gpsSimToggleBtn = document.querySelector("#gpsSimToggleBtn");
+  var gpsSimPanel = document.querySelector("#gpsSimPanel");
+  var gpsSimSlider = document.querySelector("#gpsSimSlider");
+  var gpsSimSpeedText = document.querySelector("#gpsSimSpeedText");
+  var gpsSimCloseBtn = document.querySelector("#gpsSimCloseBtn");
   var speedHud = document.querySelector("#speedHud");
   var speedHudVal = document.querySelector("#speedHudVal");
   var speedHudMeta = document.querySelector("#speedHudMeta");
@@ -35327,7 +35332,8 @@ void main() {
     lastTireStatus: { lf: "", rf: "", lr: "", rr: "" },
     // Driving & Wind-Tunnel Aerodynamics state
     driveMode: "off",
-    // 'off' | 'gps' | 'telemetry'
+    // 'off' | 'gps_sim' | 'gps' | 'telemetry'
+    simSpeedKmh: 0,
     targetSpeedKmh: 0,
     currentSpeedKmh: 0,
     gpsWatching: false,
@@ -37466,6 +37472,8 @@ void main() {
         if (state.driveMode === "gps") {
           const acc = state.gpsAccuracyM != null ? ` \xB7 \xB1${Math.round(state.gpsAccuracyM)}m` : "";
           speedHudMeta.textContent = `GPS \u5B9E\u901F${acc}`;
+        } else if (state.driveMode === "gps_sim") {
+          speedHudMeta.textContent = `GPS \u6A21\u62DF\u8F66\u901F`;
         } else if (state.driveMode === "telemetry") {
           speedHudMeta.textContent = state.telemetryDriving ? "\u5B89\u5409\u661F \xB7 \u5B9E\u8F66\u884C\u9A76\u4E2D" : "\u91CC\u7A0B\u611F\u77E5\u884C\u9A76";
         } else {
@@ -37478,6 +37486,12 @@ void main() {
       const gl = document.querySelector("#gpsBtnLabel");
       if (gl) gl.textContent = state.gpsWatching ? "GPS\u4E2D" : "GPS";
       else gpsSpeedBtn.textContent = state.gpsWatching ? "GPS\u4E2D" : "GPS";
+    }
+    if (gpsSimToggleBtn) {
+      gpsSimToggleBtn.classList.toggle("active", state.driveMode === "gps_sim");
+    }
+    if (gpsSimPanel) {
+      gpsSimPanel.hidden = state.driveMode !== "gps_sim";
     }
     const ql = document.querySelector("#quickLockBtn");
     const qll = document.querySelector("#quickLockLabel");
@@ -38663,7 +38677,7 @@ void main() {
       const nextOdo = Number(data.odometer);
       const odoEl = document.querySelector("#odoValue");
       if (odoEl) odoEl.textContent = nextOdo.toLocaleString();
-      if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode !== "gps") {
+      if (persist && state.lastOdometer != null && nextOdo > state.lastOdometer && state.driveMode !== "gps" && state.driveMode !== "gps_sim") {
         const deltaKm = Number((nextOdo - state.lastOdometer).toFixed(1));
         Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
         state.hoodOpen = false;
@@ -38680,7 +38694,7 @@ void main() {
     }
     const reportedSpeed = data.vehicleSpeedKmh != null ? Number(data.vehicleSpeedKmh) : null;
     const reportedDriving = data.isDriving === true || reportedSpeed != null && Number.isFinite(reportedSpeed) && reportedSpeed >= 2.5 || /行驶中|DRIVING|MOVING/i.test(String(data.drivingStatusText || data.vehicleStatus || ""));
-    if (reportedDriving && state.driveMode !== "gps") {
+    if (reportedDriving && state.driveMode !== "gps" && state.driveMode !== "gps_sim") {
       Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
       state.hoodOpen = false;
       state.trunkOpen = false;
@@ -41670,6 +41684,7 @@ void main() {
     }
     if (state.gpsWatching) return;
     state.driveMode = "gps";
+    state.simSpeedKmh = 0;
     state.targetSpeedKmh = 0;
     state.gpsWatching = true;
     lastGpsFix = null;
@@ -41738,6 +41753,51 @@ void main() {
       startGpsSpeedWatch(false);
     }
   });
+  function applyGpsSimSpeed(kmh) {
+    const clamped = Math.max(10, Math.min(200, Math.round(Number(kmh) || 10)));
+    if (state.gpsWatching) stopGpsSpeedWatch(true);
+    state.driveMode = "gps_sim";
+    state.simSpeedKmh = 0;
+    state.targetSpeedKmh = clamped;
+    if (gpsSimSlider) gpsSimSlider.value = String(clamped);
+    if (gpsSimSpeedText) gpsSimSpeedText.textContent = String(clamped);
+    document.querySelectorAll("[data-sim-speed]").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.simSpeed) === clamped);
+    });
+    setBanner(`GPS \u6A21\u62DF\u8F66\u901F\u4E2D \xB7 ${clamped} km/h \xB7 \u8F66\u8F6E\u8F6C\u901F\u4E0E\u98CE\u963B\u6D41\u7EBF\u5B9E\u65F6\u8054\u52A8`, "busy");
+    syncUIState();
+  }
+  function stopGpsSimSpeed() {
+    if (state.driveMode === "gps_sim") {
+      state.driveMode = "off";
+      state.targetSpeedKmh = 0;
+      setBanner("\u5DF2\u505C\u6B62 GPS \u8F66\u901F\u6A21\u62DF\u6D4B\u8BD5");
+      showToast("\u5DF2\u505C\u6B62\u6A21\u62DF\u8F66\u901F");
+      syncUIState();
+    }
+  }
+  gpsSimToggleBtn?.addEventListener("click", () => {
+    if (state.driveMode === "gps_sim") {
+      stopGpsSimSpeed();
+    } else {
+      if (Object.values(state.doors).some(Boolean)) {
+        Object.keys(doors).forEach((k) => updateDoorTarget(k, false));
+      }
+      const initVal = gpsSimSlider ? Number(gpsSimSlider.value) || 80 : 80;
+      flyCameraTo("side");
+      applyGpsSimSpeed(initVal);
+      showToast(`GPS \u6A21\u62DF\u8F66\u901F\u5DF2\u5F00\u542F\uFF08\u62D6\u52A8\u6ED1\u6746\u8C03\u8282 10~200 km/h\uFF09`);
+    }
+  });
+  gpsSimSlider?.addEventListener("input", (e) => {
+    applyGpsSimSpeed(e.target.value);
+  });
+  document.querySelectorAll("[data-sim-speed]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyGpsSimSpeed(btn.dataset.simSpeed);
+    });
+  });
+  gpsSimCloseBtn?.addEventListener("click", stopGpsSimSpeed);
   var themeToggle = document.querySelector("#themeToggle");
   function applyShowroomTheme() {
     const isLight = state.theme === "light";
