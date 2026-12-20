@@ -499,6 +499,22 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         return r.location == NSNotFound ? nil : ns.substring(with: r)
     }
 
+    private func mostCommonRegexGroup(_ pattern: String, in text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+        let ns = text as NSString
+        var counts: [String: Int] = [:]
+        for match in regex.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
+            if match.numberOfRanges > 1 {
+                let r = match.range(at: 1)
+                if r.location != NSNotFound {
+                    let value = ns.substring(with: r)
+                    counts[value, default: 0] += 1
+                }
+            }
+        }
+        return counts.max(by: { $0.value < $1.value })?.key
+    }
+
     private func extractMaterial(fromLogText text: String) -> [String: Any]? {
         var searchEnd = text.endIndex
         var attempts = 0
@@ -517,6 +533,9 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                     "guid": guid,
                 ]
                 if let vin = regexGroup("vin:([A-Z0-9]{17})", in: tail) { material["vin"] = vin }
+                if let bleName = mostCommonRegexGroup("(SGM[0-9A-Fa-f]{6})", in: text) {
+                    material["bleName"] = bleName.uppercased()
+                }
                 if let validTime = regexGroup("validTime:([0-9]+)", in: tail) { material["validTime"] = validTime }
                 if let cp = regexGroup("consistentParameter:([0-9A-Fa-f]+)", in: tail) { material["consistentParameter"] = cp.uppercased() }
                 if let sha = regexGroup("sha256:([0-9A-Fa-f]{64})", in: tail) { material["sha256"] = sha.uppercased() }
