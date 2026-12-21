@@ -30300,8 +30300,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.12";
-  var APP_BUILD = "227";
+  var APP_BASE_VERSION = "6.1.13";
+  var APP_BUILD = "228";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";

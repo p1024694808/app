@@ -356,6 +356,13 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         return dir
     }
 
+    private func isGzipUpload(_ fileURL: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return false }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: 65536) else { return false }
+        return head.range(of: Data([0x1f, 0x8b, 0x08])) != nil
+    }
+
     private func captureFiles() -> [URL] {
         guard let dir = captureDir() else { return [] }
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
@@ -708,14 +715,24 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func captureShareLatest(_ call: CAPPluginCall) {
         DispatchQueue.global(qos: .userInitiated).async {
             var sources: [(name: String, url: URL)] = []
-            for file in self.captureFiles().prefix(8) {
+            // 导出时同样优先真正的 gzip 日志，避免把 uploadId JSON 当成日志分享。
+            for file in self.captureFiles().filter({ self.isGzipUpload($0) }).prefix(3) {
                 sources.append((file.lastPathComponent, file))
+            }
+            if sources.isEmpty {
+                for file in self.captureFiles().prefix(3) {
+                    sources.append((file.lastPathComponent, file))
+                }
             }
             if sources.isEmpty {
                 for name in self.remoteCaptureList().prefix(8) {
                     let safe = (name as NSString).lastPathComponent
                     if let tmp = self.httpDownloadToTempSync("http://127.0.0.1:8899/captures/\(safe)", timeout: 25) {
-                        sources.append((safe, tmp))
+                        if self.isGzipUpload(tmp) {
+                            sources.append((safe, tmp))
+                        } else {
+                            try? FileManager.default.removeItem(at: tmp)
+                        }
                     }
                 }
             }
@@ -750,14 +767,19 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func captureImportKey(_ call: CAPPluginCall) {
         DispatchQueue.global(qos: .userInitiated).async {
             var sources: [(name: String, url: URL, cleanup: Bool)] = []
-            for file in self.captureFiles().prefix(4) {
+            // 上传流程还会产生 JSON 确认请求（只有 uploadId）；这里只取真正的 gzip 日志。
+            for file in self.captureFiles().filter({ self.isGzipUpload($0) }).prefix(4) {
                 sources.append((file.lastPathComponent, file, false))
             }
             if sources.isEmpty {
                 for name in self.remoteCaptureList().prefix(4) {
                     let safe = (name as NSString).lastPathComponent
                     if let tmp = self.httpDownloadToTempSync("http://127.0.0.1:8899/captures/\(safe)", timeout: 25) {
-                        sources.append((safe, tmp, true))
+                        if self.isGzipUpload(tmp) {
+                            sources.append((safe, tmp, true))
+                        } else {
+                            try? FileManager.default.removeItem(at: tmp)
+                        }
                     }
                 }
             }
@@ -853,6 +875,15 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                     "mtime": iso.string(from: (attrs?.contentModificationDate ?? Date())),
                     "size": attrs?.fileSize ?? 0,
                 ]
+                if !self.isGzipUpload(file) {
+                    summary["error"] = "非 gzip 上传请求（可能是 JSON 确认）"
+                    summary["currentVkId"] = ""
+                    summary["addCount"] = 0
+                    summary["latestBlockVkId"] = ""
+                    summary["materialMatchesCurrent"] = false
+                    summaries.append(summary)
+                    continue
+                }
                 let (text, error) = self.debugDecodeUploadText(file)
                 if let text = text {
                     let current = self.lastRegexGroup("(?i)vkid[:：]\\s*([0-9a-f]{16})", in: text)?.uppercased() ?? ""
@@ -863,7 +894,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                     summary["addCount"] = blocks.count
                     summary["latestBlockVkId"] = lastId
                     summary["materialMatchesCurrent"] = !current.isEmpty && !lastId.isEmpty && current == lastId
-                    if index == 0 {
+                    if latest == nil {
                         latest = [
                             "file": file.lastPathComponent,
                             "mtime": summary["mtime"] ?? "",
