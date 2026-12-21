@@ -894,7 +894,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                     summary["latestBlockVkId"] = lastId
                     summary["materialMatchesCurrent"] = !current.isEmpty && !lastId.isEmpty && current == lastId
                     if latest == nil {
-                        latest = [
+                        var latestObject: [String: Any] = [
                             "file": file.lastPathComponent,
                             "mtime": summary["mtime"] ?? "",
                             "size": summary["size"] ?? 0,
@@ -904,6 +904,10 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                             "materialMatchesCurrent": summary["materialMatchesCurrent"] ?? false,
                             "blocks": blocks,
                         ]
+                        if let dev = self.lastRegexGroup("(?i)G107[\"\\s:]+([0-9A-Fa-f]{32})", in: text) {
+                            latestObject["logDeviceFingerprint"] = String(dev.suffix(8)).uppercased()
+                        }
+                        latest = latestObject
                     }
                 } else {
                     summary["error"] = error

@@ -20,10 +20,20 @@ export function mountKeyDebug({ plugin, getMaterial, showToast = () => {} } = {}
     return value ? '是' : '否';
   }
 
+  function fingerprint(value) {
+    const hex = String(value || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    return hex ? `…${hex.slice(-8)}` : '';
+  }
+
   function render() {
     if (!last) return;
     const lines = [];
     lines.push(`App 当前钥匙: ${last.appVkId || '无'}`);
+    if (last.appMaterial) {
+      const appMaterial = last.appMaterial;
+      lines.push(`App 物料 device: ${appMaterial.deviceFingerprint || '无'}`);
+      lines.push(`App cardAuth: ${bool(appMaterial.hasCardAuthParam)} · 候选 ${appMaterial.cardAuthCandidateCount || 0}`);
+    }
     lines.push(`日志生成时间: ${last.generatedAt || '未知'}`);
     const latest = last.latest;
     if (!latest) {
@@ -31,6 +41,7 @@ export function mountKeyDebug({ plugin, getMaterial, showToast = () => {} } = {}
     } else {
       lines.push(`最新日志: ${latest.file || '未知'} · ${latest.mtime || '未知'} · ${latest.size || 0} bytes`);
       lines.push(`日志当前 vkId: ${latest.currentVkId || '无'}`);
+      if (latest.logDeviceFingerprint) lines.push(`日志当前设备: …${latest.logDeviceFingerprint}`);
       lines.push(`最新添加物料 vkId: ${latest.latestBlockVkId || '无'}`);
       lines.push(`物料是否匹配当前 key: ${bool(latest.materialMatchesCurrent)}`);
       lines.push(`添加钥匙块数量: ${latest.addCount || 0}`);
@@ -67,7 +78,16 @@ export function mountKeyDebug({ plugin, getMaterial, showToast = () => {} } = {}
       }
       const result = await plugin.captureDebugInfo();
       const mat = getMaterial?.();
-      last = { ...result, appVkId: mat?.vkId ? String(mat.vkId).toUpperCase() : '' };
+      last = {
+        ...result,
+        appVkId: mat?.vkId ? String(mat.vkId).toUpperCase() : '',
+        appMaterial: {
+          deviceFingerprint: fingerprint(mat?.deviceId),
+          hasDeviceId: Boolean(mat?.deviceId),
+          hasCardAuthParam: Boolean(mat?.cardAuthParam),
+          cardAuthCandidateCount: Array.isArray(mat?.cardAuthCandidates) ? mat.cardAuthCandidates.length : 0,
+        },
+      };
       render();
     } catch (err) {
       last = { error: String(err?.message || err || '分析失败') };

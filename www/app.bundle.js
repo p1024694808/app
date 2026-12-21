@@ -30300,8 +30300,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.14";
-  var APP_BUILD = "229";
+  var APP_BASE_VERSION = "6.1.15";
+  var APP_BUILD = "230";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30931,10 +30931,19 @@ void main() {
     function bool(value) {
       return value ? "\u662F" : "\u5426";
     }
+    function fingerprint(value) {
+      const hex = String(value || "").replace(/[^0-9a-fA-F]/g, "").toUpperCase();
+      return hex ? `\u2026${hex.slice(-8)}` : "";
+    }
     function render() {
       if (!last) return;
       const lines = [];
       lines.push(`App \u5F53\u524D\u94A5\u5319: ${last.appVkId || "\u65E0"}`);
+      if (last.appMaterial) {
+        const appMaterial = last.appMaterial;
+        lines.push(`App \u7269\u6599 device: ${appMaterial.deviceFingerprint || "\u65E0"}`);
+        lines.push(`App cardAuth: ${bool(appMaterial.hasCardAuthParam)} \xB7 \u5019\u9009 ${appMaterial.cardAuthCandidateCount || 0}`);
+      }
       lines.push(`\u65E5\u5FD7\u751F\u6210\u65F6\u95F4: ${last.generatedAt || "\u672A\u77E5"}`);
       const latest = last.latest;
       if (!latest) {
@@ -30942,6 +30951,7 @@ void main() {
       } else {
         lines.push(`\u6700\u65B0\u65E5\u5FD7: ${latest.file || "\u672A\u77E5"} \xB7 ${latest.mtime || "\u672A\u77E5"} \xB7 ${latest.size || 0} bytes`);
         lines.push(`\u65E5\u5FD7\u5F53\u524D vkId: ${latest.currentVkId || "\u65E0"}`);
+        if (latest.logDeviceFingerprint) lines.push(`\u65E5\u5FD7\u5F53\u524D\u8BBE\u5907: \u2026${latest.logDeviceFingerprint}`);
         lines.push(`\u6700\u65B0\u6DFB\u52A0\u7269\u6599 vkId: ${latest.latestBlockVkId || "\u65E0"}`);
         lines.push(`\u7269\u6599\u662F\u5426\u5339\u914D\u5F53\u524D key: ${bool(latest.materialMatchesCurrent)}`);
         lines.push(`\u6DFB\u52A0\u94A5\u5319\u5757\u6570\u91CF: ${latest.addCount || 0}`);
@@ -30977,7 +30987,16 @@ void main() {
         }
         const result = await plugin.captureDebugInfo();
         const mat = getMaterial?.();
-        last = { ...result, appVkId: mat?.vkId ? String(mat.vkId).toUpperCase() : "" };
+        last = {
+          ...result,
+          appVkId: mat?.vkId ? String(mat.vkId).toUpperCase() : "",
+          appMaterial: {
+            deviceFingerprint: fingerprint(mat?.deviceId),
+            hasDeviceId: Boolean(mat?.deviceId),
+            hasCardAuthParam: Boolean(mat?.cardAuthParam),
+            cardAuthCandidateCount: Array.isArray(mat?.cardAuthCandidates) ? mat.cardAuthCandidates.length : 0
+          }
+        };
         render();
       } catch (err) {
         last = { error: String(err?.message || err || "\u5206\u6790\u5931\u8D25") };
