@@ -30300,8 +30300,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.13";
-  var APP_BUILD = "228";
+  var APP_BASE_VERSION = "6.1.14";
+  var APP_BUILD = "229";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -33411,9 +33411,19 @@ void main() {
       $("dkCaptureCaBtn")?.addEventListener("click", async () => {
         try {
           if (IS_IOS) {
-            const st = await plugin?.vpnStatus?.();
+            let st = await plugin?.vpnStatus?.();
             if (!st?.active) {
-              setVpnStatus("\u8BF7\u5148\u5F00\u542F\u6293\u5305 VPN\uFF0C\u518D\u4E0B\u8F7D\u8BC1\u4E66");
+              if (st?.supported === false) {
+                setVpnStatus(st?.message || "\u5F53\u524D\u7248\u672C\u4E0D\u652F\u6301\u542F\u52A8\u6293\u5305 VPN");
+                return;
+              }
+              await plugin?.startVpn?.();
+              await refreshVpnUi();
+              await sleep2(1200);
+              st = await plugin?.vpnStatus?.();
+            }
+            if (!st?.active) {
+              setVpnStatus("\u6293\u5305 VPN \u672A\u542F\u52A8\uFF0C\u8BC1\u4E66\u4E0B\u8F7D\u5730\u5740\u8FD8\u6CA1\u51C6\u5907\u597D");
               return;
             }
           }
@@ -33423,7 +33433,7 @@ void main() {
             void refreshCaTrust();
           }, 1500);
         } catch (err) {
-          setVpnStatus("\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u8BBE\u7F6E\u540E\u91CD\u8BD5");
+          setVpnStatus("\u4E0B\u8F7D\u8BC1\u4E66\u5931\u8D25\uFF1A" + (err?.message || err));
         }
       });
       const tutModal = $("dkTutorialModal");
@@ -43400,6 +43410,39 @@ void main() {
     await otaUpdater.clearBundle();
     showToast("\u5DF2\u6E05\u9664\u66F4\u65B0\u7F13\u5B58\uFF0C\u6B63\u5728\u6062\u590D\u5185\u7F6E\u7248\u672C\u2026");
     setTimeout(() => location.reload(), 600);
+  });
+  var ABOUT_QR = {
+    wechat: {
+      title: "\u52A0\u5165\u5FAE\u4FE1\u8BA8\u8BBA\u7FA4",
+      src: "./assets/about-wx-group-qr.png",
+      hint: "\u5FAE\u4FE1\u626B\u4E00\u626B\u52A0\u5165\u8BA8\u8BBA\u7FA4\uFF1B\u4E8C\u7EF4\u7801\u8FC7\u671F\u53EF\u8054\u7CFB\u4F5C\u8005\u3002"
+    }
+  };
+  var aboutQrModal = document.querySelector("#aboutQrModal");
+  var aboutQrTitle = document.querySelector("#aboutQrTitle");
+  var aboutQrImage = document.querySelector("#aboutQrImage");
+  var aboutQrHint = document.querySelector("#aboutQrHint");
+  function openAboutQr(kind) {
+    const info = ABOUT_QR[kind];
+    if (!info || !aboutQrModal) return;
+    if (aboutQrTitle) aboutQrTitle.textContent = info.title;
+    if (aboutQrHint) aboutQrHint.textContent = info.hint;
+    if (aboutQrImage) {
+      aboutQrImage.hidden = false;
+      aboutQrImage.onerror = () => {
+        aboutQrImage.hidden = true;
+        if (aboutQrHint) aboutQrHint.textContent = "\u4E8C\u7EF4\u7801\u56FE\u7247\u6682\u672A\u914D\u7F6E\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u6216\u76F4\u63A5\u8054\u7CFB\u4F5C\u8005\u3002";
+      };
+      aboutQrImage.src = info.src;
+    }
+    aboutQrModal.hidden = false;
+  }
+  document.querySelector("#aboutWxGroupBtn")?.addEventListener("click", () => openAboutQr("wechat"));
+  document.querySelector("#closeAboutQrBtn")?.addEventListener("click", () => {
+    if (aboutQrModal) aboutQrModal.hidden = true;
+  });
+  aboutQrModal?.addEventListener("click", (event) => {
+    if (event.target === aboutQrModal) aboutQrModal.hidden = true;
   });
   renderOtaVersionUI();
   syncUIState();

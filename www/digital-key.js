@@ -2263,9 +2263,19 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     $('dkCaptureCaBtn')?.addEventListener('click', async () => {
       try {
         if (IS_IOS) {
-          const st = await plugin?.vpnStatus?.();
+          let st = await plugin?.vpnStatus?.();
           if (!st?.active) {
-            setVpnStatus('请先开启抓包 VPN，再下载证书');
+            if (st?.supported === false) {
+              setVpnStatus(st?.message || '当前版本不支持启动抓包 VPN');
+              return;
+            }
+            await plugin?.startVpn?.();
+            await refreshVpnUi();
+            await sleep(1200);
+            st = await plugin?.vpnStatus?.();
+          }
+          if (!st?.active) {
+            setVpnStatus('抓包 VPN 未启动，证书下载地址还没准备好');
             return;
           }
         }
@@ -2275,7 +2285,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
           : `证书已保存到 ${res?.path || 'Download/buick-capture-ca.crt'}：在安装器选「CA 证书」→ 仍然安装 → 选中该文件`);
         setTimeout(() => { void refreshCaTrust(); }, 1500);
       } catch (err) {
-        setVpnStatus('操作未完成，请检查系统设置后重试');
+        setVpnStatus('下载证书失败：' + (err?.message || err));
       }
     });
 

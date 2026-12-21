@@ -1755,6 +1755,12 @@
     .about-brand { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--accent-soft); }
     .about-brand img { border-radius: 13px; }
     .about-brand strong { display: block; font-size: 17px; margin-bottom: 4px; }
+    .about-thanks { padding: 2px 2px 0; font-size: 12px; line-height: 1.62; color: var(--text-secondary); }
+    .about-thanks-title { margin-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+    .about-thanks p { margin: 0 0 6px; }
+    .about-thanks strong { color: var(--text-primary); }
+    .about-qr-image { display: block; width: 220px; max-width: 68vw; aspect-ratio: 1 / 1; margin: 0 auto; object-fit: contain; border-radius: 12px; background: #fff; }
+    .about-qr-hint { font-size: 12px; line-height: 1.6; color: var(--text-secondary); text-align: center; }
     #licenseErrorHint { color: var(--danger); }
     .log-list { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
     .log-item {
@@ -4842,6 +4848,14 @@
                   <button class="chip-btn" id="otaApplyNowBtn" type="button" hidden>立即重启升级</button>
                   <button class="chip-btn" id="otaResetBtn" type="button">恢复内置</button>
                 </div>
+                <div class="about-thanks">
+                  <div class="about-thanks-title">关于 / 致谢</div>
+                  <p>本 App 为个人维护的第三方工具，<strong>非别克官方产品</strong>，与上汽通用 / 别克无任何关联；<strong>完全免费</strong>，没有任何收费项目。若有人以本 App 名义向你收费，请勿支付。</p>
+                  <p>感谢所有提供测试、反馈和帮助的朋友。</p>
+                </div>
+                <div class="me-action-row">
+                  <button class="chip-btn" id="aboutWxGroupBtn" type="button">加入微信讨论群</button>
+                </div>
               </div>
             </details>
           </div>
@@ -4934,6 +4948,17 @@
         <button class="chip-btn" id="dkResetDataCancelBtn" type="button" style="padding:11px">取消</button>
         <button class="chip-btn active" id="dkResetDataOkBtn" type="button" style="padding:11px">确认清除</button>
       </div>
+    </div>
+  </div>
+
+  <div class="wizard-backdrop" id="aboutQrModal" hidden>
+    <div class="wizard-sheet" role="dialog" aria-modal="true" aria-labelledby="aboutQrTitle" style="gap:12px">
+      <header class="garage-preview-toolbar">
+        <h3 id="aboutQrTitle">微信讨论群</h3>
+        <button class="mini-pill-btn" id="closeAboutQrBtn" type="button">关闭</button>
+      </header>
+      <img class="about-qr-image" id="aboutQrImage" alt="二维码" hidden>
+      <div class="about-qr-hint" id="aboutQrHint"></div>
     </div>
   </div>
 
@@ -5210,7 +5235,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '6.1.13';
+      var BASE_VER = '6.1.14';
       // 6.1.0 强制使用内置包，排除旧 OTA 缓存覆盖内置 UI 的情况。
       var FORCE_BUILTIN = true;
       var DB_NAME = 'buick_ota_db_v1';

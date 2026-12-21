@@ -401,7 +401,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         var contentType = "application/x-x509-ca-cert"
         var filename = "buick-ca.crt"
         var payload = loadCaDer() ?? Data()
-        var extraHeaders = "Content-Disposition: attachment; filename=\"buick-ca.crt\"\r\n"
+        var extraHeaders = "Content-Disposition: attachment; filename=\"buick-ca.crt\"\r\nCache-Control: no-store, no-cache, must-revalidate\r\nPragma: no-cache\r\nExpires: 0\r\n"
 
         if reqPath.hasPrefix("/captures/list") {
             let dir = storeDir ?? groupDir

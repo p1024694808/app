@@ -393,7 +393,8 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func installCaptureCa(_ call: CAPPluginCall) {
-        guard let url = URL(string: "http://127.0.0.1:8899/ca.crt") else {
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        guard let url = URL(string: "http://127.0.0.1:8899/ca.crt?t=\(stamp)") else {
             call.reject("证书地址无效")
             return
         }
