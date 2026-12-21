@@ -1122,12 +1122,6 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       const authKind = authFrame.plain.length > 2 ? authFrame.plain[2] : 0x02;
       await writeFrame(0x00, [0x03, 0x02, 0x00, 0x01, 0x00, authKind, 0x01, 0x00], true, true);
       note('已写入认证结果回执');
-      // 103 字节 8002 是 Android 格式；Android 也会断连，不能作为 iOS 参考。
-      // 官方 iPhone 在拿到车端状态后发 87 字节个性化通知；iOS 暂不发送 Android 消息，等抓 HCI 解密 87 字节实现。
-      if (!IS_IOS) {
-        await writeFrame(0x10, fromHex(CAPABILITY_8002), true, true);
-        note('已写入个性化设置（Android 格式）');
-      }
       postAuth = true;
 
       let saw0206 = false;
@@ -1153,22 +1147,19 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       }
       if (!keyEnabled) throw new Error('USER_CANCELLED');
       if (!saw0206 || !saw0201) throw new Error('车辆会话建立超时');
-      // 官方 iPhone 的 87 字节个性化通知是在 0206/0201/8001 都回完之后发送的；
-      // 解密官方 HCI 后确认它就是这条 67 字节 payload，提前发会被车端当成能力确认并最终断开。
-      if (IS_IOS) {
-        if (!saw8001 && linkConnected && keyEnabled) {
-          const graceEnd = Date.now() + 500;
-          while (Date.now() < graceEnd && !saw8001 && linkConnected && keyEnabled) {
-            const f = await waitFrame(isSessionFrame, 100, '车辆能力确认').catch(() => null);
-            if (!f) continue;
-            const p = f.encrypted ? f.plain : f.body;
-            if (p[0] === 0x80 && p[1] === 0x01) saw8001 = true;
-            await answerSessionFrame(f);
-          }
+      // 个性化通知要等 0206/0201/8001 都回完再发；提前发会被车端当成能力确认并最终断开。
+      if (!saw8001 && linkConnected && keyEnabled) {
+        const graceEnd = Date.now() + 500;
+        while (Date.now() < graceEnd && !saw8001 && linkConnected && keyEnabled) {
+          const f = await waitFrame(isSessionFrame, 100, '车辆能力确认').catch(() => null);
+          if (!f) continue;
+          const p = f.encrypted ? f.plain : f.body;
+          if (p[0] === 0x80 && p[1] === 0x01) saw8001 = true;
+          await answerSessionFrame(f);
         }
-        await writeFrame(0x10, fromHex(CAPABILITY_8002), true, true);
-        note('已写入个性化设置');
       }
+      await writeFrame(0x10, fromHex(CAPABILITY_8002), true, true);
+      note(IS_IOS ? '已写入个性化设置' : '已写入个性化设置（Android 格式）');
       // 确认初始化后链路仍有效。期间持续收发心跳，不读取信号或发车控。
       note('初始应答完成，检查连接稳定性');
       try {

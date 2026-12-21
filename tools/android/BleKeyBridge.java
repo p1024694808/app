@@ -756,6 +756,13 @@ public final class BleKeyBridge {
                     return false;
                 }
                 byte[] bytes = hexToBytes(hex);
+                // 与 iOS 官方 HCI 对齐：FFFD 上全部用 Write Command（无响应），不再等 ATT 写回调。
+                if ((ch.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
+                    ch.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+                    ch.setValue(bytes);
+                    boolean started = g.writeCharacteristic(ch);
+                    return started && connected;
+                }
                 CountDownLatch latch = new CountDownLatch(1);
                 writeLatch = latch;
                 lastWriteStatus = -1;

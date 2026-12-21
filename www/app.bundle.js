@@ -30300,8 +30300,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.10";
-  var APP_BUILD = "225";
+  var APP_BASE_VERSION = "6.1.11";
+  var APP_BUILD = "226";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -32358,10 +32358,6 @@ void main() {
         const authKind = authFrame.plain.length > 2 ? authFrame.plain[2] : 2;
         await writeFrame(0, [3, 2, 0, 1, 0, authKind, 1, 0], true, true);
         note("\u5DF2\u5199\u5165\u8BA4\u8BC1\u7ED3\u679C\u56DE\u6267");
-        if (!IS_IOS) {
-          await writeFrame(16, fromHex(CAPABILITY_8002), true, true);
-          note("\u5DF2\u5199\u5165\u4E2A\u6027\u5316\u8BBE\u7F6E\uFF08Android \u683C\u5F0F\uFF09");
-        }
         postAuth = true;
         let saw0206 = false;
         let saw0201 = false;
@@ -32386,20 +32382,18 @@ void main() {
         }
         if (!keyEnabled) throw new Error("USER_CANCELLED");
         if (!saw0206 || !saw0201) throw new Error("\u8F66\u8F86\u4F1A\u8BDD\u5EFA\u7ACB\u8D85\u65F6");
-        if (IS_IOS) {
-          if (!saw8001 && linkConnected && keyEnabled) {
-            const graceEnd = Date.now() + 500;
-            while (Date.now() < graceEnd && !saw8001 && linkConnected && keyEnabled) {
-              const f = await waitFrame(isSessionFrame, 100, "\u8F66\u8F86\u80FD\u529B\u786E\u8BA4").catch(() => null);
-              if (!f) continue;
-              const p = f.encrypted ? f.plain : f.body;
-              if (p[0] === 128 && p[1] === 1) saw8001 = true;
-              await answerSessionFrame(f);
-            }
+        if (!saw8001 && linkConnected && keyEnabled) {
+          const graceEnd = Date.now() + 500;
+          while (Date.now() < graceEnd && !saw8001 && linkConnected && keyEnabled) {
+            const f = await waitFrame(isSessionFrame, 100, "\u8F66\u8F86\u80FD\u529B\u786E\u8BA4").catch(() => null);
+            if (!f) continue;
+            const p = f.encrypted ? f.plain : f.body;
+            if (p[0] === 128 && p[1] === 1) saw8001 = true;
+            await answerSessionFrame(f);
           }
-          await writeFrame(16, fromHex(CAPABILITY_8002), true, true);
-          note("\u5DF2\u5199\u5165\u4E2A\u6027\u5316\u8BBE\u7F6E");
         }
+        await writeFrame(16, fromHex(CAPABILITY_8002), true, true);
+        note(IS_IOS ? "\u5DF2\u5199\u5165\u4E2A\u6027\u5316\u8BBE\u7F6E" : "\u5DF2\u5199\u5165\u4E2A\u6027\u5316\u8BBE\u7F6E\uFF08Android \u683C\u5F0F\uFF09");
         note("\u521D\u59CB\u5E94\u7B54\u5B8C\u6210\uFF0C\u68C0\u67E5\u8FDE\u63A5\u7A33\u5B9A\u6027");
         try {
           await serviceKeepalive(1400);
