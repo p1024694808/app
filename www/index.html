@@ -4452,6 +4452,9 @@
                   <button class="chip-btn active" id="dkIosOpenIbuickBtn" type="button">打开 iBuick</button>
                   <button class="chip-btn" id="dkCaptureShareBtn" type="button">导出日志</button>
                   <button class="chip-btn" id="dkClearCaptureBtn" type="button">清空旧抓包</button>
+                  <!-- TEMP_KEY_DEBUG_START -->
+                  <button class="chip-btn" id="dkKeyDebugBtnVpn" type="button" style="color:#f59e0b">钥匙调试</button>
+                  <!-- TEMP_KEY_DEBUG_END -->
                 </div>
               </div>
             </div>
@@ -5235,7 +5238,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '6.1.15';
+      var BASE_VER = '6.1.16';
       // 6.1.0 强制使用内置包，排除旧 OTA 缓存覆盖内置 UI 的情况。
       var FORCE_BUILTIN = true;
       var DB_NAME = 'buick_ota_db_v1';

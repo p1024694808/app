@@ -488,7 +488,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
 } });
 els.get('dkCopyDiagnostic').dispatch('click');
 for (let i = 0; i < 50 && !copied; i += 1) await new Promise((r) => setTimeout(r, 10));
-assert.match(copied, /应用资源 6\.1\.15/);
+assert.match(copied, /应用资源 6\.1\.16/);
 assert.match(copied, /连接信号 -75 dBm/);
 assert.match(copied, /系统码 42/);
 assert.match(copied, /接通后 \d+ ms · 已回复 \d+ 次/);

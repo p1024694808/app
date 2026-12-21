@@ -1,12 +1,14 @@
 // TEMP_KEY_DEBUG_START
 // 临时新老钥匙调试面板：只读分析最新抓包，不写钥匙、不改变连接状态。
 export function mountKeyDebug({ plugin, getMaterial, showToast = () => {} } = {}) {
-  const button = document.getElementById('dkKeyDebugBtn');
+  const buttons = ['dkKeyDebugBtn', 'dkKeyDebugBtnVpn']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
   const modal = document.getElementById('dkKeyDebugModal');
   const output = document.getElementById('dkDebugOutput');
-  if (!button || !modal || !output) return;
+  if (!buttons.length || !modal || !output) return;
   if (typeof plugin?.captureDebugInfo !== 'function') {
-    button.hidden = true;
+    for (const button of buttons) button.hidden = true;
     return;
   }
   // 放到 body 顶层，避免被 content 的 stacking context / 底部导航遮挡。
@@ -134,7 +136,7 @@ export function mountKeyDebug({ plugin, getMaterial, showToast = () => {} } = {}
     modal.hidden = true;
   }
 
-  button.addEventListener('click', open);
+  for (const button of buttons) button.addEventListener('click', open);
   document.getElementById('dkDebugRefreshBtn')?.addEventListener('click', () => { void analyze(); });
   document.getElementById('dkDebugCopyBtn')?.addEventListener('click', () => { void copyJson(); });
   document.getElementById('dkKeyDebugCloseBtn')?.addEventListener('click', close);

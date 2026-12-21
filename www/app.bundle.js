@@ -30300,8 +30300,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.15";
-  var APP_BUILD = "230";
+  var APP_BASE_VERSION = "6.1.16";
+  var APP_BUILD = "231";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30916,12 +30916,12 @@ void main() {
   // www/key-debug.js
   function mountKeyDebug({ plugin, getMaterial, showToast: showToast2 = () => {
   } } = {}) {
-    const button = document.getElementById("dkKeyDebugBtn");
+    const buttons = ["dkKeyDebugBtn", "dkKeyDebugBtnVpn"].map((id) => document.getElementById(id)).filter(Boolean);
     const modal = document.getElementById("dkKeyDebugModal");
     const output = document.getElementById("dkDebugOutput");
-    if (!button || !modal || !output) return;
+    if (!buttons.length || !modal || !output) return;
     if (typeof plugin?.captureDebugInfo !== "function") {
-      button.hidden = true;
+      for (const button of buttons) button.hidden = true;
       return;
     }
     if (modal.parentElement !== document.body) document.body.appendChild(modal);
@@ -31040,7 +31040,7 @@ void main() {
     function close() {
       modal.hidden = true;
     }
-    button.addEventListener("click", open);
+    for (const button of buttons) button.addEventListener("click", open);
     document.getElementById("dkDebugRefreshBtn")?.addEventListener("click", () => {
       void analyze();
     });
