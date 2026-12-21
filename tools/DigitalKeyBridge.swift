@@ -357,10 +357,8 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func isGzipUpload(_ fileURL: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return false }
-        defer { try? handle.close() }
-        guard let head = try? handle.read(upToCount: 65536) else { return false }
-        return head.range(of: Data([0x1f, 0x8b, 0x08])) != nil
+        guard let data = try? Data(contentsOf: fileURL) else { return false }
+        return data.range(of: Data([0x1f, 0x8b, 0x08])) != nil
     }
 
     private func captureFiles() -> [URL] {
