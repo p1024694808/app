@@ -9,6 +9,10 @@ export function mountKeyDebug({ plugin, getMaterial, showToast = () => {} } = {}
     button.hidden = true;
     return;
   }
+  // 放到 body 顶层，避免被 content 的 stacking context / 底部导航遮挡。
+  if (modal.parentElement !== document.body) document.body.appendChild(modal);
+  modal.style.zIndex = '2000';
+  modal.style.paddingBottom = 'calc(20px + env(safe-area-inset-bottom))';
 
   let last = null;
 

@@ -30300,8 +30300,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.11";
-  var APP_BUILD = "226";
+  var APP_BASE_VERSION = "6.1.12";
+  var APP_BUILD = "227";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30924,6 +30924,9 @@ void main() {
       button.hidden = true;
       return;
     }
+    if (modal.parentElement !== document.body) document.body.appendChild(modal);
+    modal.style.zIndex = "2000";
+    modal.style.paddingBottom = "calc(20px + env(safe-area-inset-bottom))";
     let last = null;
     function bool(value) {
       return value ? "\u662F" : "\u5426";
@@ -33246,8 +33249,22 @@ void main() {
         return true;
       }
     });
+    function isMaterialUsable(mat) {
+      const previous = materialCache;
+      materialCache = { list: [mat], activeId: keyIdOf(mat) };
+      try {
+        return Boolean(loadMaterial());
+      } finally {
+        materialCache = previous;
+      }
+    }
     function applyImportedMaterial(mat) {
       const capturedBleName = String(mat?.bleName || "").trim().toUpperCase();
+      const same = (materialCache && materialCache.list || []).find((x) => keyIdOf(x) === keyIdOf(mat));
+      const merged = Object.assign({}, same || {}, mat || {});
+      if (!isMaterialUsable(merged)) {
+        throw new Error("\u6CA1\u6709\u8BFB\u5230\u5B8C\u6574\u7684\u94A5\u5319\u4FE1\u606F\uFF08\u9700\u8981 vkId / csk / vk / guid / cardAuthParam\uFF09");
+      }
       if (/^SGM[0-9A-F]{6}$/.test(capturedBleName)) {
         if (capturedBleName !== expectedCarName()) state2.bleDevice = "";
         state2.carBleName = capturedBleName;
@@ -33255,12 +33272,7 @@ void main() {
         persist();
       }
       if (mat?.vkId && keyIdOf(mat) !== keyIdOf(materialCache?.activeId)) trip.reset();
-      const same = (materialCache && materialCache.list || []).find((x) => String(x.vkId) === String(mat && mat.vkId));
-      const merged = Object.assign({}, same || {}, mat || {});
       saveMaterial(merged);
-      if (!loadMaterial()) {
-        throw new Error("\u6CA1\u6709\u8BFB\u5230\u5B8C\u6574\u7684\u94A5\u5319\u4FE1\u606F\uFF08\u9700\u8981 vkId / csk / vk / guid / cardAuthParam\uFF09");
-      }
       paintAll();
     }
     async function openIbuickBleSettings() {
@@ -33529,13 +33541,14 @@ void main() {
           const mat = res?.material;
           if (!mat || !mat.csk) throw new Error("\u6293\u5305\u6587\u4EF6\u91CC\u6CA1\u6709\u94A5\u5319\u7269\u6599");
           const current = loadMaterial();
-          if (current && keyIdOf(mat) !== keyIdOf(current) && keyEnabled) {
+          const replacing = Boolean(current && keyIdOf(mat) !== keyIdOf(current));
+          applyImportedMaterial(mat);
+          if (replacing && keyEnabled) {
             try {
               await setKeyEnabled(false, true);
             } catch {
             }
           }
-          applyImportedMaterial(mat);
           showCaptureSetup = false;
           paintAll();
           try {
@@ -33545,9 +33558,9 @@ void main() {
           void refreshVpnUi();
           if (statusEl2) {
             statusEl2.hidden = false;
-            statusEl2.textContent = "\u94A5\u5319\u66F4\u65B0\u6210\u529F\uFF0C\u5DF2\u81EA\u52A8\u5173\u95ED\u6293\u5305 VPN";
+            statusEl2.textContent = "\u94A5\u5319\u66F4\u65B0\u6210\u529F\uFF0C\u5DF2\u81EA\u52A8\u5173\u95ED\u6293\u5305 VPN\uFF1B\u603B\u5F00\u5173\u5DF2\u5173\u95ED\uFF0C\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u4F7F\u7528";
           }
-          showToast2("\u94A5\u5319\u5DF2\u66F4\u65B0\uFF0C\u6253\u5F00\u53F3\u4E0A\u89D2\u5F00\u5173\u5373\u53EF\u81EA\u52A8\u8FDE\u8F66");
+          showToast2("\u94A5\u5319\u5DF2\u66F4\u65B0\uFF1B\u603B\u5F00\u5173\u5DF2\u5173\u95ED\uFF0C\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u8FDE\u8F66");
           return true;
         } catch (err) {
           if (!silent && statusEl2) {
@@ -35412,6 +35425,7 @@ void main() {
   setTimeout(() => {
     void startIntroReveal();
   }, 9500);
+  var confirmedControlHighlights = {};
   var state = {
     ready: false,
     theme: initialTheme,
@@ -37229,6 +37243,7 @@ void main() {
     return box;
   }
   function mountVehicleObject(obj, rig, isInitialBoot = false) {
+    confirmedControlHighlights = {};
     finishVehicleArrival();
     clearMountedVehicle();
     if (rig && rig.assetPreview) {
@@ -37609,40 +37624,40 @@ void main() {
     const ql = document.querySelector("#quickLockBtn");
     const qll = document.querySelector("#quickLockLabel");
     if (ql && qll) {
-      ql.classList.toggle("active", bound && !state.locked);
+      ql.classList.toggle("active", bound && confirmedControlHighlights.unlocked === true);
       qll.textContent = !bound ? "\u8F66\u9501" : state.locked ? "\u5DF2\u4E0A\u9501" : "\u5DF2\u89E3\u9501";
     }
     const qw = document.querySelector("#quickWinBtn");
     const qwl = document.querySelector("#quickWinLabel");
     if (qw && qwl) {
-      qw.classList.toggle("active", bound && state.windowsOpen);
+      qw.classList.toggle("active", bound && confirmedControlHighlights.windows === true);
       qwl.textContent = bound && state.windowsOpen ? "\u7A97\u5DF2\u5F00" : "\u8F66\u7A97";
     }
     const qt = document.querySelector("#quickTrunkBtn");
     const qtl = document.querySelector("#quickTrunkLabel");
     if (qt && qtl) {
-      qt.classList.toggle("active", bound && state.trunkOpen);
+      qt.classList.toggle("active", bound && confirmedControlHighlights.trunk === true);
       qtl.textContent = bound && state.trunkOpen ? "\u5C3E\u95E8\u5DF2\u5F00" : "\u540E\u5907\u7BB1";
     }
     const qh = document.querySelector("#quickHornBtn");
-    if (qh) qh.classList.toggle("active", bound && state.hornActive);
+    if (qh) qh.classList.toggle("active", bound && confirmedControlHighlights.horn === true);
     const qst = document.querySelector("#quickStartBtn");
     const qstl = document.querySelector("#quickStartLabel");
     if (qst && qstl) {
-      qst.classList.toggle("active", bound && state.engineOn);
+      qst.classList.toggle("active", bound && confirmedControlHighlights.engine === true);
       qstl.textContent = bound && state.engineOn ? "\u8FD0\u884C\u4E2D" : "\u8FDC\u7A0B\u542F\u52A8";
     }
     const tileStates = {
-      start: bound && state.engineOn,
+      start: bound && confirmedControlHighlights.engine,
       cancelStart: false,
-      openWindows: bound && state.windowsOpen,
+      openWindows: bound && confirmedControlHighlights.windows,
       closeWindows: false,
-      openTrunk: bound && state.trunkOpen,
+      openTrunk: bound && confirmedControlHighlights.trunk,
       closeTrunk: false,
-      horn: bound && state.hornActive,
+      horn: bound && confirmedControlHighlights.horn,
       stopHorn: false,
       lights: state.lightsOn,
-      sunroof: bound && state.sunroofOpen,
+      sunroof: bound && confirmedControlHighlights.sunroof,
       lf: state.doors.lf,
       rf: state.doors.rf,
       lr: state.doors.lr,
@@ -38667,6 +38682,9 @@ void main() {
     });
   }
   function resetTelemetryDisplayToUnbound() {
+    confirmedControlHighlights = {};
+    state.hornActive = false;
+    state.hornStartedAt = 0;
     fuelVehicleAverage = null;
     requestAnimationFrame(renderFuelReport);
     vehicleWidgetSnapshot = null;
@@ -38760,7 +38778,9 @@ void main() {
     if (persist) {
       try {
         const prev = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || "{}");
-        localStorage.setItem(TELEMETRY_STORAGE_KEY, JSON.stringify({ ...prev, ...data }));
+        const cached = { ...prev, ...data };
+        delete cached.hornActive;
+        localStorage.setItem(TELEMETRY_STORAGE_KEY, JSON.stringify(cached));
       } catch (e) {
       }
     }
@@ -39000,7 +39020,6 @@ void main() {
     }
     if (typeof data.sunroofOpen === "boolean") state.sunroofOpen = data.sunroofOpen;
     if (typeof data.trunkOpen === "boolean") state.trunkOpen = data.trunkOpen;
-    if (typeof data.hornActive === "boolean") state.hornActive = data.hornActive;
     if (typeof data.engineOn === "boolean") {
       state.engineOn = data.engineOn;
       state.lightsOn = data.engineOn;
@@ -39235,6 +39254,14 @@ void main() {
     try {
       nativeOnStarClient2.configure(accountBinding);
       const data = await nativeOnStarClient2.getTelemetry(live, onProgress);
+      confirmedControlHighlights = {
+        unlocked: data?.locked === false,
+        windows: data?.windows && typeof data.windows === "object" ? Object.values(data.windows).some((value) => value === true) : data?.windowsOpen === true,
+        trunk: data?.trunkOpen === true,
+        engine: data?.engineOn === true,
+        sunroof: data?.sunroofOpen === true,
+        horn: data?.hornActive === true
+      };
       applyRemoteTelemetry(data);
       return data;
     } finally {
@@ -39389,6 +39416,9 @@ void main() {
   }
   function resetPreviousVehicleData(previousVin, nextVin) {
     if (!previousVin || previousVin === nextVin) return;
+    confirmedControlHighlights = {};
+    state.hornActive = false;
+    state.hornStartedAt = 0;
     accountBinding.lastLocation = null;
     trackRequestId++;
     lastAddressLookup = null;

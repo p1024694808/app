@@ -2100,8 +2100,20 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   });
 
   /* ---------------- 钥匙导入（内置抓包 VPN） ---------------- */
+  function isMaterialUsable(mat) {
+    const previous = materialCache;
+    materialCache = { list: [mat], activeId: keyIdOf(mat) };
+    try { return Boolean(loadMaterial()); } finally { materialCache = previous; }
+  }
+
   function applyImportedMaterial(mat) {
     const capturedBleName = String(mat?.bleName || '').trim().toUpperCase();
+    const same = (materialCache && materialCache.list || []).find((x) => keyIdOf(x) === keyIdOf(mat));
+    const merged = Object.assign({}, same || {}, mat || {});
+    // 先验证新物料，避免物料缺字段时把旧钥匙从 materialCache 覆盖掉。
+    if (!isMaterialUsable(merged)) {
+      throw new Error('没有读到完整的钥匙信息（需要 vkId / csk / vk / guid / cardAuthParam）');
+    }
     if (/^SGM[0-9A-F]{6}$/.test(capturedBleName)) {
       if (capturedBleName !== expectedCarName()) state.bleDevice = '';
       state.carBleName = capturedBleName;
@@ -2109,12 +2121,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       persist();
     }
     if (mat?.vkId && keyIdOf(mat) !== keyIdOf(materialCache?.activeId)) trip.reset();
-    const same = (materialCache && materialCache.list || []).find((x) => String(x.vkId) === String(mat && mat.vkId));
-    const merged = Object.assign({}, same || {}, mat || {});
     saveMaterial(merged);
-    if (!loadMaterial()) {
-      throw new Error('没有读到完整的钥匙信息（需要 vkId / csk / vk / guid / cardAuthParam）');
-    }
     paintAll();
   }
 
@@ -2384,17 +2391,18 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         const mat = res?.material;
         if (!mat || !mat.csk) throw new Error('抓包文件里没有钥匙物料');
         const current = loadMaterial();
-        if (current && keyIdOf(mat) !== keyIdOf(current) && keyEnabled) {
+        const replacing = Boolean(current && keyIdOf(mat) !== keyIdOf(current));
+        applyImportedMaterial(mat);
+        if (replacing && keyEnabled) {
           try { await setKeyEnabled(false, true); } catch { /* ignore */ }
         }
-        applyImportedMaterial(mat);
         showCaptureSetup = false;
         paintAll();
         // 获取成功后自动关闭抓包 VPN，避免用户忘记关一直挂着本地代理
         try { await plugin.stopVpn?.(); } catch { /* ignore */ }
         void refreshVpnUi();
-        if (statusEl) { statusEl.hidden = false; statusEl.textContent = '钥匙更新成功，已自动关闭抓包 VPN'; }
-        showToast('钥匙已更新，打开右上角开关即可自动连车');
+        if (statusEl) { statusEl.hidden = false; statusEl.textContent = '钥匙更新成功，已自动关闭抓包 VPN；总开关已关闭，重新打开即可使用'; }
+        showToast('钥匙已更新；总开关已关闭，重新打开即可连车');
         return true;
       } catch (err) {
         if (!silent && statusEl) {
