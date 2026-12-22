@@ -1772,6 +1772,10 @@ export class NativeOnStarChinaClient {
         /KM|MI|公里/i
       );
     }
+    // 剩余油量充足（>=5% 或 >=2L）但安吉星返回 GAS RANGE=0，属于车端/网关占位假值，按缺失处理以触发兜底
+    if (fuelRangeKm === 0 && ((fuelPct != null && fuelPct >= 5) || (fuelAmountL != null && fuelAmountL >= 2))) {
+      fuelRangeKm = null;
+    }
 
     let batteryPct = getValAny([
       'EV BATTERY LEVEL',
@@ -1835,6 +1839,9 @@ export class NativeOnStarChinaClient {
         3000,
         /KM|MI/i
       );
+    }
+    if (batteryRangeKm === 0 && batteryPct != null && batteryPct >= 5) {
+      batteryRangeKm = null;
     }
     const isPureEvPayload = fuelPct == null && fuelAmountL == null && fuelRangeKm == null;
     const isPureGasPayload = batteryPct == null && batteryRangeKm == null && (fuelPct != null || fuelAmountL != null || fuelRangeKm != null);

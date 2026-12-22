@@ -3336,10 +3336,20 @@ const FEATURE_ACT_RULES = {
   stopHorn: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
   toggleHorn: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
 };
+const CONTROL_FEATURE_CODES = [
+  'VK_All_Door_Ctrl',
+  'VK_All_Win_Ctrl',
+  'VK_Power_Rear_Closure_Ctrl',
+  'VK_Engine_Ctrl',
+  'VK_Air_Condition_Ctrl',
+  'VK_Locate_Alarm_Ctrl_Low',
+  'VK_Locate_Alarm_Ctrl_High',
+];
 function applyFeatureVisibility() {
-  // 没登录时一律全部显示；登录后按安吉星“可用功能”开关显隐
+  // 没登录或能力表里没有任何车控项时一律 fail-open 全部显示，避免老款车型整排按钮消失
   const rec = isBound() ? currentVehicleFeatures() : null;
-  const supported = codes => !rec || hasAnyFeature(rec.features, codes) === true;
+  const hasControlRules = Boolean(rec && hasAnyFeature(rec.features, CONTROL_FEATURE_CODES) === true);
+  const supported = codes => !hasControlRules || hasAnyFeature(rec.features, codes) === true;
   for (const [sel, codes] of FEATURE_BUTTON_RULES) {
     const el = document.querySelector(sel);
     if (el) el.hidden = !supported(codes);
@@ -3376,23 +3386,50 @@ function reflowFeatureVisibilityLayout() {
 // 例如 remoteHVAC（远程空调）、windowsControl（车窗）、remoteStart（远程启动）等。
 const ONSTAR_FUNC_FEATURE_MAP = {
   lock: ['VK_All_Door_Ctrl'],
-  unLock: ['VK_All_Door_Ctrl'],
-  windowsControl: ['VK_All_Win_Ctrl'],
-  trunkLockUnlock: ['VK_Power_Rear_Closure_Ctrl'],
-  trunkOpen: ['VK_Power_Rear_Closure_Ctrl'],
-  sunroofControl: ['VK_Sunroof_Ctrl'],
-  remoteStart: ['VK_Engine_Ctrl'],
-  vehicleAlert: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
-  remoteHVAC: ['VK_Air_Condition_Ctrl'],
-  vehicleLocation: ['VK_Vehicle_Location'],
-  ovdReport: ['VK_OVD_Report'],
-  dataRefresh: ['VK_Data_Refresh'],
+  unlock: ['VK_All_Door_Ctrl'],
+  lockdoor: ['VK_All_Door_Ctrl'],
+  unlockdoor: ['VK_All_Door_Ctrl'],
+  doorlock: ['VK_All_Door_Ctrl'],
+  doorunlock: ['VK_All_Door_Ctrl'],
+  remotelock: ['VK_All_Door_Ctrl'],
+  remoteunlock: ['VK_All_Door_Ctrl'],
+  windowscontrol: ['VK_All_Win_Ctrl'],
+  windowcontrol: ['VK_All_Win_Ctrl'],
+  remotewindow: ['VK_All_Win_Ctrl'],
+  openwindows: ['VK_All_Win_Ctrl'],
+  closewindows: ['VK_All_Win_Ctrl'],
+  trunklockunlock: ['VK_Power_Rear_Closure_Ctrl'],
+  trunkopen: ['VK_Power_Rear_Closure_Ctrl'],
+  trunkcontrol: ['VK_Power_Rear_Closure_Ctrl'],
+  unlocktrunk: ['VK_Power_Rear_Closure_Ctrl'],
+  locktrunk: ['VK_Power_Rear_Closure_Ctrl'],
+  sunroofcontrol: ['VK_Sunroof_Ctrl'],
+  remotestart: ['VK_Engine_Ctrl'],
+  enginestart: ['VK_Engine_Ctrl'],
+  start: ['VK_Engine_Ctrl'],
+  vehiclealert: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
+  flashhorn: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
+  alert: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
+  remotehvac: ['VK_Air_Condition_Ctrl'],
+  aircondition: ['VK_Air_Condition_Ctrl'],
+  hvac: ['VK_Air_Condition_Ctrl'],
+  vehiclelocation: ['VK_Vehicle_Location'],
+  ovdreport: ['VK_OVD_Report'],
+  datarefresh: ['VK_Data_Refresh'],
 };
+function isOnStarFuncEnabled(val) {
+  if (val === true || val === 1) return true;
+  if (typeof val === 'string') return /^(true|1|y|yes|on)$/i.test(val.trim());
+  return false;
+}
 function featuresFromOnStarAvailableFuncs(map) {
   if (!map || typeof map !== 'object') return [];
   const codes = new Set();
-  for (const [key, list] of Object.entries(ONSTAR_FUNC_FEATURE_MAP)) {
-    if (map[key] === true) list.forEach(code => codes.add(code));
+  for (const [rawKey, val] of Object.entries(map)) {
+    if (!isOnStarFuncEnabled(val)) continue;
+    const norm = String(rawKey || '').trim().toLowerCase().replace(/[_\-\s]+/g, '');
+    const list = ONSTAR_FUNC_FEATURE_MAP[norm];
+    if (list) list.forEach(code => codes.add(code));
   }
   return Array.from(codes, featureCode => ({ featureCode, featureValue: 'yes' }));
 }
@@ -3406,7 +3443,17 @@ async function refreshVehicleCapabilities(source = '安吉星可用功能') {
     const map = await nativeOnStarClient.getAvailableFuncs(vin);
     if (accountBinding.vin !== vin || accountBinding.username !== username) return;
     const features = featuresFromOnStarAvailableFuncs(map);
-    if (!features.length) return;
+    const hasControl = hasAnyFeature(features, CONTROL_FEATURE_CODES) === true;
+    if (!hasControl) {
+      // 无任何车控项时保持默认全显示（fail-open），避免老款车型整排按钮消失
+      clearFeatureCache();
+      applyFeatureVisibility();
+      if (map && typeof map === 'object') {
+        const rawSummary = Object.entries(map).map(([k, v]) => `${k}=${v}`).slice(0, 18).join(', ').slice(0, 300);
+        if (rawSummary) addActionLog(`车型能力未含车控项（已保持默认显示）：${rawSummary}`, 'info');
+      }
+      return;
+    }
     setVehicleFeatures(vin, features, prev ? prev.bindBle !== false : true, 'onstar');
     logOnStarDiagnostic?.(`车型能力已更新 · ${source} · ${features.map(f => f.featureCode).join(',')}`);
   } catch (err) {
@@ -4430,10 +4477,14 @@ function applyRemoteTelemetry(data, persist = true) {
   if (data.avgConsumption != null) {
     fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
   }
-  if (data.fuelRangeKm != null && data.fuelRangeEstimated !== true) {
+  const hasRealFuel = (heroEnergy.fuelPct != null && heroEnergy.fuelPct >= 5) ||
+    (heroEnergy.fuelAmountL != null && heroEnergy.fuelAmountL >= 2);
+  const isBogusZeroFuelRange = data.fuelRangeKm === 0 && hasRealFuel;
+  if (data.fuelRangeKm != null && data.fuelRangeEstimated !== true && !isBogusZeroFuelRange) {
     heroEnergy.fuelRangeKm = data.fuelRangeKm;
     heroEnergy.fuelRangeOfficial = true;
   } else if (data.fuelPct != null || data.fuelAmountL != null) {
+    if (isBogusZeroFuelRange) heroEnergy.fuelRangeOfficial = false;
     if (!heroEnergy.fuelRangeOfficial) {
       const est = estimateFallbackFuelRange({
         officialRangeKm: null,
@@ -4445,7 +4496,7 @@ function applyRemoteTelemetry(data, persist = true) {
         avgConsumption: fuelVehicleAverage,
       });
       if (est && est.rangeKm != null) heroEnergy.fuelRangeKm = est.rangeKm;
-      else if (data.fuelRangeKm != null) heroEnergy.fuelRangeKm = data.fuelRangeKm;
+      else if (data.fuelRangeKm != null && !isBogusZeroFuelRange) heroEnergy.fuelRangeKm = data.fuelRangeKm;
     }
   }
   renderHeroEnergy();

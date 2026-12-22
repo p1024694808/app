@@ -96,17 +96,18 @@ export function estimateFallbackFuelRange({
   lastTripEcon = null,
   avgConsumption = null,
 } = {}) {
-  const official = fuelNumber(officialRangeKm, 0);
-  if (official != null) {
-    return { rangeKm: Math.round(official), estimated: false, source: 'official', economy: null };
-  }
   let liters = fuelNumber(fuelAmountL, 0);
+  const pct = fuelNumber(fuelPct, 0);
   if (liters == null) {
-    const pct = fuelNumber(fuelPct, 0);
     const cap = fuelNumber(fuelCapacityL, 1);
     if (pct != null && cap != null && pct <= 100 && cap <= 200) {
       liters = (cap * pct) / 100;
     }
+  }
+  const hasSubstantialFuel = (pct != null && pct >= 5) || (liters != null && liters >= 2);
+  const official = fuelNumber(officialRangeKm, 0);
+  if (official != null && !(official === 0 && hasSubstantialFuel)) {
+    return { rangeKm: Math.round(official), estimated: false, source: 'official', economy: null };
   }
   if (liters == null || liters <= 0) return null;
 

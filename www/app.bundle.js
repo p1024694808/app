@@ -29000,6 +29000,9 @@ void main() {
           /KM|MI|公里/i
         );
       }
+      if (fuelRangeKm === 0 && (fuelPct != null && fuelPct >= 5 || fuelAmountL != null && fuelAmountL >= 2)) {
+        fuelRangeKm = null;
+      }
       let batteryPct = getValAny([
         "EV BATTERY LEVEL",
         "HV BATTERY LEVEL",
@@ -29061,6 +29064,9 @@ void main() {
           3e3,
           /KM|MI/i
         );
+      }
+      if (batteryRangeKm === 0 && batteryPct != null && batteryPct >= 5) {
+        batteryRangeKm = null;
       }
       const isPureEvPayload = fuelPct == null && fuelAmountL == null && fuelRangeKm == null;
       const isPureGasPayload = batteryPct == null && batteryRangeKm == null && (fuelPct != null || fuelAmountL != null || fuelRangeKm != null);
@@ -30588,8 +30594,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.25";
-  var APP_BUILD = "240";
+  var APP_BASE_VERSION = "6.1.26";
+  var APP_BUILD = "241";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -35668,17 +35674,18 @@ void main() {
     lastTripEcon = null,
     avgConsumption = null
   } = {}) {
-    const official = fuelNumber(officialRangeKm, 0);
-    if (official != null) {
-      return { rangeKm: Math.round(official), estimated: false, source: "official", economy: null };
-    }
     let liters = fuelNumber(fuelAmountL, 0);
+    const pct = fuelNumber(fuelPct, 0);
     if (liters == null) {
-      const pct = fuelNumber(fuelPct, 0);
       const cap = fuelNumber(fuelCapacityL, 1);
       if (pct != null && cap != null && pct <= 100 && cap <= 200) {
         liters = cap * pct / 100;
       }
+    }
+    const hasSubstantialFuel = pct != null && pct >= 5 || liters != null && liters >= 2;
+    const official = fuelNumber(officialRangeKm, 0);
+    if (official != null && !(official === 0 && hasSubstantialFuel)) {
+      return { rangeKm: Math.round(official), estimated: false, source: "official", economy: null };
     }
     if (liters == null || liters <= 0) return null;
     const daily = latestDailyFuelEconomy(dailyRows);
@@ -38828,9 +38835,19 @@ void main() {
     stopHorn: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
     toggleHorn: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"]
   };
+  var CONTROL_FEATURE_CODES = [
+    "VK_All_Door_Ctrl",
+    "VK_All_Win_Ctrl",
+    "VK_Power_Rear_Closure_Ctrl",
+    "VK_Engine_Ctrl",
+    "VK_Air_Condition_Ctrl",
+    "VK_Locate_Alarm_Ctrl_Low",
+    "VK_Locate_Alarm_Ctrl_High"
+  ];
   function applyFeatureVisibility() {
     const rec = isBound() ? currentVehicleFeatures() : null;
-    const supported = (codes) => !rec || hasAnyFeature(rec.features, codes) === true;
+    const hasControlRules = Boolean(rec && hasAnyFeature(rec.features, CONTROL_FEATURE_CODES) === true);
+    const supported = (codes) => !hasControlRules || hasAnyFeature(rec.features, codes) === true;
     for (const [sel, codes] of FEATURE_BUTTON_RULES) {
       const el = document.querySelector(sel);
       if (el) el.hidden = !supported(codes);
@@ -38861,23 +38878,50 @@ void main() {
   }
   var ONSTAR_FUNC_FEATURE_MAP = {
     lock: ["VK_All_Door_Ctrl"],
-    unLock: ["VK_All_Door_Ctrl"],
-    windowsControl: ["VK_All_Win_Ctrl"],
-    trunkLockUnlock: ["VK_Power_Rear_Closure_Ctrl"],
-    trunkOpen: ["VK_Power_Rear_Closure_Ctrl"],
-    sunroofControl: ["VK_Sunroof_Ctrl"],
-    remoteStart: ["VK_Engine_Ctrl"],
-    vehicleAlert: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
-    remoteHVAC: ["VK_Air_Condition_Ctrl"],
-    vehicleLocation: ["VK_Vehicle_Location"],
-    ovdReport: ["VK_OVD_Report"],
-    dataRefresh: ["VK_Data_Refresh"]
+    unlock: ["VK_All_Door_Ctrl"],
+    lockdoor: ["VK_All_Door_Ctrl"],
+    unlockdoor: ["VK_All_Door_Ctrl"],
+    doorlock: ["VK_All_Door_Ctrl"],
+    doorunlock: ["VK_All_Door_Ctrl"],
+    remotelock: ["VK_All_Door_Ctrl"],
+    remoteunlock: ["VK_All_Door_Ctrl"],
+    windowscontrol: ["VK_All_Win_Ctrl"],
+    windowcontrol: ["VK_All_Win_Ctrl"],
+    remotewindow: ["VK_All_Win_Ctrl"],
+    openwindows: ["VK_All_Win_Ctrl"],
+    closewindows: ["VK_All_Win_Ctrl"],
+    trunklockunlock: ["VK_Power_Rear_Closure_Ctrl"],
+    trunkopen: ["VK_Power_Rear_Closure_Ctrl"],
+    trunkcontrol: ["VK_Power_Rear_Closure_Ctrl"],
+    unlocktrunk: ["VK_Power_Rear_Closure_Ctrl"],
+    locktrunk: ["VK_Power_Rear_Closure_Ctrl"],
+    sunroofcontrol: ["VK_Sunroof_Ctrl"],
+    remotestart: ["VK_Engine_Ctrl"],
+    enginestart: ["VK_Engine_Ctrl"],
+    start: ["VK_Engine_Ctrl"],
+    vehiclealert: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
+    flashhorn: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
+    alert: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
+    remotehvac: ["VK_Air_Condition_Ctrl"],
+    aircondition: ["VK_Air_Condition_Ctrl"],
+    hvac: ["VK_Air_Condition_Ctrl"],
+    vehiclelocation: ["VK_Vehicle_Location"],
+    ovdreport: ["VK_OVD_Report"],
+    datarefresh: ["VK_Data_Refresh"]
   };
+  function isOnStarFuncEnabled(val) {
+    if (val === true || val === 1) return true;
+    if (typeof val === "string") return /^(true|1|y|yes|on)$/i.test(val.trim());
+    return false;
+  }
   function featuresFromOnStarAvailableFuncs(map) {
     if (!map || typeof map !== "object") return [];
     const codes = /* @__PURE__ */ new Set();
-    for (const [key, list] of Object.entries(ONSTAR_FUNC_FEATURE_MAP)) {
-      if (map[key] === true) list.forEach((code) => codes.add(code));
+    for (const [rawKey, val] of Object.entries(map)) {
+      if (!isOnStarFuncEnabled(val)) continue;
+      const norm = String(rawKey || "").trim().toLowerCase().replace(/[_\-\s]+/g, "");
+      const list = ONSTAR_FUNC_FEATURE_MAP[norm];
+      if (list) list.forEach((code) => codes.add(code));
     }
     return Array.from(codes, (featureCode) => ({ featureCode, featureValue: "yes" }));
   }
@@ -38891,7 +38935,16 @@ void main() {
       const map = await nativeOnStarClient2.getAvailableFuncs(vin);
       if (accountBinding.vin !== vin || accountBinding.username !== username) return;
       const features = featuresFromOnStarAvailableFuncs(map);
-      if (!features.length) return;
+      const hasControl = hasAnyFeature(features, CONTROL_FEATURE_CODES) === true;
+      if (!hasControl) {
+        clearFeatureCache();
+        applyFeatureVisibility();
+        if (map && typeof map === "object") {
+          const rawSummary = Object.entries(map).map(([k, v]) => `${k}=${v}`).slice(0, 18).join(", ").slice(0, 300);
+          if (rawSummary) addActionLog(`\u8F66\u578B\u80FD\u529B\u672A\u542B\u8F66\u63A7\u9879\uFF08\u5DF2\u4FDD\u6301\u9ED8\u8BA4\u663E\u793A\uFF09\uFF1A${rawSummary}`, "info");
+        }
+        return;
+      }
       setVehicleFeatures(vin, features, prev ? prev.bindBle !== false : true, "onstar");
       logOnStarDiagnostic?.(`\u8F66\u578B\u80FD\u529B\u5DF2\u66F4\u65B0 \xB7 ${source} \xB7 ${features.map((f) => f.featureCode).join(",")}`);
     } catch (err) {
@@ -39840,10 +39893,13 @@ void main() {
     if (data.avgConsumption != null) {
       fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
     }
-    if (data.fuelRangeKm != null && data.fuelRangeEstimated !== true) {
+    const hasRealFuel = heroEnergy.fuelPct != null && heroEnergy.fuelPct >= 5 || heroEnergy.fuelAmountL != null && heroEnergy.fuelAmountL >= 2;
+    const isBogusZeroFuelRange = data.fuelRangeKm === 0 && hasRealFuel;
+    if (data.fuelRangeKm != null && data.fuelRangeEstimated !== true && !isBogusZeroFuelRange) {
       heroEnergy.fuelRangeKm = data.fuelRangeKm;
       heroEnergy.fuelRangeOfficial = true;
     } else if (data.fuelPct != null || data.fuelAmountL != null) {
+      if (isBogusZeroFuelRange) heroEnergy.fuelRangeOfficial = false;
       if (!heroEnergy.fuelRangeOfficial) {
         const est = estimateFallbackFuelRange({
           officialRangeKm: null,
@@ -39855,7 +39911,7 @@ void main() {
           avgConsumption: fuelVehicleAverage
         });
         if (est && est.rangeKm != null) heroEnergy.fuelRangeKm = est.rangeKm;
-        else if (data.fuelRangeKm != null) heroEnergy.fuelRangeKm = data.fuelRangeKm;
+        else if (data.fuelRangeKm != null && !isBogusZeroFuelRange) heroEnergy.fuelRangeKm = data.fuelRangeKm;
       }
     }
     renderHeroEnergy();

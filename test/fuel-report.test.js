@@ -92,4 +92,14 @@ test('fallback fuel range uses official value first and otherwise calculates fro
   });
   assert.equal(fromAvg.rangeKm, 106);
   assert.equal(fromAvg.source, 'lifetime_avg');
+
+  // Bogus 0 km returned by OnStar when fuel is 53% / 36.0 L triggers daily report calculation
+  const fromBogusZero = estimateFallbackFuelRange({
+    officialRangeKm: 0,
+    fuelAmountL: 36.0,
+    fuelPct: 53,
+    dailyRows: [{ date: '2026-12-22', economy: 10.21 }],
+  });
+  assert.equal(fromBogusZero.rangeKm, 353);
+  assert.equal(fromBogusZero.source, 'daily_report');
 });
