@@ -7,7 +7,7 @@
  */
 
 import { sha256Bytes, sha256Hex, getNativeHttpPlugin } from './shared-utils.mjs';
-import { parseChargingTelemetry, normalizeBuickAppSnapshot } from './ev-charging.mjs';
+import { parseChargingTelemetry, normalizeBuickAppSnapshot, isElectrifiedVehicleText } from './ev-charging.mjs';
 
 export { getNativeHttpPlugin };
 
@@ -2383,41 +2383,59 @@ export class NativeOnStarChinaClient {
     };
   }
 
-  async getBuickAppVehicleInfo() {
+  async getSgmLiveEvVehicleInfo(brandHint = '') {
     const httpPlugin = getNativeHttpPlugin();
     if (!httpPlugin || !this.vin || !this.accessToken || !this.username) return null;
     if (this._buickAppInfoBlockedToken === this.accessToken) return null;
-    try {
-      const res = await httpPlugin.request({
-        method: 'POST',
-        url: 'https://vcvv.apps.sgmlink.com/vcvv/data-api/getVehicleInfoBuickApp',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          access_token: this.accessToken,
-          idpUserId: this.username,
-          client_id: 'ONSTAR_CHINA_MOBILE_AND_80',
-        },
-        data: { vin: this.vin },
-        connectTimeout: 4500,
-        readTimeout: 5500,
-      });
-      const status = Number(res?.status || 0);
-      if (status === 401 || status === 403) {
-        this._buickAppInfoBlockedToken = this.accessToken;
-        return null;
+    const isCadillac = /cadillac|凯迪拉克|lyriq|optiq|vistiq|锐歌|傲歌|凯威德|凯雷德|ct[456]|xt[456]/i.test(String(brandHint || ''));
+    // 别克与凯迪拉克均为上汽通用 vcvv 平台：按品牌优先请求对应只读接口，401 自动熔断，不唤醒车机
+    const endpoints = isCadillac
+      ? [
+          'https://vcvv.apps.sgmlink.com/vcvv/data-api/getVehicleInfoCadillacApp',
+          'https://vcvv.apps.sgmlink.com/vcvv/data-api/getVehicleInfoBuickApp',
+        ]
+      : [
+          'https://vcvv.apps.sgmlink.com/vcvv/data-api/getVehicleInfoBuickApp',
+        ];
+    let authDeniedCount = 0;
+    for (const url of endpoints) {
+      try {
+        const res = await httpPlugin.request({
+          method: 'POST',
+          url,
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            access_token: this.accessToken,
+            idpUserId: this.username,
+            client_id: 'ONSTAR_CHINA_MOBILE_AND_80',
+          },
+          data: { vin: this.vin },
+          connectTimeout: 4500,
+          readTimeout: 5500,
+        });
+        const status = Number(res?.status || 0);
+        if (status === 401 || status === 403) {
+          authDeniedCount++;
+          continue;
+        }
+        if (status !== 200) continue;
+        let body = res?.data;
+        if (typeof body === 'string') {
+          try { body = JSON.parse(body); } catch { continue; }
+        }
+        const item = Array.isArray(body?.data?.items) ? body.data.items[0] : null;
+        if (item && typeof item === 'object') {
+          return normalizeBuickAppSnapshot(item);
+        }
+      } catch {
+        // ignore network error on best-effort live charging probe
       }
-      if (status !== 200) return null;
-      let body = res?.data;
-      if (typeof body === 'string') {
-        try { body = JSON.parse(body); } catch { return null; }
-      }
-      const item = Array.isArray(body?.data?.items) ? body.data.items[0] : null;
-      if (!item || typeof item !== 'object') return null;
-      return normalizeBuickAppSnapshot(item);
-    } catch {
-      return null;
     }
+    if (authDeniedCount === endpoints.length) {
+      this._buickAppInfoBlockedToken = this.accessToken;
+    }
+    return null;
   }
 
   async getTelemetry(live = false, onProgress = null) {
@@ -2435,12 +2453,11 @@ export class NativeOnStarChinaClient {
       const diag = await this.getLastDiagnostics();
       telemetry = this.buildTelemetry(this.parseDiagnostics(diag));
     }
-    // 针对纯电/插混车型，若安吉星 lastDiagnostics 未返回实时充电状态，静默补查 iBuick 只读车况快照（不唤醒车机、401自动熔断）
+    // 针对别克 & 凯迪拉克全系纯电/插混车型，若安吉星 lastDiagnostics 未返回实时充电状态，静默补查 SGM 只读车况快照
     const modelStr = `${telemetry?.modelName || ''} ${formatVehicleModel(this.vehicle) || ''}`;
-    const looksEvOrPhev = telemetry?.batteryPct != null || telemetry?.batteryRangeKm != null ||
-      /EV|PHEV|VELITE|ELECTRA|LYRIQ|OPTIQ|VISTIQ|微蓝|至境|锐歌|傲歌|插混|纯电|\bE[457]\b|\bL7\b/i.test(modelStr);
+    const looksEvOrPhev = telemetry?.batteryPct != null || telemetry?.batteryRangeKm != null || isElectrifiedVehicleText(modelStr);
     if (looksEvOrPhev && telemetry?.charging === undefined) {
-      const liveEv = await this.getBuickAppVehicleInfo();
+      const liveEv = await this.getSgmLiveEvVehicleInfo(modelStr);
       if (liveEv) {
         for (const [k, v] of Object.entries(liveEv)) {
           if (v !== undefined && v !== null) {

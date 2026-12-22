@@ -33,25 +33,33 @@ export function resolveVehicleChargePortSpec(modelId = '', modelName = '', tier 
   const key = `${String(modelId || '')} ${String(modelName || '')}`.toLowerCase();
   const isDc = tier === 'dc';
 
-  // 1. 别克 微蓝 6（Velite 6）：快充口在车头别克徽标处，慢充口在右前翼子板
+  // 1. 别克 微蓝 6（Velite 6 纯电/插混）：纯电快充口在车头别克徽标处，慢充口/插混口在右前翼子板
   if (/velite[\s-]*6|微蓝\s*6/.test(key)) {
-    if (isDc) {
+    const isPhevV6 = /phev|插混|混动/.test(key);
+    if (isDc && !isPhevV6) {
       return { side: 'front', xFrac: 0.5, zFrac: 0.0, yFrac: 0.44, label: '车头中网快充口' };
     }
-    return { side: 'right', xFrac: 1.0, zFrac: 0.25, yFrac: 0.54, label: '右前翼子板慢充口' };
+    return { side: 'right', xFrac: 1.0, zFrac: 0.25, yFrac: 0.54, label: '右前翼子板充电口' };
+  }
+  // 别克 微蓝 7（Velite 7 纯电）：左前翼子板
+  if (/velite[\s-]*7|微蓝\s*7/.test(key)) {
+    return { side: 'left', xFrac: 0.0, zFrac: 0.25, yFrac: 0.54, label: '左前翼子板充电口' };
   }
 
-  // 2. 别克 GL8 陆尊 PHEV / GL8 新能源：右后翼子板（快慢同口）
-  if (/gl8.*(?:phev|新能源|插混|陆尊)|buick-gl8-phev/.test(key)) {
+  // 2. 别克 GL8 陆尊/陆尚 PHEV / GL8 新能源 / 世纪 PHEV：右后翼子板（快慢同口）
+  if (/gl8.*(?:phev|新能源|插混|陆尊|陆尚)|buick-gl8-phev|(?:century|世纪).*(?:phev|插混|新能源)/.test(key)) {
     return { side: 'right', xFrac: 1.0, zFrac: 0.80, yFrac: 0.46, label: '右后翼子板充电口' };
   }
 
-  // 3. 凯迪拉克 XT5 PHEV（插混）：右后翼子板（左侧为加油口）
+  // 3. 凯迪拉克插混：XT5 PHEV 在右后翼子板；CT6 PHEV 在左后翼子板
   if (/xt5.*(?:phev|插混|混动)/.test(key)) {
     return { side: 'right', xFrac: 1.0, zFrac: 0.80, yFrac: 0.55, label: '右后翼子板充电口' };
   }
+  if (/ct6.*(?:phev|插混|混动)/.test(key)) {
+    return { side: 'left', xFrac: 0.0, zFrac: 0.80, yFrac: 0.54, label: '左后翼子板充电口' };
+  }
 
-  // 4. 别克 至境 E7 / 至境 L7 / 至境世家（逍遥架构新世代）：左后翼子板
+  // 4. 别克 至境 E7 / 至境 L7 / 至境世家（逍遥架构纯电/增程/插混）：左后翼子板
   if (/electra[\s-]*e7|至境\s*e7/.test(key)) {
     return { side: 'left', xFrac: 0.0, zFrac: 0.79, yFrac: 0.56, label: '左后翼子板充电口' };
   }
@@ -62,7 +70,12 @@ export function resolveVehicleChargePortSpec(modelId = '', modelName = '', tier 
     return { side: 'left', xFrac: 0.0, zFrac: 0.80, yFrac: 0.48, label: '左后翼子板充电口' };
   }
 
-  // 5. 通用奥特能平台纯电全系：别克 E5 / E4，凯迪拉克 IQ 锐歌 / IQ 傲歌 / VISTIQ 凯威德 -> 左前翼子板
+  // 5. 凯迪拉克 凯雷德 IQ（Escalade IQ）：左后翼子板
+  if (/escalade[\s-]*iq|凯雷德\s*iq/.test(key)) {
+    return { side: 'left', xFrac: 0.0, zFrac: 0.80, yFrac: 0.54, label: '左后翼子板充电口' };
+  }
+
+  // 6. 通用奥特能平台纯电全系：别克 E5 / E4，凯迪拉克 IQ 锐歌 / IQ 傲歌 / VISTIQ 凯威德 -> 左前翼子板
   if (/electra[\s-]*e5|别克\s*e5|\be5\b/.test(key)) {
     return { side: 'left', xFrac: 0.0, zFrac: 0.25, yFrac: 0.55, label: '左前翼子板充电口' };
   }
@@ -79,8 +92,8 @@ export function resolveVehicleChargePortSpec(modelId = '', modelName = '', tier 
     return { side: 'left', xFrac: 0.0, zFrac: 0.24, yFrac: 0.54, label: '左前翼子板充电口' };
   }
 
-  // 6. 通用兜底：插混/增程默认左后翼子板，纯电/其他默认左前翼子板
-  if (/phev|插混|混动|增程|gl8|century|世纪/.test(key)) {
+  // 7. 通用兜底：插混/增程默认左后翼子板，纯电/其他默认左前翼子板
+  if (/phev|插混|插电|混动|增程|gl8|century|世纪/.test(key)) {
     return { side: 'left', xFrac: 0.0, zFrac: 0.80, yFrac: 0.52, label: '左后翼子板充电口' };
   }
   return { side: 'left', xFrac: 0.0, zFrac: 0.26, yFrac: 0.54, label: '左前翼子板充电口' };
@@ -244,15 +257,28 @@ export function parseChargingTelemetry(input = {}) {
   };
 }
 
+export function isElectrifiedVehicleText(text = '') {
+  return /(?:^|[\s\-_/(])(?:ev|phev|iq|e4|e5|e7|l7)(?:$|[\s\-_/)]|\d)|velite|electra|lyriq|optiq|vistiq|escalade[\s-]*iq|celestiq|shijia|微蓝|至境|世家|陆尊|陆尚|锐歌|傲歌|凯威德|插混|插电|增程|混动|纯电|新能源/i.test(String(text || ''));
+}
+
 export function normalizeBuickAppSnapshot(item) {
   if (!item || typeof item !== 'object') return null;
   const charge = parseChargingTelemetry(item);
   const soc = numOrNull(item.soc);
-  const rangeKm = numOrNull(item.mileageRemaining) ?? numOrNull(item.electricRange);
+  const electricRange = numOrNull(item.electricRange);
+  const fuelRange = numOrNull(item.fuelRange);
+  const mileageRemaining = numOrNull(item.mileageRemaining);
+  // 插混车型优先使用 electricRange + fuelRange，避免把综合续航 mileageRemaining 误当纯电续航导致双倍叠加；
+  // 纯电车型（fuelRange 和 electricRange 均为空）回退使用 mileageRemaining。
+  const batteryRangeKm = electricRange != null && electricRange >= 0
+    ? Math.round(electricRange)
+    : (fuelRange == null && mileageRemaining != null && mileageRemaining >= 0 ? Math.round(mileageRemaining) : undefined);
+  const fuelRangeKm = fuelRange != null && fuelRange >= 0 ? Math.round(fuelRange) : undefined;
   const odoKm = numOrNull(item.mileage);
   return {
     batteryPct: soc != null ? Math.max(0, Math.min(100, Math.round(soc))) : undefined,
-    batteryRangeKm: rangeKm != null && rangeKm >= 0 ? Math.round(rangeKm) : undefined,
+    batteryRangeKm,
+    fuelRangeKm,
     odometer: odoKm != null && odoKm >= 0 ? Math.round(odoKm) : undefined,
     charging: charge ? charge.charging : undefined,
     chargePluggedIn: charge ? charge.pluggedIn : undefined,

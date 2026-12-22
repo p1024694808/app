@@ -35738,16 +35738,23 @@ void main() {
     const key = `${String(modelId || "")} ${String(modelName2 || "")}`.toLowerCase();
     const isDc = tier === "dc";
     if (/velite[\s-]*6|微蓝\s*6/.test(key)) {
-      if (isDc) {
+      const isPhevV6 = /phev|插混|混动/.test(key);
+      if (isDc && !isPhevV6) {
         return { side: "front", xFrac: 0.5, zFrac: 0, yFrac: 0.44, label: "\u8F66\u5934\u4E2D\u7F51\u5FEB\u5145\u53E3" };
       }
-      return { side: "right", xFrac: 1, zFrac: 0.25, yFrac: 0.54, label: "\u53F3\u524D\u7FFC\u5B50\u677F\u6162\u5145\u53E3" };
+      return { side: "right", xFrac: 1, zFrac: 0.25, yFrac: 0.54, label: "\u53F3\u524D\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
     }
-    if (/gl8.*(?:phev|新能源|插混|陆尊)|buick-gl8-phev/.test(key)) {
+    if (/velite[\s-]*7|微蓝\s*7/.test(key)) {
+      return { side: "left", xFrac: 0, zFrac: 0.25, yFrac: 0.54, label: "\u5DE6\u524D\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
+    }
+    if (/gl8.*(?:phev|新能源|插混|陆尊|陆尚)|buick-gl8-phev|(?:century|世纪).*(?:phev|插混|新能源)/.test(key)) {
       return { side: "right", xFrac: 1, zFrac: 0.8, yFrac: 0.46, label: "\u53F3\u540E\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
     }
     if (/xt5.*(?:phev|插混|混动)/.test(key)) {
       return { side: "right", xFrac: 1, zFrac: 0.8, yFrac: 0.55, label: "\u53F3\u540E\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
+    }
+    if (/ct6.*(?:phev|插混|混动)/.test(key)) {
+      return { side: "left", xFrac: 0, zFrac: 0.8, yFrac: 0.54, label: "\u5DE6\u540E\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
     }
     if (/electra[\s-]*e7|至境\s*e7/.test(key)) {
       return { side: "left", xFrac: 0, zFrac: 0.79, yFrac: 0.56, label: "\u5DE6\u540E\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
@@ -35757,6 +35764,9 @@ void main() {
     }
     if (/shijia|至境世家|世家/.test(key)) {
       return { side: "left", xFrac: 0, zFrac: 0.8, yFrac: 0.48, label: "\u5DE6\u540E\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
+    }
+    if (/escalade[\s-]*iq|凯雷德\s*iq/.test(key)) {
+      return { side: "left", xFrac: 0, zFrac: 0.8, yFrac: 0.54, label: "\u5DE6\u540E\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
     }
     if (/electra[\s-]*e5|别克\s*e5|\be5\b/.test(key)) {
       return { side: "left", xFrac: 0, zFrac: 0.25, yFrac: 0.55, label: "\u5DE6\u524D\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
@@ -35773,7 +35783,7 @@ void main() {
     if (/vistiq|凯威德/.test(key)) {
       return { side: "left", xFrac: 0, zFrac: 0.24, yFrac: 0.54, label: "\u5DE6\u524D\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
     }
-    if (/phev|插混|混动|增程|gl8|century|世纪/.test(key)) {
+    if (/phev|插混|插电|混动|增程|gl8|century|世纪/.test(key)) {
       return { side: "left", xFrac: 0, zFrac: 0.8, yFrac: 0.52, label: "\u5DE6\u540E\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
     }
     return { side: "left", xFrac: 0, zFrac: 0.26, yFrac: 0.54, label: "\u5DE6\u524D\u7FFC\u5B50\u677F\u5145\u7535\u53E3" };
@@ -35899,15 +35909,23 @@ void main() {
       chargeStateRaw: stateStr || null
     };
   }
+  function isElectrifiedVehicleText(text = "") {
+    return /(?:^|[\s\-_/(])(?:ev|phev|iq|e4|e5|e7|l7)(?:$|[\s\-_/)]|\d)|velite|electra|lyriq|optiq|vistiq|escalade[\s-]*iq|celestiq|shijia|微蓝|至境|世家|陆尊|陆尚|锐歌|傲歌|凯威德|插混|插电|增程|混动|纯电|新能源/i.test(String(text || ""));
+  }
   function normalizeBuickAppSnapshot(item) {
     if (!item || typeof item !== "object") return null;
     const charge = parseChargingTelemetry(item);
     const soc = numOrNull(item.soc);
-    const rangeKm = numOrNull(item.mileageRemaining) ?? numOrNull(item.electricRange);
+    const electricRange = numOrNull(item.electricRange);
+    const fuelRange = numOrNull(item.fuelRange);
+    const mileageRemaining = numOrNull(item.mileageRemaining);
+    const batteryRangeKm = electricRange != null && electricRange >= 0 ? Math.round(electricRange) : fuelRange == null && mileageRemaining != null && mileageRemaining >= 0 ? Math.round(mileageRemaining) : void 0;
+    const fuelRangeKm = fuelRange != null && fuelRange >= 0 ? Math.round(fuelRange) : void 0;
     const odoKm = numOrNull(item.mileage);
     return {
       batteryPct: soc != null ? Math.max(0, Math.min(100, Math.round(soc))) : void 0,
-      batteryRangeKm: rangeKm != null && rangeKm >= 0 ? Math.round(rangeKm) : void 0,
+      batteryRangeKm,
+      fuelRangeKm,
       odometer: odoKm != null && odoKm >= 0 ? Math.round(odoKm) : void 0,
       charging: charge ? charge.charging : void 0,
       chargePluggedIn: charge ? charge.pluggedIn : void 0,
@@ -38874,45 +38892,59 @@ void main() {
         telemetry
       };
     }
-    async getBuickAppVehicleInfo() {
+    async getSgmLiveEvVehicleInfo(brandHint = "") {
       const httpPlugin = getNativeHttpPlugin();
       if (!httpPlugin || !this.vin || !this.accessToken || !this.username) return null;
       if (this._buickAppInfoBlockedToken === this.accessToken) return null;
-      try {
-        const res = await httpPlugin.request({
-          method: "POST",
-          url: "https://vcvv.apps.sgmlink.com/vcvv/data-api/getVehicleInfoBuickApp",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            access_token: this.accessToken,
-            idpUserId: this.username,
-            client_id: "ONSTAR_CHINA_MOBILE_AND_80"
-          },
-          data: { vin: this.vin },
-          connectTimeout: 4500,
-          readTimeout: 5500
-        });
-        const status = Number(res?.status || 0);
-        if (status === 401 || status === 403) {
-          this._buickAppInfoBlockedToken = this.accessToken;
-          return null;
-        }
-        if (status !== 200) return null;
-        let body = res?.data;
-        if (typeof body === "string") {
-          try {
-            body = JSON.parse(body);
-          } catch {
-            return null;
+      const isCadillac = /cadillac|凯迪拉克|lyriq|optiq|vistiq|锐歌|傲歌|凯威德|凯雷德|ct[456]|xt[456]/i.test(String(brandHint || ""));
+      const endpoints = isCadillac ? [
+        "https://vcvv.apps.sgmlink.com/vcvv/data-api/getVehicleInfoCadillacApp",
+        "https://vcvv.apps.sgmlink.com/vcvv/data-api/getVehicleInfoBuickApp"
+      ] : [
+        "https://vcvv.apps.sgmlink.com/vcvv/data-api/getVehicleInfoBuickApp"
+      ];
+      let authDeniedCount = 0;
+      for (const url of endpoints) {
+        try {
+          const res = await httpPlugin.request({
+            method: "POST",
+            url,
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              access_token: this.accessToken,
+              idpUserId: this.username,
+              client_id: "ONSTAR_CHINA_MOBILE_AND_80"
+            },
+            data: { vin: this.vin },
+            connectTimeout: 4500,
+            readTimeout: 5500
+          });
+          const status = Number(res?.status || 0);
+          if (status === 401 || status === 403) {
+            authDeniedCount++;
+            continue;
           }
+          if (status !== 200) continue;
+          let body = res?.data;
+          if (typeof body === "string") {
+            try {
+              body = JSON.parse(body);
+            } catch {
+              continue;
+            }
+          }
+          const item = Array.isArray(body?.data?.items) ? body.data.items[0] : null;
+          if (item && typeof item === "object") {
+            return normalizeBuickAppSnapshot(item);
+          }
+        } catch {
         }
-        const item = Array.isArray(body?.data?.items) ? body.data.items[0] : null;
-        if (!item || typeof item !== "object") return null;
-        return normalizeBuickAppSnapshot(item);
-      } catch {
-        return null;
       }
+      if (authDeniedCount === endpoints.length) {
+        this._buickAppInfoBlockedToken = this.accessToken;
+      }
+      return null;
     }
     async getTelemetry(live = false, onProgress = null) {
       let telemetry = null;
@@ -38930,9 +38962,9 @@ void main() {
         telemetry = this.buildTelemetry(this.parseDiagnostics(diag));
       }
       const modelStr = `${telemetry?.modelName || ""} ${formatVehicleModel(this.vehicle) || ""}`;
-      const looksEvOrPhev = telemetry?.batteryPct != null || telemetry?.batteryRangeKm != null || /EV|PHEV|VELITE|ELECTRA|LYRIQ|OPTIQ|VISTIQ|微蓝|至境|锐歌|傲歌|插混|纯电|\bE[457]\b|\bL7\b/i.test(modelStr);
+      const looksEvOrPhev = telemetry?.batteryPct != null || telemetry?.batteryRangeKm != null || isElectrifiedVehicleText(modelStr);
       if (looksEvOrPhev && telemetry?.charging === void 0) {
-        const liveEv = await this.getBuickAppVehicleInfo();
+        const liveEv = await this.getSgmLiveEvVehicleInfo(modelStr);
         if (liveEv) {
           for (const [k, v] of Object.entries(liveEv)) {
             if (v !== void 0 && v !== null) {
@@ -40105,8 +40137,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.30";
-  var APP_BUILD = "245";
+  var APP_BASE_VERSION = "6.1.31";
+  var APP_BUILD = "246";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -54867,8 +54899,12 @@ void main() {
     if (heroEnergy.batteryPct != null || heroEnergy.batteryRangeKm != null || heroEnergy.charging || heroEnergy.chargePluggedIn) {
       return true;
     }
-    const text = `${accountBinding.modelName || ""} ${activeRig?.id || ""} ${activeRig?.series || ""} ${activeRig?.trim || ""}`;
-    return /ev|phev|velite|electra|lyriq|optiq|vistiq|shijia|微蓝|至境|锐歌|傲歌|插混|混动|纯电|\be[457]\b|\bl7\b/i.test(text);
+    const featRec = currentVehicleFeatures();
+    if (featRec && hasAnyFeature(featRec.features, ["Reservation_charging", "Reservation_charging_CLEA", "Private_Charging"]) === true) {
+      return true;
+    }
+    const text = `${accountBinding.modelName || ""} ${activeRig?.id || ""} ${activeRig?.brand || ""} ${activeRig?.series || ""} ${activeRig?.trim || ""}`;
+    return isElectrifiedVehicleText(text);
   }
   function scheduleEvChargingAutoPoll() {
     if (evChargePollTimer) {

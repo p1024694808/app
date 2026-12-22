@@ -109,12 +109,43 @@ test('resolveVehicleChargePortSpec maps OEM charge port locations for all Buick 
     assert.ok(s.zFrac > 0.70);
   }
 
-  // Cadillac Ultium EVs (LYRIQ / OPTIQ / VISTIQ) -> front-left fender
+  // Cadillac Ultium EVs (LYRIQ / OPTIQ / VISTIQ) -> front-left fender; Escalade IQ & CT6 PHEV -> rear-left
   for (const id of ['cadillac-lyriq-2026-72466', 'cadillac-optiq-2024-67519', 'cadillac-vistiq-2026-75960']) {
     const s = resolveVehicleChargePortSpec(id, '', 'dc');
     assert.equal(s.side, 'left');
     assert.ok(s.zFrac < 0.35);
   }
+  assert.equal(resolveVehicleChargePortSpec('cadillac-ct6-phev', '凯迪拉克CT6 PHEV', 'ac').side, 'left');
+  assert.ok(resolveVehicleChargePortSpec('cadillac-ct6-phev', '凯迪拉克CT6 PHEV', 'ac').zFrac > 0.70);
+  assert.equal(resolveVehicleChargePortSpec('buick-velite-6-phev', '微蓝6插混', 'dc').side, 'right');
+});
+
+test('PHEV snapshot preserves separate electricRange and fuelRange without double counting', async () => {
+  const { normalizeBuickAppSnapshot, isElectrifiedVehicleText } = await import('../www/ev-charging.mjs');
+  const phevSnap = normalizeBuickAppSnapshot({
+    chargeState: '1',
+    soc: '88',
+    totalVoltage: '365.0',
+    totalCurrent: '-18.0',
+    electricRange: '121',
+    fuelRange: '982',
+    mileageRemaining: '1103',
+    mileage: '12500',
+  });
+  assert.equal(phevSnap.batteryPct, 88);
+  assert.equal(phevSnap.batteryRangeKm, 121);
+  assert.equal(phevSnap.fuelRangeKm, 982);
+  assert.equal(phevSnap.charging, true);
+  assert.equal(phevSnap.chargePowerKw, 6.57);
+
+  for (const name of [
+    '别克 E5', '别克 微蓝6', '别克 GL8 陆尊 PHEV', '别克 至境L7', '别克 至境世家',
+    '凯迪拉克 IQ锐歌', '凯迪拉克 IQ傲歌', '凯迪拉克 凯威德 VISTIQ', '凯迪拉克 XT5 PHEV', '凯迪拉克 CT6 PHEV',
+  ]) {
+    assert.equal(isElectrifiedVehicleText(name), true, `should recognize ${name}`);
+  }
+  assert.equal(isElectrifiedVehicleText('别克 君越 2025白金款'), false);
+  assert.equal(isElectrifiedVehicleText('凯迪拉克 CT5 28T豪华型'), false);
 });
 
 test('OnStar buildTelemetry treats EV CHARGE STATE=1 as charging=true without overwriting batteryPct', async () => {

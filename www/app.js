@@ -19,7 +19,7 @@ import { mountAndroidInterconnect } from './android-interconnect.js';
 import { mountDigitalKey } from './digital-key.js';
 import { mountBleScenes } from './ble-scenes.js';
 import { mountLeaderboard } from './leaderboard.mjs';
-import { createChargingRig3D, formatChargingSummary, normalizeBuickAppSnapshot } from './ev-charging.mjs';
+import { createChargingRig3D, formatChargingSummary, normalizeBuickAppSnapshot, isElectrifiedVehicleText } from './ev-charging.mjs';
 import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments, vehicleMapPoint } from './vehicle-map.mjs';
 import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
 import { dailyFuelEntry, estimateFallbackFuelRange, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
@@ -9226,8 +9226,13 @@ function isCurrentVehicleElectrified() {
   if (heroEnergy.batteryPct != null || heroEnergy.batteryRangeKm != null || heroEnergy.charging || heroEnergy.chargePluggedIn) {
     return true;
   }
-  const text = `${accountBinding.modelName || ''} ${activeRig?.id || ''} ${activeRig?.series || ''} ${activeRig?.trim || ''}`;
-  return /ev|phev|velite|electra|lyriq|optiq|vistiq|shijia|微蓝|至境|锐歌|傲歌|插混|混动|纯电|\be[457]\b|\bl7\b/i.test(text);
+  // 优先核查车辆能力表（对未来新出的别克/凯迪拉克纯电与插混车型自动免维护适配）
+  const featRec = currentVehicleFeatures();
+  if (featRec && hasAnyFeature(featRec.features, ['Reservation_charging', 'Reservation_charging_CLEA', 'Private_Charging']) === true) {
+    return true;
+  }
+  const text = `${accountBinding.modelName || ''} ${activeRig?.id || ''} ${activeRig?.brand || ''} ${activeRig?.series || ''} ${activeRig?.trim || ''}`;
+  return isElectrifiedVehicleText(text);
 }
 
 function scheduleEvChargingAutoPoll() {
