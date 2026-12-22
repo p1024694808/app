@@ -661,4 +661,17 @@ test('parseDiagnostics & buildTelemetry handle single-object EV groups, unit str
   assert.equal(telemetry.batteryRangeKm, 318);
   assert.equal(telemetry.fuelPct, undefined);
   assert.equal(telemetry.odometer, 45452);
+
+  const parsedHvSoc = client.parseDiagnostics({
+    completionTime: '2026-12-22T04:35:00Z',
+    body: {
+      diagnosticResponse: [
+        { diagnosticElement: { name: 'HIGH VOLTAGE BATTERY STATE OF CHARGE', value: '36.5', unit: '%' } },
+        { diagnosticElement: { name: 'EV RANGE', value: '152', unit: 'KM' } },
+      ],
+    },
+  });
+  const hvTelemetry = client.buildTelemetry(parsedHvSoc);
+  assert.equal(hvTelemetry.batteryPct, 37);
+  assert.equal(hvTelemetry.batteryRangeKm, 152);
 });

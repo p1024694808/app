@@ -1759,14 +1759,24 @@ export class NativeOnStarChinaClient {
       'EV BATTERY LEVEL',
       'HV BATTERY LEVEL',
       'HIGH VOLTAGE BATTERY LEVEL',
+      'HIGH VOLTAGE BATTERY STATE OF CHARGE',
+      'HV BATTERY STATE OF CHARGE',
+      'EV BATTERY STATE OF CHARGE',
+      'BATTERY STATE OF CHARGE',
+      'HIGH VOLTAGE BATTERY CHARGE',
       'HIGH VOLTAGE BATTERY',
       'HV BATTERY CHARGE',
       'HV BATTERY SOC',
       'EV BATTERY SOC',
+      'EV BATTERY CHARGE',
       'EV CHARGE LEVEL',
+      'EV CHARGE STATE',
       'EV SOC',
       'BATTERY LEVEL',
       'BATTERY SOC',
+      'BATTERY CHARGE',
+      'CHARGE LEVEL',
+      'REMAINING CHARGE',
       'HYBRID BATTERY LEVEL',
       'TRACTION BATTERY LEVEL',
       'STATE OF CHARGE',
@@ -1774,11 +1784,13 @@ export class NativeOnStarChinaClient {
       'ENERGY LEVEL',
       'REMAINING BATTERY',
       'BATTERY PERCENTAGE',
+      'EV BATTERY',
+      'HV BATTERY',
     ]);
     if (batteryPct == null) {
       batteryPct = findValByPattern(
-        /(?:(?:EV|HV|HIGH\s+VOLT|HYBRID|TRACTION|POWER).*(?:BATT|SOC|CHARGE|LEVEL|ENERGY)|^(?:BATTERY|BATT)\s*(?:LEVEL|SOC|CHARGE|PCT|PERCENT)?$)/,
-        /(?:12V|AUX|KEY|FOB|OIL|FILTER|VOLT|TEMP|TIME|PLUG|STATUS|STATE|MODE|RATE|CURRENT|CAPACITY|HEALTH|LIFE|TARGET|LIMIT|WARN)/,
+        /(?:(?:EV|HV|HIGH\s+VOLT|HYBRID|TRACTION|POWER).*(?:BATT|SOC|CHARGE|LEVEL|ENERGY)|^(?:BATTERY|BATT|CHARGE)\s*(?:LEVEL|SOC|CHARGE|STATE\s+OF\s+CHARGE|PCT|PERCENT)?$|STATE\s+OF\s+CHARGE|\bSOC\b)/,
+        /(?:12V|AUX|KEY|FOB|OIL|FILTER|PLUG|MODE|RATE|CURRENT|HEALTH|LIFE|TARGET|LIMIT|WARN|TEMP|TIME|VOLT(?:AGE)?\s*(?:MAX|MIN|LOW|HIGH)?$)/,
         0,
         100,
         /%/
@@ -1821,16 +1833,17 @@ export class NativeOnStarChinaClient {
 
     const energyDiagSummary = [];
     for (const [nk, item] of normMap.entries()) {
-      if (/(?:EV|BATT|SOC|CHARGE|RANGE|FUEL|ENERGY|ELEC|HV)/.test(nk)) {
+      const unitRaw = String(item.unit || '').trim();
+      if (/(?:EV|BATT|SOC|CHARGE|RANGE|FUEL|ENERGY|ELEC|HV|VOLT)/.test(nk) || unitRaw === '%') {
         const valStr = item.value == null ? '' : String(item.value).trim();
-        const unitStr = item.unit ? `(${item.unit})` : '';
+        const unitStr = unitRaw ? `(${unitRaw})` : '';
         energyDiagSummary.push(`${nk}${unitStr}=${valStr || 'na'}`);
       }
     }
     const diagnosticEnergyKeys = energyDiagSummary.length > 0
-      ? energyDiagSummary.slice(0, 14).join(', ').slice(0, 260)
-      : (isPureEvPayload && batteryPct == null && batteryRangeKm == null
-          ? Array.from(normMap.keys()).slice(0, 20).join(', ').slice(0, 260)
+      ? energyDiagSummary.slice(0, 18).join(', ').slice(0, 360)
+      : (isPureEvPayload && batteryPct == null
+          ? Array.from(normMap.keys()).slice(0, 24).join(', ').slice(0, 360)
           : '');
 
     const odometer = getVal('ODOMETER');

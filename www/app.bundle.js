@@ -28986,26 +28986,38 @@ void main() {
         "EV BATTERY LEVEL",
         "HV BATTERY LEVEL",
         "HIGH VOLTAGE BATTERY LEVEL",
+        "HIGH VOLTAGE BATTERY STATE OF CHARGE",
+        "HV BATTERY STATE OF CHARGE",
+        "EV BATTERY STATE OF CHARGE",
+        "BATTERY STATE OF CHARGE",
+        "HIGH VOLTAGE BATTERY CHARGE",
         "HIGH VOLTAGE BATTERY",
         "HV BATTERY CHARGE",
         "HV BATTERY SOC",
         "EV BATTERY SOC",
+        "EV BATTERY CHARGE",
         "EV CHARGE LEVEL",
+        "EV CHARGE STATE",
         "EV SOC",
         "BATTERY LEVEL",
         "BATTERY SOC",
+        "BATTERY CHARGE",
+        "CHARGE LEVEL",
+        "REMAINING CHARGE",
         "HYBRID BATTERY LEVEL",
         "TRACTION BATTERY LEVEL",
         "STATE OF CHARGE",
         "SOC",
         "ENERGY LEVEL",
         "REMAINING BATTERY",
-        "BATTERY PERCENTAGE"
+        "BATTERY PERCENTAGE",
+        "EV BATTERY",
+        "HV BATTERY"
       ]);
       if (batteryPct == null) {
         batteryPct = findValByPattern(
-          /(?:(?:EV|HV|HIGH\s+VOLT|HYBRID|TRACTION|POWER).*(?:BATT|SOC|CHARGE|LEVEL|ENERGY)|^(?:BATTERY|BATT)\s*(?:LEVEL|SOC|CHARGE|PCT|PERCENT)?$)/,
-          /(?:12V|AUX|KEY|FOB|OIL|FILTER|VOLT|TEMP|TIME|PLUG|STATUS|STATE|MODE|RATE|CURRENT|CAPACITY|HEALTH|LIFE|TARGET|LIMIT|WARN)/,
+          /(?:(?:EV|HV|HIGH\s+VOLT|HYBRID|TRACTION|POWER).*(?:BATT|SOC|CHARGE|LEVEL|ENERGY)|^(?:BATTERY|BATT|CHARGE)\s*(?:LEVEL|SOC|CHARGE|STATE\s+OF\s+CHARGE|PCT|PERCENT)?$|STATE\s+OF\s+CHARGE|\bSOC\b)/,
+          /(?:12V|AUX|KEY|FOB|OIL|FILTER|PLUG|MODE|RATE|CURRENT|HEALTH|LIFE|TARGET|LIMIT|WARN|TEMP|TIME|VOLT(?:AGE)?\s*(?:MAX|MIN|LOW|HIGH)?$)/,
           0,
           100,
           /%/
@@ -29046,13 +29058,14 @@ void main() {
       }
       const energyDiagSummary = [];
       for (const [nk, item] of normMap.entries()) {
-        if (/(?:EV|BATT|SOC|CHARGE|RANGE|FUEL|ENERGY|ELEC|HV)/.test(nk)) {
+        const unitRaw = String(item.unit || "").trim();
+        if (/(?:EV|BATT|SOC|CHARGE|RANGE|FUEL|ENERGY|ELEC|HV|VOLT)/.test(nk) || unitRaw === "%") {
           const valStr = item.value == null ? "" : String(item.value).trim();
-          const unitStr = item.unit ? `(${item.unit})` : "";
+          const unitStr = unitRaw ? `(${unitRaw})` : "";
           energyDiagSummary.push(`${nk}${unitStr}=${valStr || "na"}`);
         }
       }
-      const diagnosticEnergyKeys = energyDiagSummary.length > 0 ? energyDiagSummary.slice(0, 14).join(", ").slice(0, 260) : isPureEvPayload && batteryPct == null && batteryRangeKm == null ? Array.from(normMap.keys()).slice(0, 20).join(", ").slice(0, 260) : "";
+      const diagnosticEnergyKeys = energyDiagSummary.length > 0 ? energyDiagSummary.slice(0, 18).join(", ").slice(0, 360) : isPureEvPayload && batteryPct == null ? Array.from(normMap.keys()).slice(0, 24).join(", ").slice(0, 360) : "";
       const odometer = getVal("ODOMETER");
       const oilLifePct = getVal("OIL LIFE");
       const lastTripDistanceKm = getVal("LAST TRIP TOTAL DISTANCE");
@@ -30518,8 +30531,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.20";
-  var APP_BUILD = "235";
+  var APP_BASE_VERSION = "6.1.21";
+  var APP_BUILD = "236";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -39648,8 +39661,10 @@ void main() {
       }
     }
     renderHeroEnergy();
-    if (persist && data.diagnosticEnergyKeys && heroEnergy.fuelPct == null && heroEnergy.fuelRangeKm == null && heroEnergy.batteryPct == null && heroEnergy.batteryRangeKm == null) {
-      logOnStarDiagnostic(`\u8F66\u51B5\u672A\u5339\u914D\u5230\u6CB9/\u7535\u5B57\u6BB5 \xB7 \u539F\u59CB\u952E\uFF1A${data.diagnosticEnergyKeys}`);
+    const missingAllEnergy = heroEnergy.fuelPct == null && heroEnergy.fuelRangeKm == null && heroEnergy.batteryPct == null && heroEnergy.batteryRangeKm == null;
+    const missingEvPct = heroEnergy.batteryRangeKm != null && heroEnergy.batteryPct == null;
+    if (persist && data.diagnosticEnergyKeys && (missingAllEnergy || missingEvPct)) {
+      addActionLog(`\u8F66\u51B5\u80FD\u6E90\u5B57\u6BB5\u8BCA\u65AD\uFF1A${data.diagnosticEnergyKeys}`, "info");
     }
     if (data.odometer != null || data.fuelRangeKm != null || data.batteryRangeKm != null) {
       const htsEl = document.querySelector("#healthTripSummary");
