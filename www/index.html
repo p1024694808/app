@@ -258,8 +258,10 @@
     .fuel-diff small { display:block; color:#d0e5ff; font-size:11px; }
     .app-shell[data-page="behavior-report"] .hdr-behavior,
     .app-shell[data-page="fuel-report"] .hdr-fuel { display: grid; grid-template-columns: 1fr auto 1fr; }
+    .app-shell[data-page="leaderboard"] .hdr-leaderboard { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
     .hdr-fuel .mini-pill-btn { justify-self: start; }
     .hdr-trip .mini-pill-btn { justify-self: start; }
+    .hdr-leaderboard .mini-pill-btn { justify-self: start; }
     .app-shell[data-page="me"] .hdr-me { display: flex; }
 
     /* Show Hero Range Strip ONLY on Home; hide 3D stage on Location/Me so full map/settings fit cleanly */
@@ -267,6 +269,7 @@
     .app-shell[data-page="location"] .stage-wrap,
     .app-shell[data-page="trip"] .stage-wrap,
     .app-shell[data-page="fuel-report"] .stage-wrap,
+    .app-shell[data-page="leaderboard"] .stage-wrap,
     .app-shell[data-page="me"] .stage-wrap { display: none; }
     .app-shell[data-page="onstar"] .stage-wrap { height: 272px; margin-top: 0; }
     .app-shell[data-page="health"] .stage-wrap { height: 326px; margin-top: 2px; }
@@ -3847,6 +3850,288 @@
     }
     .bs-tray-btn:active { transform: scale(0.96); border-color: var(--accent); }
     .bs-tray-btn svg { color: var(--accent); }
+
+    /* ========== Multi-Dimensional Vehicle Leaderboard ========== */
+    .lb-health-card {
+      width: 100%; text-align: left; cursor: pointer;
+      display: flex; flex-direction: column; gap: 10px;
+      padding: 13px 14px; border-radius: 18px;
+      border: 1px solid rgba(212, 175, 55, 0.28);
+      background:
+        radial-gradient(120% 140% at 96% 0%, rgba(212, 175, 55, 0.14), transparent 55%),
+        linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface) 100%);
+      color: var(--text-primary);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.14);
+      transition: transform 0.15s ease, border-color 0.2s ease;
+    }
+    .lb-health-card:active { transform: scale(0.985); }
+    [data-theme="light"] .lb-health-card {
+      border-color: rgba(180, 134, 24, 0.28);
+      background:
+        radial-gradient(120% 140% at 96% 0%, rgba(217, 165, 32, 0.13), transparent 55%),
+        linear-gradient(155deg, #ffffff 0%, #f8fafc 100%);
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+    }
+    .lb-health-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .lb-health-brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .lb-health-ico {
+      width: 34px; height: 34px; border-radius: 11px; flex: 0 0 auto;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, rgba(245, 196, 81, 0.22), rgba(59, 130, 246, 0.18));
+      border: 1px solid rgba(245, 196, 81, 0.34);
+      color: #f5c451;
+    }
+    [data-theme="light"] .lb-health-ico { color: #b45309; }
+    .lb-health-title { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+    .lb-health-sub { font-size: 11px; color: var(--text-secondary); margin-top: 1px; }
+    .lb-health-cta {
+      font-size: 11.5px; font-weight: 600; color: var(--accent); white-space: nowrap;
+      padding: 4px 10px; border-radius: 999px;
+      background: var(--accent-soft); border: 1px solid rgba(59, 130, 246, 0.28);
+    }
+    .lb-health-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .lb-health-kpi {
+      padding: 7px 9px; border-radius: 11px;
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .lb-health-kpi span { font-size: 10px; color: var(--text-muted); }
+    .lb-health-kpi strong { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+
+    .lb-hdr-title { text-align: center; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+    .lb-hdr-actions { display: flex; align-items: center; gap: 6px; justify-self: end; }
+    .lb-privacy-pill {
+      -webkit-appearance: none; appearance: none; cursor: pointer;
+      height: 28px; padding: 0 10px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; letter-spacing: 0.01em;
+      display: inline-flex; align-items: center; gap: 4px;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-secondary);
+    }
+    .lb-privacy-pill.is-on {
+      color: var(--success); background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.36);
+    }
+    .lb-privacy-pill.is-off {
+      color: var(--text-muted); background: rgba(148, 163, 184, 0.12); border-color: var(--border);
+    }
+    .lb-refresh-btn {
+      -webkit-appearance: none; appearance: none; cursor: pointer;
+      width: 28px; height: 28px; border-radius: 50%;
+      display: grid; place-items: center;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-secondary);
+    }
+    .lb-refresh-btn:disabled { opacity: 0.5; }
+
+    section[data-panel="leaderboard"] {
+      display: flex; flex-direction: column; gap: 11px;
+      padding-bottom: 92px;
+    }
+    section[data-panel="leaderboard"][hidden] { display: none; }
+
+    .lb-tabs {
+      display: flex; gap: 7px; overflow-x: auto; padding: 2px 1px 4px;
+      scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    }
+    .lb-tabs::-webkit-scrollbar { display: none; }
+    .lb-tab {
+      -webkit-appearance: none; appearance: none; cursor: pointer; flex: 0 0 auto;
+      padding: 7px 13px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--text-secondary); font-size: 12px; font-weight: 600;
+      transition: all 0.16s ease;
+    }
+    .lb-tab.active {
+      color: #ffffff; background: linear-gradient(135deg, #2563eb, #3b82f6);
+      border-color: rgba(96, 165, 250, 0.65);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+    }
+
+    .lb-order-bar {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      padding: 4px; border-radius: 14px;
+      background: var(--surface); border: 1px solid var(--border);
+    }
+    .lb-order-btn {
+      -webkit-appearance: none; appearance: none; cursor: pointer;
+      height: 34px; border-radius: 10px; border: 0; background: transparent;
+      color: var(--text-secondary); font-size: 12px; font-weight: 700;
+      transition: all 0.16s ease;
+    }
+    .lb-order-btn.active {
+      background: var(--surface-elevated); color: var(--text-primary);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+      border: 1px solid var(--border-strong);
+    }
+    [data-theme="light"] .lb-order-btn.active {
+      background: #ffffff; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+
+    .lb-scope-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .lb-scope-btn {
+      -webkit-appearance: none; appearance: none; cursor: pointer;
+      padding: 5px 11px; border-radius: 999px;
+      border: 1px solid var(--border); background: transparent;
+      color: var(--text-secondary); font-size: 11.5px; font-weight: 600;
+    }
+    .lb-scope-btn.active {
+      color: var(--accent); background: var(--accent-soft); border-color: rgba(59, 130, 246, 0.42);
+    }
+
+    .lb-head-row {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+      padding: 2px 2px 0;
+    }
+    .lb-board-title { font-size: 15px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
+    .lb-board-count { font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .lb-rule-note { font-size: 11px; color: var(--text-muted); margin-top: -6px; padding: 0 2px; line-height: 1.45; }
+
+    /* Masked License Plate Badges (Blue ICE / Green NEV) */
+    .lb-plate {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 2px 6px; border-radius: 5px;
+      font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em;
+      font-variant-numeric: tabular-nums; line-height: 1.25; white-space: nowrap;
+    }
+    .lb-plate.blue {
+      color: #f8fafc;
+      background: linear-gradient(180deg, #1d4ed8 0%, #1e3a8a 100%);
+      border: 1px solid rgba(147, 197, 253, 0.55);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    }
+    .lb-plate.green {
+      color: #052e16;
+      background: linear-gradient(180deg, #ecfdf5 0%, #6ee7b7 100%);
+      border: 1px solid rgba(16, 185, 129, 0.72);
+    }
+    .lb-power {
+      display: inline-flex; align-items: center; padding: 1px 5px; border-radius: 4px;
+      font-size: 9.5px; font-weight: 700; margin-left: 4px; vertical-align: middle;
+    }
+    .lb-power.ev { color: #10b981; background: rgba(16, 185, 129, 0.14); }
+    .lb-power.phev { color: #38bdf8; background: rgba(56, 189, 248, 0.14); }
+    .lb-me-tag {
+      display: inline-flex; align-items: center; padding: 1px 5px; border-radius: 4px;
+      font-size: 9.5px; font-weight: 700; color: #ffffff; background: var(--accent);
+    }
+
+    /* Top 3 Podium */
+    .lb-podium {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      align-items: end; gap: 8px; padding-top: 6px;
+    }
+    .lb-podium.is-compact { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+    .lb-podium:empty { display: none; }
+    .lb-podium-card {
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px;
+      padding: 11px 7px 10px; border-radius: 16px;
+      background: var(--surface); border: 1px solid var(--border);
+      min-width: 0;
+    }
+    .lb-podium-card.r1 {
+      padding-top: 15px; padding-bottom: 13px;
+      border-color: rgba(245, 196, 81, 0.5);
+      background: linear-gradient(180deg, rgba(245, 196, 81, 0.16) 0%, var(--surface) 70%);
+      box-shadow: 0 8px 24px rgba(245, 196, 81, 0.12);
+    }
+    .lb-podium-card.r2 {
+      border-color: rgba(148, 163, 184, 0.42);
+      background: linear-gradient(180deg, rgba(148, 163, 184, 0.12) 0%, var(--surface) 75%);
+    }
+    .lb-podium-card.r3 {
+      border-color: rgba(217, 119, 6, 0.36);
+      background: linear-gradient(180deg, rgba(217, 119, 6, 0.11) 0%, var(--surface) 75%);
+    }
+    .lb-podium-card.is-me { box-shadow: 0 0 0 1.5px var(--accent); }
+    .lb-podium-rank { font-size: 11px; font-weight: 800; letter-spacing: 0.04em; color: var(--text-secondary); }
+    .lb-podium-card.r1 .lb-podium-rank { color: #f5c451; }
+    [data-theme="light"] .lb-podium-card.r1 .lb-podium-rank { color: #b45309; }
+    .lb-podium-model {
+      width: 100%; font-size: 11px; font-weight: 600; color: var(--text-primary);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .lb-podium-meta { font-size: 10px; color: var(--text-muted); }
+    .lb-podium-val {
+      font-size: 16px; font-weight: 800; color: var(--text-primary);
+      font-variant-numeric: tabular-nums; margin-top: 2px;
+    }
+    .lb-podium-card.r1 .lb-podium-val { font-size: 18px; }
+    .lb-podium-val small { display: block; font-size: 9.5px; font-weight: 600; color: var(--text-muted); }
+
+    /* Rank 4+ List */
+    .lb-list { display: flex; flex-direction: column; gap: 7px; }
+    .lb-row {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 14px;
+      background: var(--surface); border: 1px solid var(--border);
+    }
+    .lb-row.is-me {
+      background: linear-gradient(90deg, rgba(59, 130, 246, 0.14), var(--surface));
+      border-color: rgba(59, 130, 246, 0.45);
+    }
+    .lb-row-rank {
+      width: 24px; text-align: center; flex: 0 0 auto;
+      font-size: 13px; font-weight: 800; color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .lb-row-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .lb-row-top { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .lb-row-city { font-size: 10.5px; color: var(--text-muted); }
+    .lb-row-model {
+      font-size: 12px; font-weight: 600; color: var(--text-primary);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .lb-row-val { text-align: right; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+    .lb-row-val strong { display: block; font-size: 15px; font-weight: 800; color: var(--text-primary); }
+    .lb-row-val span { font-size: 10px; color: var(--text-muted); }
+    .lb-list-foot { text-align: center; font-size: 11px; color: var(--text-muted); padding: 8px 4px; }
+    .lb-empty {
+      padding: 28px 16px; border-radius: 16px; text-align: center;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 13px; font-weight: 600; color: var(--text-secondary); line-height: 1.6;
+    }
+    .lb-empty-sub { margin-top: 6px; font-size: 11.5px; font-weight: 500; color: var(--text-muted); }
+
+    /* Sticky Bottom My Rank Bar */
+    .lb-my-bar {
+      position: sticky; bottom: 8px; z-index: 6;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 11px 13px; border-radius: 16px;
+      background: var(--surface-solid, #131926);
+      border: 1px solid rgba(59, 130, 246, 0.38);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    }
+    [data-theme="light"] .lb-my-bar {
+      background: rgba(255, 255, 255, 0.94);
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12);
+    }
+    .lb-my-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+    .lb-my-rank {
+      min-width: 38px; height: 34px; padding: 0 7px; border-radius: 10px; flex: 0 0 auto;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, #2563eb, #3b82f6); color: #ffffff;
+      font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums;
+    }
+    .lb-my-rank.is-off { background: rgba(148, 163, 184, 0.18); color: var(--text-muted); font-size: 11px; }
+    .lb-my-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+    .lb-my-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .lb-my-beat {
+      font-size: 10.5px; font-weight: 700; color: var(--success);
+      padding: 1px 6px; border-radius: 999px; background: rgba(16, 185, 129, 0.14);
+    }
+    .lb-my-sub { font-size: 11px; color: var(--text-muted); }
+    .lb-my-model {
+      font-size: 11.5px; font-weight: 600; color: var(--text-secondary);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .lb-my-right { text-align: right; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+    .lb-my-right strong { display: block; font-size: 16px; font-weight: 800; color: var(--accent); }
+    .lb-my-right span { font-size: 10px; color: var(--text-muted); }
+    .lb-my-join-btn {
+      -webkit-appearance: none; appearance: none; cursor: pointer; flex: 0 0 auto;
+      height: 32px; padding: 0 13px; border-radius: 999px; border: 0;
+      background: var(--accent); color: #ffffff; font-size: 12px; font-weight: 700;
+    }
   </style>
 </head>
 <body>
@@ -3962,6 +4247,17 @@
       <div class="hdr-mode hdr-trip">
         <button class="mini-pill-btn" id="tripBackBtn" type="button">‹ 近期行程</button>
         <span class="page-title-lg" style="font-size:19px">行程详情</span>
+      </div>
+
+      <div class="hdr-mode hdr-leaderboard">
+        <button class="mini-pill-btn" id="leaderboardBackBtn" type="button">‹ 车况</button>
+        <span class="lb-hdr-title">车友排行榜</span>
+        <div class="lb-hdr-actions">
+          <button class="lb-privacy-pill is-on" id="lbPrivacyBtn" type="button" aria-pressed="true" title="切换是否参与全国排名">已上榜</button>
+          <button class="lb-refresh-btn" id="lbRefreshBtn" type="button" aria-label="刷新榜单" title="刷新榜单">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          </button>
+        </div>
       </div>
 
       <!-- Header 5: 我的 (Profile) -->
@@ -4356,6 +4652,25 @@
 
       <!-- TAB 3: 全车体检 (1:1 with ui_concept_health) -->
       <section data-panel="health" hidden>
+        <button type="button" class="lb-health-card" id="healthLeaderboardCard">
+          <div class="lb-health-top">
+            <div class="lb-health-brand">
+              <span class="lb-health-ico" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+              </span>
+              <div>
+                <div class="lb-health-title">全国车友排行榜</div>
+                <div class="lb-health-sub" id="lbHealthTotal">7 维最少/最多双榜 · 车牌脱敏</div>
+              </div>
+            </div>
+            <span class="lb-health-cta">进入榜单 ›</span>
+          </div>
+          <div class="lb-health-kpis">
+            <div class="lb-health-kpi"><span>最省油排名</span><strong id="lbHealthFuel">--</strong></div>
+            <div class="lb-health-kpi"><span>总里程排名</span><strong id="lbHealthMileage">--</strong></div>
+            <div class="lb-health-kpi"><span>点亮城市</span><strong id="lbHealthCities">--</strong></div>
+          </div>
+        </button>
         <div class="health-ribbon" id="healthStatusRibbon">
           <span class="hr-ok">✓ 四门待同步</span> · <span class="hr-ok">✓ 四窗待同步</span> · <span class="hr-ok">✓ 后备箱待同步</span>
         </div>
@@ -4563,6 +4878,28 @@
           <div class="section-head"><span class="section-title">统计记录</span><span class="section-sub" id="fuelRecordsCount"></span></div>
           <div class="diag-list" id="fuelPeriodRecords"></div>
         </div>
+      </section>
+
+      <!-- SUBPAGE: 多维车友排行榜 -->
+      <section data-panel="leaderboard" hidden>
+        <div class="lb-tabs" id="lbMetricTabs" role="tablist" aria-label="排行维度"></div>
+        <div class="lb-order-bar" role="group" aria-label="排序方向">
+          <button type="button" class="lb-order-btn active" id="lbOrderAsc">↓ 最少 · 最省油</button>
+          <button type="button" class="lb-order-btn" id="lbOrderDesc">↑ 最多 · 最高油耗</button>
+        </div>
+        <div class="lb-scope-bar" role="group" aria-label="对比范围">
+          <button type="button" class="lb-scope-btn active" data-lb-scope="all">全系</button>
+          <button type="button" class="lb-scope-btn" data-lb-scope="series">同车型</button>
+          <button type="button" class="lb-scope-btn" data-lb-scope="city">同城</button>
+        </div>
+        <div class="lb-head-row">
+          <span class="lb-board-title" id="lbBoardTitle">百公里油耗 · 黄金右脚榜</span>
+          <span class="lb-board-count" id="lbBoardCount">加载中…</span>
+        </div>
+        <div class="lb-rule-note" id="lbBoardRule">按近 30 日实车油耗升序 · 仅燃油/插混 · 需里程≥100km</div>
+        <div class="lb-podium" id="lbPodium"></div>
+        <div class="lb-list" id="lbList"></div>
+        <div class="lb-my-bar" id="lbMyBar"></div>
       </section>
 
       <section data-panel="me" hidden>
@@ -4816,6 +5153,17 @@
               <span class="me-bento-copy">
                 <span class="me-bento-title">蓝牙创想室</span>
                 <span class="me-bento-sub" id="bleStudioBentoSub">3 个蓝牙场景</span>
+              </span>
+            </button>
+          </div>
+          <div class="me-bento-tile" id="meLeaderboardBentoCard">
+            <button type="button" class="me-bento-btn" id="meLeaderboardBentoBtn">
+              <span class="me-bento-ico" aria-hidden="true" style="color:#f5c451">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+              </span>
+              <span class="me-bento-copy">
+                <span class="me-bento-title">车友排行榜</span>
+                <span class="me-bento-sub" id="meLeaderboardBentoSub">7 维最少/最多双榜</span>
               </span>
             </button>
           </div>
@@ -5471,7 +5819,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '6.1.27';
+      var BASE_VER = '6.1.28';
       // 允许加载版本严格高于当前内置包的已签名 OTA 缓存；低版本缓存会被忽略。
       var FORCE_BUILTIN = false;
       var DB_NAME = 'buick_ota_db_v1';

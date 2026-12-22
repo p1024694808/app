@@ -6,6 +6,7 @@ const zlib = require('node:zlib');
 const { createLicenseService } = require('./licenseCore');
 const { createPublicClaim, serveClaimAsset } = require('./licenseClaim');
 const { createOnStarRecovery } = require('./onstarRecovery');
+const { createLeaderboardService } = require('./leaderboard');
 
 const PORT = Number(process.env.PORT || 65535);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -72,6 +73,10 @@ const publicClaim = createPublicClaim({
 const onStarRecovery = createOnStarRecovery({
   directory: path.join(path.dirname(DATA_DIR), 'onstar-recovery'),
   secret: process.env.ONSTAR_RECOVERY_KEY,
+  writeFileAtomic,
+});
+const leaderboard = createLeaderboardService({
+  directory: DATA_DIR,
   writeFileAtomic,
 });
 
@@ -516,6 +521,56 @@ const server = http.createServer(async (req, res) => {
       const credential = onStarRecovery.recover(handle, owner);
       if (!credential) return sendJson(res, 404, { ok: false, code: 'RECOVERY_NOT_FOUND' });
       return sendJson(res, 200, { ok: true, credential });
+    }
+
+    // ---- Multi-Dimensional Vehicle Leaderboard Endpoints ----
+    if (req.method === 'POST' && pathname === '/api/leaderboard/report') {
+      const serial = String(req.headers['x-app-license'] || '').trim();
+      const deviceId = String(req.headers['x-device-id'] || '').trim();
+      const vin = String(req.headers['x-vehicle-vin'] || '').trim().toUpperCase();
+      const info = licenses.check(serial, { deviceId, vin });
+      if (isRateLimited(`lb-report:${info.id}`, 30)) {
+        return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', message: '上报过于频繁，请稍后再试' });
+      }
+      const body = await readJsonBody(req, 4096);
+      const effectiveVin = vin || String(body.vin || '').trim().toUpperCase();
+      const result = leaderboard.report(effectiveVin, body);
+      return sendJson(res, 200, { ok: true, ...result });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/leaderboard/ranks') {
+      const serial = String(req.headers['x-app-license'] || '').trim();
+      const deviceId = String(req.headers['x-device-id'] || '').trim();
+      const vin = String(req.headers['x-vehicle-vin'] || url.searchParams.get('vin') || '').trim().toUpperCase();
+      const info = licenses.check(serial, { deviceId, vin });
+      if (isRateLimited(`lb-ranks:${info.id}`, 60)) {
+        return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', message: '查询过于频繁，请稍后再试' });
+      }
+      const result = leaderboard.queryRanks({
+        metric: url.searchParams.get('metric') || 'fuel',
+        order: url.searchParams.get('order') || '',
+        scope: url.searchParams.get('scope') || 'all',
+        vin,
+        series: url.searchParams.get('series') || '',
+        city: url.searchParams.get('city') || '',
+        powerType: url.searchParams.get('powerType') || 'all',
+        limit: url.searchParams.get('limit') || 50,
+      });
+      return sendJson(res, 200, { ok: true, ...result });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/leaderboard/opt-out') {
+      const serial = String(req.headers['x-app-license'] || '').trim();
+      const deviceId = String(req.headers['x-device-id'] || '').trim();
+      const vin = String(req.headers['x-vehicle-vin'] || '').trim().toUpperCase();
+      const info = licenses.check(serial, { deviceId, vin });
+      if (isRateLimited(`lb-optout:${info.id}`, 15)) {
+        return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', message: '操作过于频繁，请稍后再试' });
+      }
+      const body = await readJsonBody(req, 1024);
+      const effectiveVin = vin || String(body.vin || '').trim().toUpperCase();
+      const result = leaderboard.optOut(effectiveVin);
+      return sendJson(res, 200, { ok: true, ...result });
     }
 
     // ---- Remote Admin Endpoints (Protected by X-Admin-Secret) ----

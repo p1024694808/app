@@ -30705,8 +30705,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.27";
-  var APP_BUILD = "242";
+  var APP_BASE_VERSION = "6.1.28";
+  var APP_BUILD = "243";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -35849,6 +35849,760 @@ void main() {
     return api;
   }
 
+  // www/leaderboard.mjs
+  var DEFAULT_LEADERBOARD_SERVER = "https://buick-api.sunywonders.com";
+  var STORAGE_OPTIN_KEY = "buick_leaderboard_optin_v1";
+  var STORAGE_SUMMARY_KEY = "buick_leaderboard_summary_v1";
+  var REPORT_MIN_INTERVAL_MS = 5 * 60 * 1e3;
+  var HTTP_TIMEOUT_MS3 = 1e4;
+  var LEADERBOARD_METRICS = [
+    {
+      key: "fuel",
+      label: "\u767E\u516C\u91CC\u6CB9\u8017",
+      shortLabel: "\u6CB9\u8017",
+      unit: "L/100km",
+      decimals: 2,
+      defaultOrder: "asc",
+      excludeEv: true,
+      ascLabel: "\u6700\u7701\u6CB9",
+      descLabel: "\u6700\u9AD8\u6CB9\u8017",
+      ascTitle: "\u767E\u516C\u91CC\u6CB9\u8017 \xB7 \u9EC4\u91D1\u53F3\u811A\u699C",
+      descTitle: "\u767E\u516C\u91CC\u6CB9\u8017 \xB7 \u6CB9\u8017\u4E4B\u738B\u699C",
+      ascRule: "\u6309\u8FD1 30 \u65E5\u5B9E\u8F66\u6CB9\u8017\u5347\u5E8F \xB7 \u4EC5\u71C3\u6CB9/\u63D2\u6DF7 \xB7 \u9700\u91CC\u7A0B\u2265100km",
+      descRule: "\u6309\u8FD1 30 \u65E5\u5B9E\u8F66\u6CB9\u8017\u964D\u5E8F \xB7 \u4EC5\u71C3\u6CB9/\u63D2\u6DF7 \xB7 \u9700\u91CC\u7A0B\u2265100km"
+    },
+    {
+      key: "cost",
+      label: "\u6708\u5EA6\u6CB9\u8D39",
+      shortLabel: "\u6CB9\u8D39",
+      unit: "\u5143",
+      decimals: 0,
+      defaultOrder: "asc",
+      excludeEv: true,
+      ascLabel: "\u82B1\u6700\u5C11",
+      descLabel: "\u82B1\u6700\u591A",
+      ascTitle: "\u8FD1 30 \u65E5\u6CB9\u8D39 \xB7 \u7CBE\u6253\u7EC6\u7B97\u699C",
+      descTitle: "\u8FD1 30 \u65E5\u6CB9\u8D39 \xB7 \u8C6A\u6C14\u52A0\u6CB9\u699C",
+      ascRule: "\u6309\u8FD1 30 \u65E5\u6CB9\u8D39\u5347\u5E8F \xB7 \u4EC5\u71C3\u6CB9/\u63D2\u6DF7 \xB7 \u9700\u91CC\u7A0B\u226550km",
+      descRule: "\u6309\u8FD1 30 \u65E5\u6CB9\u8D39\u964D\u5E8F \xB7 \u4EC5\u71C3\u6CB9/\u63D2\u6DF7 \xB7 \u9700\u91CC\u7A0B\u226550km"
+    },
+    {
+      key: "mileage",
+      label: "\u603B\u91CC\u7A0B",
+      shortLabel: "\u603B\u91CC\u7A0B",
+      unit: "km",
+      decimals: 0,
+      defaultOrder: "desc",
+      excludeEv: false,
+      ascLabel: "\u8DD1\u6700\u5C11",
+      descLabel: "\u8DD1\u6700\u591A",
+      ascTitle: "\u603B\u91CC\u7A0B \xB7 \u5730\u5E93\u73CD\u85CF\u699C",
+      descTitle: "\u603B\u91CC\u7A0B \xB7 \u516C\u8DEF\u738B\u8005\u699C",
+      ascRule: "\u6309\u4EEA\u8868\u603B\u91CC\u7A0B\u5347\u5E8F \xB7 \u71C3\u6CB9 / \u63D2\u6DF7 / \u7EAF\u7535\u5168\u7CFB\u53C2\u4E0E",
+      descRule: "\u6309\u4EEA\u8868\u603B\u91CC\u7A0B\u964D\u5E8F \xB7 \u71C3\u6CB9 / \u63D2\u6DF7 / \u7EAF\u7535\u5168\u7CFB\u53C2\u4E0E"
+    },
+    {
+      key: "monthMileage",
+      label: "\u672C\u6708\u91CC\u7A0B",
+      shortLabel: "\u6708\u91CC\u7A0B",
+      unit: "km",
+      decimals: 0,
+      defaultOrder: "desc",
+      excludeEv: false,
+      ascLabel: "\u8DD1\u6700\u5C11",
+      descLabel: "\u8DD1\u6700\u591A",
+      ascTitle: "\u8FD1 30 \u65E5\u91CC\u7A0B \xB7 \u4F5B\u7CFB\u901A\u52E4\u699C",
+      descTitle: "\u8FD1 30 \u65E5\u91CC\u7A0B \xB7 \u94C1\u4EBA\u8010\u529B\u699C",
+      ascRule: "\u6309\u8FD1 30 \u65E5\u5B9E\u8F66\u884C\u9A76\u91CC\u7A0B\u5347\u5E8F \xB7 \u5168\u7CFB\u53C2\u4E0E",
+      descRule: "\u6309\u8FD1 30 \u65E5\u5B9E\u8F66\u884C\u9A76\u91CC\u7A0B\u964D\u5E8F \xB7 \u5168\u7CFB\u53C2\u4E0E"
+    },
+    {
+      key: "speed",
+      label: "\u5355\u7A0B\u6781\u901F",
+      shortLabel: "\u6781\u901F",
+      unit: "km/h",
+      decimals: 0,
+      defaultOrder: "desc",
+      excludeEv: false,
+      ascLabel: "\u6700\u4F5B\u7CFB",
+      descLabel: "\u6700\u75BE\u901F",
+      ascTitle: "\u5355\u7A0B\u6781\u901F \xB7 \u7A33\u5065\u6162\u884C\u699C",
+      descTitle: "\u5355\u7A0B\u6781\u901F \xB7 \u9AD8\u901F\u75BE\u98CE\u699C",
+      ascRule: "\u4EC5\u7EDF\u8BA1\u5B89\u5409\u661F\u5B9E\u8F66\u884C\u7A0B\u8BB0\u5F55 \xB7 \u4E25\u7981\u6A21\u62DF\u5668\u6570\u636E \xB7 \u5C01\u9876 260 km/h",
+      descRule: "\u4EC5\u7EDF\u8BA1\u5B89\u5409\u661F\u5B9E\u8F66\u884C\u7A0B\u8BB0\u5F55 \xB7 \u4E25\u7981\u6A21\u62DF\u5668\u6570\u636E \xB7 \u5C01\u9876 260 km/h"
+    },
+    {
+      key: "cities",
+      label: "\u70B9\u4EAE\u57CE\u5E02",
+      shortLabel: "\u57CE\u5E02",
+      unit: "\u5EA7",
+      decimals: 0,
+      defaultOrder: "desc",
+      excludeEv: false,
+      ascLabel: "\u6700\u604B\u5BB6",
+      descLabel: "\u65C5\u884C\u5BB6",
+      ascTitle: "\u70B9\u4EAE\u57CE\u5E02 \xB7 \u604B\u5BB6\u5B88\u671B\u699C",
+      descTitle: "\u70B9\u4EAE\u57CE\u5E02 \xB7 \u5C71\u6CB3\u884C\u8005\u699C",
+      ascRule: "\u6309\u5B89\u5409\u661F\u5386\u53F2\u8DB3\u8FF9\u4E0D\u91CD\u590D\u57CE\u5E02\u6570\u7EDF\u8BA1 \xB7 \u4EC5\u5C55\u793A\u57CE\u5E02\u540D",
+      descRule: "\u6309\u5B89\u5409\u661F\u5386\u53F2\u8DB3\u8FF9\u4E0D\u91CD\u590D\u57CE\u5E02\u6570\u7EDF\u8BA1 \xB7 \u4EC5\u5C55\u793A\u57CE\u5E02\u540D"
+    },
+    {
+      key: "score",
+      label: "\u9A7E\u9A76\u8BC4\u5206",
+      shortLabel: "\u8BC4\u5206",
+      unit: "\u5206",
+      decimals: 1,
+      defaultOrder: "desc",
+      excludeEv: false,
+      ascLabel: "\u6025\u8E81\u6D3E",
+      descLabel: "\u8001\u53F8\u673A",
+      ascTitle: "\u9A7E\u9A76\u884C\u4E3A \xB7 \u6FC0\u60C5\u9A7E\u9A76\u699C",
+      descTitle: "\u9A7E\u9A76\u884C\u4E3A \xB7 \u6A21\u8303\u8001\u53F8\u673A\u699C",
+      ascRule: "\u6309\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u5206\u5347\u5E8F \xB7 \u6EE1\u5206 100 \u5206",
+      descRule: "\u6309\u5B89\u5409\u661F\u9A7E\u9A76\u884C\u4E3A\u7EFC\u5408\u8BC4\u5206\u964D\u5E8F \xB7 \u6EE1\u5206 100 \u5206"
+    }
+  ];
+  var METRIC_MAP = new Map(LEADERBOARD_METRICS.map((m) => [m.key, m]));
+  var CN_PROVINCE = /^[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领]/;
+  var SERIES_PATTERNS = [
+    [/陆尊\s*PHEV|GL8\s*陆尊\s*PHEV|GL8.*PHEV/i, "GL8\u9646\u5C0APHEV"],
+    [/世纪|CENTURY/i, "\u4E16\u7EAA"],
+    [/GL8/i, "GL8"],
+    [/君越|LACROSSE/i, "\u541B\u8D8A"],
+    [/君威|REGAL/i, "\u541B\u5A01"],
+    [/昂科威\s*Plus|ENVISION\s*PLUS/i, "\u6602\u79D1\u5A01Plus"],
+    [/昂科威\s*S|ENVISION\s*S/i, "\u6602\u79D1\u5A01S"],
+    [/昂科威|ENVISION/i, "\u6602\u79D1\u5A01"],
+    [/昂科旗|ENCLAVE/i, "\u6602\u79D1\u65D7"],
+    [/昂扬|ENVISTA/i, "\u6602\u626C"],
+    [/威朗|VERANO/i, "\u5A01\u6717"],
+    [/英朗|EXCELLE/i, "\u82F1\u6717"],
+    [/微蓝\s*6|VELITE\s*6/i, "\u5FAE\u84DD6"],
+    [/E5|ELECTRA\s*E5/i, "E5"],
+    [/E4|ELECTRA\s*E4/i, "E4"],
+    [/E7|ELECTRA\s*E7/i, "E7"],
+    [/至境|L7|ELECTRA\s*L7/i, "\u81F3\u5883L7"],
+    [/CT6/i, "CT6"],
+    [/CT5/i, "CT5"],
+    [/CT4/i, "CT4"],
+    [/GT4/i, "GT4"],
+    [/XT6/i, "XT6"],
+    [/XT5/i, "XT5"],
+    [/XT4/i, "XT4"],
+    [/锐歌|LYRIQ/i, "\u9510\u6B4C"],
+    [/傲歌|OPTIQ/i, "\u50B2\u6B4C"],
+    [/VISTIQ/i, "VISTIQ"]
+  ];
+  function maskLicensePlate(rawPlate, isEv = false) {
+    const cleaned = String(rawPlate || "").trim().toUpperCase().replace(/[\s·\-•.]+/g, "");
+    if (!cleaned || cleaned === "--" || cleaned === "\u672A\u7ED1\u5B9A" || /君越白金款|别克/.test(cleaned)) {
+      return "\u522B\u514B\u8F66\u53CB";
+    }
+    if (cleaned.includes("*") && CN_PROVINCE.test(cleaned)) {
+      const headLen = cleaned.length >= 8 || isEv ? 3 : 2;
+      return `${cleaned.slice(0, headLen)}\xB7${cleaned.slice(headLen)}`.slice(0, 12);
+    }
+    if (!CN_PROVINCE.test(cleaned) || cleaned.length < 6 || cleaned.length > 9) {
+      return "\u522B\u514B\u8F66\u53CB";
+    }
+    if (cleaned.length >= 8 || isEv && cleaned.length >= 8) {
+      return `${cleaned.slice(0, 3)}\xB7***${cleaned.slice(-2)}`;
+    }
+    const head2 = cleaned.slice(0, 2);
+    const body = cleaned.slice(2);
+    return `${head2}\xB7${body.slice(0, 1)}**${body.slice(-2)}`;
+  }
+  function deriveSeriesName(modelName2) {
+    const src = String(modelName2 || "");
+    for (const [re, name] of SERIES_PATTERNS) {
+      if (re.test(src)) return name;
+    }
+    return "\u5176\u4ED6\u8F66\u578B";
+  }
+  function derivePowerType(heroEnergy2 = {}, modelName2 = "") {
+    const hasFuel = Number.isFinite(Number(heroEnergy2?.fuelPct)) && Number(heroEnergy2.fuelPct) >= 0;
+    const hasBatt = Number.isFinite(Number(heroEnergy2?.batteryPct)) && Number(heroEnergy2.batteryPct) >= 0;
+    const hasBattRange = Number.isFinite(Number(heroEnergy2?.batteryRangeKm)) && Number(heroEnergy2.batteryRangeKm) > 0;
+    const hasFuelRange = Number.isFinite(Number(heroEnergy2?.fuelRangeKm)) && Number(heroEnergy2.fuelRangeKm) > 0;
+    if ((hasFuel || hasFuelRange) && (hasBatt || hasBattRange)) return "phev";
+    if ((hasBatt || hasBattRange) && !hasFuel && !hasFuelRange) return "ev";
+    const m = String(modelName2 || "");
+    if (/PHEV|插混|插电|混动/i.test(m)) return "phev";
+    if (/微蓝\s*6|VELITE|ELECTRA\s*E[457]|\bE[457]\b|锐歌|LYRIQ|傲歌|OPTIQ|VISTIQ|纯电/i.test(m)) return "ev";
+    return "ice";
+  }
+  function cleanCityName(raw) {
+    const s = String(raw || "").replace(/[省市区县自治州盟特别行政区]+$/g, "").replace(/[^A-Za-z0-9\u4e00-\u9fa5]/g, "").trim();
+    if (!s || s.length < 2 || s.length > 10) return "";
+    return s;
+  }
+  function buildLeaderboardPayload(ctx = {}) {
+    const modelName2 = String(ctx.modelName || "").trim().slice(0, 36);
+    const powerType = ctx.powerType || derivePowerType(ctx.heroEnergy, modelName2);
+    const isEvPlate = powerType === "ev" || powerType === "phev" || String(ctx.plate || "").replace(/[\s·\-]/g, "").length >= 8;
+    const maskedPlate = maskLicensePlate(ctx.plate, isEvPlate);
+    const series = deriveSeriesName(modelName2);
+    const city = cleanCityName(ctx.city);
+    const finite = (v, min, max, digits = 0) => {
+      if (v === null || v === void 0 || v === "") return null;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < min || n > max) return null;
+      if (digits <= 0) return Math.round(n);
+      const f = 10 ** digits;
+      return Math.round(n * f) / f;
+    };
+    const payload = {
+      plate: maskedPlate,
+      isEvPlate,
+      modelName: modelName2 || "\u522B\u514B\u8F66\u4E3B",
+      series,
+      powerType,
+      city,
+      odometerKm: finite(ctx.odometerKm, 10, 2e6, 0),
+      monthMileageKm: finite(ctx.monthMileageKm, 5, 3e4, 0),
+      fuelL100: powerType === "ev" ? null : finite(ctx.fuelL100, 2, 35, 2),
+      monthFuelCost: powerType === "ev" ? null : finite(ctx.monthFuelCost, 10, 3e4, 0),
+      maxSpeedKmh: finite(ctx.maxSpeedKmh, 10, 260, 0),
+      citiesCount: finite(ctx.citiesCount, 1, 400, 0),
+      drivingScore: finite(ctx.drivingScore, 10, 100, 1)
+    };
+    return payload;
+  }
+  function formatMetricValue(metricKey, value) {
+    if (value === null || value === void 0 || !Number.isFinite(Number(value))) return "--";
+    const spec = METRIC_MAP.get(metricKey);
+    const n = Number(value);
+    if (!spec) return String(n);
+    if (spec.decimals === 0) return Math.round(n).toLocaleString("zh-CN");
+    return n.toFixed(spec.decimals);
+  }
+  async function httpJson(method, url, headers = {}, body = null) {
+    const nativeHttp = getNativeHttpPlugin();
+    const reqHeaders = {
+      Accept: "application/json",
+      ...headers
+    };
+    if (body != null) reqHeaders["Content-Type"] = "application/json";
+    if (nativeHttp) {
+      const res = await nativeHttp.request({
+        method,
+        url,
+        headers: reqHeaders,
+        ...body != null ? { data: body } : {},
+        connectTimeout: HTTP_TIMEOUT_MS3,
+        readTimeout: HTTP_TIMEOUT_MS3
+      });
+      let data = res?.data;
+      if (typeof data === "string") {
+        try {
+          data = JSON.parse(data);
+        } catch {
+          data = { raw: data };
+        }
+      }
+      return { status: Number(res?.status || 0), data };
+    }
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), HTTP_TIMEOUT_MS3) : null;
+    try {
+      const resp = await fetch(url, {
+        method,
+        headers: reqHeaders,
+        ...body != null ? { body: JSON.stringify(body) } : {},
+        ...controller ? { signal: controller.signal } : {}
+      });
+      const text = await resp.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { raw: text };
+      }
+      return { status: resp.status, data };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  function readOptIn() {
+    try {
+      const v = localStorage.getItem(STORAGE_OPTIN_KEY);
+      return v === null ? true : v === "1";
+    } catch {
+      return true;
+    }
+  }
+  function writeOptIn(enabled) {
+    try {
+      localStorage.setItem(STORAGE_OPTIN_KEY, enabled ? "1" : "0");
+    } catch {
+    }
+  }
+  function readCachedSummary() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_SUMMARY_KEY) || "null");
+    } catch {
+      return null;
+    }
+  }
+  function writeCachedSummary(summary) {
+    try {
+      if (summary) localStorage.setItem(STORAGE_SUMMARY_KEY, JSON.stringify(summary));
+    } catch {
+    }
+  }
+  function mountLeaderboard({
+    serverUrl = DEFAULT_LEADERBOARD_SERVER,
+    getContext,
+    openLeaderboard,
+    showToast: showToast2 = () => {
+    },
+    addActionLog: addActionLog2 = () => {
+    }
+  } = {}) {
+    const base = String(serverUrl || DEFAULT_LEADERBOARD_SERVER).replace(/\/+$/, "");
+    const uiState = {
+      metric: "fuel",
+      order: "asc",
+      scope: "all",
+      optedIn: readOptIn(),
+      loading: false,
+      error: "",
+      offlineHint: false,
+      data: null,
+      summary: readCachedSummary(),
+      lastReportSig: "",
+      lastReportAt: 0,
+      reporting: false
+    };
+    const el = {
+      healthCard: document.querySelector("#healthLeaderboardCard"),
+      healthCount: document.querySelector("#lbHealthTotal"),
+      healthFuel: document.querySelector("#lbHealthFuel"),
+      healthMileage: document.querySelector("#lbHealthMileage"),
+      healthCities: document.querySelector("#lbHealthCities"),
+      meCard: document.querySelector("#meLeaderboardBentoBtn"),
+      meSub: document.querySelector("#meLeaderboardBentoSub"),
+      privacyBtn: document.querySelector("#lbPrivacyBtn"),
+      refreshBtn: document.querySelector("#lbRefreshBtn"),
+      tabsWrap: document.querySelector("#lbMetricTabs"),
+      orderAscBtn: document.querySelector("#lbOrderAsc"),
+      orderDescBtn: document.querySelector("#lbOrderDesc"),
+      scopeBtns: [...document.querySelectorAll("[data-lb-scope]")],
+      titleText: document.querySelector("#lbBoardTitle"),
+      countText: document.querySelector("#lbBoardCount"),
+      ruleText: document.querySelector("#lbBoardRule"),
+      podiumWrap: document.querySelector("#lbPodium"),
+      listWrap: document.querySelector("#lbList"),
+      myBar: document.querySelector("#lbMyBar")
+    };
+    function getAuthHeaders(ctx) {
+      const h = {};
+      if (ctx.licenseCode) h["X-App-License"] = ctx.licenseCode;
+      if (ctx.deviceId) h["X-Device-Id"] = ctx.deviceId;
+      if (ctx.vin) h["X-Vehicle-Vin"] = String(ctx.vin).trim().toUpperCase();
+      return h;
+    }
+    function renderPrivacyPill() {
+      if (!el.privacyBtn) return;
+      el.privacyBtn.classList.toggle("is-on", uiState.optedIn);
+      el.privacyBtn.classList.toggle("is-off", !uiState.optedIn);
+      el.privacyBtn.textContent = uiState.optedIn ? "\u5DF2\u4E0A\u699C" : "\u5DF2\u9690\u8EAB";
+      el.privacyBtn.setAttribute("aria-pressed", uiState.optedIn ? "true" : "false");
+    }
+    function renderEntryCards() {
+      const sum = uiState.summary;
+      const totalCars = Number(sum?.totalCars || 0);
+      if (el.healthCount) {
+        if (!uiState.optedIn) {
+          el.healthCount.textContent = totalCars > 0 ? `${totalCars} \u4F4D\u8F66\u53CB\u5DF2\u4E0A\u699C \xB7 \u5F53\u524D\u5DF2\u9690\u8EAB` : "\u5DF2\u9690\u8EAB \xB7 \u70B9\u51FB\u67E5\u770B\u8F66\u53CB\u6392\u884C";
+        } else if (totalCars > 0) {
+          el.healthCount.textContent = `${totalCars} \u4F4D\u8F66\u53CB\u5B9E\u65F6\u4E0A\u699C`;
+        } else {
+          el.healthCount.textContent = "7 \u7EF4\u6700\u5C11/\u6700\u591A\u53CC\u699C \xB7 \u8F66\u724C\u8131\u654F";
+        }
+      }
+      if (el.healthFuel) {
+        el.healthFuel.textContent = sum?.fuel ? `#${sum.fuel.rank}` : "--";
+      }
+      if (el.healthMileage) {
+        el.healthMileage.textContent = sum?.mileage ? `#${sum.mileage.rank}` : "--";
+      }
+      if (el.healthCities) {
+        el.healthCities.textContent = sum?.cities ? `#${sum.cities.rank}` : "--";
+      }
+      if (el.meSub) {
+        if (!uiState.optedIn) {
+          el.meSub.textContent = "\u5DF2\u9690\u8EAB \xB7 \u4EC5\u6D4F\u89C8";
+        } else if (sum?.fuel) {
+          el.meSub.textContent = `\u6CB9\u8017\u7B2C ${sum.fuel.rank} \u540D \xB7 ${totalCars} \u8F66`;
+        } else if (sum?.mileage) {
+          el.meSub.textContent = `\u91CC\u7A0B\u7B2C ${sum.mileage.rank} \u540D \xB7 ${totalCars} \u8F66`;
+        } else if (totalCars > 0) {
+          el.meSub.textContent = `${totalCars} \u4F4D\u8F66\u53CB\u5B9E\u65F6 PK`;
+        } else {
+          el.meSub.textContent = "7 \u7EF4\u6700\u5C11/\u6700\u591A\u53CC\u699C";
+        }
+      }
+    }
+    function renderMetricTabs() {
+      if (!el.tabsWrap) return;
+      el.tabsWrap.innerHTML = LEADERBOARD_METRICS.map((m) => {
+        const active = m.key === uiState.metric;
+        return `<button type="button" class="lb-tab${active ? " active" : ""}" data-lb-metric="${m.key}">${escHtml(m.label)}</button>`;
+      }).join("");
+    }
+    function renderControls() {
+      const spec = METRIC_MAP.get(uiState.metric) || LEADERBOARD_METRICS[0];
+      const ctx = typeof getContext === "function" ? getContext() || {} : {};
+      const mySeries = deriveSeriesName(ctx.modelName || "");
+      const myCity = cleanCityName(ctx.city || "");
+      if (el.orderAscBtn) {
+        el.orderAscBtn.classList.toggle("active", uiState.order === "asc");
+        el.orderAscBtn.textContent = `\u2193 \u6700\u5C11 \xB7 ${spec.ascLabel}`;
+      }
+      if (el.orderDescBtn) {
+        el.orderDescBtn.classList.toggle("active", uiState.order === "desc");
+        el.orderDescBtn.textContent = `\u2191 \u6700\u591A \xB7 ${spec.descLabel}`;
+      }
+      for (const btn of el.scopeBtns) {
+        const sc = btn.dataset.lbScope;
+        btn.classList.toggle("active", sc === uiState.scope);
+        if (sc === "series") {
+          btn.textContent = mySeries && mySeries !== "\u5176\u4ED6\u8F66\u578B" ? `\u540C\u8F66\u578B (${mySeries})` : "\u540C\u8F66\u578B";
+        } else if (sc === "city") {
+          btn.textContent = myCity ? `\u540C\u57CE (${myCity})` : "\u540C\u57CE";
+        }
+      }
+      if (el.titleText) {
+        el.titleText.textContent = uiState.order === "asc" ? spec.ascTitle : spec.descTitle;
+      }
+      if (el.ruleText) {
+        el.ruleText.textContent = uiState.order === "asc" ? spec.ascRule : spec.descRule;
+      }
+    }
+    function plateBadgeHtml(plate, isEv) {
+      return `<span class="lb-plate ${isEv ? "green" : "blue"}">${escHtml(plate || "\u522B\u514B\u8F66\u53CB")}</span>`;
+    }
+    function powerTagHtml(powerType) {
+      if (powerType === "ev") return '<span class="lb-power ev">\u7EAF\u7535</span>';
+      if (powerType === "phev") return '<span class="lb-power phev">\u63D2\u6DF7</span>';
+      return "";
+    }
+    function renderBoardBody() {
+      const spec = METRIC_MAP.get(uiState.metric) || LEADERBOARD_METRICS[0];
+      const data = uiState.data;
+      const total = Number(data?.totalCount || 0);
+      if (el.countText) {
+        el.countText.textContent = uiState.loading && !data ? "\u52A0\u8F7D\u4E2D\u2026" : `\u5171 ${total} \u8F66\u5165\u699C`;
+      }
+      if (uiState.loading && !data) {
+        if (el.podiumWrap) el.podiumWrap.innerHTML = "";
+        if (el.listWrap) {
+          el.listWrap.innerHTML = '<div class="lb-empty">\u6B63\u5728\u62C9\u53D6\u5168\u56FD\u8F66\u53CB\u5B9E\u65F6\u6392\u884C\u2026</div>';
+        }
+        renderMyBar();
+        return;
+      }
+      if (uiState.error) {
+        if (el.podiumWrap) el.podiumWrap.innerHTML = "";
+        if (el.listWrap) {
+          const sub = uiState.offlineHint ? '<div class="lb-empty-sub">\u63D0\u793A\uFF1A\u6392\u884C\u699C\u9700\u8981\u4E91\u7AEF\u6388\u6743\u670D\u52A1\u5668\u540C\u6B65\u5347\u7EA7\u81F3\u6700\u65B0\u540E\u7AEF\u4EE3\u7801\u540E\u751F\u6548\u3002</div>' : '<div class="lb-empty-sub">\u8BF7\u786E\u8BA4\u5DF2\u6FC0\u6D3B\u5E94\u7528\u6388\u6743\u5E76\u4FDD\u6301\u7F51\u7EDC\u8FDE\u63A5\u6B63\u5E38\u3002</div>';
+          el.listWrap.innerHTML = `<div class="lb-empty">${escHtml(uiState.error)}${sub}</div>`;
+        }
+        renderMyBar();
+        return;
+      }
+      const items = Array.isArray(data?.items) ? data.items : [];
+      if (!items.length) {
+        if (el.podiumWrap) el.podiumWrap.innerHTML = "";
+        const emptyTip = uiState.scope === "series" ? "\u5F53\u524D\u540C\u8F66\u578B\u6682\u65E0\u8DB3\u591F\u5165\u699C\u8F66\u8F86\uFF0C\u8BD5\u8BD5\u5207\u6362\u5230\u300C\u5168\u7CFB\u300D\u770B\u770B\u5427" : uiState.scope === "city" ? "\u5F53\u524D\u540C\u57CE\u6682\u65E0\u8DB3\u591F\u5165\u699C\u8F66\u8F86\uFF0C\u540C\u6B65\u5B9A\u4F4D\u6216\u5207\u6362\u5230\u300C\u5168\u7CFB\u300D\u67E5\u770B" : "\u8BE5\u699C\u5355\u6682\u65E0\u8FBE\u6807\u8F66\u53CB\uFF0C\u540C\u6B65\u5B9E\u8F66\u8F66\u51B5\u4E0E\u884C\u8F66\u62A5\u544A\u540E\u5373\u53EF\u62A2\u5360\u699C\u9996\uFF01";
+        if (el.listWrap) {
+          el.listWrap.innerHTML = `<div class="lb-empty">${escHtml(emptyTip)}</div>`;
+        }
+        renderMyBar();
+        return;
+      }
+      if (el.podiumWrap) {
+        const top3 = items.slice(0, 3);
+        const podiumOrder = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
+        el.podiumWrap.classList.toggle("is-compact", top3.length < 3);
+        el.podiumWrap.innerHTML = podiumOrder.map((item) => {
+          const rankCls = item.rank === 1 ? "r1" : item.rank === 2 ? "r2" : "r3";
+          const crown = item.rank === 1 ? "\u{1F451} " : "";
+          const meCls = item.isMe ? " is-me" : "";
+          const valText = formatMetricValue(spec.key, item.value);
+          return `
+          <div class="lb-podium-card ${rankCls}${meCls}">
+            <div class="lb-podium-rank">${crown}NO.${item.rank}</div>
+            ${plateBadgeHtml(item.maskedPlate, item.isEvPlate)}
+            <div class="lb-podium-model" title="${escHtml(item.modelName)}">${escHtml(item.modelName)}</div>
+            <div class="lb-podium-meta">${escHtml(item.city || "\u5168\u56FD\u8F66\u53CB")}${powerTagHtml(item.powerType)}</div>
+            <div class="lb-podium-val">${escHtml(valText)}<small>${escHtml(spec.unit)}</small></div>
+          </div>`;
+        }).join("");
+      }
+      if (el.listWrap) {
+        const rest = items.slice(3);
+        if (!rest.length) {
+          el.listWrap.innerHTML = '<div class="lb-list-foot">\u4EE5\u4E0A\u4E3A\u5F53\u524D\u699C\u5355\u5168\u90E8\u5165\u699C\u8F66\u53CB \xB7 \u8F66\u724C\u5747\u5DF2\u8131\u654F\u4FDD\u62A4</div>';
+        } else {
+          el.listWrap.innerHTML = rest.map((item) => {
+            const valText = formatMetricValue(spec.key, item.value);
+            return `
+            <div class="lb-row${item.isMe ? " is-me" : ""}">
+              <div class="lb-row-rank">${item.rank}</div>
+              <div class="lb-row-info">
+                <div class="lb-row-top">
+                  ${plateBadgeHtml(item.maskedPlate, item.isEvPlate)}
+                  ${item.isMe ? '<span class="lb-me-tag">\u6211</span>' : ""}
+                  ${powerTagHtml(item.powerType)}
+                  <span class="lb-row-city">${escHtml(item.city || "")}</span>
+                </div>
+                <div class="lb-row-model">${escHtml(item.modelName)}</div>
+              </div>
+              <div class="lb-row-val">
+                <strong>${escHtml(valText)}</strong>
+                <span>${escHtml(spec.unit)}</span>
+              </div>
+            </div>`;
+          }).join("") + '<div class="lb-list-foot">\u4EC5\u5C55\u793A\u524D 50 \u540D \xB7 \u8F66\u724C\u5747\u5DF2\u8131\u654F\uFF0C\u8F66\u578B\u5B8C\u6574\u5C55\u793A</div>';
+        }
+      }
+      renderMyBar();
+    }
+    function renderMyBar() {
+      if (!el.myBar) return;
+      const spec = METRIC_MAP.get(uiState.metric) || LEADERBOARD_METRICS[0];
+      const ctx = typeof getContext === "function" ? getContext() || {} : {};
+      const payload = buildLeaderboardPayload(ctx);
+      const me = uiState.data?.me;
+      if (!uiState.optedIn) {
+        el.myBar.innerHTML = `
+        <div class="lb-my-left">
+          <div class="lb-my-rank is-off">\u9690\u8EAB</div>
+          <div class="lb-my-info">
+            <div class="lb-my-top">${plateBadgeHtml(payload.plate, payload.isEvPlate)}<span class="lb-my-sub">\u5F53\u524D\u672A\u53C2\u4E0E\u6392\u540D</span></div>
+            <div class="lb-my-model">${escHtml(payload.modelName)}</div>
+          </div>
+        </div>
+        <button type="button" class="lb-my-join-btn" id="lbMyJoinBtn">\u7ACB\u5373\u4E0A\u699C</button>`;
+        el.myBar.querySelector("#lbMyJoinBtn")?.addEventListener("click", () => toggleOptIn(true));
+        return;
+      }
+      if (me && me.rank != null) {
+        const valText = formatMetricValue(spec.key, me.item?.value);
+        const beatText = me.beatPct != null ? `\u8D85\u8D8A ${me.beatPct}% \u8F66\u53CB` : "";
+        el.myBar.innerHTML = `
+        <div class="lb-my-left">
+          <div class="lb-my-rank">#${me.rank}</div>
+          <div class="lb-my-info">
+            <div class="lb-my-top">
+              ${plateBadgeHtml(me.item?.maskedPlate || payload.plate, me.item?.isEvPlate ?? payload.isEvPlate)}
+              ${beatText ? `<span class="lb-my-beat">${escHtml(beatText)}</span>` : ""}
+            </div>
+            <div class="lb-my-model">${escHtml(me.item?.modelName || payload.modelName)}</div>
+          </div>
+        </div>
+        <div class="lb-my-right">
+          <strong>${escHtml(valText)}</strong>
+          <span>${escHtml(spec.unit)}</span>
+        </div>`;
+        return;
+      }
+      let reason = "\u540C\u6B65\u5B9E\u8F66\u8F66\u51B5\u4E0E\u884C\u8F66\u62A5\u544A\u540E\u81EA\u52A8\u5165\u699C";
+      if (!ctx.vin) reason = "\u7ED1\u5B9A\u5B89\u5409\u661F\u5B9E\u8F66\u540E\u81EA\u52A8\u53C2\u4E0E\u6392\u884C";
+      else if (spec.excludeEv && payload.powerType === "ev") reason = "\u7EAF\u7535\u8F66\u578B\u4E0D\u53C2\u4E0E\u6CB9\u8017/\u6CB9\u8D39\u699C\uFF0C\u53BB\u770B\u770B\u91CC\u7A0B\u4E0E\u57CE\u5E02\u699C\u5427";
+      else if (spec.key === "fuel") reason = "\u9700\u7D2F\u8BA1\u91CC\u7A0B \u2265 100 km \u4E14\u6709\u6CB9\u8017\u65E5\u62A5";
+      else if (spec.key === "cost") reason = "\u9700\u8FD1 30 \u65E5\u91CC\u7A0B \u2265 50 km \u4E14\u6709\u6CB9\u8D39\u8BB0\u5F55";
+      else if (spec.key === "speed" || spec.key === "cities" || spec.key === "score") reason = "\u5728\u300C\u884C\u8F66\u62A5\u544A\u300D\u540C\u6B65\u4E91\u7AEF\u8BB0\u5F55\u540E\u5373\u53EF\u4E0A\u699C";
+      el.myBar.innerHTML = `
+      <div class="lb-my-left">
+        <div class="lb-my-rank is-off">--</div>
+        <div class="lb-my-info">
+          <div class="lb-my-top">${plateBadgeHtml(payload.plate, payload.isEvPlate)}<span class="lb-my-sub">\u6682\u672A\u5165\u672C\u699C</span></div>
+          <div class="lb-my-model">${escHtml(reason)}</div>
+        </div>
+      </div>`;
+    }
+    async function maybeReport(force = false) {
+      if (!uiState.optedIn || uiState.reporting) return false;
+      const ctx = typeof getContext === "function" ? getContext() || {} : {};
+      if (!ctx.vin || !ctx.licenseCode || !ctx.deviceId) return false;
+      const payload = buildLeaderboardPayload(ctx);
+      const hasAnyMetric = payload.odometerKm != null || payload.fuelL100 != null || payload.monthMileageKm != null || payload.monthFuelCost != null || payload.maxSpeedKmh != null || payload.citiesCount != null || payload.drivingScore != null;
+      if (!hasAnyMetric) return false;
+      const sig = JSON.stringify(payload);
+      const now = Date.now();
+      if (!force && sig === uiState.lastReportSig && now - uiState.lastReportAt < REPORT_MIN_INTERVAL_MS) {
+        return false;
+      }
+      uiState.reporting = true;
+      try {
+        const { status, data } = await httpJson(
+          "POST",
+          `${base}/api/leaderboard/report`,
+          getAuthHeaders(ctx),
+          payload
+        );
+        if (status === 200 && data?.ok) {
+          uiState.lastReportSig = sig;
+          uiState.lastReportAt = Date.now();
+          if (data.summary) {
+            uiState.summary = data.summary;
+            writeCachedSummary(data.summary);
+            renderEntryCards();
+          }
+          return true;
+        }
+      } catch {
+      } finally {
+        uiState.reporting = false;
+      }
+      return false;
+    }
+    async function fetchRanks({ reportFirst = false } = {}) {
+      const ctx = typeof getContext === "function" ? getContext() || {} : {};
+      if (!ctx.licenseCode || !ctx.deviceId) {
+        uiState.error = "\u8BF7\u5148\u5728\u300C\u6211\u7684\u300D\u6FC0\u6D3B\u5E94\u7528\u6388\u6743\u540E\u67E5\u770B\u5168\u56FD\u8F66\u53CB\u6392\u884C\u699C";
+        uiState.offlineHint = false;
+        uiState.loading = false;
+        renderBoardBody();
+        return;
+      }
+      uiState.loading = true;
+      uiState.error = "";
+      uiState.offlineHint = false;
+      if (el.refreshBtn) el.refreshBtn.disabled = true;
+      renderBoardBody();
+      if (reportFirst && uiState.optedIn) {
+        await maybeReport(true);
+      }
+      try {
+        const params = new URLSearchParams({
+          metric: uiState.metric,
+          order: uiState.order,
+          scope: uiState.scope,
+          limit: "50"
+        });
+        const mySeries = deriveSeriesName(ctx.modelName || "");
+        const myCity = cleanCityName(ctx.city || "");
+        if (uiState.scope === "series" && mySeries && mySeries !== "\u5176\u4ED6\u8F66\u578B") {
+          params.set("series", mySeries);
+        }
+        if (uiState.scope === "city" && myCity) {
+          params.set("city", myCity);
+        }
+        const { status, data } = await httpJson(
+          "GET",
+          `${base}/api/leaderboard/ranks?${params.toString()}`,
+          getAuthHeaders(ctx)
+        );
+        if (status === 404) {
+          uiState.error = "\u6392\u884C\u699C\u670D\u52A1\u7AEF\u63A5\u53E3\u5C1A\u672A\u90E8\u7F72";
+          uiState.offlineHint = true;
+        } else if (status !== 200 || !data?.ok) {
+          uiState.error = data?.message || `\u699C\u5355\u52A0\u8F7D\u5931\u8D25\uFF08HTTP ${status || "\u7F51\u7EDC\u5F02\u5E38"}\uFF09`;
+        } else {
+          uiState.data = data;
+          uiState.error = "";
+          if (data.summary) {
+            uiState.summary = data.summary;
+            writeCachedSummary(data.summary);
+            renderEntryCards();
+          }
+        }
+      } catch (err) {
+        uiState.error = `\u7F51\u7EDC\u8FDE\u63A5\u5931\u8D25\uFF1A${err?.message || "\u8BF7\u7A0D\u540E\u91CD\u8BD5"}`;
+      } finally {
+        uiState.loading = false;
+        if (el.refreshBtn) el.refreshBtn.disabled = false;
+        renderBoardBody();
+      }
+    }
+    async function toggleOptIn(forceState) {
+      const next = typeof forceState === "boolean" ? forceState : !uiState.optedIn;
+      uiState.optedIn = next;
+      writeOptIn(next);
+      renderPrivacyPill();
+      renderEntryCards();
+      const ctx = typeof getContext === "function" ? getContext() || {} : {};
+      if (!next) {
+        if (ctx.vin && ctx.licenseCode && ctx.deviceId) {
+          try {
+            await httpJson("POST", `${base}/api/leaderboard/opt-out`, getAuthHeaders(ctx), {});
+          } catch {
+          }
+        }
+        uiState.lastReportSig = "";
+        showToast2("\u5DF2\u5207\u6362\u4E3A\u9690\u8EAB\uFF0C\u60A8\u7684\u8F66\u8F86\u6570\u636E\u5DF2\u4ECE\u699C\u5355\u79FB\u9664");
+        addActionLog2("\u8F66\u53CB\u6392\u884C\u699C\u5DF2\u5207\u6362\u4E3A\u9690\u8EAB\u6A21\u5F0F", "info");
+        await fetchRanks({ reportFirst: false });
+      } else {
+        showToast2("\u5DF2\u5F00\u542F\u4E0A\u699C\uFF0C\u6B63\u5728\u540C\u6B65\u6700\u65B0\u6392\u884C\u2026");
+        addActionLog2("\u8F66\u53CB\u6392\u884C\u699C\u5DF2\u5F00\u542F\u4E0A\u699C", "ok");
+        await fetchRanks({ reportFirst: true });
+      }
+    }
+    el.healthCard?.addEventListener("click", () => {
+      if (typeof openLeaderboard === "function") openLeaderboard("health");
+    });
+    el.meCard?.addEventListener("click", () => {
+      if (typeof openLeaderboard === "function") openLeaderboard("me");
+    });
+    el.privacyBtn?.addEventListener("click", () => toggleOptIn());
+    el.refreshBtn?.addEventListener("click", () => fetchRanks({ reportFirst: true }));
+    el.tabsWrap?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-lb-metric]");
+      if (!btn) return;
+      const key = btn.dataset.lbMetric;
+      const spec = METRIC_MAP.get(key);
+      if (!spec) return;
+      uiState.metric = spec.key;
+      uiState.order = spec.defaultOrder;
+      renderMetricTabs();
+      renderControls();
+      fetchRanks({ reportFirst: false });
+    });
+    el.orderAscBtn?.addEventListener("click", () => {
+      if (uiState.order === "asc") return;
+      uiState.order = "asc";
+      renderControls();
+      fetchRanks({ reportFirst: false });
+    });
+    el.orderDescBtn?.addEventListener("click", () => {
+      if (uiState.order === "desc") return;
+      uiState.order = "desc";
+      renderControls();
+      fetchRanks({ reportFirst: false });
+    });
+    for (const btn of el.scopeBtns) {
+      btn.addEventListener("click", () => {
+        const sc = btn.dataset.lbScope || "all";
+        if (uiState.scope === sc) return;
+        uiState.scope = sc;
+        renderControls();
+        fetchRanks({ reportFirst: false });
+      });
+    }
+    renderPrivacyPill();
+    renderEntryCards();
+    renderMetricTabs();
+    renderControls();
+    return {
+      onOpen() {
+        renderPrivacyPill();
+        renderMetricTabs();
+        renderControls();
+        fetchRanks({ reportFirst: true });
+      },
+      maybeReport,
+      refreshSummary() {
+        renderEntryCards();
+      },
+      toggleOptIn
+    };
+  }
+
   // www/vehicle-map.mjs
   var TILE_SIZE = 256;
   var MAX_LATITUDE = 85.05112878;
@@ -40561,6 +41315,7 @@ void main() {
       state.lightsOn = data.engineOn;
     }
     syncUIState();
+    leaderboardCtrl?.maybeReport();
   }
   function syncOnStarAccountCard(bound) {
     const form = document.querySelector("#onstarLoginForm");
@@ -41235,6 +41990,7 @@ void main() {
     }
     const emptyHint = document.querySelector("#profileEmptyHint");
     if (emptyHint) emptyHint.hidden = hasAnyRow;
+    leaderboardCtrl?.maybeReport();
   }
   async function refreshNativeVehicleProfile(manual = false, source = manual ? "\u6211\u7684\xB7\u624B\u52A8\u5237\u65B0\u6863\u6848" : "\u8F66\u8F86\u6863\u6848/\u670D\u52A1\u671F\u9650") {
     if (!isBound() || !hasNativeOnStarHttp() || vehicleSwitching) return;
@@ -42396,6 +43152,7 @@ void main() {
       }
       renderFuelReport();
       renderDrivingBehaviorSection();
+      leaderboardCtrl?.maybeReport();
       if (!silent) {
         showToast("\u4E91\u7AEF\u8FD1\u671F\u884C\u7A0B\u3001\u6CB9\u8017\u4E0E\u9A7E\u9A76\u8BC4\u4EF7\u5DF2\u540C\u6B65");
         addActionLog("\u5DF2\u540C\u6B65\u4E91\u7AEF\u884C\u8F66\u62A5\u544A\uFF08\u884C\u7A0B/\u6CB9\u8017/\u9A7E\u9A76\u8BC4\u4EF7\uFF09", "ok");
@@ -43952,6 +44709,84 @@ void main() {
     }
   });
   mountBleScenes({ showToast, addActionLog });
+  function extractCityFromAddress(addr) {
+    const s = String(addr || "").trim();
+    if (!s) return "";
+    const mCity = s.match(/(?:北京|上海|天津|重庆)|([\u4e00-\u9fa5]{2,6}市)/);
+    if (mCity) return mCity[0];
+    return "";
+  }
+  function getLeaderboardContext() {
+    const view = typeof fuelViewState === "function" ? fuelViewState() : null;
+    const cutoff = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+    const period30 = view && typeof summarizeFuelPeriod === "function" ? summarizeFuelPeriod(view.fuelDays || [], [...view.trips?.values() || []], cutoff) : null;
+    const rows30 = period30?.rows || [];
+    let sumLiters = 0;
+    let sumDistForLiters = 0;
+    let sumEcon = 0;
+    let cntEcon = 0;
+    for (const r of rows30) {
+      if (r.liters > 0 && (r.distance ?? r.mileage) > 0) {
+        sumLiters += r.liters;
+        sumDistForLiters += r.distance ?? r.mileage;
+      }
+      if (r.economy > 1 && r.economy < 40) {
+        sumEcon += r.economy;
+        cntEcon++;
+      }
+    }
+    const periodEconomy = sumLiters > 0 && sumDistForLiters >= 5 ? sumLiters / sumDistForLiters * 100 : cntEcon > 0 ? sumEcon / cntEcon : null;
+    const fuelL100 = periodEconomy ?? fuelVehicleAverage ?? null;
+    const monthMileageKm = period30?.distance ?? null;
+    const monthFuelCost = period30?.cost ?? (sumLiters > 0 && Number.isFinite(fuelUnitPrice) ? sumLiters * fuelUnitPrice : null);
+    let maxSpeedKmh = null;
+    const groups = cloudReportState.tripsData && cloudReportState.tripsData.trips || [];
+    for (const g of groups) {
+      for (const item of g && g.list || []) {
+        const s = Number(item?.speedMaximum);
+        if (Number.isFinite(s) && s >= 10 && s <= 260 && (maxSpeedKmh == null || s > maxSpeedKmh)) {
+          maxSpeedKmh = s;
+        }
+      }
+    }
+    const behMax = Number(cloudReportState.behavior?.daily?.DailyBehaviorStatistic?.speed_max);
+    if (Number.isFinite(behMax) && behMax >= 10 && behMax <= 260 && (maxSpeedKmh == null || behMax > maxSpeedKmh)) {
+      maxSpeedKmh = behMax;
+    }
+    const cityNames = extractUniqueCityNames(
+      cloudReportState.cities && cloudReportState.cities.length ? cloudReportState.cities : latestNativeProfile?.cities || []
+    );
+    const currentCity = extractCityFromAddress(lastAddressLookup?.address) || cityNames[0] || "";
+    const behScoreRaw = cloudReportState.behavior?.daily?.behaviorScore?.score ?? cloudReportState.behavior?.report?.reportScores;
+    const drivingScore = behScoreRaw != null && Number.isFinite(Number(behScoreRaw)) ? Number(behScoreRaw) : null;
+    const profilePlate = (latestNativeProfile?.extra?.licensePlate || document.querySelector("#profilePlateVal")?.textContent || "").trim();
+    const customPlate = (document.querySelector("#mePlateText")?.textContent || "").trim();
+    const rawPlate = profilePlate && profilePlate !== "--" ? profilePlate : customPlate && customPlate !== "\u541B\u8D8A\u767D\u91D1\u6B3E" ? customPlate : "";
+    return {
+      vin: accountBinding.vin || "",
+      modelName: accountBinding.modelName || (document.querySelector("#meVehicleModel")?.textContent || "").trim(),
+      plate: rawPlate,
+      heroEnergy,
+      odometerKm: state.lastOdometer,
+      monthMileageKm,
+      fuelL100,
+      monthFuelCost,
+      maxSpeedKmh,
+      citiesCount: cityNames.length || null,
+      city: currentCity,
+      drivingScore,
+      licenseCode: appLicense.getStoredCode(),
+      deviceId: appLicense.deviceId
+    };
+  }
+  var leaderboardCtrl = null;
+  leaderboardCtrl = mountLeaderboard({
+    serverUrl: appLicense.serverUrl,
+    getContext: getLeaderboardContext,
+    openLeaderboard: () => switchTab("leaderboard"),
+    showToast,
+    addActionLog
+  });
   (() => {
     const heroModel = document.querySelector("#meHeroModel");
     const heroPlate = document.querySelector("#meHeroPlate");
@@ -44027,9 +44862,13 @@ void main() {
   function paintTab(shell, tabName, from) {
     shell.dataset.page = tabName;
     const locationParent = from === "health" ? "health" : "home";
-    const navTab = ["location", "trip", "fuel-report", "behavior-report"].includes(tabName) ? locationParent : tabName;
+    const navTab = tabName === "leaderboard" ? from === "me" ? "me" : "health" : ["location", "trip", "fuel-report", "behavior-report"].includes(tabName) ? locationParent : tabName;
     if (tabName === "location") {
       shell.querySelector("#locationBackBtn").textContent = locationParent === "health" ? "\u2039 \u8F66\u51B5" : "\u2039 \u7231\u8F66";
+    }
+    if (tabName === "leaderboard") {
+      const lbBack = shell.querySelector("#leaderboardBackBtn");
+      if (lbBack) lbBack.textContent = from === "me" ? "\u2039 \u6211\u7684" : "\u2039 \u8F66\u51B5";
     }
     shell.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === navTab));
     shell.querySelectorAll("[data-panel]").forEach((p) => {
@@ -44107,6 +44946,9 @@ void main() {
         if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
           loadCloudDrivingReports(true);
         }
+      }
+      if (tabName === "leaderboard") {
+        leaderboardCtrl?.onOpen();
       }
     });
   }
@@ -44232,6 +45074,9 @@ void main() {
   });
   document.querySelector("#fuelReportBack").addEventListener("click", () => {
     if (!returnToPreviousTab()) switchTab("location");
+  });
+  document.querySelector("#leaderboardBackBtn")?.addEventListener("click", () => {
+    if (!returnToPreviousTab()) switchTab("health");
   });
   window.addEventListener("buick:android-back", (event) => {
     const visible = (el) => el && !el.hidden && el.getClientRects().length > 0;

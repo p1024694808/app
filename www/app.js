@@ -18,6 +18,7 @@ import { createVehicleFraming } from './vehicle-framing.js';
 import { mountAndroidInterconnect } from './android-interconnect.js';
 import { mountDigitalKey } from './digital-key.js';
 import { mountBleScenes } from './ble-scenes.js';
+import { mountLeaderboard } from './leaderboard.mjs';
 import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments, vehicleMapPoint } from './vehicle-map.mjs';
 import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
 import { dailyFuelEntry, estimateFallbackFuelRange, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
@@ -4726,6 +4727,7 @@ function applyRemoteTelemetry(data, persist = true) {
     state.lightsOn = data.engineOn;
   }
   syncUIState();
+  leaderboardCtrl?.maybeReport();
 }
 
 function syncOnStarAccountCard(bound) {
@@ -5436,6 +5438,7 @@ function applyNativeVehicleProfile(profile, { persist = true, autoPlate = true }
 
   const emptyHint = document.querySelector('#profileEmptyHint');
   if (emptyHint) emptyHint.hidden = hasAnyRow;
+  leaderboardCtrl?.maybeReport();
 }
 
 async function refreshNativeVehicleProfile(manual = false, source = manual ? '我的·手动刷新档案' : '车辆档案/服务期限') {
@@ -6776,6 +6779,7 @@ async function loadCloudDrivingReports(silent = false) {
     }
     renderFuelReport();
     renderDrivingBehaviorSection();
+    leaderboardCtrl?.maybeReport();
     if (!silent) {
       showToast('云端近期行程、油耗与驾驶评价已同步');
       addActionLog('已同步云端行车报告（行程/油耗/驾驶评价）', 'ok');
@@ -8427,6 +8431,97 @@ window.addEventListener('buick:rke-confirmed', event => {
 // BLE_SCENES_STUDIO: 蓝牙创想室（iOS / Android 通用蓝牙动作编排 + 实时 RSSI 信号滑动条触发）
 mountBleScenes({ showToast, addActionLog });
 
+function extractCityFromAddress(addr) {
+  const s = String(addr || '').trim();
+  if (!s) return '';
+  const mCity = s.match(/(?:北京|上海|天津|重庆)|([\u4e00-\u9fa5]{2,6}市)/);
+  if (mCity) return mCity[0];
+  return '';
+}
+
+function getLeaderboardContext() {
+  const view = typeof fuelViewState === 'function' ? fuelViewState() : null;
+  const cutoff = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const period30 = view && typeof summarizeFuelPeriod === 'function'
+    ? summarizeFuelPeriod(view.fuelDays || [], [...(view.trips?.values() || [])], cutoff)
+    : null;
+  const rows30 = period30?.rows || [];
+  let sumLiters = 0;
+  let sumDistForLiters = 0;
+  let sumEcon = 0;
+  let cntEcon = 0;
+  for (const r of rows30) {
+    if (r.liters > 0 && (r.distance ?? r.mileage) > 0) {
+      sumLiters += r.liters;
+      sumDistForLiters += (r.distance ?? r.mileage);
+    }
+    if (r.economy > 1 && r.economy < 40) {
+      sumEcon += r.economy;
+      cntEcon++;
+    }
+  }
+  const periodEconomy = sumLiters > 0 && sumDistForLiters >= 5
+    ? (sumLiters / sumDistForLiters) * 100
+    : (cntEcon > 0 ? sumEcon / cntEcon : null);
+  const fuelL100 = periodEconomy ?? fuelVehicleAverage ?? null;
+  const monthMileageKm = period30?.distance ?? null;
+  const monthFuelCost = period30?.cost ?? (sumLiters > 0 && Number.isFinite(fuelUnitPrice) ? sumLiters * fuelUnitPrice : null);
+
+  // 仅从安吉星实车云端行程与行车日报提取单程极速，绝不采信 gps_sim 模拟器车速
+  let maxSpeedKmh = null;
+  const groups = (cloudReportState.tripsData && cloudReportState.tripsData.trips) || [];
+  for (const g of groups) {
+    for (const item of (g && g.list) || []) {
+      const s = Number(item?.speedMaximum);
+      if (Number.isFinite(s) && s >= 10 && s <= 260 && (maxSpeedKmh == null || s > maxSpeedKmh)) {
+        maxSpeedKmh = s;
+      }
+    }
+  }
+  const behMax = Number(cloudReportState.behavior?.daily?.DailyBehaviorStatistic?.speed_max);
+  if (Number.isFinite(behMax) && behMax >= 10 && behMax <= 260 && (maxSpeedKmh == null || behMax > maxSpeedKmh)) {
+    maxSpeedKmh = behMax;
+  }
+
+  const cityNames = extractUniqueCityNames(
+    (cloudReportState.cities && cloudReportState.cities.length) ? cloudReportState.cities : (latestNativeProfile?.cities || []),
+  );
+  const currentCity = extractCityFromAddress(lastAddressLookup?.address) || cityNames[0] || '';
+
+  const behScoreRaw = cloudReportState.behavior?.daily?.behaviorScore?.score ?? cloudReportState.behavior?.report?.reportScores;
+  const drivingScore = behScoreRaw != null && Number.isFinite(Number(behScoreRaw)) ? Number(behScoreRaw) : null;
+
+  const profilePlate = (latestNativeProfile?.extra?.licensePlate || document.querySelector('#profilePlateVal')?.textContent || '').trim();
+  const customPlate = (document.querySelector('#mePlateText')?.textContent || '').trim();
+  const rawPlate = (profilePlate && profilePlate !== '--') ? profilePlate : (customPlate && customPlate !== '君越白金款' ? customPlate : '');
+
+  return {
+    vin: accountBinding.vin || '',
+    modelName: accountBinding.modelName || (document.querySelector('#meVehicleModel')?.textContent || '').trim(),
+    plate: rawPlate,
+    heroEnergy,
+    odometerKm: state.lastOdometer,
+    monthMileageKm,
+    fuelL100,
+    monthFuelCost,
+    maxSpeedKmh,
+    citiesCount: cityNames.length || null,
+    city: currentCity,
+    drivingScore,
+    licenseCode: appLicense.getStoredCode(),
+    deviceId: appLicense.deviceId,
+  };
+}
+
+let leaderboardCtrl = null;
+leaderboardCtrl = mountLeaderboard({
+  serverUrl: appLicense.serverUrl,
+  getContext: getLeaderboardContext,
+  openLeaderboard: () => switchTab('leaderboard'),
+  showToast,
+  addActionLog,
+});
+
 // 「我的」页顶部车主身份卡实时同步（兼容 iOS / Android）
 (() => {
   const heroModel = document.querySelector('#meHeroModel');
@@ -8516,9 +8611,15 @@ let preparedBackPage = null;
 function paintTab(shell, tabName, from) {
   shell.dataset.page = tabName;
   const locationParent = from === 'health' ? 'health' : 'home';
-  const navTab = ['location', 'trip', 'fuel-report', 'behavior-report'].includes(tabName) ? locationParent : tabName;
+  const navTab = tabName === 'leaderboard'
+    ? (from === 'me' ? 'me' : 'health')
+    : (['location', 'trip', 'fuel-report', 'behavior-report'].includes(tabName) ? locationParent : tabName);
   if (tabName === 'location') {
     shell.querySelector('#locationBackBtn').textContent = locationParent === 'health' ? '‹ 车况' : '‹ 爱车';
+  }
+  if (tabName === 'leaderboard') {
+    const lbBack = shell.querySelector('#leaderboardBackBtn');
+    if (lbBack) lbBack.textContent = from === 'me' ? '‹ 我的' : '‹ 车况';
   }
   shell.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === navTab));
   shell.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tabName; });
@@ -8597,6 +8698,9 @@ function switchTab(tabName, recordHistory = true) {
       if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
         loadCloudDrivingReports(true);
       }
+    }
+    if (tabName === 'leaderboard') {
+      leaderboardCtrl?.onOpen();
     }
   });
 }
@@ -8730,6 +8834,9 @@ document.querySelector('#tripBackBtn').addEventListener('click', () => {
 document.querySelector('#behaviorBack').addEventListener('click', () => { if (!returnToPreviousTab()) switchTab('location'); });
 document.querySelector('#fuelReportBack').addEventListener('click', () => {
   if (!returnToPreviousTab()) switchTab('location');
+});
+document.querySelector('#leaderboardBackBtn')?.addEventListener('click', () => {
+  if (!returnToPreviousTab()) switchTab('health');
 });
 
 window.addEventListener('buick:android-back', event => {
