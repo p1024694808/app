@@ -9220,6 +9220,33 @@ widgetPlugin?.addListener?.('widgetAction', async ({ action }) => {
 
 let lastSilentAutoSyncAt = 0;
 let silentAutoSyncInFlight = false;
+let evChargePollTimer = null;
+
+function isCurrentVehicleElectrified() {
+  if (heroEnergy.batteryPct != null || heroEnergy.batteryRangeKm != null || heroEnergy.charging || heroEnergy.chargePluggedIn) {
+    return true;
+  }
+  const text = `${accountBinding.modelName || ''} ${activeRig?.id || ''} ${activeRig?.series || ''} ${activeRig?.trim || ''}`;
+  return /ev|phev|velite|electra|lyriq|optiq|vistiq|shijia|微蓝|至境|锐歌|傲歌|插混|混动|纯电|\be[457]\b|\bl7\b/i.test(text);
+}
+
+function scheduleEvChargingAutoPoll() {
+  if (evChargePollTimer) {
+    clearTimeout(evChargePollTimer);
+    evChargePollTimer = null;
+  }
+  if (document.hidden || !isBound() || !hasNativeOnStarHttp()) return;
+  if (!isCurrentVehicleElectrified()) return;
+  // 充电中每 30 秒静默刷新实时功率/SOC；驻车待机每 60 秒静默检测插枪，均不唤醒车机、退后台自动停
+  const intervalMs = heroEnergy.charging ? 30000 : 60000;
+  evChargePollTimer = setTimeout(async () => {
+    evChargePollTimer = null;
+    if (document.hidden || !isBound()) return;
+    await silentAutoSyncTelemetry(Math.max(10000, intervalMs - 5000));
+    scheduleEvChargingAutoPoll();
+  }, intervalMs);
+}
+
 async function silentAutoSyncTelemetry(minIntervalMs = 15000) {
   if (document.hidden || !isBound() || !hasNativeOnStarHttp()) return;
   if (vehicleSwitching || passwordLoginBusy || commandBusy || silentAutoSyncInFlight || nativeTelemetryRequests > 0) return;
@@ -9237,6 +9264,7 @@ async function silentAutoSyncTelemetry(minIntervalMs = 15000) {
     // 后台静默同步失败不弹错打扰用户
   } finally {
     silentAutoSyncInFlight = false;
+    scheduleEvChargingAutoPoll();
   }
 }
 
@@ -9249,16 +9277,27 @@ function restoreRealVehicleOnForeground() {
   if (now - lastForegroundRestoreAt < 500) return;
   lastForegroundRestoreAt = now;
   syncPresentationFromRealStatus();
-  void silentAutoSyncTelemetry(15000);
+  void silentAutoSyncTelemetry(10000);
+  scheduleEvChargingAutoPoll();
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) restoreRealVehicleOnForeground();
+  if (!document.hidden) {
+    restoreRealVehicleOnForeground();
+  } else if (evChargePollTimer) {
+    clearTimeout(evChargePollTimer);
+    evChargePollTimer = null;
+  }
 });
 window.addEventListener('pageshow', () => {
   if (!document.hidden) restoreRealVehicleOnForeground();
 });
 window.Capacitor?.Plugins?.App?.addListener?.('appStateChange', ({ isActive }) => {
-  if (isActive) restoreRealVehicleOnForeground();
+  if (isActive) {
+    restoreRealVehicleOnForeground();
+  } else if (evChargePollTimer) {
+    clearTimeout(evChargePollTimer);
+    evChargePollTimer = null;
+  }
 });
 
 // ---------- Responsive Resize (Telephoto Lens + High-FPS 2x Retina Cap) ----------

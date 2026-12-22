@@ -116,3 +116,29 @@ test('resolveVehicleChargePortSpec maps OEM charge port locations for all Buick 
     assert.ok(s.zFrac < 0.35);
   }
 });
+
+test('OnStar buildTelemetry treats EV CHARGE STATE=1 as charging=true without overwriting batteryPct', async () => {
+  const { NativeOnStarChinaClient } = await import('../www/onstarChinaNative.js');
+  const client = new NativeOnStarChinaClient();
+  const parsed = client.parseDiagnostics({
+    body: {
+      chargingMetrics: {
+        diagnosticElement: [
+          { name: 'EV CHARGE STATE', value: '1', unit: '' },
+          { name: 'EV BATTERY LEVEL', value: '99', unit: '%' },
+          { name: 'EV RANGE', value: '495', unit: 'km' },
+          { name: 'HV BATTERY VOLTAGE', value: '410.1', unit: 'V' },
+          { name: 'HV BATTERY CURRENT', value: '-15.3', unit: 'A' },
+        ],
+      },
+    },
+  });
+  const tel = client.buildTelemetry(parsed);
+  assert.equal(tel.batteryPct, 99);
+  assert.equal(tel.batteryRangeKm, 495);
+  assert.equal(tel.charging, true);
+  assert.equal(tel.chargeTier, 'ac');
+  assert.equal(tel.chargeVoltageV, 410.1);
+  assert.equal(tel.chargeCurrentA, 15.3);
+  assert.equal(tel.chargePowerKw, 6.27);
+});

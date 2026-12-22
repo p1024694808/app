@@ -38376,7 +38376,6 @@ void main() {
         "EV BATTERY SOC",
         "EV BATTERY CHARGE",
         "EV CHARGE LEVEL",
-        "EV CHARGE STATE",
         "EV SOC",
         "BATTERY LEVEL",
         "BATTERY SOC",
@@ -38396,7 +38395,7 @@ void main() {
       if (batteryPct == null) {
         batteryPct = findValByPattern(
           /(?:(?:EV|HV|HIGH\s+VOLT|HYBRID|TRACTION|POWER).*(?:BATT|SOC|CHARGE|LEVEL|ENERGY)|^(?:BATTERY|BATT|CHARGE)\s*(?:LEVEL|SOC|CHARGE|STATE\s+OF\s+CHARGE|PCT|PERCENT)?$|STATE\s+OF\s+CHARGE|\bSOC\b)/,
-          /(?:12V|AUX|KEY|FOB|OIL|FILTER|PLUG|MODE|RATE|CURRENT|HEALTH|LIFE|TARGET|LIMIT|WARN|TEMP|TIME|VOLT(?:AGE)?\s*(?:MAX|MIN|LOW|HIGH)?$)/,
+          /(?:12V|AUX|KEY|FOB|OIL|FILTER|PLUG|MODE|RATE|CURRENT|HEALTH|LIFE|TARGET|LIMIT|WARN|TEMP|TIME|STATUS|CHARG(?:E|ING)\s+STATE|VOLT(?:AGE)?\s*(?:MAX|MIN|LOW|HIGH)?$)/,
           0,
           100,
           /%/
@@ -38875,18 +38874,76 @@ void main() {
         telemetry
       };
     }
+    async getBuickAppVehicleInfo() {
+      const httpPlugin = getNativeHttpPlugin();
+      if (!httpPlugin || !this.vin || !this.accessToken || !this.username) return null;
+      if (this._buickAppInfoBlockedToken === this.accessToken) return null;
+      try {
+        const res = await httpPlugin.request({
+          method: "POST",
+          url: "https://vcvv.apps.sgmlink.com/vcvv/data-api/getVehicleInfoBuickApp",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            access_token: this.accessToken,
+            idpUserId: this.username,
+            client_id: "ONSTAR_CHINA_MOBILE_AND_80"
+          },
+          data: { vin: this.vin },
+          connectTimeout: 4500,
+          readTimeout: 5500
+        });
+        const status = Number(res?.status || 0);
+        if (status === 401 || status === 403) {
+          this._buickAppInfoBlockedToken = this.accessToken;
+          return null;
+        }
+        if (status !== 200) return null;
+        let body = res?.data;
+        if (typeof body === "string") {
+          try {
+            body = JSON.parse(body);
+          } catch {
+            return null;
+          }
+        }
+        const item = Array.isArray(body?.data?.items) ? body.data.items[0] : null;
+        if (!item || typeof item !== "object") return null;
+        return normalizeBuickAppSnapshot(item);
+      } catch {
+        return null;
+      }
+    }
     async getTelemetry(live = false, onProgress = null) {
+      let telemetry = null;
       if (live) {
         const outcome = await this.runCommand(CMD_DIAGNOSTICS, 90, 2500, onProgress);
         if (outcome.completed) {
           const parsed = this.parseDiagnostics(outcome.commandResponse);
           if (Object.keys(parsed).some((k) => k !== "_meta")) {
-            return this.buildTelemetry(parsed);
+            telemetry = this.buildTelemetry(parsed);
           }
         }
       }
-      const diag = await this.getLastDiagnostics();
-      return this.buildTelemetry(this.parseDiagnostics(diag));
+      if (!telemetry) {
+        const diag = await this.getLastDiagnostics();
+        telemetry = this.buildTelemetry(this.parseDiagnostics(diag));
+      }
+      const modelStr = `${telemetry?.modelName || ""} ${formatVehicleModel(this.vehicle) || ""}`;
+      const looksEvOrPhev = telemetry?.batteryPct != null || telemetry?.batteryRangeKm != null || /EV|PHEV|VELITE|ELECTRA|LYRIQ|OPTIQ|VISTIQ|微蓝|至境|锐歌|傲歌|插混|纯电|\bE[457]\b|\bL7\b/i.test(modelStr);
+      if (looksEvOrPhev && telemetry?.charging === void 0) {
+        const liveEv = await this.getBuickAppVehicleInfo();
+        if (liveEv) {
+          for (const [k, v] of Object.entries(liveEv)) {
+            if (v !== void 0 && v !== null) {
+              if (k === "charging" || k.startsWith("charge") || telemetry[k] == null) {
+                telemetry[k] = v;
+              }
+            }
+          }
+        }
+      }
+      return telemetry;
     }
     async sendCommand(action, onProgress = null) {
       const cmd = ACTION_TO_CMD[action];
@@ -40048,8 +40105,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.29";
-  var APP_BUILD = "244";
+  var APP_BASE_VERSION = "6.1.30";
+  var APP_BUILD = "245";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -54805,6 +54862,29 @@ void main() {
   });
   var lastSilentAutoSyncAt = 0;
   var silentAutoSyncInFlight = false;
+  var evChargePollTimer = null;
+  function isCurrentVehicleElectrified() {
+    if (heroEnergy.batteryPct != null || heroEnergy.batteryRangeKm != null || heroEnergy.charging || heroEnergy.chargePluggedIn) {
+      return true;
+    }
+    const text = `${accountBinding.modelName || ""} ${activeRig?.id || ""} ${activeRig?.series || ""} ${activeRig?.trim || ""}`;
+    return /ev|phev|velite|electra|lyriq|optiq|vistiq|shijia|微蓝|至境|锐歌|傲歌|插混|混动|纯电|\be[457]\b|\bl7\b/i.test(text);
+  }
+  function scheduleEvChargingAutoPoll() {
+    if (evChargePollTimer) {
+      clearTimeout(evChargePollTimer);
+      evChargePollTimer = null;
+    }
+    if (document.hidden || !isBound() || !hasNativeOnStarHttp()) return;
+    if (!isCurrentVehicleElectrified()) return;
+    const intervalMs = heroEnergy.charging ? 3e4 : 6e4;
+    evChargePollTimer = setTimeout(async () => {
+      evChargePollTimer = null;
+      if (document.hidden || !isBound()) return;
+      await silentAutoSyncTelemetry(Math.max(1e4, intervalMs - 5e3));
+      scheduleEvChargingAutoPoll();
+    }, intervalMs);
+  }
   async function silentAutoSyncTelemetry(minIntervalMs = 15e3) {
     if (document.hidden || !isBound() || !hasNativeOnStarHttp()) return;
     if (vehicleSwitching || passwordLoginBusy || commandBusy || silentAutoSyncInFlight || nativeTelemetryRequests > 0) return;
@@ -54821,6 +54901,7 @@ void main() {
     } catch {
     } finally {
       silentAutoSyncInFlight = false;
+      scheduleEvChargingAutoPoll();
     }
   }
   var lastForegroundRestoreAt = 0;
@@ -54830,16 +54911,27 @@ void main() {
     if (now2 - lastForegroundRestoreAt < 500) return;
     lastForegroundRestoreAt = now2;
     syncPresentationFromRealStatus();
-    void silentAutoSyncTelemetry(15e3);
+    void silentAutoSyncTelemetry(1e4);
+    scheduleEvChargingAutoPoll();
   }
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) restoreRealVehicleOnForeground();
+    if (!document.hidden) {
+      restoreRealVehicleOnForeground();
+    } else if (evChargePollTimer) {
+      clearTimeout(evChargePollTimer);
+      evChargePollTimer = null;
+    }
   });
   window.addEventListener("pageshow", () => {
     if (!document.hidden) restoreRealVehicleOnForeground();
   });
   window.Capacitor?.Plugins?.App?.addListener?.("appStateChange", ({ isActive }) => {
-    if (isActive) restoreRealVehicleOnForeground();
+    if (isActive) {
+      restoreRealVehicleOnForeground();
+    } else if (evChargePollTimer) {
+      clearTimeout(evChargePollTimer);
+      evChargePollTimer = null;
+    }
   });
   function resize() {
     const width = stage.clientWidth;
