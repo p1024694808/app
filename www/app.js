@@ -4379,8 +4379,9 @@ function applyRemoteTelemetry(data, persist = true) {
   const missingAllEnergy = heroEnergy.fuelPct == null && heroEnergy.fuelRangeKm == null &&
       heroEnergy.batteryPct == null && heroEnergy.batteryRangeKm == null;
   const missingEvPct = heroEnergy.batteryRangeKm != null && heroEnergy.batteryPct == null;
-  if (persist && data.diagnosticEnergyKeys && (missingAllEnergy || missingEvPct)) {
-    addActionLog(`车况能源字段诊断：${data.diagnosticEnergyKeys}`, 'info');
+  const missingOdo = data.odometer == null && state.lastOdometer == null;
+  if (persist && data.diagnosticEnergyKeys && (missingAllEnergy || missingEvPct || missingOdo)) {
+    addActionLog(`车况字段诊断：${data.diagnosticEnergyKeys}`, 'info');
   }
 
   // Update Health page Recent Trip summary row

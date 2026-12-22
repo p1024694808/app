@@ -389,7 +389,7 @@ function toNum(val) {
   if (!s || /^(na|n\/a|null|undefined|unknown|--|-)$/i.test(s)) return null;
   const direct = Number(s);
   if (Number.isFinite(direct)) return direct;
-  const match = s.replace(/,/g, '').match(/^([+-]?\d+(?:\.\d+)?)\s*(?:%|km|mi|l|kwh|kpa|psi|v|°c|c)?$/i);
+  const match = s.replace(/,/g, '').match(/^([+-]?\d+(?:\.\d+)?)\s*(?:%|km|mi|l|kwh|kpa|psi|v|°c|c|公里|米)?$/i);
   if (!match) return null;
   const parsed = Number(match[1]);
   return Number.isFinite(parsed) ? parsed : null;
@@ -1831,22 +1831,48 @@ export class NativeOnStarChinaClient {
       ]);
     }
 
+    let odometer = getValAny([
+      'ODOMETER',
+      'TOTAL ODOMETER',
+      'VEHICLE ODOMETER',
+      'CURRENT ODOMETER',
+      'ODOMETER READING',
+      'EV ODOMETER',
+      'LIFETIME ODOMETER',
+      'TOTAL MILEAGE',
+      'VEHICLE MILEAGE',
+      'MILEAGE',
+      'TOTAL DISTANCE',
+      'LIFETIME DISTANCE',
+    ]);
+    if (odometer == null) {
+      odometer = findValByPattern(
+        /(?:ODOMETER|TOTAL\s+MILEAGE|VEHICLE\s+MILEAGE|LIFETIME\s+DISTANCE|\bMILEAGE\b)/,
+        /(?:TRIP|LAST|DAILY|AVG|AVERAGE|SINCE|OIL|FILTER|NEXT|SERVICE|MAINT|RANGE|REMAIN|FUEL|ECON|TARGET)/,
+        0,
+        3000000,
+        /KM|MI|公里/i
+      );
+    }
+    if (odometer == null && this.vehicle && typeof this.vehicle === 'object') {
+      odometer = toNum(this.vehicle.odometer ?? this.vehicle.totalMileage ?? this.vehicle.mileage ?? this.vehicle.totalDistance);
+    }
+
     const energyDiagSummary = [];
     for (const [nk, item] of normMap.entries()) {
       const unitRaw = String(item.unit || '').trim();
-      if (/(?:EV|BATT|SOC|CHARGE|RANGE|FUEL|ENERGY|ELEC|HV|VOLT)/.test(nk) || unitRaw === '%') {
+      if (/(?:EV|BATT|SOC|CHARGE|RANGE|FUEL|ENERGY|ELEC|HV|VOLT|ODO|MILE|DIST)/.test(nk) || unitRaw === '%') {
         const valStr = item.value == null ? '' : String(item.value).trim();
         const unitStr = unitRaw ? `(${unitRaw})` : '';
         energyDiagSummary.push(`${nk}${unitStr}=${valStr || 'na'}`);
       }
     }
     const diagnosticEnergyKeys = energyDiagSummary.length > 0
-      ? energyDiagSummary.slice(0, 18).join(', ').slice(0, 360)
-      : (isPureEvPayload && batteryPct == null
-          ? Array.from(normMap.keys()).slice(0, 24).join(', ').slice(0, 360)
+      ? energyDiagSummary.slice(0, 22).join(', ').slice(0, 460)
+      : ((isPureEvPayload && batteryPct == null) || odometer == null
+          ? Array.from(normMap.keys()).slice(0, 28).join(', ').slice(0, 460)
           : '');
 
-    const odometer = getVal('ODOMETER');
     const oilLifePct = getVal('OIL LIFE');
     const lastTripDistanceKm = getVal('LAST TRIP TOTAL DISTANCE');
     const lastTripEcon = normalizeFuelEconomyL100(getItem('LAST TRIP FUEL ECON'));

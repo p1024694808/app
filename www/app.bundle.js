@@ -27704,7 +27704,7 @@ void main() {
     if (!s || /^(na|n\/a|null|undefined|unknown|--|-)$/i.test(s)) return null;
     const direct = Number(s);
     if (Number.isFinite(direct)) return direct;
-    const match = s.replace(/,/g, "").match(/^([+-]?\d+(?:\.\d+)?)\s*(?:%|km|mi|l|kwh|kpa|psi|v|°c|c)?$/i);
+    const match = s.replace(/,/g, "").match(/^([+-]?\d+(?:\.\d+)?)\s*(?:%|km|mi|l|kwh|kpa|psi|v|°c|c|公里|米)?$/i);
     if (!match) return null;
     const parsed = Number(match[1]);
     return Number.isFinite(parsed) ? parsed : null;
@@ -29056,17 +29056,42 @@ void main() {
           "RANGE"
         ]);
       }
+      let odometer = getValAny([
+        "ODOMETER",
+        "TOTAL ODOMETER",
+        "VEHICLE ODOMETER",
+        "CURRENT ODOMETER",
+        "ODOMETER READING",
+        "EV ODOMETER",
+        "LIFETIME ODOMETER",
+        "TOTAL MILEAGE",
+        "VEHICLE MILEAGE",
+        "MILEAGE",
+        "TOTAL DISTANCE",
+        "LIFETIME DISTANCE"
+      ]);
+      if (odometer == null) {
+        odometer = findValByPattern(
+          /(?:ODOMETER|TOTAL\s+MILEAGE|VEHICLE\s+MILEAGE|LIFETIME\s+DISTANCE|\bMILEAGE\b)/,
+          /(?:TRIP|LAST|DAILY|AVG|AVERAGE|SINCE|OIL|FILTER|NEXT|SERVICE|MAINT|RANGE|REMAIN|FUEL|ECON|TARGET)/,
+          0,
+          3e6,
+          /KM|MI|公里/i
+        );
+      }
+      if (odometer == null && this.vehicle && typeof this.vehicle === "object") {
+        odometer = toNum(this.vehicle.odometer ?? this.vehicle.totalMileage ?? this.vehicle.mileage ?? this.vehicle.totalDistance);
+      }
       const energyDiagSummary = [];
       for (const [nk, item] of normMap.entries()) {
         const unitRaw = String(item.unit || "").trim();
-        if (/(?:EV|BATT|SOC|CHARGE|RANGE|FUEL|ENERGY|ELEC|HV|VOLT)/.test(nk) || unitRaw === "%") {
+        if (/(?:EV|BATT|SOC|CHARGE|RANGE|FUEL|ENERGY|ELEC|HV|VOLT|ODO|MILE|DIST)/.test(nk) || unitRaw === "%") {
           const valStr = item.value == null ? "" : String(item.value).trim();
           const unitStr = unitRaw ? `(${unitRaw})` : "";
           energyDiagSummary.push(`${nk}${unitStr}=${valStr || "na"}`);
         }
       }
-      const diagnosticEnergyKeys = energyDiagSummary.length > 0 ? energyDiagSummary.slice(0, 18).join(", ").slice(0, 360) : isPureEvPayload && batteryPct == null ? Array.from(normMap.keys()).slice(0, 24).join(", ").slice(0, 360) : "";
-      const odometer = getVal("ODOMETER");
+      const diagnosticEnergyKeys = energyDiagSummary.length > 0 ? energyDiagSummary.slice(0, 22).join(", ").slice(0, 460) : isPureEvPayload && batteryPct == null || odometer == null ? Array.from(normMap.keys()).slice(0, 28).join(", ").slice(0, 460) : "";
       const oilLifePct = getVal("OIL LIFE");
       const lastTripDistanceKm = getVal("LAST TRIP TOTAL DISTANCE");
       const lastTripEcon = normalizeFuelEconomyL100(getItem("LAST TRIP FUEL ECON"));
@@ -30531,8 +30556,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.21";
-  var APP_BUILD = "236";
+  var APP_BASE_VERSION = "6.1.22";
+  var APP_BUILD = "237";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -39663,8 +39688,9 @@ void main() {
     renderHeroEnergy();
     const missingAllEnergy = heroEnergy.fuelPct == null && heroEnergy.fuelRangeKm == null && heroEnergy.batteryPct == null && heroEnergy.batteryRangeKm == null;
     const missingEvPct = heroEnergy.batteryRangeKm != null && heroEnergy.batteryPct == null;
-    if (persist && data.diagnosticEnergyKeys && (missingAllEnergy || missingEvPct)) {
-      addActionLog(`\u8F66\u51B5\u80FD\u6E90\u5B57\u6BB5\u8BCA\u65AD\uFF1A${data.diagnosticEnergyKeys}`, "info");
+    const missingOdo = data.odometer == null && state.lastOdometer == null;
+    if (persist && data.diagnosticEnergyKeys && (missingAllEnergy || missingEvPct || missingOdo)) {
+      addActionLog(`\u8F66\u51B5\u5B57\u6BB5\u8BCA\u65AD\uFF1A${data.diagnosticEnergyKeys}`, "info");
     }
     if (data.odometer != null || data.fuelRangeKm != null || data.batteryRangeKm != null) {
       const htsEl = document.querySelector("#healthTripSummary");

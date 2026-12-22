@@ -668,10 +668,12 @@ test('parseDiagnostics & buildTelemetry handle single-object EV groups, unit str
       diagnosticResponse: [
         { diagnosticElement: { name: 'HIGH VOLTAGE BATTERY STATE OF CHARGE', value: '36.5', unit: '%' } },
         { diagnosticElement: { name: 'EV RANGE', value: '152', unit: 'KM' } },
+        { diagnosticElement: { name: 'TOTAL_MILEAGE', value: '18,240 公里', unit: 'KM' } },
       ],
     },
   });
   const hvTelemetry = client.buildTelemetry(parsedHvSoc);
   assert.equal(hvTelemetry.batteryPct, 37);
   assert.equal(hvTelemetry.batteryRangeKm, 152);
+  assert.equal(hvTelemetry.odometer, 18240);
 });
