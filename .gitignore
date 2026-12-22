@@ -13,3 +13,6 @@ debug.log
 hs_err_pid*.log
 builds/
 *.apk
+car-models-source/.tmp/
+car-models-source/tmp/
+_tmp_py/

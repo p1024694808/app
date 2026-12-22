@@ -501,29 +501,36 @@ private struct VehicleWidgetView: View {
     }
 
     private var actionButtons: some View {
-        HStack(spacing: 5) {
-            control("unlock", "解锁")
-            control("windows", "降车窗")
-            control("trunk", "开后备箱")
-            control("start", "远程启动")
-            control("find", "寻车")
+        let snap = entry.snapshot
+        let isUnlocked = snap?.locked == false
+        let isWinOpen = snap?.windowsOpen == true
+        let isTrunkOpen = snap?.trunkOpen == true
+        let isEngineOn = snap?.engineOn == true
+        return HStack(spacing: 5) {
+            control(isUnlocked ? "lock" : "unlock", isUnlocked ? "锁车" : "解锁", active: isUnlocked)
+            control(isWinOpen ? "closeWindows" : "windows", isWinOpen ? "关车窗" : "降车窗", active: isWinOpen)
+            control(isTrunkOpen ? "closeTrunk" : "trunk", isTrunkOpen ? "关后备箱" : "开后备箱", active: isTrunkOpen)
+            control(isEngineOn ? "stop" : "start", isEngineOn ? "熄火" : "远程启动", active: isEngineOn)
+            control("find", "寻车", active: false)
         }
     }
 
-    @ViewBuilder private func control(_ path: String, _ title: String) -> some View {
+    @ViewBuilder private func control(_ path: String, _ title: String, active: Bool = false) -> some View {
         if #available(iOSApplicationExtension 17.0, *) {
             Button(intent: BuickDesktopCommand(path)) {
-                desktopLabel(path, title)
+                desktopLabel(path, title, active: active)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(title)
         } else {
-            desktopLabel(path, title)
+            desktopLabel(path, title, active: active)
         }
     }
 
-    private func desktopLabel(_ path: String, _ title: String) -> some View {
+    private func desktopLabel(_ path: String, _ title: String, active: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12)
+        let fillColor = active ? accent.opacity(light ? 0.22 : 0.28) : ink.opacity(0.085)
+        let strokeColor = active ? accent.opacity(light ? 0.55 : 0.65) : ink.opacity(0.14)
         return Group {
             if night {
                 HStack(spacing: 2) { if !path.isEmpty { controlIcon(path) }; controlLabel(title) }
@@ -532,8 +539,8 @@ private struct VehicleWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: night ? 32 : 39)
-        .background(ink.opacity(0.085), in: shape)
-        .overlay(shape.strokeBorder(ink.opacity(0.14), lineWidth: 0.5))
+        .background(fillColor, in: shape)
+        .overlay(shape.strokeBorder(strokeColor, lineWidth: active ? 0.9 : 0.5))
         .contentShape(Rectangle())
     }
 

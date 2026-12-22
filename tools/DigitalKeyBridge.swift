@@ -5,6 +5,8 @@ import UIKit
 import CoreBluetooth
 import NetworkExtension
 import Compression
+import AVFoundation
+import CoreMotion
 
 // 蓝牙数字钥匙的 iOS 侧桥接：
 //  - 钥匙加密存 Keychain（dkSecureSet / dkSecureGet / dkSecureRemove，自动迁移旧明文）
@@ -39,6 +41,7 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "bleRssi", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleWrite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bleDisconnect", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getDrivingContext", returnType: CAPPluginReturnPromise),
     ]
 
     // MARK: - Keychain 加密存储（替代明文 localStorage）
@@ -357,8 +360,10 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func isGzipUpload(_ fileURL: URL) -> Bool {
-        guard let data = try? Data(contentsOf: fileURL) else { return false }
-        return data.range(of: Data([0x1f, 0x8b, 0x08])) != nil
+        guard let fh = FileHandle(forReadingAtPath: fileURL.path) else { return false }
+        defer { fh.closeFile() }
+        let head = fh.readData(ofLength: 65536)
+        return head.range(of: Data([0x1f, 0x8b, 0x08])) != nil
     }
 
     private func captureFiles() -> [URL] {
@@ -610,6 +615,8 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         var window = ""
         var latestMaterial: [String: Any]?
         var latestVkId = ""
+        var latestDeviceId = ""
+        var bleNameCounts: [String: Int] = [:]
         var finished = false
         var decodeFailed = false
 
@@ -632,6 +639,17 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
             window.append(text)
             if let id = lastRegexGroup("(?i)vkid[:：]\\s*([0-9a-f]{16})", in: window) {
                 latestVkId = id.uppercased()
+            }
+            // 全流追踪 deviceId (G107/activeDevice) 与车端蓝牙名 (SGMxxxxxx)，避免超出 14KB 滑动窗口导致丢字段
+            if let dev = lastRegexGroup("activeDevice[\"\\s:]+([0-9A-Fa-f]{32})", in: text)
+                ?? lastRegexGroup("\"deviceId\"\\s*:\\s*\"([0-9A-Fa-f]{32})\"", in: text)
+                ?? lastRegexGroup("G107[\"\\s:]+([0-9A-Fa-f]{32})", in: text) {
+                latestDeviceId = dev.uppercased()
+            }
+            for match in regexMatches("(SGM[0-9A-Fa-f]{6})", in: text) {
+                if let bn = regexGroup(at: match, in: text)?.uppercased() {
+                    bleNameCounts[bn, default: 0] += 1
+                }
             }
             if window.contains("添加钥匙") {
                 if let mat = extractMaterial(fromLogText: window) {
@@ -683,7 +701,14 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         if window.contains("添加钥匙"), let mat = extractMaterial(fromLogText: window) {
             latestMaterial = mat
         }
-        if let mat = latestMaterial {
+        if var mat = latestMaterial {
+            if (mat["deviceId"] as? String ?? "").isEmpty && !latestDeviceId.isEmpty {
+                mat["deviceId"] = latestDeviceId
+            }
+            if (mat["bleName"] as? String ?? "").isEmpty,
+               let bestBle = bleNameCounts.max(by: { $0.value < $1.value })?.key {
+                mat["bleName"] = bestBle
+            }
             if !latestVkId.isEmpty,
                let materialId = (mat["vkId"] as? String)?.uppercased(),
                materialId != latestVkId {
@@ -763,22 +788,34 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    private func captureTimestampMs(_ name: String) -> Int64 {
+        // upload-<ms>-<rand>.bin
+        let trimmed = name.replacingOccurrences(of: "upload-", with: "")
+        let head = trimmed.split(separator: "-").first.map(String.init) ?? ""
+        return Int64(head) ?? 0
+    }
+
     @objc func captureImportKey(_ call: CAPPluginCall) {
         DispatchQueue.global(qos: .userInitiated).async {
-            var sources: [(name: String, url: URL, cleanup: Bool)] = []
-            // 上传流程还会产生 JSON 确认请求（只有 uploadId）；这里只取真正的 gzip 日志。
-            for file in self.captureFiles().filter({ self.isGzipUpload($0) }).prefix(4) {
-                sources.append((file.lastPathComponent, file, false))
+            var seenNames = Set<String>()
+            var sources: [(name: String, url: URL, cleanup: Bool, stamp: Int64)] = []
+            // 同时检查本地 App Group 与 VPN 扩展本地接口（127.0.0.1:8899），避免重签/巨魔环境下 App Group 未同步漏抓
+            for file in self.captureFiles().filter({ self.isGzipUpload($0) }).prefix(6) {
+                let name = file.lastPathComponent
+                seenNames.insert(name)
+                let mtimeMs = Int64(((try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0) * 1000)
+                let stamp = max(self.captureTimestampMs(name), mtimeMs)
+                sources.append((name, file, false, stamp))
             }
-            if sources.isEmpty {
-                for name in self.remoteCaptureList().prefix(4) {
-                    let safe = (name as NSString).lastPathComponent
-                    if let tmp = self.httpDownloadToTempSync("http://127.0.0.1:8899/captures/\(safe)", timeout: 25) {
-                        if self.isGzipUpload(tmp) {
-                            sources.append((safe, tmp, true))
-                        } else {
-                            try? FileManager.default.removeItem(at: tmp)
-                        }
+            for name in self.remoteCaptureList().prefix(6) {
+                let safe = (name as NSString).lastPathComponent
+                if seenNames.contains(safe) { continue }
+                if let tmp = self.httpDownloadToTempSync("http://127.0.0.1:8899/captures/\(safe)", timeout: 25) {
+                    if self.isGzipUpload(tmp) {
+                        seenNames.insert(safe)
+                        sources.append((safe, tmp, true, self.captureTimestampMs(safe)))
+                    } else {
+                        try? FileManager.default.removeItem(at: tmp)
                     }
                 }
             }
@@ -787,19 +824,31 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
                     try? FileManager.default.removeItem(at: src.url)
                 }
             }
+            sources.sort { $0.stamp > $1.stamp }
             if sources.isEmpty {
                 call.reject("还没有抓到上传日志：请保持抓包 VPN 开启，在 iBuick 提交一次日志后再点导入")
                 return
             }
-            // 只解析最新一次上传，避免“新日志没有物料”时回退到旧抓包，把旧钥匙当新钥匙。
-            let src = sources[0]
-            let (material, err) = self.parseUploadFile(src.url)
-            if let material = material {
-                self.clearLocalCaptureFiles()
-                call.resolve(["material": material, "file": src.name])
-                return
+            // 同一次上传可能拆分多个 gzip（或末尾附带无钥匙状态包）；仅允许检查距最新包 120 秒内的同一批次，
+            // 且 parseUploadFile 严格校验 materialId == latestVkId，绝不回退旧抓包。
+            let newestStamp = sources[0].stamp
+            let batch = sources.prefix(4).filter { newestStamp == 0 || $0.stamp == 0 || (newestStamp - $0.stamp) <= 120_000 }
+            var firstErr = ""
+            for src in batch {
+                let (material, err) = self.parseUploadFile(src.url)
+                if let material = material {
+                    _ = self.httpGetSync("http://127.0.0.1:8899/captures/clear", timeout: 2)
+                    self.clearLocalCaptureFiles()
+                    call.resolve(["material": material, "file": src.name])
+                    return
+                }
+                if err.contains("已拒绝旧钥匙") {
+                    call.reject(err)
+                    return
+                }
+                if firstErr.isEmpty { firstErr = err }
             }
-            call.reject(err.isEmpty ? "抓到的文件里没有找到钥匙物料" : err)
+            call.reject(firstErr.isEmpty ? "抓到的文件里没有找到钥匙物料" : firstErr)
         }
     }
 
@@ -1093,6 +1142,54 @@ public class DigitalKeyPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    private static let motionQueue = OperationQueue()
+    private static let motionManager = CMMotionActivityManager()
+    private static var lastAutomotive = false
+    private static var lastMotionCheckAt: Date = .distantPast
+
+    private func isCarAudioRouteActive() -> Bool {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        let carNameHints = ["buick", "cadillac", "chevrolet", "sgm", "onstar", "carplay", "mybuick", "handsfree", "car audio", "别克", "凯迪拉克", "雪佛兰", "车载"]
+        for port in outputs {
+            if port.portType == .carAudio { return true }
+            if port.portType == .bluetoothHFP || port.portType == .bluetoothA2DP {
+                let lower = port.portName.lowercased()
+                if carNameHints.contains(where: { lower.contains($0) }) { return true }
+            }
+        }
+        return false
+    }
+
+    @objc func getDrivingContext(_ call: CAPPluginCall) {
+        let carAudio = isCarAudioRouteActive()
+        var automotive = Self.lastAutomotive
+        // 仅在系统已授权运动与健身权限时静默读取最近驾驶态，绝不主动弹权限框
+        if CMMotionActivityManager.isActivityAvailable(),
+           CMMotionActivityManager.authorizationStatus() == .authorized,
+           Date().timeIntervalSince(Self.lastMotionCheckAt) >= 4 {
+            Self.lastMotionCheckAt = Date()
+            let now = Date()
+            Self.motionManager.queryActivityStarting(from: now.addingTimeInterval(-25), to: now, to: Self.motionQueue) { activities, _ in
+                if let latest = activities?.last {
+                    Self.lastAutomotive = latest.automotive && latest.confidence != .low
+                }
+                call.resolve([
+                    "carAudio": carAudio,
+                    "carMode": false,
+                    "automotive": Self.lastAutomotive,
+                    "interconnectActive": false,
+                ])
+            }
+            return
+        }
+        call.resolve([
+            "carAudio": carAudio,
+            "carMode": false,
+            "automotive": automotive,
+            "interconnectActive": false,
+        ])
+    }
+
     @objc func bleDisconnect(_ call: CAPPluginCall) {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { self.bleDisconnect(call) }
@@ -1274,8 +1371,14 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func matchesScanTarget(id: String, name: String) -> Bool {
         let upName = name.uppercased()
         let upId = id.uppercased()
+        // 优先匹配车端固定广播名 SGMxxxxxx（iOS 的 peripheral UUID 可能轮换），其次匹配 UUID
+        if !scanTargetName.isEmpty {
+            if upName == scanTargetName { return true }
+            // 尚未收到真实名称（SGM-BLE 占位）时不提前命中，等扫描响应包带回真名再停扫
+            if upName == "SGM-BLE" || upName.isEmpty { return false }
+            return false
+        }
         if !scanTargetAddress.isEmpty && upId == scanTargetAddress { return true }
-        if !scanTargetName.isEmpty && upName == scanTargetName { return true }
         return scanTargetAddress.isEmpty && scanTargetName.isEmpty && upName.hasPrefix("SGM")
     }
 
@@ -1313,6 +1416,24 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         cm.stopScan()
         found.removeAll()
         foundOrder.removeAll()
+        // 补充检索已被 iOS 系统级连接的车辆（已连接设备不会出现在常规广播扫描结果中）
+        let icceSvc = CBUUID(string: "0236FFF0-CF3A-11E1-EFDE-0002A5D5C51B")
+        for connected in cm.retrieveConnectedPeripherals(withServices: [icceSvc]) {
+            let id = connected.identifier.uuidString
+            let name = connected.name ?? ""
+            let displayName = name.isEmpty ? "SGM-BLE" : name
+            peripherals[id] = connected
+            found[id] = [
+                "address": id,
+                "name": displayName,
+                "rssi": -65,
+            ]
+            if !foundOrder.contains(id) { foundOrder.append(id) }
+            if scanStopOnRssi > Int.min && -65 >= scanStopOnRssi && matchesScanTarget(id: id, name: displayName) {
+                resolveScan(nil)
+                return
+            }
+        }
         cm.scanForPeripherals(
             withServices: nil,
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
@@ -1330,6 +1451,10 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     // MARK: 连接
 
     private func beginConnect(_ peripheral: CBPeripheral, cm: CBCentralManager) {
+        if let prev = active, prev !== peripheral {
+            prev.delegate = nil
+            cm.cancelPeripheralConnection(prev)
+        }
         fffcFallbackWork?.cancel()
         fffcFallbackWork = nil
         pendingFffe = nil
@@ -1535,7 +1660,9 @@ final class BuickBle: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         guard scanCallback != nil, (-127 ... -1).contains(RSSI.intValue) else { return }
         let id = peripheral.identifier.uuidString
         let advName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-        let name = advName ?? peripheral.name ?? ""
+        let prevName = (found[id]?["name"] as? String) ?? ""
+        let rawName = advName ?? peripheral.name ?? ""
+        let name = !rawName.isEmpty ? rawName : (prevName != "SGM-BLE" ? prevName : "")
         let advServices = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
         guard isBuickCar(id: id, name: name, advServices: advServices) else { return }
         peripherals[id] = peripheral

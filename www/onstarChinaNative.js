@@ -1020,12 +1020,17 @@ export class NativeOnStarChinaClient {
     const fallbackPlate =
       (this.vehicle && (this.vehicle.licensePlate || this.vehicle.plateNo || this.vehicle.licensePlateNo)) || '';
     const licensePlate = String(src.licensePlate || src.plateNo || fallbackPlate || '').trim().toUpperCase();
+    const extraOdo = toNum(
+      src.odometer ?? src.totalOdometer ?? src.totalMileage ?? src.currentMileage ??
+      src.mileage ?? src.mileageKm ?? src.totalDistance ?? src.odo
+    );
     return {
       vin: String(src.vin || this.vin || '').trim().toUpperCase(),
       make: String(src.make || '').trim(),
       model: String(src.model || '').trim(),
       year: String(src.year || '').trim(),
       licensePlate,
+      odometer: extraOdo != null && extraOdo > 0 && extraOdo <= 3000000 ? Math.round(extraOdo) : null,
       insuranceComp: String(src.insuranceComp || '').trim(),
       compulsoryInsuranceExpireDate: String(src.compulsoryInsuranceExpireDate || '').trim(),
       businessInsuranceExpireDate: String(src.businessInsuranceExpireDate || '').trim(),
@@ -1646,6 +1651,23 @@ export class NativeOnStarChinaClient {
       ...collectGroups(body.evDiagnosticResponse),
       ...collectGroups(body.chargingMetrics),
     ];
+    // Collect any additional EV/Ultium diagnostic groups or nested diagnosticElement lists under body
+    const knownGroupKeys = new Set(['diagnosticResponse', 'evDiagnosticResponse', 'chargingMetrics', 'location']);
+    for (const [bk, bv] of Object.entries(body)) {
+      if (knownGroupKeys.has(bk) || bv == null) continue;
+      if (typeof bv === 'object') {
+        for (const item of collectGroups(bv)) {
+          if (item && typeof item === 'object' && (item.diagnosticElement || (item.name && (item.value !== undefined || item.message !== undefined)))) {
+            groups.push(item);
+          }
+        }
+      } else if (/^(?:odometer|totalOdometer|totalMileage|currentMileage|mileage|totalDistance|odo)$/i.test(bk)) {
+        const directNum = toNum(bv);
+        if (directNum != null && !out.ODOMETER) {
+          out.ODOMETER = { value: directNum, unit: 'km', message: '' };
+        }
+      }
+    }
     for (const grp of groups) {
       if (!grp || typeof grp !== 'object') continue;
       const rawEls = grp.diagnosticElement;
@@ -1671,6 +1693,10 @@ export class NativeOnStarChinaClient {
           };
         }
       }
+    }
+    if (!out.ODOMETER && res && typeof res === 'object') {
+      const rootOdo = toNum(res.odometer ?? res.totalOdometer ?? res.totalMileage ?? res.mileage);
+      if (rootOdo != null) out.ODOMETER = { value: rootOdo, unit: 'km', message: '' };
     }
     out._meta = {
       updated: (res && res.completionTime) || null,
@@ -1878,31 +1904,87 @@ export class NativeOnStarChinaClient {
       }
     }
 
-    let odometer = getValAny([
+    const normalizeDistanceKm = item => {
+      if (!item) return null;
+      const v = toNum(item.value ?? item.message);
+      if (v == null || v < 0) return null;
+      const u = String(item.unit || '').trim().toLowerCase();
+      if (u === 'mi' || u === 'mile' || u === 'miles') return v * 1.60934;
+      if ((u === 'm' || u === 'meter' || u === 'meters' || u === '米') && v >= 1000) return v / 1000;
+      return v;
+    };
+    const getOdoAny = keys => {
+      for (const k of keys) {
+        const item = getItem(k);
+        const v = normalizeDistanceKm(item);
+        if (v != null && v >= 0 && v <= 3000000) return v;
+      }
+      return null;
+    };
+    let odometer = getOdoAny([
       'ODOMETER',
       'TOTAL ODOMETER',
       'VEHICLE ODOMETER',
       'CURRENT ODOMETER',
       'ODOMETER READING',
       'EV ODOMETER',
+      'HV ODOMETER',
       'LIFETIME ODOMETER',
       'TOTAL MILEAGE',
       'VEHICLE MILEAGE',
+      'CURRENT MILEAGE',
+      'EV MILEAGE',
+      'CUMULATIVE MILEAGE',
+      'ACCUMULATED MILEAGE',
       'MILEAGE',
       'TOTAL DISTANCE',
+      'VEHICLE DISTANCE',
       'LIFETIME DISTANCE',
+      'LIFETIME EV DISTANCE',
+      'LIFETIME ELECTRIC DISTANCE',
+      'EV TOTAL DISTANCE',
+      'DRIVEN DISTANCE',
+      'CUMULATIVE DISTANCE',
+      'ODO',
+      'TOTAL ODO',
+      '总里程',
     ]);
     if (odometer == null) {
-      odometer = findValByPattern(
-        /(?:ODOMETER|TOTAL\s+MILEAGE|VEHICLE\s+MILEAGE|LIFETIME\s+DISTANCE|\bMILEAGE\b)/,
-        /(?:TRIP|LAST|DAILY|AVG|AVERAGE|SINCE|OIL|FILTER|NEXT|SERVICE|MAINT|RANGE|REMAIN|FUEL|ECON|TARGET)/,
-        0,
-        3000000,
-        /KM|MI|公里/i
-      );
+      const includeOdo = /(?:ODOMETER|\bODO\b|(?:TOTAL|VEHICLE|CURRENT|CUMULATIVE|ACCUMULATED|LIFETIME|EV|ELECTRIC)\s+(?:[A-Z]+\s+)?(?:MILEAGE|DISTANCE)|\bMILEAGE\b|总里程)/;
+      const excludeOdo = /(?:TRIP|LAST|DAILY|AVG|AVERAGE|SINCE|OIL|FILTER|NEXT|SERVICE|MAINT|RANGE|REMAIN|FUEL|ECON|TARGET|LIMIT|MAX|MIN)/;
+      let odoFallback = null;
+      for (const [nk, item] of normMap.entries()) {
+        if (!includeOdo.test(nk) || excludeOdo.test(nk)) continue;
+        const v = normalizeDistanceKm(item);
+        if (v == null || v < 0 || v > 3000000) continue;
+        if (/KM|MI|M\b|公里|米/i.test(String(item.unit || ''))) {
+          odometer = v;
+          break;
+        }
+        if (odoFallback == null) odoFallback = v;
+      }
+      if (odometer == null) odometer = odoFallback;
     }
     if (odometer == null && this.vehicle && typeof this.vehicle === 'object') {
-      odometer = toNum(this.vehicle.odometer ?? this.vehicle.totalMileage ?? this.vehicle.mileage ?? this.vehicle.totalDistance);
+      const scanVehicleOdo = obj => {
+        if (!obj || typeof obj !== 'object') return null;
+        const direct = toNum(
+          obj.odometer ?? obj.totalOdometer ?? obj.totalMileage ?? obj.currentMileage ??
+          obj.mileage ?? obj.mileageKm ?? obj.totalDistance ?? obj.odo
+        );
+        if (direct != null && direct > 0 && direct <= 3000000) return direct;
+        for (const subKey of ['vehicleInfo', 'vehicleStatus', 'extraInfo', 'status']) {
+          if (obj[subKey] && typeof obj[subKey] === 'object') {
+            const nested = toNum(
+              obj[subKey].odometer ?? obj[subKey].totalOdometer ?? obj[subKey].totalMileage ??
+              obj[subKey].currentMileage ?? obj[subKey].mileage ?? obj[subKey].totalDistance
+            );
+            if (nested != null && nested > 0 && nested <= 3000000) return nested;
+          }
+        }
+        return null;
+      };
+      odometer = scanVehicleOdo(this.vehicle);
     }
 
     const energyDiagSummary = [];
@@ -1914,11 +1996,17 @@ export class NativeOnStarChinaClient {
         energyDiagSummary.push(`${nk}${unitStr}=${valStr || 'na'}`);
       }
     }
-    const diagnosticEnergyKeys = energyDiagSummary.length > 0
+    let diagnosticEnergyKeys = energyDiagSummary.length > 0
       ? energyDiagSummary.slice(0, 22).join(', ').slice(0, 460)
       : ((isPureEvPayload && batteryPct == null) || odometer == null
           ? Array.from(normMap.keys()).slice(0, 28).join(', ').slice(0, 460)
           : '');
+    if (odometer == null && energyDiagSummary.length > 0) {
+      const allKeys = Array.from(normMap.keys()).filter(k => !/(?:TIRE|DOOR|WINDOW|LOCK|OIL|FILTER|AIR|HAZARD)/.test(k));
+      if (allKeys.length) {
+        diagnosticEnergyKeys = `${diagnosticEnergyKeys} | ALL: ${allKeys.slice(0, 24).join(', ')}`.slice(0, 560);
+      }
+    }
 
     // Parse real vehicle body states supported by 2025 LaCrosse (DOOR LAST REMOTE LOCK STATUS, WINDOW POSITION STATUS, REAR CLOSURE LOCK STATUS, REMOTE START STATUS, HAZARD REQUEST ACTIVE, DOOR AJAR STATUS)
     const parseStateByPattern = (keyRegex, trueRegex, falseRegex) => {

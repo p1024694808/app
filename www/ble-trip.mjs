@@ -5,6 +5,7 @@ export function createBleTrip(saved, save) {
   let lastFar = null;
   let misses = [];
   let readings = [];
+  let unlockedAt = 0;
 
   function clearReadings() {
     readings = [];
@@ -22,12 +23,27 @@ export function createBleTrip(saved, save) {
   return {
     get phase() { return phase; },
     get canUnlock() { return phase === 'approach'; },
-    canLock(unlockEnabled) {
+    get unlockedAt() { return unlockedAt; },
+    canLock(unlockEnabled, now = 0, minCooldownMs = 0) {
+      if (minCooldownMs > 0 && now > 0 && unlockedAt > 0 && now - unlockedAt < minCooldownMs) {
+        return false;
+      }
       return phase === 'inside' || (!unlockEnabled && phase === 'approach');
     },
     // 在发送之前占用本轮机会，避免未收到确认时重发。
-    attempt(action) { change(action === 'unlock' ? 'inside' : 'departed'); },
-    reset() { change('approach'); },
+    attempt(action, now = 0) {
+      if (action === 'unlock') {
+        unlockedAt = now || Date.now();
+        change('inside');
+      } else {
+        unlockedAt = 0;
+        change('departed');
+      }
+    },
+    reset() {
+      unlockedAt = 0;
+      change('approach');
+    },
     clearReadings,
     seen() { misses = []; },
     missedScan(now) {
@@ -38,14 +54,15 @@ export function createBleTrip(saved, save) {
       misses.push(now);
       if (misses.length >= 3 && now - misses[0] >= 45000) change('approach');
     },
-    observe(rssi, connect, now) {
+    // rearmThreshold: 应传入 min(connect, lock)（开启落锁时），确保必须走到落锁线外持续 20s 才重新武装
+    observe(rssi, rearmThreshold, now) {
       misses = [];
       if (phase === 'approach') return;
-      if (rssi > connect - 4) {
+      if (rssi > rearmThreshold - 4) {
         farSince = lastFar = null;
         return;
       }
-      if (lastFar === null || now < lastFar || now - lastFar > 3000) farSince = now;
+      if (lastFar === null || now < lastFar || now - lastFar > 3500) farSince = now;
       lastFar = now;
       if (now - farSince >= 20000) change('approach');
     },

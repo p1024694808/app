@@ -27,7 +27,7 @@ public class VehicleWidgetPlugin extends Plugin {
         String nonce = prefs().getString("nonce", null);
         String action = intent.getStringExtra("widgetAction");
         if (nonce == null || !nonce.equals(intent.getStringExtra("widgetNonce"))
-                || !Arrays.asList(VehicleWidgetProvider.ACTIONS).contains(action)) return;
+                || !Arrays.asList(VehicleWidgetProvider.ALL_ACTIONS).contains(action)) return;
         intent.removeExtra("widgetAction");
         intent.removeExtra("widgetNonce");
         JSObject event = new JSObject();
@@ -81,6 +81,9 @@ public class VehicleWidgetPlugin extends Plugin {
         long time = call.getData().optLong("updatedAt", 0);
         if (time <= 0 || time < prefs().getLong("updated", 0)) { call.resolve(); return; }
         Boolean locked = call.getBoolean("locked");
+        Boolean windowsOpen = call.getBoolean("windowsOpen");
+        Boolean trunkOpen = call.getBoolean("trunkOpen");
+        Boolean engineOn = call.getBoolean("engineOn");
         com.getcapacitor.JSObject d = call.getData();
         String rangeStr = d.isNull("rangeKm") ? "—" : d.optString("rangeKm", "—");
         String odoStr = d.isNull("odometerKm") ? "" : d.optString("odometerKm", "");
@@ -88,14 +91,21 @@ public class VehicleWidgetPlugin extends Plugin {
         String fuelRangeStr = d.isNull("fuelRangeKm") ? "" : d.optString("fuelRangeKm", "");
         String battStr = d.isNull("batteryPercent") ? "" : d.optString("batteryPercent", "");
         String battRangeStr = d.isNull("batteryRangeKm") ? "" : d.optString("batteryRangeKm", "");
-        prefs().edit().putLong("updated", time).putString("name", call.getString("name", "别克 Control"))
+        SharedPreferences.Editor ed = prefs().edit()
+            .putLong("updated", time)
+            .putString("name", call.getString("name", "别克 Control"))
             .putString("range", rangeStr)
             .putString("odometer", odoStr)
             .putString("fuel", fuelStr)
             .putString("fuelRange", fuelRangeStr)
             .putString("battery", battStr)
             .putString("batteryRange", battRangeStr)
-            .putString("lock", locked == null ? "" : locked ? "已锁车" : "未锁车").apply();
+            .putString("lock", locked == null ? "" : locked ? "已锁车" : "未锁车");
+        if (locked != null) ed.putString("lockedState", locked ? "1" : "0");
+        if (windowsOpen != null) ed.putString("windowsOpenState", windowsOpen ? "1" : "0");
+        if (trunkOpen != null) ed.putString("trunkOpenState", trunkOpen ? "1" : "0");
+        if (engineOn != null) ed.putString("engineOnState", engineOn ? "1" : "0");
+        ed.apply();
         VehicleWidgetProvider.refresh(getContext());
         call.resolve();
     }

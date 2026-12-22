@@ -24,7 +24,13 @@ import java.util.UUID;
 
 public class VehicleWidgetProvider extends AppWidgetProvider {
     static final String[] ACTIONS = {"unlock", "windows", "trunk", "start", "find"};
+    static final String[] ALL_ACTIONS = {
+        "unlock", "lock", "windows", "openWindows", "closeWindows",
+        "trunk", "openTrunk", "closeTrunk", "start", "stop", "find"
+    };
     static final String ACTION_TOGGLE_MILEAGE = "com.buick.lacrosse3d.ACTION_TOGGLE_MILEAGE";
+    private static final int[] SLOTS = {R.id.buick_slot0, R.id.buick_slot1,
+        R.id.buick_slot2, R.id.buick_slot3, R.id.buick_slot4};
     private static final int[] BUTTONS = {R.id.buick_action0, R.id.buick_action1,
         R.id.buick_action2, R.id.buick_action3, R.id.buick_action4};
 
@@ -229,15 +235,49 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
             views.setTextViewText(R.id.buick_fuel, "打开应用同步车况");
             views.setTextColor(R.id.buick_fuel, Color.parseColor("#C1E5FF"));
         }
+        // 根据实车最新状态动态切换 5 个控制按钮的动作、文案、图标与激活高亮态
+        boolean isUnlocked = "0".equals(p.getString("lockedState", "")) || "未锁车".equals(p.getString("lock", ""));
+        boolean isWinOpen = "1".equals(p.getString("windowsOpenState", ""));
+        boolean isTrunkOpen = "1".equals(p.getString("trunkOpenState", ""));
+        boolean isEngineOn = "1".equals(p.getString("engineOnState", ""));
+        String[] dynActions = {
+            isUnlocked ? "lock" : "unlock",
+            isWinOpen ? "closeWindows" : "windows",
+            isTrunkOpen ? "closeTrunk" : "trunk",
+            isEngineOn ? "stop" : "start",
+            "find"
+        };
+        String[] dynLabels = {
+            isUnlocked ? "锁车" : "解锁",
+            isWinOpen ? "关车窗" : "降车窗",
+            isTrunkOpen ? "关后备箱" : "开后备箱",
+            isEngineOn ? "熄火" : "远程启动",
+            "寻车"
+        };
+        int[] dynIcons = {
+            isUnlocked ? R.drawable.buick_action_lock : R.drawable.buick_action0,
+            isWinOpen ? R.drawable.buick_action_win_close : R.drawable.buick_action1,
+            isTrunkOpen ? R.drawable.buick_action_trunk_close : R.drawable.buick_action2,
+            isEngineOn ? R.drawable.buick_action_stop : R.drawable.buick_action3,
+            R.drawable.buick_action4
+        };
+        boolean[] dynActive = { isUnlocked, isWinOpen, isTrunkOpen, isEngineOn, false };
+        for (int j = 0; j < BUTTONS.length; j++) {
+            views.setTextViewText(BUTTONS[j], dynLabels[j]);
+            views.setTextViewCompoundDrawablesRelative(BUTTONS[j], 0, dynIcons[j], 0, 0);
+            views.setInt(SLOTS[j], "setBackgroundResource",
+                dynActive[j] ? R.drawable.buick_key_active : R.drawable.buick_key);
+        }
+
         if (status != null && android.os.SystemClock.elapsedRealtime() < expiry) {
             if (pending == null) views.setTextViewText(R.id.buick_time, status);
-            for (int j = 0; j < ACTIONS.length; j++) {
-                boolean working = ACTIONS[j].equals(pending);
+            for (int j = 0; j < dynActions.length; j++) {
+                boolean working = dynActions[j].equals(pending) || ACTIONS[j].equals(pending);
                 views.setViewVisibility(BUTTONS[j], working ? View.INVISIBLE : View.VISIBLE);
                 views.setViewVisibility(SPIN[j], working ? View.VISIBLE : View.GONE);
             }
         } else {
-            for (int j = 0; j < ACTIONS.length; j++) {
+            for (int j = 0; j < dynActions.length; j++) {
                 views.setViewVisibility(BUTTONS[j], View.VISIBLE);
                 views.setViewVisibility(SPIN[j], View.GONE);
             }
@@ -250,9 +290,9 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
             nonce = UUID.randomUUID().toString();
             p.edit().putString("nonce", nonce).apply();
         }
-        for (int i = -1; i < ACTIONS.length; i++) {
+        for (int i = -1; i < dynActions.length; i++) {
             Intent intent = i < 0 ? new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP) : new Intent(c, WidgetConfirmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
-            if (i >= 0) intent.putExtra("widgetNonce", nonce).putExtra("widgetAction", ACTIONS[i]);
+            if (i >= 0) intent.putExtra("widgetNonce", nonce).putExtra("widgetAction", dynActions[i]);
             views.setOnClickPendingIntent(i < 0 ? R.id.buick_root : BUTTONS[i],
                 PendingIntent.getActivity(c, 4100 + i, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         }

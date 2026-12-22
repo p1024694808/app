@@ -13,15 +13,31 @@ function timestamp(value) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+function widgetBool(value) {
+  return typeof value === 'boolean' ? value : null;
+}
+
+function deriveWindowsOpen(data) {
+  if (typeof data.windowsOpen === 'boolean') return data.windowsOpen;
+  if (data.windows && typeof data.windows === 'object') {
+    const vals = Object.values(data.windows).filter(v => typeof v === 'boolean');
+    if (vals.length) return vals.some(v => v === true);
+  }
+  return null;
+}
+
 export function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
   const fuelRangeKm = widgetNumber(data.fuelRangeKm, 3000);
   const fuelPercent = widgetNumber(data.fuelPct, 100);
   const batteryRangeKm = widgetNumber(data.batteryRangeKm, 3000);
   const batteryPercent = widgetNumber(data.batteryPct, 100);
   const odometerKm = widgetNumber(data.odometer, 3000000);
-  const locked = typeof data.locked === 'boolean' ? data.locked : null;
+  const locked = widgetBool(data.locked);
+  const windowsOpen = deriveWindowsOpen(data);
+  const trunkOpen = widgetBool(data.trunkOpen);
+  const engineOn = widgetBool(data.engineOn);
   const updatedAt = timestamp(data.dataTime) ?? timestamp(data.updatedAt) ?? fallbackTime;
-  if ([fuelRangeKm, fuelPercent, batteryRangeKm, batteryPercent, odometerKm, locked].every(value => value == null) ||
+  if ([fuelRangeKm, fuelPercent, batteryRangeKm, batteryPercent, odometerKm, locked, windowsOpen, trunkOpen, engineOn].every(value => value == null) ||
       updatedAt == null || updatedAt < (previous?.updatedAt ?? 0)) return previous;
 
   const mergedFuelRangeKm = fuelRangeKm ?? previous?.fuelRangeKm ?? (previous?.batteryRangeKm == null && previous?.batteryPercent == null ? previous?.rangeKm ?? null : null);
@@ -33,6 +49,10 @@ export function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
     ? (mergedFuelRangeKm + mergedBatteryRangeKm)
     : (mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null);
 
+  const mergedWindowsOpen = windowsOpen ?? previous?.windowsOpen ?? null;
+  const mergedTrunkOpen = trunkOpen ?? previous?.trunkOpen ?? null;
+  const mergedEngineOn = engineOn ?? previous?.engineOn ?? null;
+
   const model = String(name ?? '').trim();
   const snapshot = {
     name: model && !/\bVIN\b|\b[A-HJ-NPR-Z0-9]{17}\b/i.test(model) ? model.slice(0, 28) : '别克车辆',
@@ -42,6 +62,9 @@ export function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
     locked: locked ?? previous?.locked ?? null,
     updatedAt,
   };
+  if (mergedWindowsOpen !== null) snapshot.windowsOpen = mergedWindowsOpen;
+  if (mergedTrunkOpen !== null) snapshot.trunkOpen = mergedTrunkOpen;
+  if (mergedEngineOn !== null) snapshot.engineOn = mergedEngineOn;
   if (hasEv) {
     snapshot.batteryPercent = mergedBatteryPercent;
     snapshot.batteryRangeKm = mergedBatteryRangeKm;
@@ -60,9 +83,16 @@ export function publishWidgetSnapshot(snapshot) {
 
 const widgetActions = new Map([
   ['unlock', 'unlock'],
+  ['lock', 'lock'],
   ['windows', 'openWindows'],
+  ['openWindows', 'openWindows'],
+  ['closeWindows', 'closeWindows'],
   ['trunk', 'openTrunk'],
+  ['openTrunk', 'openTrunk'],
+  ['closeTrunk', 'closeTrunk'],
   ['start', 'start'],
+  ['stop', 'cancelStart'],
+  ['cancelStart', 'cancelStart'],
   ['find', 'horn'],
 ]);
 

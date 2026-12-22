@@ -84,7 +84,10 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             name: String(name.prefix(28)), rangeKm: call.getInt("rangeKm"), fuelPercent: call.getInt("fuelPercent"),
             odometerKm: call.getInt("odometerKm"), locked: call.getBool("locked"), updatedAt: updatedAt,
             batteryPercent: call.getInt("batteryPercent"), batteryRangeKm: call.getInt("batteryRangeKm"),
-            fuelRangeKm: call.getInt("fuelRangeKm")
+            fuelRangeKm: call.getInt("fuelRangeKm"),
+            windowsOpen: call.getBool("windowsOpen"),
+            trunkOpen: call.getBool("trunkOpen"),
+            engineOn: call.getBool("engineOn")
         )
         DispatchQueue.main.async {
             guard let file = VehicleWidgetStorage.fileURL else {
@@ -166,7 +169,7 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     static func receive(_ url: URL) -> Bool {
         guard url.scheme == "buickcontrol", url.host == "widget" else { return false }
         let action = String(url.path.dropFirst())
-        if ["unlock", "windows", "trunk", "start", "find"].contains(action) {
+        if ["unlock", "lock", "windows", "openWindows", "closeWindows", "trunk", "openTrunk", "closeTrunk", "start", "stop", "find"].contains(action) {
             if let plugin = activePlugin {
                 plugin.notifyListeners("widgetAction", data: ["action": action], retainUntilConsumed: true)
             } else {
@@ -178,7 +181,12 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc public func setReceipt(_ call: CAPPluginCall) {
         guard let key = call.getString("action"),
-              let title = ["unlock":"解锁", "lock":"锁车", "windows":"降车窗", "trunk":"开后备箱", "start":"启动", "find":"寻车"][key],
+              let title = [
+                "unlock":"解锁", "lock":"锁车",
+                "windows":"降车窗", "openWindows":"降车窗", "closeWindows":"关车窗",
+                "trunk":"开后备箱", "openTrunk":"开后备箱", "closeTrunk":"关后备箱",
+                "start":"启动", "stop":"熄火", "find":"寻车"
+              ][key],
               let confirmed = call.getBool("confirmed"),
               let data = try? JSONEncoder().encode(VehicleReceipt(action: title, confirmed: confirmed, date: Date()))
         else { call.reject("Invalid widget receipt"); return }
@@ -246,7 +254,13 @@ private final class BuickNoRedirect: NSObject, URLSessionTaskDelegate {
 @MainActor private final class BuickDesktopSession {
     static var current: BuickDesktopSession?
     static var busy = false
-    static let labels = ["unlockDoor":"解锁", "lockDoor":"锁车", "openWindows":"降车窗", "closeWindows":"关闭车窗", "unlockTrunk":"打开后备箱", "lockTrunk":"锁定后备箱", "start":"远程启动", "alert":"闪灯鸣笛"]
+    static let labels = [
+        "unlockDoor":"解锁", "lockDoor":"锁车",
+        "openWindows":"降车窗", "closeWindows":"关车窗",
+        "unlockTrunk":"开后备箱", "lockTrunk":"关后备箱",
+        "start":"远程启动", "cancelStart":"远程熄火",
+        "alert":"闪灯鸣笛"
+    ]
     let wallEnd: Date
     let vin: String, pin: String, headers: [String:String], commands: [String:String], end: TimeInterval
     init?(_ obj: Any?) {

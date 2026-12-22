@@ -23,6 +23,7 @@ import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.
 import { dailyFuelEntry, estimateFallbackFuelRange, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
 import { escHtml } from './shared-utils.mjs';
 import { featureSupported, hasAnyFeature, loadFeatureCache, saveFeatureCache, clearFeatureCache } from './vehicle-features.js';
+import { DONATION_QR } from './donation-qr-data.js';
 
 let getLicenseVin = () => '';
 let latestNativeProfile = null;
@@ -4258,6 +4259,40 @@ function resetHeroEnergyState() {
   renderHeroEnergy();
 }
 
+function applyOdometerFallback(candidate, syncWidget = true) {
+  if (state.lastOdometer != null) return false;
+  const raw = candidate == null ? NaN : Number(String(candidate).replace(/,/g, '').replace(/[^\d.+-]/g, ''));
+  if (!Number.isFinite(raw) || raw <= 0 || raw > 3000000) return false;
+  const nextOdo = Math.round(raw);
+  state.lastOdometer = nextOdo;
+  const odoEl = document.querySelector('#odoValue');
+  if (odoEl) odoEl.textContent = nextOdo.toLocaleString();
+  const htsEl = document.querySelector('#healthTripSummary');
+  if (htsEl) {
+    const total = getHeroTotalRange();
+    htsEl.textContent = `${nextOdo.toLocaleString()} km 总里程 · 预计续航 ${total != null ? total : '--'} km`;
+  }
+  if (syncWidget && isBound()) {
+    const snap = mergeWidgetSnapshot(
+      vehicleWidgetSnapshot,
+      {
+        odometer: nextOdo,
+        locked: realVehicleStatus.locked,
+        windowsOpen: realWindowOpenState(),
+        trunkOpen: realVehicleStatus.trunkOpen,
+        engineOn: realVehicleStatus.engineOn,
+      },
+      accountBinding.modelName,
+      Date.now()
+    );
+    if (snap && snap !== vehicleWidgetSnapshot) {
+      vehicleWidgetSnapshot = snap;
+      publishWidgetSnapshot(snap);
+    }
+  }
+  return true;
+}
+
 function applyDailyFuelRangeFallback(syncWidget = false) {
   if (heroEnergy.fuelRangeOfficial) return false;
   const dailyRows = typeof fuelViewState === 'function' ? (fuelViewState()?.fuelDays || []) : [];
@@ -5313,6 +5348,9 @@ function applyNativeVehicleProfile(profile, { persist = true, autoPlate = true }
   if (card) card.hidden = !isBound();
 
   const extra = profile.extra || null;
+  if (extra && extra.odometer != null) {
+    applyOdometerFallback(extra.odometer, true);
+  }
   const pkg = profile.servicePackage || null;
   const cities = Array.isArray(profile.cities) ? profile.cities : [];
   if (cities.length && typeof cloudReportState === 'object' && cloudReportState) {
@@ -6724,6 +6762,17 @@ async function loadCloudDrivingReports(silent = false) {
       }
       addFuelTrips(fuelViewState(), all.trips);
       applyDailyFuelRangeFallback(true);
+    }
+    // 个别电车/奥特能车型 lastDiagnostics 缺失总里程时，从云端行程或行车报告兜底补齐
+    if (state.lastOdometer == null) {
+      const tripList = Array.isArray(all.trips?.trips) ? all.trips.trips : (Array.isArray(all.trips) ? all.trips : []);
+      const odoCand =
+        all.trips?.totalMileage ?? all.trips?.odometer ?? all.trips?.allMileage ??
+        tripList[0]?.endOdometer ?? tripList[0]?.odometer ?? tripList[0]?.totalMileage ??
+        all.behavior?.daily?.totalMileage ?? all.behavior?.daily?.odometer ??
+        all.behavior?.report?.totalMileage ?? all.behavior?.report?.odometer ??
+        all.fuel?.day?.totalOdometer ?? all.fuel?.day?.odometer;
+      applyOdometerFallback(odoCand, true);
     }
     renderFuelReport();
     renderDrivingBehaviorSection();
@@ -8335,7 +8384,27 @@ const appleMapsButton = document.querySelector('#openAppleMapLink');
 if (appleMapsButton) appleMapsButton.hidden = !mobileRelease.appleMaps;
 
 // DIGITAL_KEY_INTEGRATION: 蓝牙数字钥匙（本地拦截 + 钥匙保存/恢复，钥匙只存本机）
-mountDigitalKey({ showToast, addActionLog, getVin: () => (accountBinding && accountBinding.vin) || '' });
+mountDigitalKey({
+  showToast,
+  addActionLog,
+  getDrivingState: () => ({
+    speedKmh: state.driveMode === 'gps_sim' ? 0 : (Number(state.currentSpeedKmh) || 0),
+    telemetryDriving: Boolean(state.telemetryDriving),
+    isSimulated: state.driveMode === 'gps_sim',
+    engineRunning: realVehicleStatus.engineOn === true,
+  }),
+});
+// Sync live BLE 0302 VIP vehicle status into real vehicle memory & dynamic widgets
+window.addEventListener('buick:ble-vehicle-status', event => {
+  const st = event?.detail;
+  if (!st || typeof st !== 'object' || !isBound()) return;
+  const patch = {};
+  if (typeof st.locked === 'boolean') patch.locked = st.locked;
+  if (typeof st.windowsOpen === 'boolean') patch.windowsOpen = st.windowsOpen;
+  if (typeof st.trunkOpen === 'boolean') patch.trunkOpen = st.trunkOpen;
+  if (typeof st.remoteStartActive === 'boolean') patch.engineOn = st.remoteStartActive || st.powerOn === true;
+  if (Object.keys(patch).length) applyRemoteTelemetry(patch, true);
+});
 // Any confirmed BLE operation (manual, scene or proximity auto lock/unlock) becomes real vehicle memory.
 window.addEventListener('buick:rke-confirmed', event => {
   const detail = event?.detail;
@@ -8800,8 +8869,17 @@ window.buickDesktopSession = () => {
   const ttl = Math.min(appLicense.desktopLease(c.vin), c.expiresAt * 1000 - 15000) - Date.now();
   if (!(ttl > 0)) return null;
   return { vin: c.vin, pin: c.pin, ttl, headers: c.desktopHeaders(), commands: {
-    unlock: 'unlockDoor', windows: 'openWindows',
-    trunk: 'unlockTrunk', start: 'start', find: 'alert'
+    unlock: 'unlockDoor',
+    lock: 'lockDoor',
+    windows: 'openWindows',
+    openWindows: 'openWindows',
+    closeWindows: 'closeWindows',
+    trunk: 'unlockTrunk',
+    openTrunk: 'unlockTrunk',
+    closeTrunk: 'lockTrunk',
+    start: 'start',
+    stop: 'cancelStart',
+    find: 'alert',
   }};
 };
 let widgetStatusRequest = 0;
@@ -9741,6 +9819,48 @@ document.querySelector('#closeAboutQrBtn')?.addEventListener('click', () => {
 });
 aboutQrModal?.addEventListener('click', (event) => {
   if (event.target === aboutQrModal) aboutQrModal.hidden = true;
+});
+
+// ---------- 友情捐赠：收在关于卡底部，只打开底部抽屉，不参与任何功能/授权判断 ----------
+const donationModal = document.querySelector('#donationModal');
+const donationQrImage = document.querySelector('#donationQrImage');
+const donationHint = document.querySelector('#donationHint');
+const donationTabs = [...document.querySelectorAll('[data-donation-channel]')];
+const DONATION_CHANNELS = {
+  wechat: { label: '微信支付', alt: '微信支付捐赠二维码' },
+  alipay: { label: '支付宝', alt: '支付宝捐赠二维码' },
+};
+
+function setDonationChannel(channel) {
+  const info = DONATION_CHANNELS[channel] ? channel : 'wechat';
+  const image = DONATION_QR[info];
+  if (donationQrImage && image) {
+    donationQrImage.src = image;
+    donationQrImage.alt = DONATION_CHANNELS[info].alt;
+  }
+  if (donationHint) donationHint.textContent = '长按图片可保存；扫码前请核对收款方名称。';
+  for (const tab of donationTabs) {
+    const active = tab.dataset.donationChannel === info;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', String(active));
+  }
+}
+
+function openDonation(channel = 'wechat') {
+  if (!donationModal) return;
+  setDonationChannel(channel);
+  donationModal.hidden = false;
+}
+
+document.querySelector('#aboutDonateBtn')?.addEventListener('click', () => openDonation('wechat'));
+for (const tab of donationTabs) {
+  tab.addEventListener('click', () => setDonationChannel(tab.dataset.donationChannel));
+}
+document.querySelector('#closeDonationBtn')?.addEventListener('click', () => {
+  if (donationModal) donationModal.hidden = true;
+});
+donationModal?.addEventListener('click', (event) => {
+  if (event.target === donationModal) donationModal.hidden = true;
 });
 
 renderOtaVersionUI();

@@ -10,7 +10,8 @@ import { mountKeyDebug } from './key-debug.js';
 import {
   deriveKs, deriveSessionKey, parseCarGetData, buildCardGetDataResponse, parseCarChallenge2,
   buildAuthResponse, buildPrivateKeyTail, parseCarStatus, buildIcceFrame, consumeFramesFromStream,
-  decryptBody, aesCbcDecrypt, unpadM2, buildCardAuthParam, buildCardAuthParamFromDuidHex, fromHex,
+  decryptBody, aesCbcDecrypt, unpadM2, buildCardAuthParam, buildCardAuthParamFromDuidHex,
+  parseVipVehicleStatus, fromHex,
 } from './icce-auth.mjs';
 
 const UI_KEY = 'buick_digital_key_ui_v1';
@@ -79,8 +80,8 @@ function signalLevelFromRssi(rssi) {
   return 1;
 }
 
-// 挂载数字钥匙卡片：showToast 弹提示，addActionLog 写「车控联动指令记录」
-export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} } = {}) {
+// 挂载数字钥匙卡片：showToast 弹提示，addActionLog 写「车控联动指令记录」，getDrivingState 提供真实车速/行驶态
+export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {}, getDrivingState = null } = {}) {
   const card = document.querySelector('#digitalKeyCard');
   if (!card) return null;
 
@@ -185,13 +186,22 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     note(`用车阶段 ${phase}`);
   });
   let weakTicks = 0;
+  let invalidRssiStreak = 0;
   let previousSignal = null;
   let stablePeak = null;
   let lockConfirmed = false;
   let lastSampleAt = 0;
   let lastAutoUnlockWaitNote = 0;
+  let lastDrivingNoteAt = 0;
+  let drivingLockoutUntil = 0;
+  let lastCarStatus = null; // { ...parsedVip, at }
+  let nativeDrivingCache = { at: 0, blocked: false, reason: '' };
+  let sceneRunning = false;
   let manualBusy = false;
   let retryPending = false;
+  const AWAY_TICKS_NEEDED = 6;
+  const AWAY_DROP_DBM = 10;
+  const POST_UNLOCK_LOCK_COOLDOWN_MS = 8000;
   const validSignal = (n) => Number.isInteger(n) && n >= -127 && n < 0;
 
   // 只记录固定事件名、状态和数值。不要传入报文、蓝牙地址、物料或原始异常。
@@ -253,13 +263,60 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   function resetDeparture() {
     weakTicks = 0;
+    invalidRssiStreak = 0;
     previousSignal = null;
     stablePeak = null;
     trip.clearReadings();
   }
 
   function effectiveUnlockDbm() {
-    return autoLockAway ? Math.max(unlockDbm(), walkAwayDbm() + 5) : unlockDbm();
+    const byConnect = nearDbm() + 5;
+    const byLock = autoLockAway ? walkAwayDbm() + 12 : -RANGE_MAX;
+    return Math.min(-RANGE_MIN, Math.max(unlockDbm(), byLock, Math.min(-RANGE_MIN, byConnect)));
+  }
+
+  function rearmThresholdDbm() {
+    return autoLockAway ? Math.min(nearDbm(), walkAwayDbm()) : nearDbm();
+  }
+
+  function enforceRangeOrdering(anchor = 'connect') {
+    let nudged = false;
+    rangeCfg.connect = clampRange(rangeCfg.connect, RANGE_DEFAULTS.connect);
+    rangeCfg.unlock = clampRange(rangeCfg.unlock, RANGE_DEFAULTS.unlock);
+    rangeCfg.lock = clampRange(rangeCfg.lock, RANGE_DEFAULTS.lock);
+    // 单调约束：解锁 ≤ 连接 - 5（若连接调得很近则允许解锁随之上移），落锁 ≥ max(连接 + 5, 解锁 + 12)
+    if (anchor === 'unlock') {
+      if (rangeCfg.unlock > rangeCfg.connect - 5) {
+        rangeCfg.connect = Math.min(RANGE_MAX - 5, Math.max(RANGE_MIN + 5, rangeCfg.unlock + 5));
+        if (rangeCfg.unlock > rangeCfg.connect - 5) rangeCfg.unlock = rangeCfg.connect - 5;
+        nudged = true;
+      }
+      if (autoLockAway) {
+        const minLock = Math.min(RANGE_MAX, Math.max(rangeCfg.connect + 5, rangeCfg.unlock + 12));
+        if (rangeCfg.lock < minLock) { rangeCfg.lock = minLock; nudged = true; }
+      }
+    } else if (anchor === 'lock') {
+      if (autoLockAway) {
+        const minLock = Math.min(RANGE_MAX, Math.max(rangeCfg.connect + 5, rangeCfg.unlock + 12));
+        if (rangeCfg.lock < minLock) {
+          rangeCfg.lock = minLock;
+          nudged = true;
+        }
+      }
+    } else {
+      if (autoUnlock && rangeCfg.unlock > rangeCfg.connect - 5) {
+        rangeCfg.unlock = Math.max(RANGE_MIN, rangeCfg.connect - 5);
+        nudged = true;
+      }
+      if (autoLockAway) {
+        const minLock = Math.min(RANGE_MAX, Math.max(rangeCfg.connect + 5, rangeCfg.unlock + 12));
+        if (rangeCfg.lock < minLock) {
+          rangeCfg.lock = minLock;
+          nudged = true;
+        }
+      }
+    }
+    return nudged;
   }
 
   function movedAway(rssi) {
@@ -268,21 +325,79 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (prior === null) return false;
     // 两次连续采样中较弱的一个作为参考，避免瞬间增强被当成靠近。
     const pair = Math.min(prior, rssi);
-    if (pair >= nearDbm()) stablePeak = Math.max(stablePeak ?? pair, pair);
+    const minPeakBase = Math.min(nearDbm(), walkAwayDbm() + 6);
+    if (pair >= minPeakBase) stablePeak = Math.max(stablePeak ?? pair, pair);
     if (stablePeak === null) return false;
-    // 连接时已在落锁线外，也须比实际稳定信号再弱至少 6 dBm。
-    const edge = Math.min(walkAwayDbm(), stablePeak - 6);
+    // 既要跌过落锁线，也须比稳定参考信号明显跌落至少 AWAY_DROP_DBM (10 dBm)，且连续保持 6 次（约 6 秒）
+    const edge = Math.min(walkAwayDbm(), stablePeak - AWAY_DROP_DBM);
     weakTicks = rssi <= edge ? weakTicks + 1 : 0;
-    if (weakTicks) note(`离开判断 ${weakTicks}/3 参考 ${stablePeak} 触发线 ${edge}`);
-    if (weakTicks < 3) return false;
+    if (weakTicks) note(`离开判断 ${weakTicks}/${AWAY_TICKS_NEEDED} 参考 ${stablePeak} 触发线 ${edge}`);
+    if (weakTicks < AWAY_TICKS_NEEDED) return false;
     stablePeak = null;
     weakTicks = 0;
     return true;
   }
 
+  function getGpsDrivingBlock(now = Date.now()) {
+    if (typeof getDrivingState !== 'function') return { blocked: false, reason: '' };
+    try {
+      const ds = getDrivingState();
+      if (!ds || ds.isSimulated) return { blocked: false, reason: '' };
+      if (ds.speedKmh >= 5 || ds.telemetryDriving) {
+        drivingLockoutUntil = Math.max(drivingLockoutUntil, now + 20000);
+        return { blocked: true, reason: ds.speedKmh >= 5 ? `车速 ${Math.round(ds.speedKmh)} km/h` : '车机行驶中' };
+      }
+      if (ds.engineRunning === true) {
+        drivingLockoutUntil = Math.max(drivingLockoutUntil, now + 15000);
+        return { blocked: true, reason: '发动机/电源运行中' };
+      }
+    } catch { /* ignore */ }
+    return { blocked: false, reason: '' };
+  }
+
+  async function checkNativeDrivingContext(now = Date.now()) {
+    if (!plugin || typeof plugin.getDrivingContext !== 'function') return { blocked: false, reason: '' };
+    if (now - nativeDrivingCache.at < 3000) {
+      return { blocked: nativeDrivingCache.blocked, reason: nativeDrivingCache.reason };
+    }
+    try {
+      const res = await plugin.getDrivingContext();
+      const reasons = [];
+      if (res?.carAudio) reasons.push('车载音频/CarPlay已连');
+      if (res?.carMode) reasons.push('车载模式');
+      if (res?.automotive) reasons.push('系统行车态');
+      if (res?.interconnectActive) reasons.push('安卓互联投屏中');
+      const blocked = reasons.length > 0;
+      const reason = reasons.join('、');
+      nativeDrivingCache = { at: now, blocked, reason };
+      if (blocked) drivingLockoutUntil = Math.max(drivingLockoutUntil, now + 15000);
+      return { blocked, reason };
+    } catch {
+      nativeDrivingCache = { at: now, blocked: false, reason: '' };
+      return { blocked: false, reason: '' };
+    }
+  }
+
+  async function isDrivingSuppressed(now = Date.now()) {
+    if (sceneRunning) return { blocked: true, reason: '蓝牙创想室执行中' };
+    if (lastCarStatus && now - lastCarStatus.at < 30000 && lastCarStatus.powerOn === true) {
+      drivingLockoutUntil = Math.max(drivingLockoutUntil, now + 25000);
+      return { blocked: true, reason: '车端电源已通电/点火' };
+    }
+    const gps = getGpsDrivingBlock(now);
+    if (gps.blocked) return gps;
+    const nat = await checkNativeDrivingContext(now);
+    if (nat.blocked) return nat;
+    if (drivingLockoutUntil > now) {
+      return { blocked: true, reason: '行车停车冷却保护中' };
+    }
+    return { blocked: false, reason: '' };
+  }
+
   function resetDistance() {
     lastRssi = null;
     lastSeenCar = null;
+    lastCarStatus = null;
     resetDeparture();
     lockConfirmed = false;
     lastSampleAt = 0;
@@ -780,7 +895,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         }
         if (isVehicleStatusFrame(decoded)) {
           frameQueue.splice(i--, 1);
-          await acknowledgeVehicleStatus();
+          await acknowledgeVehicleStatus(decoded.plain);
           continue;
         }
         if (zeroIv && plain.length >= 2 && plain[0] === 0x80 && plain[1] === 0x30) {
@@ -851,13 +966,12 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   const randomHex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)))
     .map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-  // 5.9.22 对照实验：iBuick 日志每次会话都用 00000001，而当前 App 已递增到 00000072。
-  // 本版固定使用 00000001，验证高 ATC 是否导致车端额外推送 020154/0303/010108 并提前结束。
-  const FORCE_ATC_ONE = true;
+  // 首轮与 iBuick 一致用 00000001；若某车型要求单调递增 ATC 导致挑战超时（atcBumps > 0），自动从本地 m.atc 递增尝试。
   const atcNext = (m) => {
-    if (FORCE_ATC_ONE) return '00000001';
-    const v = (parseInt(m.atc, 16) + 1) & 0xffffffff;
-    return v.toString(16).padStart(8, '0').toUpperCase();
+    if (atcBumps === 0) return '00000001';
+    const base = parseInt(m.atc || '00000001', 16);
+    const v = ((Number.isFinite(base) ? base : 1) + 1) & 0xffffffff;
+    return (v === 0 ? 1 : v).toString(16).padStart(8, '0').toUpperCase();
   };
 
   // 修复原 quickLinkCheck：真实等待异步 connectGatt 完成（最长 7 秒），收到断开日志则秒败不傻等
@@ -1101,13 +1215,17 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         m.cardAuthParam = cap;
       }
 
-      // 握手第 5 步：发送私钥尾部，等待加密认证结果 03 02
+      // 握手第 5 步：发送私钥尾部，等待加密认证结果 03 02 02 01 XX
+      // 00 = 认证通过；非 00（如 03 02 02 01 43 = 钥匙已失效/在其他手机重新获取）立刻识别为拒绝，避免死循环重试！
       await writeFrame(0x00, buildPrivateKeyTail(m.vk), false);
-      // 只认真正的认证成功结果 03 02 02 01 00；其它 0302 是车端事件通知，不能当成认证结果。
       const authFrame = await waitFrame((f) => f.encrypted && f.plain.length === 5
         && f.plain[0] === 0x03 && f.plain[1] === 0x02 && f.plain[2] === 0x02
-        && f.plain[3] === 0x01 && f.plain[4] === 0x00, 10000, '认证结果');
+        && f.plain[3] === 0x01, 10000, '认证结果');
       note(`收到钥匙认证结果 ${toHex(authFrame.plain)}`);
+      if (authFrame.plain[4] !== 0x00) {
+        const codeHex = authFrame.plain[4].toString(16).padStart(2, '0').toUpperCase();
+        throw new Error(`车端拒绝认证（状态码 0x${codeHex}，钥匙可能已失效或在其他设备重新获取）`);
+      }
 
       // 认证成功立刻落盘新计数器，避免下次连车发旧 ATC 被车端拒认
       atcBumps = 0;
@@ -1192,8 +1310,27 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     return encrypted && plain[0] === 3 && plain[1] === 2 && plain.length > 8;
   }
 
-  async function acknowledgeVehicleStatus() {
+  function updateCarStatusFromPlain(plain) {
+    if (!plain) return null;
+    const parsed = parseVipVehicleStatus(plain);
+    if (!parsed) return null;
+    const now = Date.now();
+    lastCarStatus = { ...parsed, at: now };
+    if (parsed.powerOn) {
+      drivingLockoutUntil = Math.max(drivingLockoutUntil, now + 30000);
+    }
+    note(`车端状态 锁=${parsed.locked === true ? '锁' : parsed.locked === false ? '解' : '?'} 门开=${parsed.anyDoorOpen ? 1 : 0} 电源=${parsed.powerMode}`);
+    try {
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('buick:ble-vehicle-status', { detail: parsed }));
+      }
+    } catch { /* ignore */ }
+    return lastCarStatus;
+  }
+
+  async function acknowledgeVehicleStatus(plain = null) {
     statusSeen++;
+    if (plain) updateCarStatusFromPlain(plain);
     note('收到车端状态通知，准备回执');
     if (!keyEnabled || !linkConnected) {
       note('蓝牙已断，车况回执未发送');
@@ -1207,6 +1344,42 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     }
     statusReplies++;
     note('已应答车端状态通知');
+  }
+
+  // 主动发 80 11 01 01 00 查询最新 0302 车端状态（实车约 150~320ms 返回），用于自动解锁/落锁前核对电源与锁态
+  // 注意：车端可能在 80 11 回执前夹带一条旧 0302，须等收到 80 11 回执后的新 0302 才算本次查询结果。
+  async function queryVehicleStatus(timeoutMs = 1300) {
+    if (!keyEnabled || !linkConnected || !liveSession || rkeBusy) return lastCarStatus;
+    const now = Date.now();
+    let sawQueryAck = false;
+    let freshStatus = null;
+    try {
+      await writeFrame(0x10, [0x80, 0x11, 0x01, 0x01, 0x00], true);
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline && keyEnabled && linkConnected) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        const isQueryAck = (f) => f.encrypted && f.plain && f.plain.length >= 2 && f.plain[0] === 0x80 && f.plain[1] === 0x11;
+        const frame = await waitFrame((f) => isQueryAck(f) || isVehicleStatusFrame(f) || isSessionFrame(f), Math.min(250, remaining), '保活');
+        if (!frame) continue;
+        if (isQueryAck(frame)) {
+          sawQueryAck = true;
+          continue;
+        }
+        if (isVehicleStatusFrame(frame)) {
+          await acknowledgeVehicleStatus(frame.plain);
+          if (sawQueryAck && lastCarStatus && lastCarStatus.at >= now) {
+            return lastCarStatus;
+          }
+          if (lastCarStatus && lastCarStatus.at >= now) freshStatus = lastCarStatus;
+        } else if (isSessionFrame(frame)) {
+          await answerSessionFrame(frame);
+        }
+      }
+    } catch {
+      note('车端状态查询未返回');
+    }
+    return freshStatus || (lastCarStatus && Date.now() - lastCarStatus.at < 6000 ? lastCarStatus : null);
   }
   // 车端 80/30 请求（用零 IV 加密）：按 8001/8002 的确认格式回 80 30 00 01 00 <tag> 01 00，
   // 同样用零 IV 加密回去。
@@ -1265,16 +1438,34 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     const def = RKE_COMMANDS[action];
     if (!def) throw new Error(`未知蓝牙车控动作：${action}`);
     const { cmd, ack, check } = def;
+    const isMultiStep = action === 'trunk' || action === 'winOpen' || action === 'winClose';
+    const resultTimeoutMs = isMultiStep ? 12000 : 8000;
     rkeBusy = true;
     try {
       await writeFrame(0x10, [0x02, 0x04, 0x01, 0x01, cmd], true);
       const ch = await waitFrame((f) => f.encrypted && f.plain[0] === 0x02 && f.plain[1] === 0x04 && f.plain[2] === 0x00, 6000, 'RKE 挑战');
       const token = ch.plain.slice(7, 11);
       await writeFrame(0x14, [0x02, 0x03, 0x02, 0x05, cmd, ...token], true);
-      const done = await waitFrame((f) => f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x03, 8000, '执行结果');
-      const ok = check(done.plain);
-      await writeFrame(0x00, [0x03, 0x03, 0x00, 0x01, 0x00, 0x01, 0x03, ack, 0x01, 0x00], true).catch(() => {});
-      if (ok) {
+      // 车窗/尾门会先发中间进度帧（如尾门 0x02、车窗 0x04/0x06），需逐帧回执直到终态或超时
+      const deadline = Date.now() + resultTimeoutMs;
+      let done = null;
+      let ok = false;
+      while (Date.now() < deadline) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        const frame = await waitFrame((f) => f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x03, remaining, '执行结果');
+        done = frame;
+        await writeFrame(0x00, [0x03, 0x03, 0x00, 0x01, 0x00, 0x01, 0x03, ack, 0x01, 0x00], true).catch(() => {});
+        if (check(frame.plain)) {
+          ok = true;
+          break;
+        }
+        // 非多阶段动作（锁/解/启停）只等一帧；多阶段动作在中间进度帧时继续等待终态
+        const isProgress = (action === 'trunk' && frame.plain[14] === 0x02)
+          || ((action === 'winOpen' || action === 'winClose') && [0x02, 0x03, 0x04, 0x05, 0x06].includes(frame.plain[14]));
+        if (!isProgress) break;
+      }
+      if (ok && done) {
         m.atc = atc;
         saveMaterial(m);
         try {
@@ -1493,21 +1684,57 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
             if (!keyEnabled || !liveSession || manualBusy) return;
             const rssi = r?.rssi;
             const now = Date.now();
-            if (now - lastSampleAt > 3000 || now < lastSampleAt) {
+            if (now - lastSampleAt > 5000 || now < lastSampleAt) {
               weakTicks = 0;
+              invalidRssiStreak = 0;
               previousSignal = null;
               trip.clearReadings();
             }
             if (r?.connected !== false && validSignal(rssi) && now - tickStart < 2500) {
+              invalidRssiStreak = 0;
               lastSampleAt = now;
               lastRssi = rssi;
               note(`连接信号 ${rssi} dBm · 读取 ${now - tickStart} ms`);
               paintAll();
 
-              trip.observe(rssi, nearDbm(), now);
+              trip.observe(rssi, rearmThresholdDbm(), now);
               if (manualBusy) return;
-              if (autoLockAway && trip.canLock(autoUnlock) && movedAway(rssi)) {
-                trip.attempt('lock');
+
+              const drivingGuard = (autoLockAway || autoUnlock)
+                ? await isDrivingSuppressed(now)
+                : { blocked: false, reason: '' };
+              if (drivingGuard.blocked) {
+                weakTicks = 0;
+                trip.clearReadings();
+                if (now - lastDrivingNoteAt > 8000) {
+                  lastDrivingNoteAt = now;
+                  note(`行车/场景保护 · 暂停自动车控（${drivingGuard.reason}）`);
+                }
+              } else if (autoLockAway && trip.canLock(autoUnlock, now, POST_UNLOCK_LOCK_COOLDOWN_MS) && movedAway(rssi)) {
+                // 落锁前先主动查一次车端 0302 状态：通电/行车中或车门未关绝对不锁；已锁则跳过发送
+                const carSt = await queryVehicleStatus(1100);
+                if (!keyEnabled || !liveSession || manualBusy) return;
+                if (carSt?.powerOn === true) {
+                  weakTicks = 0;
+                  note('自动落锁拦截 · 车端电源已通电/行车中');
+                  nextDelay = 300;
+                  return;
+                }
+                if (carSt?.anyDoorOpen === true) {
+                  weakTicks = 0;
+                  note('自动落锁跳过 · 检测到车门/尾门未关闭');
+                  showToast('检测到车门未关，已跳过自动落锁');
+                  report('检测到车门未关，已跳过自动落锁', 'info');
+                  nextDelay = 300;
+                  return;
+                }
+                trip.attempt('lock', now);
+                if (carSt?.locked === true) {
+                  lockConfirmed = true;
+                  note('车端已处于上锁态，跳过重复落锁');
+                  nextDelay = 100;
+                  return;
+                }
                 try {
                   if (!await rke('lock', liveSession.atc, liveSession.m)) throw new Error('车辆未确认落锁');
                   report('车辆已确认自动落锁', 'ok');
@@ -1521,34 +1748,50 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
                 // 落锁不结束连接，等重新靠近才允许下一次自动动作。
                 nextDelay = 100;
                 return;
-              }
-
-              const approaching = autoUnlock && liveSession
-                && trip.approaching(rssi, effectiveUnlockDbm());
-              if (approaching) {
-                trip.attempt('unlock');
-                resetDeparture();
-                stablePeak = effectiveUnlockDbm();
-                lockConfirmed = false;
-                try {
-                  if (!await rke('unlock', liveSession.atc, liveSession.m)) throw new Error('车辆未确认解锁');
-                  note('自动解锁已确认');
-                  report('车辆已确认自动解锁', 'ok');
-                } catch (e) {
-                  showToast('自动解锁未确认，请尝试手动解锁');
-                  note('自动解锁未确认');
-                  report('自动解锁未确认，请尝试手动解锁', 'error');
+              } else {
+                const approaching = autoUnlock && liveSession
+                  && trip.approaching(rssi, effectiveUnlockDbm());
+                if (approaching) {
+                  // 解锁前查车端 0302 状态：通电/行车中绝不误解锁；已解锁则只推进阶段不重复发包
+                  const carSt = await queryVehicleStatus(1100);
+                  if (!keyEnabled || !liveSession || manualBusy) return;
+                  if (carSt?.powerOn === true) {
+                    note('自动解锁拦截 · 车端电源已通电/行车中');
+                    trip.clearReadings();
+                  } else {
+                    trip.attempt('unlock', now);
+                    resetDeparture();
+                    stablePeak = Math.max(rssi, effectiveUnlockDbm());
+                    lockConfirmed = false;
+                    if (carSt?.locked === false) {
+                      note('车端已处于解锁态，跳过重复解锁');
+                    } else {
+                      try {
+                        if (!await rke('unlock', liveSession.atc, liveSession.m)) throw new Error('车辆未确认解锁');
+                        note('自动解锁已确认');
+                        report('车辆已确认自动解锁', 'ok');
+                      } catch (e) {
+                        showToast('自动解锁未确认，请尝试手动解锁');
+                        note('自动解锁未确认');
+                        report('自动解锁未确认，请尝试手动解锁', 'error');
+                      }
+                    }
+                  }
+                } else if (autoUnlock && liveSession && now - lastAutoUnlockWaitNote > 5000) {
+                  lastAutoUnlockWaitNote = now;
+                  note(`自动解锁等待 · 信号 ${rssi} dBm / 阈值 ${effectiveUnlockDbm()} / 阶段 ${trip.phase}`);
                 }
-              } else if (autoUnlock && liveSession && now - lastAutoUnlockWaitNote > 5000) {
-                lastAutoUnlockWaitNote = now;
-                note(`自动解锁等待 · 信号 ${rssi} dBm / 阈值 ${effectiveUnlockDbm()} / 阶段 ${trip.phase}`);
               }
             } else {
-              note('本次信号无效');
+              // 弱信号边缘允许单次读丢容错，连续 2 次无效才清零离开计数，避免快步走远漏锁
+              invalidRssiStreak += 1;
+              note(`本次信号无效 (${invalidRssiStreak})`);
               trip.clearReadings();
-              lastRssi = null;
-              previousSignal = null;
-              weakTicks = 0;
+              if (invalidRssiStreak >= 2) {
+                lastRssi = null;
+                previousSignal = null;
+                weakTicks = 0;
+              }
             }
           } catch {
             note('信号读取异常');
@@ -1601,7 +1844,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         paintAll();
 
         const scanStart = Date.now();
-        const picked = await scanForCar(plan, nearDbm());
+        const picked = await scanForCar(plan, nearDbm(), expectedCarName());
         if (!keyEnabled || manualBusy || retryPending) return;
         btEnabled = true;
         if (picked) {
@@ -1648,11 +1891,25 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       paintAll();
 
       lastSeenCar = null;
+      const targetVerified = Boolean(
+        (expectedCarName() && String(targetCar.name || '').toUpperCase() === expectedCarName())
+        || (state.bleDevice && String(targetCar.address || '').toUpperCase() === String(state.bleDevice).toUpperCase())
+      );
 
       liveSession = await connectTryingCandidates(targetCar.address).catch((err) => {
-        if (!/M2 填充无效/.test(err?.message || '')) throw err;
-        return connectAndAuth(targetCar.address);
+        if (!/M2 填充无效/.test(err?.message || '')) {
+          err._targetVerified = targetVerified;
+          throw err;
+        }
+        return connectAndAuth(targetCar.address).catch((e2) => {
+          e2._targetVerified = targetVerified;
+          throw e2;
+        });
       });
+      if (targetCar.name && /^SGM[0-9A-F]{6}$/i.test(String(targetCar.name)) && !expectedCarName()) {
+        state.carBleName = String(targetCar.name).toUpperCase();
+        persist();
+      }
 
       if (!keyEnabled) {
         await closeBle('开关已关');
@@ -1695,7 +1952,10 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
         showToast('请在系统弹窗中授予蓝牙权限');
         nextDelay = 8000;
       } else if (/车端拒绝认证|车辆全部拒绝/i.test(msg)) {
-        authRejectStreak += 1;
+        // 仅在连接到已确认的本车（或已绑定地址）时累计失效计数，避免停车场误连他人 SGM 车把自家钥匙标为失效
+        if (err?._targetVerified !== false) {
+          authRejectStreak += 1;
+        }
         if (authRejectStreak >= 2) {
           keyRevoked = true;
           keyEnabled = false;
@@ -1773,12 +2033,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let thresholdTimer = null;
   function onConnectRangeChanged(immediate = false) {
     resetDeparture();
-    lockAutoNudged = false;
-    // 若开启了离开自动落锁，保证落锁范围至少比连接范围远 5 dBm，避免刚连上就被判离开秒断
-    if (autoLockAway && rangeCfg.lock < rangeCfg.connect + 5) {
-      rangeCfg.lock = Math.min(RANGE_MAX, rangeCfg.connect + 5);
-      lockAutoNudged = true;
-    }
+    lockAutoNudged = enforceRangeOrdering('connect');
     saveRanges();
     paintRanges();
     paintStatus();
@@ -2143,6 +2398,13 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       if (!keyEnabled) await setKeyEnabled(true);
       else if (!liveSession) wakeEngine('scene-enable');
       return true;
+    },
+    setSceneRunning: (active) => {
+      sceneRunning = Boolean(active);
+    },
+    isDrivingBlocked: async () => {
+      const g = await isDrivingSuppressed(Date.now());
+      return g.blocked;
     },
   });
 
@@ -2633,6 +2895,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     el.autoUnlockSwitch?.addEventListener('change', async (e) => {
       autoUnlock = e.target.checked;
       resetDeparture();
+      lockAutoNudged = enforceRangeOrdering('unlock');
+      saveRanges();
       if (autoUnlock) trip.reset();
       localStorage.setItem('buick.dk.autounlock', autoUnlock ? '1' : '0');
       if (autoUnlock && !keyEnabled) await setKeyEnabled(true);
@@ -2641,12 +2905,14 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     });
     el.unlockRange?.addEventListener('input', () => {
       rangeCfg.unlock = clampRange(el.unlockRange.value, RANGE_DEFAULTS.unlock);
+      lockAutoNudged = enforceRangeOrdering('unlock');
       trip.clearReadings();
       saveRanges();
       paintRanges();
     });
     el.unlockRange?.addEventListener('change', () => {
       rangeCfg.unlock = clampRange(el.unlockRange.value, RANGE_DEFAULTS.unlock);
+      lockAutoNudged = enforceRangeOrdering('unlock');
       trip.clearReadings();
       saveRanges();
       paintRanges();
@@ -2658,26 +2924,22 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       autoLockAway = e.target.checked;
       localStorage.setItem('buick.dk.autolock', autoLockAway ? '1' : '0');
       resetDeparture();
-      lockAutoNudged = false;
-      if (autoLockAway && rangeCfg.lock < rangeCfg.connect + 5) {
-        rangeCfg.lock = Math.min(RANGE_MAX, rangeCfg.connect + 5);
-        lockAutoNudged = true;
-        saveRanges();
-      }
+      lockAutoNudged = enforceRangeOrdering('connect');
+      saveRanges();
       if (autoLockAway && !keyEnabled) await setKeyEnabled(true);
       paintAll();
       report(autoLockAway ? '离开自动落锁已开启' : '离开自动落锁已关闭', 'info');
     });
     el.lockRange?.addEventListener('input', () => {
       rangeCfg.lock = clampRange(el.lockRange.value, RANGE_DEFAULTS.lock);
-      lockAutoNudged = false;
+      lockAutoNudged = enforceRangeOrdering('lock');
       resetDeparture();
       saveRanges();
       paintRanges();
     });
     el.lockRange?.addEventListener('change', () => {
       rangeCfg.lock = clampRange(el.lockRange.value, RANGE_DEFAULTS.lock);
-      lockAutoNudged = false;
+      lockAutoNudged = enforceRangeOrdering('lock');
       resetDeparture();
       saveRanges();
       paintRanges();

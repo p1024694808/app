@@ -36,7 +36,13 @@ test('iOS build stages only runtime files and a minified bundle', () => {
   }
   assert.ok(html.includes('gpsSimToggleBtn') && bundle.includes('gpsSimToggleBtn'), 'GPS speed simulation should remain available');
   const about = html.split('id="aboutMeCard"')[1].split('</details>')[0];
-  for (const id of ['otaVersionText','otaCheckBtn','otaResetBtn']) assert.ok(about.includes(id));
+  for (const id of ['otaVersionText','otaCheckBtn','otaResetBtn','aboutDonateBtn']) assert.ok(about.includes(id));
+  assert.ok(html.includes('id="donationModal"'));
+  for (const text of ['捐赠自愿，金额随意；不捐赠也照常使用全部功能、授权、车控与更新。', '不产生会员、售后或优先支持权益', '作者不会索要验证码或密码']) {
+    assert.ok(html.includes(text), `missing donation terms: ${text}`);
+  }
+  assert.ok(bundle.includes('data:image/jpeg;base64,'), 'donation QR images should be embedded for OTA');
+  assert.ok(bundle.includes('donationModal') && bundle.includes('aboutDonateBtn'));
 
   assert.doesNotMatch(bundle, /sourceMappingURL=/);
   assert.ok(bundle.split('\n').some(line => line.length > 10_000), 'bundle should be minified');

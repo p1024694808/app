@@ -153,9 +153,31 @@ const customControlIcons = {
     <circle cx="12" cy="14.8" r="1.35" fill="#101520"/>
     <rect x="11.35" y="15.4" width="1.3" height="2.6" rx="0.6" fill="#101520"/>
   </svg>`,
+  closeWindows: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+    <path d="M3.5 13L9 5.5H20.5V19H3.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+    <path d="M3.5 13H20.5" stroke="currentColor" stroke-width="1.7"/>
+    <path d="M12 16.8V10.5M9.4 12.8L12 10.2L14.6 12.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`,
+  closeTrunk: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+    <path d="M2 9H8L14 14.5H19.5Q22 14.5 22 18H17M10 18H2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="13" cy="18" r="2.7" stroke="currentColor" stroke-width="1.8"/>
+    <path d="M18 5.5V11.2M15.6 9L18 11.4L20.4 9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`,
+  stop: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2"/>
+    <rect x="8.6" y="8.6" width="6.8" height="6.8" rx="1.4" fill="currentColor"/>
+  </svg>`,
 };
 for (const [action, button] of Object.entries({
-  unlock: null, lock: 'Lock', windows: 'Win', trunk: 'Trunk', start: 'Start', find: 'Horn',
+  unlock: null,
+  lock: 'Lock',
+  windows: 'Win',
+  closeWindows: null,
+  trunk: 'Trunk',
+  closeTrunk: null,
+  start: 'Start',
+  stop: null,
+  find: 'Horn',
 })) {
   const icon = customControlIcons[action] || homePage.match(new RegExp('id="quick' + button + 'Btn">[\\s\\S]*?(<svg[\\s\\S]*?</svg>)'))?.[1];
   if (!icon) throw new Error('Missing home control icon: ' + action);

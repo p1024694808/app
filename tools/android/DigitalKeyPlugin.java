@@ -137,6 +137,8 @@ public class DigitalKeyPlugin extends Plugin {
             java.util.regex.Pattern.compile("duidHex:([0-9A-Fa-f]+)");
     private static final java.util.regex.Pattern P_BLE_NAME =
             java.util.regex.Pattern.compile("(SGM[0-9A-Fa-f]{6})");
+    private static final java.util.regex.Pattern P_VKID =
+            java.util.regex.Pattern.compile("(?i)vkid[:：]\\s*([0-9a-f]{16})");
 
     // ---- 钥匙加密存储：AES-GCM，密钥放在 Android Keystore，App 私有目录里也只有密文 ----
     private static final String DK_SECURE_PREF = "buick_dk_secure";
@@ -402,7 +404,7 @@ public class DigitalKeyPlugin extends Plugin {
         }
     }
 
-    /** 从内置抓包 VPN 捕获的上传包中提取钥匙物料（自动识别内嵌 ZIP / GZIP / 明文） */
+    /** 从内置抓包 VPN 捕获的上传包中提取钥匙物料（与 iOS 对齐：仅解析最新批次 + 校验当前 vkId，拒绝旧钥匙） */
     @PluginMethod
     public void captureImportKey(PluginCall call) {
         getBridge().execute(() -> {
@@ -412,21 +414,34 @@ public class DigitalKeyPlugin extends Plugin {
                 call.reject("还没抓到 iBuick 上传包：请保持抓包 VPN 开启，去 iBuick「意见反馈 → 提交日志」后再回来点导入");
                 return;
             }
-            java.util.Arrays.sort(files, java.util.Comparator.comparingLong(java.io.File::lastModified));
-            ScanHolder local = new ScanHolder();
+            // 按修改时间新 → 旧排序，仅检查距最新上传 120 秒内的同一批次，绝不回退到旧抓包
+            java.util.Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            long newestMs = files[0].lastModified();
+            String firstErr = null;
+            int checked = 0;
             for (java.io.File f : files) {
+                if (checked >= 4) break;
+                if (newestMs > 0 && f.lastModified() > 0 && (newestMs - f.lastModified()) > 120_000L) break;
+                checked++;
+                ScanHolder local = new ScanHolder();
                 scanCapturedBinFile(f, local);
+                if (local.deStr != null) {
+                    String matVkId = local.deStr.optString("vkId", "").replaceAll("[^0-9a-fA-F]", "").toUpperCase();
+                    if (local.latestVkId != null && !local.latestVkId.isEmpty() && !matVkId.isEmpty()
+                            && !local.latestVkId.equalsIgnoreCase(matVkId)) {
+                        call.reject("日志当前钥匙 ID 是 " + local.latestVkId + "，但抓到的添加物料是旧钥匙 " + matVkId + "；已拒绝旧钥匙");
+                        return;
+                    }
+                    JSObject parsed = resultFromHolder(local, checked);
+                    if (parsed != null) {
+                        call.resolve(parsed);
+                        return;
+                    }
+                } else if (firstErr == null && local.latestVkId != null && !local.latestVkId.isEmpty()) {
+                    firstErr = "当前日志里没有「添加钥匙」记录（当前钥匙 " + local.latestVkId + "）";
+                }
             }
-            if (local.deStr == null) {
-                call.reject("已抓到 " + files.length + " 个上传包，但里面未找到钥匙信息：请确认在 iBuick 中已激活蓝牙钥匙后再提交一次日志");
-                return;
-            }
-            JSObject parsed = resultFromHolder(local, files.length);
-            if (parsed == null) {
-                call.reject("钥匙物料解析失败，请重新在 iBuick 提交一次日志");
-                return;
-            }
-            call.resolve(parsed);
+            call.reject(firstErr != null ? firstErr : ("已抓到 " + files.length + " 个上传包，但里面未找到钥匙信息：请确认在 iBuick 中已激活蓝牙钥匙后再提交一次日志"));
         });
     }
 
@@ -511,12 +526,17 @@ public class DigitalKeyPlugin extends Plugin {
         String cardAuthParam;
         String duid;
         String bleName;
+        String latestVkId;
     }
 
     private void scanLines(java.io.BufferedReader reader, ScanHolder h) {
         try {
             String line;
             while ((line = reader.readLine()) != null) {
+                java.util.regex.Matcher mv = P_VKID.matcher(line);
+                while (mv.find()) {
+                    h.latestVkId = mv.group(1).toUpperCase();
+                }
                 java.util.regex.Matcher m = P_DESTR.matcher(line);
                 if (m.find()) {
                     try {
@@ -740,6 +760,72 @@ public class DigitalKeyPlugin extends Plugin {
     public void bleClearTranscript(PluginCall call) {
         BleKeyBridge.clearTranscript();
         call.resolve(new JSObject().put("cleared", true));
+    }
+
+    /** 原生行车/车内上下文检测：车载模式 + 车机蓝牙音频（排除普通耳机）+ 安卓互联投屏 */
+    @PluginMethod
+    public void getDrivingContext(PluginCall call) {
+        boolean carMode = false;
+        boolean carAudio = false;
+        boolean interconnectActive = false;
+        try {
+            android.app.UiModeManager uiMode = (android.app.UiModeManager) getContext().getSystemService(android.content.Context.UI_MODE_SERVICE);
+            if (uiMode != null && uiMode.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_CAR) {
+                carMode = true;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            io.github.shaonialife.carptocar.SessionController.INSTANCE.ensure(getContext().getApplicationContext());
+            interconnectActive = io.github.shaonialife.carptocar.SessionController.INSTANCE.isStreaming();
+        } catch (Throwable ignored) {}
+        try {
+            boolean hasBtPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                || ContextCompat.checkSelfPermission(getContext(), Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+            if (hasBtPerm) {
+                android.bluetooth.BluetoothManager bm = (android.bluetooth.BluetoothManager) getContext().getSystemService(android.content.Context.BLUETOOTH_SERVICE);
+                android.bluetooth.BluetoothAdapter adapter = bm != null ? bm.getAdapter() : null;
+                if (adapter != null && adapter.isEnabled()) {
+                    int hfpState = adapter.getProfileConnectionState(android.bluetooth.BluetoothProfile.HEADSET);
+                    int a2dpState = adapter.getProfileConnectionState(android.bluetooth.BluetoothProfile.A2DP);
+                    if (hfpState == android.bluetooth.BluetoothProfile.STATE_CONNECTED
+                            || a2dpState == android.bluetooth.BluetoothProfile.STATE_CONNECTED) {
+                        java.util.Set<android.bluetooth.BluetoothDevice> bonded = adapter.getBondedDevices();
+                        if (bonded != null) {
+                            for (android.bluetooth.BluetoothDevice dev : bonded) {
+                                android.bluetooth.BluetoothClass bc = dev.getBluetoothClass();
+                                int devCls = bc != null ? bc.getDeviceClass() : 0;
+                                boolean isCarClass = devCls == android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO;
+                                String name = dev.getName() != null ? dev.getName().toLowerCase(java.util.Locale.ROOT) : "";
+                                boolean isCarName = name.contains("buick") || name.contains("cadillac") || name.contains("sgm")
+                                    || name.contains("chevrolet") || name.contains("mybuick") || name.contains("carplay")
+                                    || name.contains("别克") || name.contains("凯迪拉克") || name.contains("车载");
+                                if (isCarClass || isCarName) {
+                                    // 通过隐藏方法 isConnected 或音频输出路由确认该车载设备确实处于活动连接
+                                    try {
+                                        java.lang.reflect.Method isConn = dev.getClass().getMethod("isConnected");
+                                        if (Boolean.TRUE.equals(isConn.invoke(dev))) {
+                                            carAudio = true;
+                                            break;
+                                        }
+                                    } catch (Throwable ignored) {
+                                        if (isCarClass) {
+                                            carAudio = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        JSObject out = new JSObject();
+        out.put("carMode", carMode);
+        out.put("carAudio", carAudio);
+        out.put("automotive", false);
+        out.put("interconnectActive", interconnectActive);
+        call.resolve(out);
     }
 
     // 兼容旧版页面，忽略历史调试日志。

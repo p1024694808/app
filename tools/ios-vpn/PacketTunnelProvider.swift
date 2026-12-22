@@ -197,15 +197,29 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return errSSLWouldBlock
     }
 
-    private func sslReadSome(_ ssl: SSLContext, max: Int) -> Data {
+    private func waitSocketReadable(_ fd: Int32, timeoutMs: Int32) -> Bool {
+        guard fd >= 0 else { usleep(10000); return true }
+        var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        let rc = Darwin.poll(&pfd, 1, timeoutMs)
+        return rc > 0 && (pfd.revents & Int16(POLLIN | POLLHUP | POLLERR)) != 0
+    }
+
+    private func sslReadSome(_ ssl: SSLContext, max: Int, maxWaitMs: Int = 25_000) -> Data {
         let size = min(max, 32768)
         var buf = [UInt8](repeating: 0, count: size)
-        for _ in 0..<250 {
+        var connRef: SSLConnectionRef?
+        _ = SSLGetConnection(ssl, &connRef)
+        let fd = connRef.map { Int32(truncatingIfNeeded: Int(bitPattern: $0)) } ?? -1
+        let stepMs: Int32 = 200
+        let maxSteps = Swift.max(1, maxWaitMs / Int(stepMs))
+        var waited = 0
+        while waited < maxSteps {
             var got = 0
             let status = SSLRead(ssl, &buf, size, &got)
             if got > 0 { return Data(buf[0..<got]) }
             if status == errSecSuccess || status == errSSLWouldBlock {
-                usleep(5000)
+                _ = waitSocketReadable(fd, timeoutMs: stepMs)
+                waited += 1
                 continue
             }
             return Data()
@@ -232,7 +246,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    private func readUntil(_ ssl: SSLContext, buffer: inout Data, marker: Data, max: Int) -> Data? {
+    private func readUntil(_ ssl: SSLContext, buffer: inout Data, marker: Data, max: Int, waitMs: Int = 25_000) -> Data? {
         while true {
             if let range = buffer.range(of: marker) {
                 let out = buffer.subdata(in: 0..<range.upperBound)
@@ -240,7 +254,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 return out
             }
             if buffer.count > max { return nil }
-            let chunk = sslReadSome(ssl, max: 32768)
+            let chunk = sslReadSome(ssl, max: 32768, maxWaitMs: waitMs)
             if chunk.isEmpty { return nil }
             buffer.append(chunk)
         }
@@ -536,129 +550,153 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func relayHTTP(serverSSL: SSLContext) {
         var clientBuf = Data()
         let headerMarker = Data("\r\n\r\n".utf8)
-        guard let head = readUntil(serverSSL, buffer: &clientBuf, marker: headerMarker, max: 1 << 20) else { return }
-        guard let headText = String(data: head, encoding: .utf8) else { return }
-        let lines = headText.components(separatedBy: "\r\n").filter { !$0.isEmpty }
-        guard let requestLine = lines.first else { return }
-        let parts = requestLine.components(separatedBy: " ")
-        guard parts.count >= 3 else { return }
-        let method = parts[0]
-        let path = parts[1]
+        // 支持同一 TLS 隧道上的 HTTP/1.1 Keep-Alive 连续请求（iBuick 常先发 init 再在同一连接发 part/upload）
+        for reqIndex in 0..<24 {
+            let headWaitMs = reqIndex == 0 ? 25_000 : 12_000
+            guard let head = readUntil(serverSSL, buffer: &clientBuf, marker: headerMarker, max: 1 << 20, waitMs: headWaitMs) else { return }
+            guard let headText = String(data: head, encoding: .utf8) else { return }
+            let lines = headText.components(separatedBy: "\r\n").filter { !$0.isEmpty }
+            guard let requestLine = lines.first else { return }
+            let parts = requestLine.components(separatedBy: " ")
+            guard parts.count >= 3 else { return }
+            let method = parts[0]
+            let path = parts[1]
 
-        var headers: [String: String] = [:]
-        for line in lines.dropFirst() {
-            if let colon = line.firstIndex(of: ":") {
-                let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-                let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-                headers[key] = value
+            var headers: [String: String] = [:]
+            for line in lines.dropFirst() {
+                if let colon = line.firstIndex(of: ":") {
+                    let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                    let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                    headers[key] = value
+                }
             }
-        }
-        let contentLength = Int(headers["content-length"] ?? "0") ?? 0
-        let isChunked = (headers["transfer-encoding"] ?? "").lowercased().contains("chunked")
-        // iBuick 日志上传可能是 part/upload 也可能是单包 upload；抓取 fileservice 下所有带 body 的文件类请求。
-        let isUpload = (method == "POST" || method == "PUT")
-            && path.lowercased().contains("/file/")
-            && (contentLength > 0 || isChunked)
+            let contentLength = Int(headers["content-length"] ?? "0") ?? 0
+            let isChunked = (headers["transfer-encoding"] ?? "").lowercased().contains("chunked")
+            // 放宽捕获范围：fileservice.apps.sgmlink.com 下所有带 body 的 POST/PUT 请求均落盘，避免路径变更漏抓
+            let isUpload = (method == "POST" || method == "PUT")
+                && (contentLength > 64 || isChunked)
 
-        if (headers["expect"] ?? "").lowercased().contains("100-continue") {
-            _ = sslWriteAll(serverSSL, Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))
-        }
+            if (headers["expect"] ?? "").lowercased().contains("100-continue") {
+                _ = sslWriteAll(serverSSL, Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))
+            }
 
-        var body = Data()
-        var savedURL: URL?
-        var forwardedLength = contentLength
+            var body = Data()
+            var savedURL: URL?
+            var forwardedLength = contentLength
 
-        if isUpload && (contentLength > 0 || isChunked), let dir = storeDir ?? groupDir {
-            let stamp = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UInt32.random(in: 0..<65536))"
-            let tmpURL = dir.appendingPathComponent("upload-\(stamp).tmp")
-            let finalURL = dir.appendingPathComponent("upload-\(stamp).bin")
-            FileManager.default.createFile(atPath: tmpURL.path, contents: nil)
-            guard let bodyFile = FileHandle(forWritingAtPath: tmpURL.path) else {
+            if isUpload && (contentLength > 0 || isChunked), let dir = storeDir ?? groupDir {
+                let stamp = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UInt32.random(in: 0..<65536))"
+                let tmpURL = dir.appendingPathComponent("upload-\(stamp).tmp")
+                let finalURL = dir.appendingPathComponent("upload-\(stamp).bin")
+                FileManager.default.createFile(atPath: tmpURL.path, contents: nil)
+                guard let bodyFile = FileHandle(forWritingAtPath: tmpURL.path) else {
+                    return
+                }
+                let written: Int?
+                if isChunked {
+                    written = readChunkedToFile(serverSSL, buffer: &clientBuf, file: bodyFile)
+                } else {
+                    written = readExactToFile(serverSSL, buffer: &clientBuf, count: contentLength, file: bodyFile)
+                }
+                bodyFile.closeFile()
+                guard let savedBytes = written, savedBytes > 0 else {
+                    try? FileManager.default.removeItem(at: tmpURL)
+                    return
+                }
+                try? FileManager.default.removeItem(at: finalURL)
+                do {
+                    try FileManager.default.moveItem(at: tmpURL, to: finalURL)
+                } catch {
+                    return
+                }
+                savedURL = finalURL
+                forwardedLength = savedBytes
+                if let g = groupDir, g.path != dir.path {
+                    let dest = g.appendingPathComponent(finalURL.lastPathComponent)
+                    try? FileManager.default.removeItem(at: dest)
+                    try? FileManager.default.copyItem(at: finalURL, to: dest)
+                }
+            } else if contentLength > 0 {
+                guard let read = readExact(serverSSL, buffer: &clientBuf, count: contentLength) else {
+                    return
+                }
+                body = read
+            }
+
+            guard let up = openUpstream(host: "fileservice.apps.sgmlink.com", port: 443) else {
                 return
             }
-            let written: Int?
-            if isChunked {
-                written = readChunkedToFile(serverSSL, buffer: &clientBuf, file: bodyFile)
+
+            var forwardHead = "\(method) \(path) HTTP/1.1\r\n"
+            for line in lines.dropFirst() {
+                let lower = line.lowercased()
+                if lower.hasPrefix("connection:") || lower.hasPrefix("proxy-connection:") || lower.hasPrefix("expect:") { continue }
+                if savedURL != nil && (lower.hasPrefix("transfer-encoding:") || lower.hasPrefix("content-length:")) { continue }
+                forwardHead += line + "\r\n"
+            }
+            if headers["host"] == nil { forwardHead += "Host: fileservice.apps.sgmlink.com\r\n" }
+            if savedURL != nil { forwardHead += "Content-Length: \(forwardedLength)\r\n" }
+            forwardHead += "Connection: close\r\n\r\n"
+            var relayOk = sslWriteAll(up.ssl, Data(forwardHead.utf8))
+            if relayOk {
+                if let fileURL = savedURL {
+                    relayOk = streamFileToSSL(up.ssl, url: fileURL)
+                } else if !body.isEmpty {
+                    relayOk = sslWriteAll(up.ssl, body)
+                }
+            }
+            guard relayOk, let upstreamHead = readUpstreamHead(up.ssl) else {
+                up.close()
+                return
+            }
+            let rawHead = upstreamHead.0
+            let leftover = upstreamHead.1
+            guard let parsed = parseResponseHead(rawHead) else {
+                up.close()
+                return
+            }
+            let clientWantsClose = (headers["connection"] ?? "").lowercased().contains("close")
+            let canKeepAlive = !clientWantsClose && parsed.contentLength >= 0
+            // 重写 Connection 响应头，避免上游返回 keep-alive 而本代理随后关闭导致 iBuick 复用死连接丢包
+            var respHeadLines = [parsed.statusLine]
+            let rawText = String(data: rawHead, encoding: .utf8) ?? ""
+            for line in rawText.components(separatedBy: "\r\n").dropFirst() where !line.isEmpty {
+                let lower = line.lowercased()
+                if lower.hasPrefix("connection:") || lower.hasPrefix("keep-alive:") { continue }
+                respHeadLines.append(line)
+            }
+            respHeadLines.append(canKeepAlive ? "Connection: keep-alive" : "Connection: close")
+            let cleanRespHead = Data((respHeadLines.joined(separator: "\r\n") + "\r\n\r\n").utf8)
+            guard sslWriteAll(serverSSL, cleanRespHead) else {
+                up.close()
+                return
+            }
+
+            if parsed.contentLength >= 0 {
+                var remaining = parsed.contentLength
+                if !leftover.isEmpty && remaining > 0 {
+                    let piece = leftover.count > remaining ? leftover.subdata(in: 0..<remaining) : leftover
+                    guard sslWriteAll(serverSSL, piece) else { up.close(); return }
+                    remaining -= piece.count
+                }
+                while remaining > 0 {
+                    let chunk = sslReadSome(up.ssl, max: min(remaining, 32768))
+                    if chunk.isEmpty { break }
+                    let piece = chunk.count > remaining ? chunk.subdata(in: 0..<remaining) : chunk
+                    guard sslWriteAll(serverSSL, piece) else { up.close(); return }
+                    remaining -= piece.count
+                }
+                up.close()
+                if !canKeepAlive || remaining > 0 { return }
             } else {
-                written = readExactToFile(serverSSL, buffer: &clientBuf, count: contentLength, file: bodyFile)
-            }
-            bodyFile.closeFile()
-            guard let savedBytes = written, savedBytes > 0 else {
-                try? FileManager.default.removeItem(at: tmpURL)
+                if !leftover.isEmpty { guard sslWriteAll(serverSSL, leftover) else { up.close(); return } }
+                while true {
+                    let chunk = sslReadSome(up.ssl, max: 32768)
+                    if chunk.isEmpty { break }
+                    guard sslWriteAll(serverSSL, chunk) else { break }
+                }
+                up.close()
                 return
-            }
-            try? FileManager.default.removeItem(at: finalURL)
-            do {
-                try FileManager.default.moveItem(at: tmpURL, to: finalURL)
-            } catch {
-                return
-            }
-            savedURL = finalURL
-            forwardedLength = savedBytes
-            if let g = groupDir, g.path != dir.path {
-                let dest = g.appendingPathComponent(finalURL.lastPathComponent)
-                try? FileManager.default.removeItem(at: dest)
-                try? FileManager.default.copyItem(at: finalURL, to: dest)
-            }
-        } else if contentLength > 0 {
-            guard let read = readExact(serverSSL, buffer: &clientBuf, count: contentLength) else {
-                return
-            }
-            body = read
-        }
-
-        guard let up = openUpstream(host: "fileservice.apps.sgmlink.com", port: 443) else {
-            return
-        }
-        defer { up.close() }
-
-        var forwardHead = "\(method) \(path) HTTP/1.1\r\n"
-        for line in lines.dropFirst() {
-            let lower = line.lowercased()
-            if lower.hasPrefix("connection:") || lower.hasPrefix("proxy-connection:") || lower.hasPrefix("expect:") { continue }
-            if savedURL != nil && (lower.hasPrefix("transfer-encoding:") || lower.hasPrefix("content-length:")) { continue }
-            forwardHead += line + "\r\n"
-        }
-        if headers["host"] == nil { forwardHead += "Host: fileservice.apps.sgmlink.com\r\n" }
-        if savedURL != nil { forwardHead += "Content-Length: \(forwardedLength)\r\n" }
-        forwardHead += "Connection: close\r\n\r\n"
-        guard sslWriteAll(up.ssl, Data(forwardHead.utf8)) else { return }
-        if let fileURL = savedURL {
-            guard streamFileToSSL(up.ssl, url: fileURL) else {
-                return
-            }
-        } else if !body.isEmpty {
-            guard sslWriteAll(up.ssl, body) else { return }
-        }
-
-        guard let upstreamHead = readUpstreamHead(up.ssl) else {
-            return
-        }
-        let rawHead = upstreamHead.0
-        let leftover = upstreamHead.1
-        guard let parsed = parseResponseHead(rawHead) else { return }
-        guard sslWriteAll(serverSSL, parsed.head) else { return }
-
-        if parsed.contentLength >= 0 {
-            var remaining = parsed.contentLength
-            if !leftover.isEmpty && remaining > 0 {
-                let piece = leftover.count > remaining ? leftover.subdata(in: 0..<remaining) : leftover
-                guard sslWriteAll(serverSSL, piece) else { return }
-                remaining -= piece.count
-            }
-            while remaining > 0 {
-                let chunk = sslReadSome(up.ssl, max: min(remaining, 32768))
-                if chunk.isEmpty { break }
-                let piece = chunk.count > remaining ? chunk.subdata(in: 0..<remaining) : chunk
-                guard sslWriteAll(serverSSL, piece) else { break }
-                remaining -= piece.count
-            }
-        } else {
-            if !leftover.isEmpty { guard sslWriteAll(serverSSL, leftover) else { return } }
-            while true {
-                let chunk = sslReadSome(up.ssl, max: 32768)
-                if chunk.isEmpty { break }
-                guard sslWriteAll(serverSSL, chunk) else { break }
             }
         }
     }

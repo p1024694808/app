@@ -40,13 +40,29 @@ public final class WidgetConfirmActivity extends Activity {
             case "unlockDoor": return "解锁";
             case "lockDoor": return "锁车";
             case "openWindows": return "降车窗";
-            case "closeWindows": return "关闭车窗";
-            case "lockTrunk": return "锁定后备箱";
-            case "unlockTrunk": return "打开后备箱";
+            case "closeWindows": return "关车窗";
+            case "lockTrunk": return "关后备箱";
+            case "unlockTrunk": return "开后备箱";
             case "start": return "远程启动";
+            case "cancelStart": return "远程熄火";
             case "alert": return "闪灯鸣笛";
             default: return null;
         }
+    }
+    private void applyStateAfterSuccess(String cmd) {
+        android.content.SharedPreferences.Editor ed = VehicleWidgetProvider.prefs(this).edit();
+        switch (cmd) {
+            case "lockDoor": ed.putString("lockedState", "1").putString("lock", "已锁车"); break;
+            case "unlockDoor": ed.putString("lockedState", "0").putString("lock", "未锁车"); break;
+            case "openWindows": ed.putString("windowsOpenState", "1"); break;
+            case "closeWindows": ed.putString("windowsOpenState", "0"); break;
+            case "unlockTrunk": ed.putString("trunkOpenState", "1"); break;
+            case "lockTrunk": ed.putString("trunkOpenState", "0"); break;
+            case "start": ed.putString("engineOnState", "1"); break;
+            case "cancelStart": ed.putString("engineOnState", "0"); break;
+            default: return;
+        }
+        ed.apply();
     }
     private boolean submitted;
     private AlertDialog dialog;
@@ -57,7 +73,7 @@ public final class WidgetConfirmActivity extends Activity {
         String nonce = VehicleWidgetProvider.prefs(this).getString("nonce", null);
         String key = getIntent().getStringExtra("widgetAction");
         if (state != null || !unlocked() || nonce == null || !nonce.equals(getIntent().getStringExtra("widgetNonce"))
-            || !Arrays.asList(VehicleWidgetProvider.ACTIONS).contains(key)) { finish(); return; }
+            || !Arrays.asList(VehicleWidgetProvider.ALL_ACTIONS).contains(key)) { finish(); return; }
         JSONObject s = session;
         if (!valid(s) || s.optJSONObject("commands") == null) { result("请先打开别克刷新车况，再回桌面操作"); return; }
         String cmd = s.optJSONObject("commands").optString(key);
@@ -77,6 +93,9 @@ public final class WidgetConfirmActivity extends Activity {
                     String msg;
                     try { msg = send(s,cmd); } finally { busy.set(false); }
                     runOnUiThread(()->{
+                        if ("执行成功".equals(msg) || "已回执，状态待核实".equals(msg)) {
+                            applyStateAfterSuccess(cmd);
+                        }
                         String brief = msg.startsWith("回执") ? "回执未知" : msg.startsWith("校验") ? "未发送" : msg;
                         VehicleWidgetProvider.display(this, null, name+" · "+brief);
                         result(name+" · "+msg);

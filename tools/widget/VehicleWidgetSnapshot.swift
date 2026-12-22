@@ -12,6 +12,9 @@ struct VehicleWidgetSnapshot: Codable, Equatable {
     let batteryPercent: Int?
     let batteryRangeKm: Int?
     let fuelRangeKm: Int?
+    let windowsOpen: Bool?
+    let trunkOpen: Bool?
+    let engineOn: Bool?
 
     init(
         name: String,
@@ -22,7 +25,10 @@ struct VehicleWidgetSnapshot: Codable, Equatable {
         updatedAt: Double,
         batteryPercent: Int? = nil,
         batteryRangeKm: Int? = nil,
-        fuelRangeKm: Int? = nil
+        fuelRangeKm: Int? = nil,
+        windowsOpen: Bool? = nil,
+        trunkOpen: Bool? = nil,
+        engineOn: Bool? = nil
     ) {
         self.name = name
         self.rangeKm = rangeKm
@@ -33,6 +39,34 @@ struct VehicleWidgetSnapshot: Codable, Equatable {
         self.batteryPercent = batteryPercent
         self.batteryRangeKm = batteryRangeKm
         self.fuelRangeKm = fuelRangeKm
+        self.windowsOpen = windowsOpen
+        self.trunkOpen = trunkOpen
+        self.engineOn = engineOn
+    }
+
+    func applyingCommand(_ cmd: String) -> VehicleWidgetSnapshot {
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        var nextLocked = locked
+        var nextWindows = windowsOpen
+        var nextTrunk = trunkOpen
+        var nextEngine = engineOn
+        switch cmd {
+        case "lockDoor": nextLocked = true
+        case "unlockDoor": nextLocked = false
+        case "openWindows": nextWindows = true
+        case "closeWindows": nextWindows = false
+        case "unlockTrunk": nextTrunk = true
+        case "lockTrunk": nextTrunk = false
+        case "start": nextEngine = true
+        case "cancelStart": nextEngine = false
+        default: break
+        }
+        return VehicleWidgetSnapshot(
+            name: name, rangeKm: rangeKm, fuelPercent: fuelPercent, odometerKm: odometerKm,
+            locked: nextLocked, updatedAt: max(updatedAt, nowMs),
+            batteryPercent: batteryPercent, batteryRangeKm: batteryRangeKm, fuelRangeKm: fuelRangeKm,
+            windowsOpen: nextWindows, trunkOpen: nextTrunk, engineOn: nextEngine
+        )
     }
 
     var isPHEV: Bool { (fuelPercent != nil || fuelRangeKm != nil) && (batteryPercent != nil || batteryRangeKm != nil) }
@@ -332,7 +366,7 @@ struct BuickDesktopCommand: AppIntent {
             return .result()
         }
         if !action.hasPrefix("confirm:") {
-            guard action != "lock", let s = BuickDesktopSession.current, s.valid, !BuickDesktopSession.busy,
+            guard let s = BuickDesktopSession.current, s.valid, !BuickDesktopSession.busy,
                   let cmd = s.commands[action], let label = BuickDesktopSession.labels[cmd] else {
                 if !BuickDesktopSession.busy {
                     VehicleReceipt(action: "车控", confirmed: false, date: Date(), status: "请打开 App 刷新").publish()
@@ -363,6 +397,13 @@ struct BuickDesktopCommand: AppIntent {
         let message = await s.run(cmd)
         if BuickDesktopSession.current === s {
             let short = ["已回执，状态待核实":"待核实", "执行成功":"成功", "执行失败":"失败", "已取消":"已取消", "校验未通过，未发送":"未发送"][message] ?? "回执未知"
+            let succeeded = message == "执行成功" || message == "已回执，状态待核实"
+            if succeeded, let current = VehicleWidgetStorage.load(), let file = VehicleWidgetStorage.fileURL {
+                let updated = current.applyingCommand(cmd)
+                if let encoded = try? JSONEncoder().encode(updated) {
+                    try? VehicleWidgetStorage.write(encoded, to: file)
+                }
+            }
             VehicleReceipt(action: label, confirmed: message == "执行成功", date: Date(), path: selected.path, status: short).publish()
         }
         return .result()

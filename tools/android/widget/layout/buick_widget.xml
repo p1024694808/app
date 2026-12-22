@@ -25,23 +25,23 @@
     <ImageView android:id="@+id/buick_car" android:layout_width="0dp" android:layout_weight="1.05" android:layout_height="match_parent" android:scaleType="fitCenter" android:src="@drawable/buick_fallback" android:contentDescription="车辆外观"/>
   </LinearLayout>
   <LinearLayout android:layout_width="match_parent" android:layout_height="43dp">
-    <FrameLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:background="@drawable/buick_key">
+    <FrameLayout android:id="@+id/buick_slot0" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:background="@drawable/buick_key">
     <TextView android:id="@+id/buick_action0" android:layout_width="match_parent" android:layout_height="match_parent"  android:gravity="center" android:paddingTop="4dp" android:drawableTop="@drawable/buick_action0" android:text="解锁" android:textColor="#FFFFFF" android:textSize="10sp" android:singleLine="true"/>
       <ProgressBar android:id="@+id/buick_progress0" android:layout_gravity="center" android:layout_width="24dp" android:layout_height="24dp" android:indeterminate="true" android:visibility="gone"/>
     </FrameLayout>
-    <FrameLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:background="@drawable/buick_key">
+    <FrameLayout android:id="@+id/buick_slot1" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:background="@drawable/buick_key">
     <TextView android:id="@+id/buick_action1" android:layout_width="match_parent" android:layout_height="match_parent"  android:gravity="center" android:paddingTop="4dp" android:drawableTop="@drawable/buick_action1" android:text="降车窗" android:textColor="#FFFFFF" android:textSize="10sp" android:singleLine="true"/>
       <ProgressBar android:id="@+id/buick_progress1" android:layout_gravity="center" android:layout_width="24dp" android:layout_height="24dp" android:indeterminate="true" android:visibility="gone"/>
     </FrameLayout>
-    <FrameLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:background="@drawable/buick_key">
+    <FrameLayout android:id="@+id/buick_slot2" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:background="@drawable/buick_key">
     <TextView android:id="@+id/buick_action2" android:layout_width="match_parent" android:layout_height="match_parent"  android:gravity="center" android:paddingTop="4dp" android:drawableTop="@drawable/buick_action2" android:text="开后备箱" android:textColor="#FFFFFF" android:textSize="10sp" android:singleLine="true"/>
       <ProgressBar android:id="@+id/buick_progress2" android:layout_gravity="center" android:layout_width="24dp" android:layout_height="24dp" android:indeterminate="true" android:visibility="gone"/>
     </FrameLayout>
-    <FrameLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:background="@drawable/buick_key">
+    <FrameLayout android:id="@+id/buick_slot3" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:background="@drawable/buick_key">
     <TextView android:id="@+id/buick_action3" android:layout_width="match_parent" android:layout_height="match_parent"  android:gravity="center" android:paddingTop="4dp" android:drawableTop="@drawable/buick_action3" android:text="远程启动" android:textColor="#FFFFFF" android:textSize="10sp" android:singleLine="true"/>
       <ProgressBar android:id="@+id/buick_progress3" android:layout_gravity="center" android:layout_width="24dp" android:layout_height="24dp" android:indeterminate="true" android:visibility="gone"/>
     </FrameLayout>
-    <FrameLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:background="@drawable/buick_key">
+    <FrameLayout android:id="@+id/buick_slot4" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:background="@drawable/buick_key">
     <TextView android:id="@+id/buick_action4" android:layout_width="match_parent" android:layout_height="match_parent"  android:gravity="center" android:paddingTop="4dp" android:drawableTop="@drawable/buick_action4" android:text="寻车" android:textColor="#FFFFFF" android:textSize="10sp" android:singleLine="true"/>
       <ProgressBar android:id="@+id/buick_progress4" android:layout_gravity="center" android:layout_width="24dp" android:layout_height="24dp" android:indeterminate="true" android:visibility="gone"/>
     </FrameLayout>

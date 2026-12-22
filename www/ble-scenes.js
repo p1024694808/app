@@ -201,8 +201,10 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
 
   // 运行时状态（模块级单活）
   let runCtx = null; // { sceneId, stepIndex, totalSteps, delayLeft, delayTotal, aborted, timerId, intervalId, resolveWait, auto }
-  // 自动触发防抖与迟滞状态
+  // 自动触发防抖与迟滞状态（全局跨场景防冲突冷却）
   const triggerRuntime = new Map(); // sceneId -> { armed, awayStreak, lastFiredAt }
+  let lastGlobalAutoFiredAt = 0;
+  let lastGlobalAutoMode = '';
 
   function loadScenes() {
     try {
@@ -352,6 +354,7 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
       auto,
     };
     runCtx = ctx;
+    dk?.setSceneRunning?.(true);
     if (auto) {
       addActionLog(`蓝牙创想室自动触发「${scene.name}」(${bleState.rssi} dBm)`, 'info');
     }
@@ -413,6 +416,7 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
       scene.lastResult = finalResult;
       persistScenes();
       runCtx = null;
+      dk?.setSceneRunning?.(false);
       renderAll();
     }
 
@@ -433,6 +437,7 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
     if (!snap.hasKey || snap.automaticKeyControl) return;
     const now = Date.now();
     const validRssi = snap.connected && typeof snap.rssi === 'number' && snap.rssi < 0 && snap.rssi !== 127;
+    const dk = getDkApi();
 
     for (const scene of scenes) {
       const tr = scene.trigger;
@@ -451,14 +456,21 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
 
       const rssi = snap.rssi;
       const threshold = tr.rssiDbm;
+      // 跨场景互斥冷却：刚触发靠近/离开后的 15 秒内禁止反方向自动场景冲突
+      const crossBlocked = lastGlobalAutoMode && lastGlobalAutoMode !== tr.mode && (now - lastGlobalAutoFiredAt < AUTO_COOLDOWN_MS);
 
       if (tr.mode === 'near') {
         if (rssi <= threshold - HYSTERESIS_DBM) {
           rt.armed = true;
-        } else if (rssi >= threshold && rt.armed && !runCtx && now - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
+        } else if (rssi >= threshold && rt.armed && !runCtx && !crossBlocked && now - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
           rt.armed = false;
           rt.lastFiredAt = now;
-          void run(scene.id, { auto: true });
+          lastGlobalAutoFiredAt = now;
+          lastGlobalAutoMode = 'near';
+          Promise.resolve(dk?.isDrivingBlocked?.()).then((blocked) => {
+            if (blocked) return;
+            void run(scene.id, { auto: true });
+          }).catch(() => { void run(scene.id, { auto: true }); });
           break;
         }
       } else if (tr.mode === 'away') {
@@ -467,11 +479,16 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
           rt.awayStreak = 0;
         } else if (rssi <= threshold) {
           rt.awayStreak += 1;
-          if (rt.awayStreak >= AWAY_TICKS_REQUIRED && rt.armed && !runCtx && now - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
+          if (rt.awayStreak >= AWAY_TICKS_REQUIRED && rt.armed && !runCtx && !crossBlocked && now - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
             rt.armed = false;
             rt.awayStreak = 0;
             rt.lastFiredAt = now;
-            void run(scene.id, { auto: true });
+            lastGlobalAutoFiredAt = now;
+            lastGlobalAutoMode = 'away';
+            Promise.resolve(dk?.isDrivingBlocked?.()).then((blocked) => {
+              if (blocked) return;
+              void run(scene.id, { auto: true });
+            }).catch(() => { void run(scene.id, { auto: true }); });
             break;
           }
         } else {

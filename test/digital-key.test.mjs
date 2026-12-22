@@ -174,6 +174,9 @@ let disconnectedAt = 0;
 let duringRead = false;
 let repliedDuringRead = false;
 const confirmLock = process.env.DK_CONFIRM_LOCK === '1';
+let mockLockedByte = 1;
+let mockDoorAjar = 0;
+let mockPowerOn = 0;
 const mockPlugin = {
   async dkSecureGet({ key }) { return { value: secureStore.get(key) ?? null }; },
   async dkSecureSet({ key, value }) { secureStore.set(key, value); return {}; },
@@ -268,11 +271,12 @@ const mockPlugin = {
       queryCount++;
       const payload = Array(81).fill(0);
       payload.splice(0, 8, 3, 2, 3, 77, 0x56, 0x49, 0x50, 1);
-      payload[45] = 2;
+      payload[19] = mockPowerOn;
+      payload[45] = mockLockedByte;
       payload[46] = 0x55;
-      payload[61] = 8;
+      payload[61] = mockDoorAjar;
       const oldPayload = payload.slice();
-      oldPayload[45] = 1;
+      oldPayload[45] = mockLockedByte === 1 ? 2 : 1;
       oldPayload[61] = 0;
       for (const plain of [oldPayload, [0x80, 0x11, 0, 1, 0, 1, 1, 0], payload]) {
         if (plain[0] === 3) {
@@ -433,6 +437,8 @@ els.get('dkConnectRange').value = '84';
 els.get('dkConnectRange').dispatch('change');
 els.get('dkLockRange').value = '68';
 els.get('dkLockRange').dispatch('change');
+// 落锁范围不能近于连接范围+5（89），自动纠正防冲突
+assert.equal(els.get('dkLockRange').value, '89', '拖动落锁滑条过近时必须自动维持在连接范围+5以上');
 els.get('dkUnlockRange').value = '66';
 els.get('dkUnlockRange').dispatch('change');
 els.get('dkAutoUnlockSwitch').checked = true;
@@ -450,13 +456,19 @@ currentRssi = -62;
 await waitForReadings(4);
 assert.equal(unlockAttempts, 1, '持续靠近只发一次解锁');
 assert.equal(localStorage.getItem('buick.dk.trip.v1'), 'inside');
-currentRssi = -82;
-const lockDeadline = Date.now() + 5100;
+mockLockedByte = 2;
+// 刚解锁后 8 秒冷却期内信号跌落不应立刻反手落锁
+currentRssi = -95;
+await waitForReadings(3);
+assert.equal(commandAttempts, 0, '解锁后冷却期内信号抖动不应立刻反手落锁');
+// 等待 8 秒冷却期结束，且车门关闭后再持续弱信号（6 次）才允许自动落锁
+mockDoorAjar = 0;
+const lockDeadline = Date.now() + 18000;
 while (!commandAttempts && Date.now() < lockDeadline) {
-  await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 80));
 }
-assert.ok(samples.length >= 4, '离开需要连续三次新鲜弱信号');
-assert.equal(commandAttempts, 1, '持续弱信号应触发一次落锁尝试');
+assert.ok(samples.length >= 6, '离开需要连续多次新鲜弱信号');
+assert.equal(commandAttempts, 1, '冷却期结束且车门全关后持续弱信号应触发一次落锁尝试');
 await new Promise((r) => setTimeout(r, 180));
 assert.equal(connected, true, '落锁完成或失败都不能主动断开连接');
 assert.equal(localStorage.getItem('buick.dk.logbuf'), null);
@@ -488,7 +500,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
 } });
 els.get('dkCopyDiagnostic').dispatch('click');
 for (let i = 0; i < 50 && !copied; i += 1) await new Promise((r) => setTimeout(r, 10));
-assert.match(copied, /应用资源 6\.1\.18/);
+assert.match(copied, /应用资源 6\.1\.27/);
 assert.match(copied, /连接信号 -75 dBm/);
 assert.match(copied, /系统码 42/);
 assert.match(copied, /接通后 \d+ ms · 已回复 \d+ 次/);
@@ -496,7 +508,7 @@ assert.match(copied, /通知 \d+ 段 · 完整帧 \d+ 条 · 车况推送 \d+ �
 assert.match(copied, /会话应答 #1/);
 assert.match(copied, /收到钥匙认证结果[\s\S]*开始写入认证结果回执[\s\S]*已写入认证结果回执[\s\S]*已写入个性化设置/);
 assert.match(copied, /会话应答 #\d+ · 会话保活 · 入队等待 \d+ ms/);
-assert.match(copied, /离开判断 3\/3/);
+assert.match(copied, /离开判断 6\/6/);
 assert.match(copied, confirmLock ? /自动落锁已确认/ : /自动落锁未确认/);
 for (const secret of [CAR_MAC, CAR_SVC, CSK, VK, VK_ID, 'native internal', 'temporary bridge', 'notify ']) {
   assert.ok(!copied.includes(secret), '诊断输出不应包含标识、密钥、报文或异常原文');

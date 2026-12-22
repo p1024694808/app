@@ -59,3 +59,38 @@ test('关闭自动落锁时，自动解锁后走远也会重新武装下一轮',
   for (let i = 0; i <= 20; i++) trip.observe(-94, -85, i * 1000);
   assert.equal(trip.canUnlock, true);
 });
+
+test('解锁后冷却期内不允许立刻反手落锁，且 VIP 0302 实车帧解析准确识别锁态、门开闭与通电行车', async () => {
+  const { parseVipVehicleStatus } = await import('../www/icce-auth.mjs');
+  const trip = createBleTrip(null, () => {});
+  trip.attempt('unlock', 10000);
+  assert.equal(trip.canLock(true, 13000, 8000), false);
+  assert.equal(trip.canLock(true, 18000, 8000), true);
+
+  // 2026-12-18 实车抓包 0302 77 字节 VIP 载荷
+  const allLockedOff = parseVipVehicleStatus('56495001959EF64448FFFFFFFF0000000000012E3A3A3939820000000001B6C5C1FFBA000000000000015444920CBE53B40DC3A7520002D8000000000789078906200000000009260000000000');
+  assert.equal(allLockedOff.locked, true);
+  assert.equal(allLockedOff.powerOn, false);
+  assert.equal(allLockedOff.anyDoorOpen, false);
+  assert.equal(allLockedOff.windowsOpen, false);
+
+  const lfUnlockedDoorOpen = parseVipVehicleStatus('56495001959EF64448FFFFFFFF0000000000012E3A3A3939820000000001B6C5C1FFBA000000000000025444920CBE53D08DC3A7C40002C0000800000789078906200000000009260000000000');
+  assert.equal(lfUnlockedDoorOpen.locked, false);
+  assert.equal(lfUnlockedDoorOpen.anyDoorOpen, true);
+  assert.equal(lfUnlockedDoorOpen.powerOn, false);
+
+  const ignitionRunWinOpen = parseVipVehicleStatus('56495001959EF64448FFFFFFFF030140000001293A3A3939820000000001B6C5C1FFCA000000000000025450920CBE53BF8DC3A78800033A000000000789078906200000000009260000000000');
+  assert.equal(ignitionRunWinOpen.powerOn, true);
+  assert.equal(ignitionRunWinOpen.windowsOpen, true);
+  assert.equal(ignitionRunWinOpen.remoteStartActive, false);
+
+  const remoteStartLocked = parseVipVehicleStatus('56495001959EF64448FFFFFFFF42C1000000012A3A3A3939820000000001B6C5C1FFCE000000000000015464920CBE53CA0DC3A7CC000290000000000789078906400000000009260000000000');
+  assert.equal(remoteStartLocked.locked, true);
+  assert.equal(remoteStartLocked.powerOn, false);
+  assert.equal(remoteStartLocked.remoteStartActive, true);
+  assert.equal(remoteStartLocked.windowsOpen, false);
+
+  const trunkOpen = parseVipVehicleStatus('56495001959EF64448FFFFFFFF0000000000012E3A3A3939820000000001B6C5C1FFCE0000000000000155C4920CBE53C68DC3A7A00002C0000080000789078906400000000009260000000000');
+  assert.equal(trunkOpen.trunkOpen, true);
+  assert.equal(trunkOpen.anyDoorOpen, true);
+});

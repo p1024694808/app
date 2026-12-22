@@ -356,3 +356,56 @@ export const buildCardAuthParam = (guid, duid) => cat([0xff, 0xff, 0xff, 0xff], 
  */
 export const buildCardAuthParamFromDuidHex = (guid, duidHex) =>
   cat([0xff, 0xff, 0xff, 0xff], utf8(guid), fromHex(String(duidHex).replace(/[^0-9a-fA-F]/g, '')).slice(2));
+
+/**
+ * 解析车端 0302 整车状态（77 字节 VIP 载荷，2026-12-18 实车抓包验证）：
+ *  - vip[0..2]  = 56 49 50 ("VIP")
+ *  - vip[15]    = 系统电源/点火模式高位（0x00=熄火/远程启动，0x40=通电/发动 SPMP_SysPwrModeAuth=4.0）
+ *  - vip[41..42]= 四门锁态 2-bit 打包：0x0154=四门全锁，0x0254=主驾未锁，0x02A8=四门全解
+ *  - vip[43..44]= 车窗与远程启动：bit5(0x20)=远程启动激活；(vip[43]&0x1F)===0x04 && vip[44]===0x92 为四窗全关
+ *  - vip[57]    = 四门开闭（bit3 0x08=左前门开，0x0F 非零表示有门未关）
+ *  - vip[58]    = 尾门开闭（bit7 0x80=尾门打开）
+ */
+export function parseVipVehicleStatus(plain) {
+  const bytes = cat(plain);
+  if (!bytes || bytes.length < 60) return null;
+  let start = -1;
+  for (let i = 0; i <= bytes.length - 60; i += 1) {
+    if (bytes[i] === 0x56 && bytes[i + 1] === 0x49 && bytes[i + 2] === 0x50) {
+      start = i;
+      break;
+    }
+  }
+  if (start < 0) return null;
+  const vip = bytes.slice(start);
+  if (vip.length < 60) return null;
+
+  const lockWord = ((vip[41] & 0xff) << 8) | (vip[42] & 0xff);
+  const doorLockCodes = [
+    (lockWord >> 8) & 0x03,
+    (lockWord >> 6) & 0x03,
+    (lockWord >> 4) & 0x03,
+    (lockWord >> 2) & 0x03,
+  ];
+  const validLockCodes = doorLockCodes.every((c) => c === 1 || c === 2);
+  const locked = validLockCodes ? doorLockCodes.every((c) => c === 1) : null;
+
+  const powerModeNibble = (vip[15] & 0xf0) >> 4;
+  const powerOn = powerModeNibble !== 0;
+  const remoteStartActive = (vip[43] & 0x20) !== 0;
+  const doorAjarOpen = (vip[57] & 0x0f) !== 0;
+  const trunkOpen = (vip[58] & 0x80) !== 0;
+  const anyDoorOpen = doorAjarOpen || trunkOpen;
+  const windowsOpen = (vip[43] & 0x1f) !== 0x04 || vip[44] !== 0x92;
+
+  return {
+    locked,
+    powerOn,
+    powerMode: powerModeNibble,
+    remoteStartActive,
+    doorAjarOpen,
+    trunkOpen,
+    anyDoorOpen,
+    windowsOpen,
+  };
+}

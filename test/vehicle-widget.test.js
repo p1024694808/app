@@ -27,14 +27,29 @@ test('partial and stale updates neither erase existing metrics nor claim a fresh
   assert.equal(mergeWidgetSnapshot(null, { fuelRangeKm: 30 }, '别克君越', null), null);
 });
 
-test('widget actions map to unlock, lower windows, open trunk, remote start, and find', async () => {
-  const { widgetVehicleAction } = await import('../www/vehicle-widget.mjs');
+test('widget actions map dynamically to lock/unlock, open/close windows, open/close trunk, start/stop, and find', async () => {
+  const { widgetVehicleAction, mergeWidgetSnapshot } = await import('../www/vehicle-widget.mjs');
   assert.equal(widgetVehicleAction('unlock'), 'unlock');
+  assert.equal(widgetVehicleAction('lock'), 'lock');
   assert.equal(widgetVehicleAction('windows'), 'openWindows');
+  assert.equal(widgetVehicleAction('openWindows'), 'openWindows');
+  assert.equal(widgetVehicleAction('closeWindows'), 'closeWindows');
   assert.equal(widgetVehicleAction('trunk'), 'openTrunk');
+  assert.equal(widgetVehicleAction('openTrunk'), 'openTrunk');
+  assert.equal(widgetVehicleAction('closeTrunk'), 'closeTrunk');
   assert.equal(widgetVehicleAction('start'), 'start');
+  assert.equal(widgetVehicleAction('stop'), 'cancelStart');
   assert.equal(widgetVehicleAction('find'), 'horn');
   assert.equal(widgetVehicleAction('unknown'), null);
+
+  const ts = Date.parse('2026-12-22T12:00:00Z');
+  const snap = mergeWidgetSnapshot(null, {
+    fuelRangeKm: 320, fuelPct: 55, locked: false, windowsOpen: true, trunkOpen: true, engineOn: true,
+  }, '别克君越', ts);
+  assert.equal(snap.locked, false);
+  assert.equal(snap.windowsOpen, true);
+  assert.equal(snap.trunkOpen, true);
+  assert.equal(snap.engineOn, true);
 });
 
 test('widget snapshot combines PHEV dual-energy range and supports pure EV telemetry', async () => {
