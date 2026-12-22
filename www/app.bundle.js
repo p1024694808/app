@@ -30588,8 +30588,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.23";
-  var APP_BUILD = "238";
+  var APP_BASE_VERSION = "6.1.24";
+  var APP_BUILD = "239";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -35642,6 +35642,75 @@ void main() {
     const total = (key) => rows.reduce((sum, row) => row[key] == null ? sum : (sum ?? 0) + row[key], null);
     return { rows, distance: total("distance"), cost: total("cost"), trips: total("count") ?? 0 };
   }
+  function latestDailyFuelEconomy(fuelDays) {
+    if (!Array.isArray(fuelDays)) return null;
+    const sorted = [...fuelDays].filter((row) => row && typeof row === "object").sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+    for (const row of sorted) {
+      const direct = fuelNumber(row.economy, 1.5);
+      if (direct != null && direct <= 40) return { economy: direct, date: row.date || "" };
+      const liters = fuelNumber(row.liters, 0.05);
+      const mileage = fuelNumber(row.mileage, 0.5);
+      if (liters != null && mileage != null) {
+        const derived = liters / mileage * 100;
+        if (Number.isFinite(derived) && derived >= 1.5 && derived <= 40) {
+          return { economy: Number(derived.toFixed(2)), date: row.date || "" };
+        }
+      }
+    }
+    return null;
+  }
+  function estimateFallbackFuelRange({
+    officialRangeKm = null,
+    fuelAmountL = null,
+    fuelPct = null,
+    fuelCapacityL = null,
+    dailyRows = [],
+    lastTripEcon = null,
+    avgConsumption = null
+  } = {}) {
+    const official = fuelNumber(officialRangeKm, 0);
+    if (official != null) {
+      return { rangeKm: Math.round(official), estimated: false, source: "official", economy: null };
+    }
+    let liters = fuelNumber(fuelAmountL, 0);
+    if (liters == null) {
+      const pct = fuelNumber(fuelPct, 0);
+      const cap = fuelNumber(fuelCapacityL, 1);
+      if (pct != null && cap != null && pct <= 100 && cap <= 200) {
+        liters = cap * pct / 100;
+      }
+    }
+    if (liters == null || liters <= 0) return null;
+    const daily = latestDailyFuelEconomy(dailyRows);
+    if (daily) {
+      return {
+        rangeKm: Math.round(liters / daily.economy * 100),
+        estimated: true,
+        source: "daily_report",
+        economy: daily.economy,
+        date: daily.date
+      };
+    }
+    const tripEcon = fuelNumber(lastTripEcon, 1.5);
+    if (tripEcon != null && tripEcon <= 40) {
+      return {
+        rangeKm: Math.round(liters / tripEcon * 100),
+        estimated: true,
+        source: "last_trip",
+        economy: tripEcon
+      };
+    }
+    const avgEcon = fuelNumber(avgConsumption, 1.5);
+    if (avgEcon != null && avgEcon <= 40) {
+      return {
+        rangeKm: Math.round(liters / avgEcon * 100),
+        estimated: true,
+        source: "lifetime_avg",
+        economy: avgEcon
+      };
+    }
+    return null;
+  }
 
   // www/vehicle-features.js
   var FEATURE_CACHE_KEY = "buick_vehicle_features_v1";
@@ -39439,7 +39508,10 @@ void main() {
   var heroEnergy = {
     fuelPct: null,
     fuelAmountL: null,
+    fuelCapacityL: null,
     fuelRangeKm: null,
+    fuelRangeOfficial: false,
+    lastTripEcon: null,
     batteryPct: null,
     batteryRangeKm: null,
     totalMode: true,
@@ -39531,13 +39603,61 @@ void main() {
     heroEnergy = {
       fuelPct: null,
       fuelAmountL: null,
+      fuelCapacityL: null,
       fuelRangeKm: null,
+      fuelRangeOfficial: false,
+      lastTripEcon: null,
       batteryPct: null,
       batteryRangeKm: null,
       totalMode: true,
       canToggle: false
     };
     renderHeroEnergy();
+  }
+  function applyDailyFuelRangeFallback(syncWidget = false) {
+    if (heroEnergy.fuelRangeOfficial) return false;
+    const dailyRows = typeof fuelViewState === "function" ? fuelViewState()?.fuelDays || [] : [];
+    const est = estimateFallbackFuelRange({
+      officialRangeKm: null,
+      fuelAmountL: heroEnergy.fuelAmountL,
+      fuelPct: heroEnergy.fuelPct,
+      fuelCapacityL: heroEnergy.fuelCapacityL,
+      dailyRows,
+      lastTripEcon: heroEnergy.lastTripEcon,
+      avgConsumption: fuelVehicleAverage
+    });
+    if (!est || est.rangeKm == null) return false;
+    const changed = heroEnergy.fuelRangeKm !== est.rangeKm;
+    heroEnergy.fuelRangeKm = est.rangeKm;
+    if (changed) {
+      renderHeroEnergy();
+      const htsEl = document.querySelector("#healthTripSummary");
+      if (htsEl) {
+        const odoTxt = document.querySelector("#odoValue")?.textContent || "--";
+        const total = getHeroTotalRange();
+        htsEl.textContent = `${odoTxt} km \u603B\u91CC\u7A0B \xB7 \u9884\u8BA1\u7EED\u822A ${total != null ? total : "--"} km`;
+      }
+      if (syncWidget && isBound()) {
+        const snap = mergeWidgetSnapshot(
+          vehicleWidgetSnapshot,
+          {
+            fuelRangeKm: est.rangeKm,
+            fuelPct: heroEnergy.fuelPct,
+            batteryRangeKm: heroEnergy.batteryRangeKm,
+            batteryPct: heroEnergy.batteryPct,
+            odometer: state.lastOdometer,
+            locked: realVehicleStatus.locked
+          },
+          accountBinding.modelName,
+          Date.now()
+        );
+        if (snap && snap !== vehicleWidgetSnapshot) {
+          vehicleWidgetSnapshot = snap;
+          publishWidgetSnapshot(snap);
+        }
+      }
+    }
+    return changed;
   }
   document.getElementById("heroRangeToggle")?.addEventListener("click", () => {
     if (!heroEnergy.canToggle) return;
@@ -39712,12 +39832,38 @@ void main() {
       state.driveMode = "off";
       state.targetSpeedKmh = 0;
     }
-    for (const key of ["fuelPct", "fuelAmountL", "fuelRangeKm", "batteryPct", "batteryRangeKm"]) {
+    for (const key of ["fuelPct", "fuelAmountL", "fuelCapacityL", "lastTripEcon", "batteryPct", "batteryRangeKm"]) {
       if (data[key] != null) {
         heroEnergy[key] = data[key];
       }
     }
+    if (data.avgConsumption != null) {
+      fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
+    }
+    if (data.fuelRangeKm != null && data.fuelRangeEstimated !== true) {
+      heroEnergy.fuelRangeKm = data.fuelRangeKm;
+      heroEnergy.fuelRangeOfficial = true;
+    } else if (data.fuelPct != null || data.fuelAmountL != null) {
+      if (!heroEnergy.fuelRangeOfficial) {
+        const est = estimateFallbackFuelRange({
+          officialRangeKm: null,
+          fuelAmountL: heroEnergy.fuelAmountL,
+          fuelPct: heroEnergy.fuelPct,
+          fuelCapacityL: heroEnergy.fuelCapacityL,
+          dailyRows: typeof fuelViewState === "function" ? fuelViewState()?.fuelDays || [] : [],
+          lastTripEcon: heroEnergy.lastTripEcon,
+          avgConsumption: fuelVehicleAverage
+        });
+        if (est && est.rangeKm != null) heroEnergy.fuelRangeKm = est.rangeKm;
+        else if (data.fuelRangeKm != null) heroEnergy.fuelRangeKm = data.fuelRangeKm;
+      }
+    }
     renderHeroEnergy();
+    if (!heroEnergy.fuelRangeOfficial && (heroEnergy.fuelAmountL != null || heroEnergy.fuelPct != null) && isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
+      requestAnimationFrame(() => {
+        if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) loadCloudDrivingReports(true);
+      });
+    }
     const missingAllEnergy = heroEnergy.fuelPct == null && heroEnergy.fuelRangeKm == null && heroEnergy.batteryPct == null && heroEnergy.batteryRangeKm == null;
     const missingEvPct = heroEnergy.batteryRangeKm != null && heroEnergy.batteryPct == null;
     const missingFuelRange = heroEnergy.fuelPct != null && heroEnergy.fuelRangeKm == null || data.fuelRangeEstimated === true;
@@ -41420,6 +41566,7 @@ void main() {
       for (const row of view.fuelDays) days.set(row.date, row);
       view.fuelDays = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
       for (const row of rows) if (row.id && !view.trips.has(String(row.id))) view.trips.set(String(row.id), row);
+      applyDailyFuelRangeFallback(false);
       renderFuelReport();
     }).catch(() => {
       view.archiveFailed = true;
@@ -41707,6 +41854,7 @@ void main() {
           }));
         }
         addFuelTrips(fuelViewState(), all.trips);
+        applyDailyFuelRangeFallback(true);
       }
       renderFuelReport();
       renderDrivingBehaviorSection();

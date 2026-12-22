@@ -20,7 +20,7 @@ import { mountDigitalKey } from './digital-key.js';
 import { mountBleScenes } from './ble-scenes.js';
 import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments, vehicleMapPoint } from './vehicle-map.mjs';
 import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
-import { dailyFuelEntry, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
+import { dailyFuelEntry, estimateFallbackFuelRange, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
 import { escHtml } from './shared-utils.mjs';
 import { featureSupported, hasAnyFeature, loadFeatureCache, saveFeatureCache, clearFeatureCache } from './vehicle-features.js';
 
@@ -4090,7 +4090,10 @@ function applyVehicleLocation(loc) {
 let heroEnergy = {
   fuelPct: null,
   fuelAmountL: null,
+  fuelCapacityL: null,
   fuelRangeKm: null,
+  fuelRangeOfficial: false,
+  lastTripEcon: null,
   batteryPct: null,
   batteryRangeKm: null,
   totalMode: true,
@@ -4196,13 +4199,62 @@ function resetHeroEnergyState() {
   heroEnergy = {
     fuelPct: null,
     fuelAmountL: null,
+    fuelCapacityL: null,
     fuelRangeKm: null,
+    fuelRangeOfficial: false,
+    lastTripEcon: null,
     batteryPct: null,
     batteryRangeKm: null,
     totalMode: true,
     canToggle: false,
   };
   renderHeroEnergy();
+}
+
+function applyDailyFuelRangeFallback(syncWidget = false) {
+  if (heroEnergy.fuelRangeOfficial) return false;
+  const dailyRows = typeof fuelViewState === 'function' ? (fuelViewState()?.fuelDays || []) : [];
+  const est = estimateFallbackFuelRange({
+    officialRangeKm: null,
+    fuelAmountL: heroEnergy.fuelAmountL,
+    fuelPct: heroEnergy.fuelPct,
+    fuelCapacityL: heroEnergy.fuelCapacityL,
+    dailyRows,
+    lastTripEcon: heroEnergy.lastTripEcon,
+    avgConsumption: fuelVehicleAverage,
+  });
+  if (!est || est.rangeKm == null) return false;
+  const changed = heroEnergy.fuelRangeKm !== est.rangeKm;
+  heroEnergy.fuelRangeKm = est.rangeKm;
+  if (changed) {
+    renderHeroEnergy();
+    const htsEl = document.querySelector('#healthTripSummary');
+    if (htsEl) {
+      const odoTxt = document.querySelector('#odoValue')?.textContent || '--';
+      const total = getHeroTotalRange();
+      htsEl.textContent = `${odoTxt} km 总里程 · 预计续航 ${total != null ? total : '--'} km`;
+    }
+    if (syncWidget && isBound()) {
+      const snap = mergeWidgetSnapshot(
+        vehicleWidgetSnapshot,
+        {
+          fuelRangeKm: est.rangeKm,
+          fuelPct: heroEnergy.fuelPct,
+          batteryRangeKm: heroEnergy.batteryRangeKm,
+          batteryPct: heroEnergy.batteryPct,
+          odometer: state.lastOdometer,
+          locked: realVehicleStatus.locked,
+        },
+        accountBinding.modelName,
+        Date.now()
+      );
+      if (snap && snap !== vehicleWidgetSnapshot) {
+        vehicleWidgetSnapshot = snap;
+        publishWidgetSnapshot(snap);
+      }
+    }
+  }
+  return changed;
 }
 
 document.getElementById('heroRangeToggle')?.addEventListener('click', () => {
@@ -4370,12 +4422,39 @@ function applyRemoteTelemetry(data, persist = true) {
     state.targetSpeedKmh = 0;
   }
 
-  for (const key of ['fuelPct', 'fuelAmountL', 'fuelRangeKm', 'batteryPct', 'batteryRangeKm']) {
+  for (const key of ['fuelPct', 'fuelAmountL', 'fuelCapacityL', 'lastTripEcon', 'batteryPct', 'batteryRangeKm']) {
     if (data[key] != null) {
       heroEnergy[key] = data[key];
     }
   }
+  if (data.avgConsumption != null) {
+    fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
+  }
+  if (data.fuelRangeKm != null && data.fuelRangeEstimated !== true) {
+    heroEnergy.fuelRangeKm = data.fuelRangeKm;
+    heroEnergy.fuelRangeOfficial = true;
+  } else if (data.fuelPct != null || data.fuelAmountL != null) {
+    if (!heroEnergy.fuelRangeOfficial) {
+      const est = estimateFallbackFuelRange({
+        officialRangeKm: null,
+        fuelAmountL: heroEnergy.fuelAmountL,
+        fuelPct: heroEnergy.fuelPct,
+        fuelCapacityL: heroEnergy.fuelCapacityL,
+        dailyRows: typeof fuelViewState === 'function' ? (fuelViewState()?.fuelDays || []) : [],
+        lastTripEcon: heroEnergy.lastTripEcon,
+        avgConsumption: fuelVehicleAverage,
+      });
+      if (est && est.rangeKm != null) heroEnergy.fuelRangeKm = est.rangeKm;
+      else if (data.fuelRangeKm != null) heroEnergy.fuelRangeKm = data.fuelRangeKm;
+    }
+  }
   renderHeroEnergy();
+  if (!heroEnergy.fuelRangeOfficial && (heroEnergy.fuelAmountL != null || heroEnergy.fuelPct != null) &&
+      isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
+    requestAnimationFrame(() => {
+      if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) loadCloudDrivingReports(true);
+    });
+  }
   const missingAllEnergy = heroEnergy.fuelPct == null && heroEnergy.fuelRangeKm == null &&
       heroEnergy.batteryPct == null && heroEnergy.batteryRangeKm == null;
   const missingEvPct = heroEnergy.batteryRangeKm != null && heroEnergy.batteryPct == null;
@@ -6226,6 +6305,7 @@ function fuelViewState() {
     for (const row of view.fuelDays) days.set(row.date,row);
     view.fuelDays = [...days.values()].sort((a,b) => b.date.localeCompare(a.date));
     for (const row of rows) if (row.id && !view.trips.has(String(row.id))) view.trips.set(String(row.id),row);
+    applyDailyFuelRangeFallback(false);
     renderFuelReport();
   }).catch(() => {view.archiveFailed = true;});
   return view;
@@ -6591,6 +6671,7 @@ async function loadCloudDrivingReports(silent = false) {
         }));
       }
       addFuelTrips(fuelViewState(), all.trips);
+      applyDailyFuelRangeFallback(true);
     }
     renderFuelReport();
     renderDrivingBehaviorSection();

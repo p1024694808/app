@@ -66,3 +66,77 @@ export function summarizeFuelPeriod(fuelDays, trips, cutoff = '') {
   const total = key => rows.reduce((sum, row) => row[key] == null ? sum : (sum ?? 0) + row[key], null);
   return { rows, distance: total('distance'), cost: total('cost'), trips: total('count') ?? 0 };
 }
+
+export function latestDailyFuelEconomy(fuelDays) {
+  if (!Array.isArray(fuelDays)) return null;
+  const sorted = [...fuelDays]
+    .filter(row => row && typeof row === 'object')
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  for (const row of sorted) {
+    const direct = fuelNumber(row.economy, 1.5);
+    if (direct != null && direct <= 40) return { economy: direct, date: row.date || '' };
+    const liters = fuelNumber(row.liters, 0.05);
+    const mileage = fuelNumber(row.mileage, 0.5);
+    if (liters != null && mileage != null) {
+      const derived = (liters / mileage) * 100;
+      if (Number.isFinite(derived) && derived >= 1.5 && derived <= 40) {
+        return { economy: Number(derived.toFixed(2)), date: row.date || '' };
+      }
+    }
+  }
+  return null;
+}
+
+export function estimateFallbackFuelRange({
+  officialRangeKm = null,
+  fuelAmountL = null,
+  fuelPct = null,
+  fuelCapacityL = null,
+  dailyRows = [],
+  lastTripEcon = null,
+  avgConsumption = null,
+} = {}) {
+  const official = fuelNumber(officialRangeKm, 0);
+  if (official != null) {
+    return { rangeKm: Math.round(official), estimated: false, source: 'official', economy: null };
+  }
+  let liters = fuelNumber(fuelAmountL, 0);
+  if (liters == null) {
+    const pct = fuelNumber(fuelPct, 0);
+    const cap = fuelNumber(fuelCapacityL, 1);
+    if (pct != null && cap != null && pct <= 100 && cap <= 200) {
+      liters = (cap * pct) / 100;
+    }
+  }
+  if (liters == null || liters <= 0) return null;
+
+  const daily = latestDailyFuelEconomy(dailyRows);
+  if (daily) {
+    return {
+      rangeKm: Math.round((liters / daily.economy) * 100),
+      estimated: true,
+      source: 'daily_report',
+      economy: daily.economy,
+      date: daily.date,
+    };
+  }
+  const tripEcon = fuelNumber(lastTripEcon, 1.5);
+  if (tripEcon != null && tripEcon <= 40) {
+    return {
+      rangeKm: Math.round((liters / tripEcon) * 100),
+      estimated: true,
+      source: 'last_trip',
+      economy: tripEcon,
+    };
+  }
+  const avgEcon = fuelNumber(avgConsumption, 1.5);
+  if (avgEcon != null && avgEcon <= 40) {
+    return {
+      rangeKm: Math.round((liters / avgEcon) * 100),
+      estimated: true,
+      source: 'lifetime_avg',
+      economy: avgEcon,
+    };
+  }
+  return null;
+}

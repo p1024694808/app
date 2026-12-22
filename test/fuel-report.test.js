@@ -52,3 +52,44 @@ test('province price lookup matches grade, rejects missing and stale quotes', as
   assert.throws(()=>readQuote(page,'北京','95'));
   assert.throws(()=>readQuote(html('2020-01-01'),'江苏省','95'));
 });
+
+test('fallback fuel range uses official value first and otherwise calculates from fuel liters and latest daily report economy', async () => {
+  const { estimateFallbackFuelRange } = await import('../www/fuel-report.mjs');
+  const dailyRows = [
+    { date: '2026-12-20', economy: 9.8 },
+    { date: '2026-12-21', economy: 8.0 },
+  ];
+  const official = estimateFallbackFuelRange({
+    officialRangeKm: 325,
+    fuelAmountL: 9.6,
+    dailyRows,
+    avgConsumption: 9.05,
+  });
+  assert.deepEqual(official, { rangeKm: 325, estimated: false, source: 'official', economy: null });
+
+  const fromDaily = estimateFallbackFuelRange({
+    officialRangeKm: null,
+    fuelAmountL: 9.6,
+    dailyRows,
+    lastTripEcon: 9.5,
+    avgConsumption: 9.05,
+  });
+  assert.deepEqual(fromDaily, { rangeKm: 120, estimated: true, source: 'daily_report', economy: 8.0, date: '2026-12-21' });
+
+  const fromDailyDerived = estimateFallbackFuelRange({
+    officialRangeKm: null,
+    fuelAmountL: 10,
+    dailyRows: [{ date: '2026-12-21', liters: 4.0, mileage: 40 }],
+  });
+  assert.equal(fromDailyDerived.rangeKm, 100);
+  assert.equal(fromDailyDerived.source, 'daily_report');
+
+  const fromAvg = estimateFallbackFuelRange({
+    officialRangeKm: null,
+    fuelAmountL: 9.6,
+    dailyRows: [],
+    avgConsumption: 9.05,
+  });
+  assert.equal(fromAvg.rangeKm, 106);
+  assert.equal(fromAvg.source, 'lifetime_avg');
+});
