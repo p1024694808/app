@@ -30588,8 +30588,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.24";
-  var APP_BUILD = "239";
+  var APP_BASE_VERSION = "6.1.25";
+  var APP_BUILD = "240";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -40164,6 +40164,7 @@ void main() {
       }
       if (hasNativeOnStarHttp() && isBound()) {
         refreshNativeVehicleProfile(false, "\u542F\u52A8\u81EA\u52A8\u5237\u65B0\u6863\u6848");
+        void silentAutoSyncTelemetry(0);
       }
     }, 600);
   } else {
@@ -43903,6 +43904,26 @@ void main() {
       });
     }
   });
+  var lastSilentAutoSyncAt = 0;
+  var silentAutoSyncInFlight = false;
+  async function silentAutoSyncTelemetry(minIntervalMs = 15e3) {
+    if (document.hidden || !isBound() || !hasNativeOnStarHttp()) return;
+    if (vehicleSwitching || passwordLoginBusy || commandBusy || silentAutoSyncInFlight || nativeTelemetryRequests > 0) return;
+    const now = Date.now();
+    if (minIntervalMs > 0 && now - lastSilentAutoSyncAt < minIntervalMs) return;
+    silentAutoSyncInFlight = true;
+    lastSilentAutoSyncAt = now;
+    const binding = accountBinding;
+    try {
+      await syncVehicleTelemetry(false);
+      if (binding === accountBinding && isBound()) {
+        syncPresentationFromRealStatus();
+      }
+    } catch {
+    } finally {
+      silentAutoSyncInFlight = false;
+    }
+  }
   var lastForegroundRestoreAt = 0;
   function restoreRealVehicleOnForeground() {
     if (document.hidden || !isBound() || vehicleSwitching || passwordLoginBusy || commandBusy) return;
@@ -43910,12 +43931,16 @@ void main() {
     if (now - lastForegroundRestoreAt < 500) return;
     lastForegroundRestoreAt = now;
     syncPresentationFromRealStatus();
+    void silentAutoSyncTelemetry(15e3);
   }
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) restoreRealVehicleOnForeground();
   });
   window.addEventListener("pageshow", () => {
     if (!document.hidden) restoreRealVehicleOnForeground();
+  });
+  window.Capacitor?.Plugins?.App?.addListener?.("appStateChange", ({ isActive }) => {
+    if (isActive) restoreRealVehicleOnForeground();
   });
   function resize() {
     const width = stage.clientWidth;

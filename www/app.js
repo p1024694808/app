@@ -4778,6 +4778,7 @@ if (isBound()) {
     } catch (e) {}
     if (hasNativeOnStarHttp() && isBound()) {
       refreshNativeVehicleProfile(false, '启动自动刷新档案');
+      void silentAutoSyncTelemetry(0);
     }
   }, 600);
 } else {
@@ -8825,8 +8826,30 @@ widgetPlugin?.addListener?.('widgetAction', async ({ action }) => {
   }
 });
 
+let lastSilentAutoSyncAt = 0;
+let silentAutoSyncInFlight = false;
+async function silentAutoSyncTelemetry(minIntervalMs = 15000) {
+  if (document.hidden || !isBound() || !hasNativeOnStarHttp()) return;
+  if (vehicleSwitching || passwordLoginBusy || commandBusy || silentAutoSyncInFlight || nativeTelemetryRequests > 0) return;
+  const now = Date.now();
+  if (minIntervalMs > 0 && now - lastSilentAutoSyncAt < minIntervalMs) return;
+  silentAutoSyncInFlight = true;
+  lastSilentAutoSyncAt = now;
+  const binding = accountBinding;
+  try {
+    await syncVehicleTelemetry(false);
+    if (binding === accountBinding && isBound()) {
+      syncPresentationFromRealStatus();
+    }
+  } catch {
+    // 后台静默同步失败不弹错打扰用户
+  } finally {
+    silentAutoSyncInFlight = false;
+  }
+}
+
 // Coming back from background/relaunch: discard 3D showroom demo state for home/control
-// status and restore the last real vehicle state. Live refresh stays with the wake-refresh action.
+// status and restore the last real vehicle state, then silently sync latest snapshot.
 let lastForegroundRestoreAt = 0;
 function restoreRealVehicleOnForeground() {
   if (document.hidden || !isBound() || vehicleSwitching || passwordLoginBusy || commandBusy) return;
@@ -8834,12 +8857,16 @@ function restoreRealVehicleOnForeground() {
   if (now - lastForegroundRestoreAt < 500) return;
   lastForegroundRestoreAt = now;
   syncPresentationFromRealStatus();
+  void silentAutoSyncTelemetry(15000);
 }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) restoreRealVehicleOnForeground();
 });
 window.addEventListener('pageshow', () => {
   if (!document.hidden) restoreRealVehicleOnForeground();
+});
+window.Capacitor?.Plugins?.App?.addListener?.('appStateChange', ({ isActive }) => {
+  if (isActive) restoreRealVehicleOnForeground();
 });
 
 // ---------- Responsive Resize (Telephoto Lens + High-FPS 2x Retina Cap) ----------

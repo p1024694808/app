@@ -1,8 +1,8 @@
 name: Build Unsigned iOS IPA (For WanNengQian / Sideload)
 
 env:
-  IOS_VERSION: '6.1.24'
-  IOS_BUILD: '239'
+  IOS_VERSION: '6.1.25'
+  IOS_BUILD: '240'
 
 on:
   push:
