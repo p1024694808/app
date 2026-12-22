@@ -12,7 +12,7 @@ APP_DIR="/opt/buick-license-server"
 DATA_DIR="${LICENSE_DATA_DIR:-/root/buick-license/序列号}"
 LEGACY_DATA_DIR="/var/lib/buick-license"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SERVER_SOURCES=(server.js licenseCore.js onstarRecovery.js licenseClaim.js)
+SERVER_SOURCES=(server.js licenseCore.js onstarRecovery.js licenseClaim.js leaderboard.js)
 CLAIM_ASSETS=(claim-web/index.html claim-web/app.js claim-web/style.css)
 
 # Upgrade a running installation without replacing its environment, systemd unit or firewall rules.

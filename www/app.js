@@ -19,6 +19,7 @@ import { mountAndroidInterconnect } from './android-interconnect.js';
 import { mountDigitalKey } from './digital-key.js';
 import { mountBleScenes } from './ble-scenes.js';
 import { mountLeaderboard } from './leaderboard.mjs';
+import { createChargingRig3D, formatChargingSummary, normalizeBuickAppSnapshot } from './ev-charging.mjs';
 import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments, vehicleMapPoint } from './vehicle-map.mjs';
 import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
 import { dailyFuelEntry, estimateFallbackFuelRange, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
@@ -227,6 +228,7 @@ const state = {
   lastTireStatus: { lf: '', rf: '', lr: '', rr: '' },
   // Driving & Wind-Tunnel Aerodynamics state
   driveMode: 'off', // 'off' | 'gps_sim' | 'gps' | 'telemetry'
+  chargingDemo: 'off', // 'off' | 'ac' | 'dc'
   simSpeedKmh: 0,
   targetSpeedKmh: 0,
   currentSpeedKmh: 0,
@@ -1026,6 +1028,7 @@ headlightPool.renderOrder = 3;
 root.add(headlightPool);
 
 // ---------- 3D Natural Air Wind-Tunnel Streamlines & Misty Air Ground Streaks ----------
+const chargingRig = createChargingRig3D(THREE, root, baseRootY);
 const aeroGroup = new THREE.Group();
 aeroGroup.visible = false;
 root.add(aeroGroup);
@@ -2216,6 +2219,7 @@ function clearMountedVehicle() {
 
 function reconfigureRigPivots(rig) {
   activeRig = rig;
+  chargingRig?.setVehicleLayout(rig?.id || '');
   hoodPivot.position.set(...rig.hoodPivotPos);
   hoodPivot.rotation.set(0, 0, 0);
   // 机舱盖板：按自适配推出来的机盖包围盒摆位置/缩放（原来摆死在君越的坐标上，换车型会飘在外面）
@@ -2471,6 +2475,12 @@ function mountVehicleObject(obj, rig, isInitialBoot = false) {
     plateMaterials.push(plate.material);
   }
   vehicleFraming.capture(mountedCarMeshes);
+  chargingRig?.attachToVehicle({
+    modelId: rig.id,
+    modelName: accountBinding.modelName || `${rig.brand || ''} ${rig.series || ''} ${rig.trim || ''}`.trim(),
+    carBox,
+    carMeshes: mountedCarMeshes,
+  });
   applySavedGarageColors(rig.id);
   state.ready = true;
   renderer.shadowMap.needsUpdate = true;
@@ -2711,6 +2721,27 @@ function syncUIState() {
     if (active) el.classList.add('on');
   };
   setHidden('#badgeEngine', bound && realEngineOn === true);
+  const effCharge = getEffectiveChargingState();
+  const chargeUi = formatChargingSummary(effCharge);
+  const badgeCharging = document.querySelector('#badgeCharging');
+  const badgeChargingText = document.querySelector('#badgeChargingText');
+  if (badgeCharging) {
+    const showChargeBadge = Boolean((effCharge.charging || effCharge.full) && !isDrivingActive);
+    badgeCharging.hidden = !showChargeBadge;
+    badgeCharging.classList.toggle('is-dc', effCharge.charging && effCharge.tier === 'dc');
+    if (badgeChargingText && showChargeBadge) {
+      badgeChargingText.textContent = `${effCharge.demo ? '演示 · ' : ''}${chargeUi.badgeText || '充电中'}`;
+    }
+  }
+  const demoChargeBtn = document.querySelector('#demoChargingBtn');
+  if (demoChargeBtn) {
+    demoChargeBtn.classList.toggle('active', state.chargingDemo !== 'off');
+    demoChargeBtn.textContent = state.chargingDemo === 'ac'
+      ? '⚡ 慢充演示'
+      : state.chargingDemo === 'dc'
+        ? '⚡⚡ 快充演示'
+        : '⚡ 充电特效';
+  }
   setHidden('#badgeWindow', bound && realWindowsOpen === true);
   setHidden('#badgeSunroof', bound && realSunroofOpen === true);
   setHidden('#badgeTrunk', bound && realTrunkOpen === true);
@@ -3181,11 +3212,28 @@ function executeAction(action, fromRemote = false) {
       state.sunroofOpen = false;
       setAllWindows(false);
       state.lightsOn = false;
+      state.chargingDemo = 'off';
       setMirrorsFolded(true);
       Object.keys(doors).forEach(k => updateDoorTarget(k, false));
       flyCameraTo('home');
       triggerSignalFlash(1);
+      renderHeroEnergy();
       showToast('3D 演示：全车已全部闭合');
+      break;
+    }
+    case 'demoCharging': {
+      state.chargingDemo = state.chargingDemo === 'off' ? 'ac' : state.chargingDemo === 'ac' ? 'dc' : 'off';
+      if (state.chargingDemo !== 'off') {
+        state.driveMode = 'off';
+        state.targetSpeedKmh = 0;
+        flyCameraTo('home');
+        showToast(state.chargingDemo === 'ac'
+          ? '3D 充电演示：交流慢充 6.27 kW（再次点击切直流快充）'
+          : '3D 充电演示：直流快充 85.4 kW（再次点击关闭）');
+      } else {
+        showToast('3D 充电特效演示已关闭');
+      }
+      renderHeroEnergy();
       break;
     }
     case 'reset': {
@@ -4145,9 +4193,53 @@ let heroEnergy = {
   lastTripEcon: null,
   batteryPct: null,
   batteryRangeKm: null,
+  charging: false,
+  chargePluggedIn: false,
+  chargeFull: false,
+  chargeTier: 'ac',
+  chargeVoltageV: null,
+  chargeCurrentA: null,
+  chargePowerKw: null,
   totalMode: true,
   canToggle: false,
 };
+
+function getEffectiveChargingState() {
+  if (state.chargingDemo === 'ac') {
+    return {
+      charging: true,
+      full: false,
+      tier: 'ac',
+      voltageV: 410.1,
+      currentA: 15.3,
+      powerKw: 6.27,
+      soc: energyPercent(heroEnergy.batteryPct) ?? 99,
+      demo: true,
+    };
+  }
+  if (state.chargingDemo === 'dc') {
+    return {
+      charging: true,
+      full: false,
+      tier: 'dc',
+      voltageV: 428.0,
+      currentA: 199.5,
+      powerKw: 85.4,
+      soc: energyPercent(heroEnergy.batteryPct) ?? 62,
+      demo: true,
+    };
+  }
+  return {
+    charging: Boolean(heroEnergy.charging),
+    full: Boolean(heroEnergy.chargeFull),
+    tier: heroEnergy.chargeTier === 'dc' ? 'dc' : 'ac',
+    voltageV: energyNumber(heroEnergy.chargeVoltageV),
+    currentA: energyNumber(heroEnergy.chargeCurrentA),
+    powerKw: energyNumber(heroEnergy.chargePowerKw),
+    soc: energyPercent(heroEnergy.batteryPct) ?? 80,
+    demo: false,
+  };
+}
 
 function energyNumber(value) {
   if (value == null || value === '') return null;
@@ -4178,8 +4270,13 @@ function renderHeroEnergy() {
   const fuelAmount = energyNumber(heroEnergy.fuelAmountL);
   const fuelRange = energyRange(heroEnergy.fuelRangeKm);
   const batteryRange = energyRange(heroEnergy.batteryRangeKm);
+  const effCharge = getEffectiveChargingState();
+  const isCharging = effCharge.charging;
+  const isDc = isCharging && effCharge.tier === 'dc';
+  const chargeUi = formatChargingSummary(effCharge);
+  const displayBatteryPct = batteryPct != null ? batteryPct : (effCharge.demo ? effCharge.soc : null);
   const hasFuel = fuelPct != null || fuelAmount != null || fuelRange != null;
-  const hasBattery = batteryPct != null || batteryRange != null;
+  const hasBattery = displayBatteryPct != null || batteryRange != null || isCharging;
   const canToggle = fuelRange != null && batteryRange != null;
   heroEnergy.canToggle = canToggle;
   if (!canToggle) heroEnergy.totalMode = true;
@@ -4232,16 +4329,49 @@ function renderHeroEnergy() {
   const fuelFill = document.getElementById('heroFuelFill');
   if (fuelFill) fuelFill.style.width = `${fuelPct != null ? fuelPct : 0}%`;
 
+  const batteryRow = document.getElementById('heroBatteryRow');
+  if (batteryRow) {
+    batteryRow.classList.toggle('is-charging', isCharging);
+    batteryRow.classList.toggle('is-dc', isDc);
+  }
   const batteryText = document.getElementById('heroBatteryText');
   if (batteryText) {
-    batteryText.textContent = batteryPct != null ? `${Number(batteryPct.toFixed(1))}%` : '--%';
+    const pctStr = displayBatteryPct != null ? `${Number(displayBatteryPct.toFixed(1))}%` : '--%';
+    batteryText.textContent = isCharging ? `${pctStr} · ${chargeUi.statusText}` : pctStr;
   }
   const batteryRangeSub = document.getElementById('heroBatteryRangeSub');
   if (batteryRangeSub) {
-    batteryRangeSub.textContent = batteryRange != null ? `${Math.round(batteryRange)} km` : '';
+    if (isCharging && chargeUi.powerText) {
+      batteryRangeSub.textContent = chargeUi.powerText;
+    } else if (effCharge.full) {
+      batteryRangeSub.textContent = '已充满';
+    } else {
+      batteryRangeSub.textContent = batteryRange != null ? `${Math.round(batteryRange)} km` : '';
+    }
   }
   const batteryFill = document.getElementById('heroBatteryFill');
-  if (batteryFill) batteryFill.style.width = `${batteryPct != null ? batteryPct : 0}%`;
+  if (batteryFill) {
+    batteryFill.style.width = `${displayBatteryPct != null ? displayBatteryPct : 0}%`;
+    batteryFill.classList.toggle('is-charging', isCharging);
+    batteryFill.classList.toggle('is-dc', isDc);
+  }
+  const chargeChip = document.getElementById('heroChargeChip');
+  if (chargeChip) {
+    chargeChip.hidden = !isCharging;
+    chargeChip.classList.toggle('is-dc', isDc);
+    if (isCharging) chargeChip.textContent = isDc ? '⚡⚡ 快充中' : '⚡ 充电中';
+  }
+  const chargeMeta = document.getElementById('heroChargeMeta');
+  const fuelMetaWrap = document.getElementById('heroFuelMeta');
+  const showMeta = Boolean((isCharging || effCharge.full) && chargeUi.detailText);
+  if (chargeMeta) {
+    chargeMeta.hidden = !showMeta;
+    chargeMeta.classList.toggle('is-dc', isDc);
+    if (showMeta) chargeMeta.textContent = chargeUi.detailText;
+  }
+  if (fuelMetaWrap) {
+    fuelMetaWrap.classList.toggle('has-charge', showMeta);
+  }
 }
 
 function resetHeroEnergyState() {
@@ -4254,6 +4384,13 @@ function resetHeroEnergyState() {
     lastTripEcon: null,
     batteryPct: null,
     batteryRangeKm: null,
+    charging: false,
+    chargePluggedIn: false,
+    chargeFull: false,
+    chargeTier: 'ac',
+    chargeVoltageV: null,
+    chargeCurrentA: null,
+    chargePowerKw: null,
     totalMode: true,
     canToggle: false,
   };
@@ -4505,10 +4642,29 @@ function applyRemoteTelemetry(data, persist = true) {
     state.targetSpeedKmh = 0;
   }
 
+  if (data.chargeState != null || data.totalVoltage != null || data.totalCurrent != null) {
+    const buickPatch = normalizeBuickAppSnapshot(data);
+    if (buickPatch) {
+      data = { ...buickPatch, ...data };
+    }
+  }
   for (const key of ['fuelPct', 'fuelAmountL', 'fuelCapacityL', 'lastTripEcon', 'batteryPct', 'batteryRangeKm']) {
     if (data[key] != null) {
       heroEnergy[key] = data[key];
     }
+  }
+  if (typeof data.charging === 'boolean') {
+    heroEnergy.charging = data.charging;
+    if (data.charging) state.chargingDemo = 'off';
+  }
+  if (typeof data.chargePluggedIn === 'boolean') heroEnergy.chargePluggedIn = data.chargePluggedIn;
+  if (typeof data.chargeFull === 'boolean') heroEnergy.chargeFull = data.chargeFull;
+  if (data.chargeTier === 'ac' || data.chargeTier === 'dc') heroEnergy.chargeTier = data.chargeTier;
+  if (data.chargeVoltageV != null) heroEnergy.chargeVoltageV = data.chargeVoltageV;
+  if (data.chargeCurrentA != null) heroEnergy.chargeCurrentA = data.chargeCurrentA;
+  if (data.chargePowerKw != null) heroEnergy.chargePowerKw = data.chargePowerKw;
+  if (data.charging === false && data.chargePowerKw == null) {
+    heroEnergy.chargePowerKw = null;
   }
   if (data.avgConsumption != null) {
     fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
@@ -9466,6 +9622,19 @@ renderer.setAnimationLoop(() => {
       const edgeFade = 1 - Math.abs(st.mesh.position.z) / 4.6;
       st.mat.opacity = Math.max(0, edgeFade) * st.baseOpacity * aeroUniforms.uIntensity.value * (isLight ? 0.55 : 0.95);
     }
+  }
+
+  // 6b. Enterprise 3D EV Charging Rig (Port Hologram, Bezier Ribbons, Particles, Underbody Ultium Pack, Floor Ripples)
+  if (chargingRig) {
+    const effCharge = getEffectiveChargingState();
+    chargingRig.update(dt, {
+      active: effCharge.charging,
+      full: effCharge.full,
+      tier: effCharge.tier,
+      soc: effCharge.soc,
+      isLight: state.theme === 'light',
+      driving,
+    });
   }
 
   // 7. Remote Start Engine Idle / Driving Road Micro-Suspension & Cabin Ambient Light

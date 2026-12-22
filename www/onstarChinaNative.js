@@ -7,6 +7,7 @@
  */
 
 import { sha256Bytes, sha256Hex, getNativeHttpPlugin } from './shared-utils.mjs';
+import { parseChargingTelemetry } from './ev-charging.mjs';
 
 export { getNativeHttpPlugin };
 
@@ -2129,6 +2130,8 @@ export class NativeOnStarChinaClient {
           ? drivingHint
           : undefined;
 
+    const chargeInfo = parseChargingTelemetry(normMap);
+
     return {
       vin: this.vin,
       driver: 'onstar_china',
@@ -2154,6 +2157,14 @@ export class NativeOnStarChinaClient {
       fuelRangeEstimated: fuelRangeEstimated || undefined,
       batteryPct: batteryPct != null ? Math.round(batteryPct) : undefined,
       batteryRangeKm: batteryRangeKm != null ? Math.round(batteryRangeKm) : undefined,
+      charging: chargeInfo?.chargingKnown ? chargeInfo.charging : undefined,
+      chargePluggedIn: chargeInfo ? chargeInfo.pluggedIn : undefined,
+      chargeFull: chargeInfo?.full || undefined,
+      chargeTier: chargeInfo ? chargeInfo.tier : undefined,
+      chargeVoltageV: chargeInfo?.voltageV ?? undefined,
+      chargeCurrentA: chargeInfo?.currentA ?? undefined,
+      chargePowerKw: chargeInfo?.powerKw ?? undefined,
+      chargePowerEstimated: chargeInfo?.powerEstimated || undefined,
       diagnosticEnergyKeys: diagnosticEnergyKeys || undefined,
       oilLifePct: oilLifePct != null ? Math.round(oilLifePct) : undefined,
       avgConsumption: avgConsumption != null ? avgConsumption : undefined,

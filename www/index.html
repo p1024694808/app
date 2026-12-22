@@ -559,9 +559,11 @@
       pointer-events: none;
     }
     .hero-energy-fill {
+      position: relative;
       width: 0%;
       height: 100%;
       border-radius: 999px;
+      overflow: hidden;
       transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .hero-energy-fill.fuel {
@@ -571,6 +573,182 @@
     .hero-energy-fill.battery {
       background: linear-gradient(90deg, #059669 0%, #20d994 100%);
       box-shadow: 0 0 10px rgba(32, 217, 148, 0.45);
+    }
+
+    /* Enterprise EV Charging Left-to-Right Pulse Wave (AC Emerald / DC Electric Cyan) */
+    .hero-energy-row.is-charging .hero-energy-track {
+      height: 7px;
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.28);
+    }
+    .hero-energy-row.is-charging.is-dc .hero-energy-track {
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.36);
+    }
+    .hero-energy-row.is-charging .hero-energy-ico.battery {
+      animation: evBoltPulse 1.35s ease-in-out infinite;
+    }
+    .hero-energy-row.is-charging.is-dc .hero-energy-ico.battery {
+      color: #38bdf8;
+      filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.65));
+      animation-duration: 0.85s;
+    }
+    .hero-energy-row.is-charging .hero-energy-range {
+      color: #20d994;
+      font-weight: 750;
+    }
+    html[data-theme="light"] .hero-energy-row.is-charging .hero-energy-range {
+      color: #059669;
+    }
+    .hero-energy-row.is-charging.is-dc .hero-energy-range {
+      color: #38bdf8;
+    }
+    html[data-theme="light"] .hero-energy-row.is-charging.is-dc .hero-energy-range {
+      color: #0284c7;
+    }
+    .hero-energy-fill.battery.is-charging {
+      background: linear-gradient(90deg, #047857 0%, #10b981 58%, #6ee7b7 100%);
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.62);
+    }
+    .hero-energy-fill.battery.is-charging.is-dc {
+      background: linear-gradient(90deg, #0369a1 0%, #0ea5e9 56%, #bae6fd 100%);
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.72);
+    }
+    .hero-energy-fill.battery.is-charging::before {
+      content: "";
+      position: absolute;
+      top: -2px;
+      bottom: -2px;
+      left: -52%;
+      width: 52%;
+      border-radius: 999px;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(167, 243, 208, 0.55) 45%,
+        rgba(255, 255, 255, 0.98) 82%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      filter: blur(0.5px);
+      animation: evChargePulseSweep 1.75s cubic-bezier(0.35, 0.05, 0.25, 1) infinite;
+      pointer-events: none;
+    }
+    .hero-energy-fill.battery.is-charging::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.36) 50%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      transform: translateX(-100%);
+      animation: evChargeHarmonic 1.75s linear infinite;
+      animation-delay: 0.78s;
+      pointer-events: none;
+    }
+    .hero-energy-fill.battery.is-charging.is-dc::before {
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(186, 230, 253, 0.65) 45%,
+        rgba(255, 255, 255, 1) 82%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      animation-duration: 1.02s;
+    }
+    .hero-energy-fill.battery.is-charging.is-dc::after {
+      animation-duration: 1.02s;
+      animation-delay: 0.45s;
+    }
+    @keyframes evChargePulseSweep {
+      0% { left: -54%; opacity: 0.22; }
+      18% { opacity: 1; }
+      84% { opacity: 1; }
+      100% { left: 110%; opacity: 0.08; }
+    }
+    @keyframes evChargeHarmonic {
+      0% { transform: translateX(-100%); opacity: 0; }
+      30% { opacity: 0.85; }
+      100% { transform: translateX(130%); opacity: 0; }
+    }
+    @keyframes evBoltPulse {
+      0%, 100% { opacity: 0.74; transform: scale(0.95); }
+      50% { opacity: 1; transform: scale(1.16); }
+    }
+    .hero-range-label-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .hero-charge-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      margin-top: 6px;
+      padding: 1.5px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 750;
+      letter-spacing: 0.01em;
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.42);
+      white-space: nowrap;
+    }
+    html[data-theme="light"] .hero-charge-chip {
+      color: #047857;
+      background: rgba(16, 185, 129, 0.12);
+    }
+    .hero-charge-chip.is-dc {
+      color: #bae6fd;
+      background: rgba(14, 165, 233, 0.18);
+      border-color: rgba(56, 189, 248, 0.48);
+    }
+    html[data-theme="light"] .hero-charge-chip.is-dc {
+      color: #0369a1;
+      background: rgba(14, 165, 233, 0.12);
+    }
+    .hero-fuel-meta.has-charge {
+      justify-content: space-between;
+    }
+    .hero-charge-meta {
+      font-size: 10.5px;
+      font-weight: 650;
+      color: #20d994;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    html[data-theme="light"] .hero-charge-meta { color: #059669; }
+    .hero-charge-meta.is-dc { color: #38bdf8; }
+    html[data-theme="light"] .hero-charge-meta.is-dc { color: #0284c7; }
+    .state-chip.charging {
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.48);
+      background: rgba(6, 78, 59, 0.56);
+    }
+    .state-chip.charging .chip-dot {
+      background: #20d994;
+      box-shadow: 0 0 8px rgba(32, 217, 148, 0.9);
+      animation: evBoltPulse 1.3s ease-in-out infinite;
+    }
+    html[data-theme="light"] .state-chip.charging {
+      color: #047857;
+      background: rgba(236, 253, 245, 0.92);
+      border-color: rgba(16, 185, 129, 0.42);
+    }
+    .state-chip.charging.is-dc {
+      color: #bae6fd;
+      border-color: rgba(56, 189, 248, 0.56);
+      background: rgba(12, 74, 110, 0.62);
+    }
+    .state-chip.charging.is-dc .chip-dot {
+      background: #38bdf8;
+      box-shadow: 0 0 9px rgba(56, 189, 248, 0.95);
+    }
+    html[data-theme="light"] .state-chip.charging.is-dc {
+      color: #0369a1;
+      background: rgba(240, 249, 255, 0.94);
     }
     .hero-range-split {
       display: flex;
@@ -4278,7 +4456,10 @@
           <div>
             <span class="hero-range-val" id="fuelCardRange">--</span><span class="hero-range-unit">km</span>
           </div>
-          <div class="hero-range-label" id="heroRangeLabel">预计续航</div>
+          <div class="hero-range-label-row">
+            <div class="hero-range-label" id="heroRangeLabel">预计续航</div>
+            <span class="hero-charge-chip" id="heroChargeChip" hidden>⚡ 充电中</span>
+          </div>
         </div>
         <div class="hero-range-split" id="heroRangeSplit" hidden>
           <div class="hero-split-row">
@@ -4322,7 +4503,8 @@
             <div class="hero-energy-track"><div class="hero-energy-fill battery" id="heroBatteryFill"></div></div>
           </div>
         </div>
-        <div class="hero-fuel-meta">
+        <div class="hero-fuel-meta" id="heroFuelMeta">
+          <span class="hero-charge-meta" id="heroChargeMeta" hidden></span>
           <span>总里程 <span id="odoValue">--</span> km</span>
         </div>
       </div>
@@ -4333,6 +4515,7 @@
       <div class="radar-rings"></div>
       <div class="stage-badges" id="stageBadges">
         <span class="state-chip" id="badgeLock" hidden><span class="chip-dot"></span><span id="badgeLockText">已上锁</span></span>
+        <span class="state-chip charging" id="badgeCharging" hidden><span class="chip-dot"></span><span id="badgeChargingText">充电中</span></span>
         <span class="state-chip on" id="badgeEngine" hidden><span class="chip-dot"></span>远程启动中</span>
         <span class="state-chip on" id="badgeWindow" hidden><span class="chip-dot"></span>车窗已开启</span>
         <span class="state-chip on" id="badgeSunroof" hidden><span class="chip-dot"></span>天窗已开启</span>
@@ -4645,6 +4828,7 @@
               <button class="demo-pill-btn" data-act="demoWinRf">右前窗</button>
               <button class="demo-pill-btn" data-act="demoWinLr">左后窗</button>
               <button class="demo-pill-btn" data-act="demoWinRr">右后窗</button>
+              <button class="demo-pill-btn" data-act="demoCharging" id="demoChargingBtn">⚡ 充电特效</button>
             </div>
           </div>
         </details>
@@ -5819,7 +6003,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '6.1.28';
+      var BASE_VER = '6.1.29';
       // 允许加载版本严格高于当前内置包的已签名 OTA 缓存；低版本缓存会被忽略。
       var FORCE_BUILTIN = false;
       var DB_NAME = 'buick_ota_db_v1';
