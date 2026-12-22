@@ -28981,7 +28981,25 @@ void main() {
       const fuelPct = getValAny(["FUEL LEVEL", "GAS LEVEL"]);
       const fuelAmountL = getValAny(["FUEL AMOUNT", "FUEL VOLUME"]);
       const fuelCapacityL = getValAny(["FUEL CAPACITY"]);
-      const fuelRangeKm = getValAny(["GAS RANGE", "FUEL RANGE", "PETROL RANGE"]);
+      let fuelRangeKm = getValAny([
+        "GAS RANGE",
+        "FUEL RANGE",
+        "PETROL RANGE",
+        "FUEL ESTIMATED RANGE",
+        "GAS ESTIMATED RANGE",
+        "ESTIMATED FUEL RANGE",
+        "FUEL DRIVING RANGE",
+        "GAS DRIVING RANGE"
+      ]);
+      if (fuelRangeKm == null) {
+        fuelRangeKm = findValByPattern(
+          /(?:GAS|FUEL|PETROL).*RANGE/,
+          /(?:EV|ELECTRIC|BATTERY|MIN|MAX|TARGET|LIMIT)/,
+          0,
+          3e3,
+          /KM|MI|公里/i
+        );
+      }
       let batteryPct = getValAny([
         "EV BATTERY LEVEL",
         "HV BATTERY LEVEL",
@@ -29045,16 +29063,34 @@ void main() {
         );
       }
       const isPureEvPayload = fuelPct == null && fuelAmountL == null && fuelRangeKm == null;
-      if (batteryRangeKm == null && isPureEvPayload) {
-        batteryRangeKm = getValAny([
-          "TOTAL RANGE",
-          "VEHICLE RANGE",
-          "DRIVING RANGE",
-          "ESTIMATED RANGE",
-          "REMAINING RANGE",
-          "CRUISING RANGE",
-          "RANGE"
-        ]);
+      const isPureGasPayload = batteryPct == null && batteryRangeKm == null && (fuelPct != null || fuelAmountL != null || fuelRangeKm != null);
+      const totalRangeFallback = getValAny([
+        "TOTAL RANGE",
+        "VEHICLE RANGE",
+        "DRIVING RANGE",
+        "ESTIMATED RANGE",
+        "REMAINING RANGE",
+        "CRUISING RANGE",
+        "RANGE"
+      ]);
+      if (batteryRangeKm == null && isPureEvPayload && totalRangeFallback != null) {
+        batteryRangeKm = totalRangeFallback;
+      }
+      if (fuelRangeKm == null && isPureGasPayload && totalRangeFallback != null) {
+        fuelRangeKm = totalRangeFallback;
+      }
+      const oilLifePct = getVal("OIL LIFE");
+      const lastTripDistanceKm = getVal("LAST TRIP TOTAL DISTANCE");
+      const lastTripEcon = normalizeFuelEconomyL100(getItem("LAST TRIP FUEL ECON"));
+      const avgConsumption = normalizeFuelEconomyL100(getItem("LIFETIME FUEL ECON"));
+      const airFilterLifePct = getVal("ENGINE AIR FILTER LIFE REMAINING");
+      let fuelRangeEstimated = false;
+      if (fuelRangeKm == null && isPureGasPayload && fuelAmountL != null && fuelAmountL > 0) {
+        const econ = avgConsumption != null && avgConsumption > 1 && avgConsumption < 40 ? avgConsumption : lastTripEcon != null && lastTripEcon > 1 && lastTripEcon < 40 ? lastTripEcon : null;
+        if (econ != null) {
+          fuelRangeKm = fuelAmountL / econ * 100;
+          fuelRangeEstimated = true;
+        }
       }
       let odometer = getValAny([
         "ODOMETER",
@@ -29092,11 +29128,6 @@ void main() {
         }
       }
       const diagnosticEnergyKeys = energyDiagSummary.length > 0 ? energyDiagSummary.slice(0, 22).join(", ").slice(0, 460) : isPureEvPayload && batteryPct == null || odometer == null ? Array.from(normMap.keys()).slice(0, 28).join(", ").slice(0, 460) : "";
-      const oilLifePct = getVal("OIL LIFE");
-      const lastTripDistanceKm = getVal("LAST TRIP TOTAL DISTANCE");
-      const lastTripEcon = normalizeFuelEconomyL100(getItem("LAST TRIP FUEL ECON"));
-      const avgConsumption = normalizeFuelEconomyL100(getItem("LIFETIME FUEL ECON"));
-      const airFilterLifePct = getVal("ENGINE AIR FILTER LIFE REMAINING");
       const parseStateByPattern = (keyRegex, trueRegex, falseRegex) => {
         let matched = void 0;
         for (const [k, item] of Object.entries(p)) {
@@ -29216,6 +29247,7 @@ void main() {
         fuelAmountL: fuelAmountL != null ? Number(fuelAmountL.toFixed(2)) : void 0,
         fuelCapacityL: fuelCapacityL != null ? Number(fuelCapacityL.toFixed(1)) : void 0,
         fuelRangeKm: fuelRangeKm != null ? Math.round(fuelRangeKm) : void 0,
+        fuelRangeEstimated: fuelRangeEstimated || void 0,
         batteryPct: batteryPct != null ? Math.round(batteryPct) : void 0,
         batteryRangeKm: batteryRangeKm != null ? Math.round(batteryRangeKm) : void 0,
         diagnosticEnergyKeys: diagnosticEnergyKeys || void 0,
@@ -30556,8 +30588,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.22";
-  var APP_BUILD = "237";
+  var APP_BASE_VERSION = "6.1.23";
+  var APP_BUILD = "238";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -39681,15 +39713,16 @@ void main() {
       state.targetSpeedKmh = 0;
     }
     for (const key of ["fuelPct", "fuelAmountL", "fuelRangeKm", "batteryPct", "batteryRangeKm"]) {
-      if (Object.prototype.hasOwnProperty.call(data, key)) {
-        heroEnergy[key] = data[key] == null ? null : data[key];
+      if (data[key] != null) {
+        heroEnergy[key] = data[key];
       }
     }
     renderHeroEnergy();
     const missingAllEnergy = heroEnergy.fuelPct == null && heroEnergy.fuelRangeKm == null && heroEnergy.batteryPct == null && heroEnergy.batteryRangeKm == null;
     const missingEvPct = heroEnergy.batteryRangeKm != null && heroEnergy.batteryPct == null;
+    const missingFuelRange = heroEnergy.fuelPct != null && heroEnergy.fuelRangeKm == null || data.fuelRangeEstimated === true;
     const missingOdo = data.odometer == null && state.lastOdometer == null;
-    if (persist && data.diagnosticEnergyKeys && (missingAllEnergy || missingEvPct || missingOdo)) {
+    if (persist && data.diagnosticEnergyKeys && (missingAllEnergy || missingEvPct || missingFuelRange || missingOdo)) {
       addActionLog(`\u8F66\u51B5\u5B57\u6BB5\u8BCA\u65AD\uFF1A${data.diagnosticEnergyKeys}`, "info");
     }
     if (data.odometer != null || data.fuelRangeKm != null || data.batteryRangeKm != null) {

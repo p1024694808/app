@@ -4371,16 +4371,17 @@ function applyRemoteTelemetry(data, persist = true) {
   }
 
   for (const key of ['fuelPct', 'fuelAmountL', 'fuelRangeKm', 'batteryPct', 'batteryRangeKm']) {
-    if (Object.prototype.hasOwnProperty.call(data, key)) {
-      heroEnergy[key] = data[key] == null ? null : data[key];
+    if (data[key] != null) {
+      heroEnergy[key] = data[key];
     }
   }
   renderHeroEnergy();
   const missingAllEnergy = heroEnergy.fuelPct == null && heroEnergy.fuelRangeKm == null &&
       heroEnergy.batteryPct == null && heroEnergy.batteryRangeKm == null;
   const missingEvPct = heroEnergy.batteryRangeKm != null && heroEnergy.batteryPct == null;
+  const missingFuelRange = (heroEnergy.fuelPct != null && heroEnergy.fuelRangeKm == null) || data.fuelRangeEstimated === true;
   const missingOdo = data.odometer == null && state.lastOdometer == null;
-  if (persist && data.diagnosticEnergyKeys && (missingAllEnergy || missingEvPct || missingOdo)) {
+  if (persist && data.diagnosticEnergyKeys && (missingAllEnergy || missingEvPct || missingFuelRange || missingOdo)) {
     addActionLog(`车况字段诊断：${data.diagnosticEnergyKeys}`, 'info');
   }
 

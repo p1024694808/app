@@ -676,4 +676,25 @@ test('parseDiagnostics & buildTelemetry handle single-object EV groups, unit str
   assert.equal(hvTelemetry.batteryPct, 37);
   assert.equal(hvTelemetry.batteryRangeKm, 152);
   assert.equal(hvTelemetry.odometer, 18240);
+
+  // Pure gas car with low fuel where GAS RANGE is NA/LOW falls back to fuelAmountL / avgConsumption
+  const parsedLowFuel = client.parseDiagnostics({
+    completionTime: '2026-12-22T05:17:00Z',
+    body: {
+      diagnosticResponse: [
+        { diagnosticElement: [
+          { name: 'FUEL LEVEL', value: '16', unit: '%' },
+          { name: 'FUEL AMOUNT', value: '9.6', unit: 'L' },
+          { name: 'GAS RANGE', value: 'LOW', unit: 'KM' },
+          { name: 'LIFETIME FUEL ECON', value: '9.05', unit: 'L/100KM' },
+          { name: 'ODOMETER', value: '983', unit: 'KM' },
+        ] },
+      ],
+    },
+  });
+  const lowFuelTel = client.buildTelemetry(parsedLowFuel);
+  assert.equal(lowFuelTel.fuelPct, 16);
+  assert.equal(lowFuelTel.fuelRangeKm, 106);
+  assert.equal(lowFuelTel.fuelRangeEstimated, true);
+  assert.equal(lowFuelTel.odometer, 983);
 });

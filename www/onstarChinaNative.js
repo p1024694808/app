@@ -1753,7 +1753,25 @@ export class NativeOnStarChinaClient {
     const fuelPct = getValAny(['FUEL LEVEL', 'GAS LEVEL']);
     const fuelAmountL = getValAny(['FUEL AMOUNT', 'FUEL VOLUME']);
     const fuelCapacityL = getValAny(['FUEL CAPACITY']);
-    const fuelRangeKm = getValAny(['GAS RANGE', 'FUEL RANGE', 'PETROL RANGE']);
+    let fuelRangeKm = getValAny([
+      'GAS RANGE',
+      'FUEL RANGE',
+      'PETROL RANGE',
+      'FUEL ESTIMATED RANGE',
+      'GAS ESTIMATED RANGE',
+      'ESTIMATED FUEL RANGE',
+      'FUEL DRIVING RANGE',
+      'GAS DRIVING RANGE',
+    ]);
+    if (fuelRangeKm == null) {
+      fuelRangeKm = findValByPattern(
+        /(?:GAS|FUEL|PETROL).*RANGE/,
+        /(?:EV|ELECTRIC|BATTERY|MIN|MAX|TARGET|LIMIT)/,
+        0,
+        3000,
+        /KM|MI|公里/i
+      );
+    }
 
     let batteryPct = getValAny([
       'EV BATTERY LEVEL',
@@ -1819,16 +1837,38 @@ export class NativeOnStarChinaClient {
       );
     }
     const isPureEvPayload = fuelPct == null && fuelAmountL == null && fuelRangeKm == null;
-    if (batteryRangeKm == null && isPureEvPayload) {
-      batteryRangeKm = getValAny([
-        'TOTAL RANGE',
-        'VEHICLE RANGE',
-        'DRIVING RANGE',
-        'ESTIMATED RANGE',
-        'REMAINING RANGE',
-        'CRUISING RANGE',
-        'RANGE',
-      ]);
+    const isPureGasPayload = batteryPct == null && batteryRangeKm == null && (fuelPct != null || fuelAmountL != null || fuelRangeKm != null);
+    const totalRangeFallback = getValAny([
+      'TOTAL RANGE',
+      'VEHICLE RANGE',
+      'DRIVING RANGE',
+      'ESTIMATED RANGE',
+      'REMAINING RANGE',
+      'CRUISING RANGE',
+      'RANGE',
+    ]);
+    if (batteryRangeKm == null && isPureEvPayload && totalRangeFallback != null) {
+      batteryRangeKm = totalRangeFallback;
+    }
+    if (fuelRangeKm == null && isPureGasPayload && totalRangeFallback != null) {
+      fuelRangeKm = totalRangeFallback;
+    }
+
+    const oilLifePct = getVal('OIL LIFE');
+    const lastTripDistanceKm = getVal('LAST TRIP TOTAL DISTANCE');
+    const lastTripEcon = normalizeFuelEconomyL100(getItem('LAST TRIP FUEL ECON'));
+    const avgConsumption = normalizeFuelEconomyL100(getItem('LIFETIME FUEL ECON'));
+    const airFilterLifePct = getVal('ENGINE AIR FILTER LIFE REMAINING');
+
+    let fuelRangeEstimated = false;
+    if (fuelRangeKm == null && isPureGasPayload && fuelAmountL != null && fuelAmountL > 0) {
+      const econ = (avgConsumption != null && avgConsumption > 1 && avgConsumption < 40)
+        ? avgConsumption
+        : (lastTripEcon != null && lastTripEcon > 1 && lastTripEcon < 40 ? lastTripEcon : null);
+      if (econ != null) {
+        fuelRangeKm = (fuelAmountL / econ) * 100;
+        fuelRangeEstimated = true;
+      }
     }
 
     let odometer = getValAny([
@@ -1872,12 +1912,6 @@ export class NativeOnStarChinaClient {
       : ((isPureEvPayload && batteryPct == null) || odometer == null
           ? Array.from(normMap.keys()).slice(0, 28).join(', ').slice(0, 460)
           : '');
-
-    const oilLifePct = getVal('OIL LIFE');
-    const lastTripDistanceKm = getVal('LAST TRIP TOTAL DISTANCE');
-    const lastTripEcon = normalizeFuelEconomyL100(getItem('LAST TRIP FUEL ECON'));
-    const avgConsumption = normalizeFuelEconomyL100(getItem('LIFETIME FUEL ECON'));
-    const airFilterLifePct = getVal('ENGINE AIR FILTER LIFE REMAINING');
 
     // Parse real vehicle body states supported by 2025 LaCrosse (DOOR LAST REMOTE LOCK STATUS, WINDOW POSITION STATUS, REAR CLOSURE LOCK STATUS, REMOTE START STATUS, HAZARD REQUEST ACTIVE, DOOR AJAR STATUS)
     const parseStateByPattern = (keyRegex, trueRegex, falseRegex) => {
@@ -2022,6 +2056,7 @@ export class NativeOnStarChinaClient {
       fuelAmountL: fuelAmountL != null ? Number(fuelAmountL.toFixed(2)) : undefined,
       fuelCapacityL: fuelCapacityL != null ? Number(fuelCapacityL.toFixed(1)) : undefined,
       fuelRangeKm: fuelRangeKm != null ? Math.round(fuelRangeKm) : undefined,
+      fuelRangeEstimated: fuelRangeEstimated || undefined,
       batteryPct: batteryPct != null ? Math.round(batteryPct) : undefined,
       batteryRangeKm: batteryRangeKm != null ? Math.round(batteryRangeKm) : undefined,
       diagnosticEnergyKeys: diagnosticEnergyKeys || undefined,
