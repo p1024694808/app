@@ -622,3 +622,23 @@ test('zero coordinates cannot turn a failed vehicle fix into a successful locati
   assert.equal(client.parseLocation({ location: { latitude: 0, longitude: 0 } }), null);
   assert.deepEqual(client.parseLocation({ location: { lat: 31, long: 121 } }).gcj02, { lat: 31, lon: 121 });
 });
+
+test('buildTelemetry exposes PHEV fuel and EV battery/range fields', async () => {
+  const Client = await loadNativeClient();
+  const client = new Client();
+  client.vin = 'LSGZJ55L9SS078928';
+  const telemetry = client.buildTelemetry({
+    'FUEL LEVEL': { value: '35', unit: '%' },
+    'FUEL AMOUNT': { value: '21.3', unit: 'L' },
+    'GAS RANGE': { value: '180', unit: 'KM' },
+    'EV BATTERY LEVEL': { value: '82', unit: '%' },
+    'EV RANGE': { value: '440', unit: 'KM' },
+    ODOMETER: { value: '28047', unit: 'KM' },
+  });
+  assert.equal(telemetry.fuelPct, 35);
+  assert.equal(telemetry.fuelAmountL, 21.3);
+  assert.equal(telemetry.fuelRangeKm, 180);
+  assert.equal(telemetry.batteryPct, 82);
+  assert.equal(telemetry.batteryRangeKm, 440);
+  assert.equal(telemetry.odometer, 28047);
+});

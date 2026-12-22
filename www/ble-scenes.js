@@ -75,9 +75,23 @@ function describeDistance(dbm) {
   return '约 12 米+ · 极远';
 }
 
+const BLE_ACTION_STEPS = {
+  bleUnlock: { label: '蓝牙解锁', sub: '蓝牙直连发送解锁指令', icon: 'unlock', feature: 'VK_All_Door_Ctrl' },
+  bleLock: { label: '蓝牙上锁', sub: '蓝牙直连发送上锁指令', icon: 'lock', feature: 'VK_All_Door_Ctrl' },
+  bleOpenWindows: { label: '蓝牙降窗', sub: '蓝牙直连四门降窗通风', icon: 'window', feature: 'VK_All_Win_Ctrl' },
+  bleCloseWindows: { label: '蓝牙升窗', sub: '蓝牙直连四门升窗闭合', icon: 'window', feature: 'VK_All_Win_Ctrl' },
+  bleOpenTrunk: { label: '蓝牙尾门', sub: '蓝牙直连触发电动尾门', icon: 'trunk', feature: 'VK_Power_Rear_Closure_Ctrl' },
+  bleStart: { label: '蓝牙启动', sub: '蓝牙直连远程启动引擎', icon: 'power', feature: 'VK_Engine_Ctrl' },
+  bleStop: { label: '蓝牙熄火', sub: '蓝牙直连取消远程启动', icon: 'power', feature: 'VK_Engine_Ctrl' },
+};
+
+function isBleActionStep(type) {
+  return Object.prototype.hasOwnProperty.call(BLE_ACTION_STEPS, type);
+}
+
 function normalizeStep(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  if (raw.type === 'bleUnlock' || raw.type === 'bleLock') {
+  if (isBleActionStep(raw.type)) {
     return { type: raw.type };
   }
   if (raw.type === 'delay') {
@@ -142,20 +156,23 @@ function formatResultLabel(res) {
 }
 
 function stepLabel(step) {
-  if (step.type === 'bleUnlock') return '蓝牙解锁';
-  if (step.type === 'bleLock') return '蓝牙上锁';
+  const meta = BLE_ACTION_STEPS[step.type];
+  if (meta) return meta.label;
   return `等待 ${step.seconds}s`;
 }
 
 function stepSubLabel(step) {
-  if (step.type === 'bleUnlock') return '蓝牙直连发送解锁指令';
-  if (step.type === 'bleLock') return '蓝牙直连发送上锁指令';
+  const meta = BLE_ACTION_STEPS[step.type];
+  if (meta) return meta.sub;
   return `顺序延时 ${step.seconds} 秒后执行下一步`;
 }
 
 const ICONS = {
   unlock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.4"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.7-1.4"/></svg>',
   lock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.4"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg>',
+  window: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 12h16"/></svg>',
+  trunk: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16h18v-3l-2-5H7l-4 5z"/><path d="M16 8l3-3"/></svg>',
+  power: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>',
   delay: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.8"/><path d="M9.5 3h5"/></svg>',
   check: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 12.5 10 17.5 19 7.5"/></svg>',
   play: '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5.2v13.6c0 .9 1 1.4 1.8.9l10.6-6.8c.7-.4.7-1.4 0-1.8L8.8 4.3C8 3.8 7 4.3 7 5.2z"/></svg>',
@@ -165,8 +182,8 @@ const ICONS = {
 };
 
 function stepIcon(type) {
-  if (type === 'bleUnlock') return ICONS.unlock;
-  if (type === 'bleLock') return ICONS.lock;
+  const meta = BLE_ACTION_STEPS[type];
+  if (meta && ICONS[meta.icon]) return ICONS[meta.icon];
   return ICONS.delay;
 }
 
@@ -362,7 +379,7 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
             finalResult = `stopped@${i + 1}`;
             break;
           }
-        } else if (step.type === 'bleUnlock' || step.type === 'bleLock') {
+        } else if (isBleActionStep(step.type)) {
           if (auto && dk?.bleReadyState?.().automaticKeyControl) {
             finalResult = 'stopped@key';
             break;
@@ -875,9 +892,19 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
       <div class="bs-tray">
         <div class="bs-tray-label">添加动作积木</div>
         <div class="bs-tray-grid">
-          <button type="button" class="bs-tray-btn" data-bs-add-step="bleUnlock">${ICONS.unlock}<span>+ 蓝牙解锁</span></button>
-          <button type="button" class="bs-tray-btn" data-bs-add-step="delay">${ICONS.delay}<span>+ 等待延时</span></button>
-          <button type="button" class="bs-tray-btn" data-bs-add-step="bleLock">${ICONS.lock}<span>+ 蓝牙上锁</span></button>
+          ${[
+            ['bleUnlock', '+ 蓝牙解锁'],
+            ['bleLock', '+ 蓝牙上锁'],
+            ['delay', '+ 等待延时'],
+            ['bleOpenWindows', '+ 蓝牙降窗'],
+            ['bleCloseWindows', '+ 蓝牙升窗'],
+            ['bleOpenTrunk', '+ 蓝牙尾门'],
+            ['bleStart', '+ 蓝牙启动'],
+            ['bleStop', '+ 蓝牙熄火'],
+          ].filter(([type]) => {
+            const feat = BLE_ACTION_STEPS[type]?.feature;
+            return !feat || !window.BuickVehicleFeatures || window.BuickVehicleFeatures.has(feat);
+          }).map(([type, text]) => `<button type="button" class="bs-tray-btn" data-bs-add-step="${type}">${stepIcon(type)}<span>${text}</span></button>`).join('')}
         </div>
       </div>
     `;

@@ -37,4 +37,24 @@ test('widget actions map to unlock, lower windows, open trunk, remote start, and
   assert.equal(widgetVehicleAction('unknown'), null);
 });
 
+test('widget snapshot combines PHEV dual-energy range and supports pure EV telemetry', async () => {
+  const { mergeWidgetSnapshot } = await import('../www/vehicle-widget.mjs');
+  const ts = Date.parse('2026-12-22T03:00:00Z');
+  const phev = mergeWidgetSnapshot(null, {
+    fuelRangeKm: 680, fuelPct: 62, batteryRangeKm: 212, batteryPct: 86, odometer: 12468, locked: true,
+  }, '别克 陆尊PHEV', ts);
+  assert.deepEqual(phev, {
+    name: '别克 陆尊PHEV', rangeKm: 892, fuelPercent: 62, odometerKm: 12468, locked: true, updatedAt: ts,
+    batteryPercent: 86, batteryRangeKm: 212, fuelRangeKm: 680,
+  });
+
+  const ev = mergeWidgetSnapshot(null, {
+    batteryRangeKm: 486, batteryPct: 84, odometer: 18920, locked: true,
+  }, '别克 ELECTRA E5', ts);
+  assert.deepEqual(ev, {
+    name: '别克 ELECTRA E5', rangeKm: 486, fuelPercent: null, odometerKm: 18920, locked: true, updatedAt: ts,
+    batteryPercent: 84, batteryRangeKm: 486,
+  });
+});
+
 

@@ -632,10 +632,6 @@ export class NativeOnStarChinaClient {
     return this._request('POST', apiPath, body, extra, auth);
   }
 
-  _get(apiPath, extra = {}, auth = true) {
-    return this._request('GET', apiPath, null, extra, auth);
-  }
-
   async _postNativeOAuthJwt(payloadObj, qs = '', checkSession) {
     const httpPlugin = getNativeHttpPlugin();
     if (!httpPlugin) {
@@ -1086,6 +1082,21 @@ export class NativeOnStarChinaClient {
       serviceCount: Array.isArray(primaryPkg && primaryPkg.pcgservices) ? primaryPkg.pcgservices.length : 0,
       dataPackageCount: dataList.length,
     };
+  }
+
+  // 安吉星服务包/可用功能开关（一键远控按这个显示哪些控制项）
+  async getAvailableFuncs(vin) {
+    const vinQ = encodeURIComponent(vin || this.vin || '');
+    if (!vinQ) return null;
+    const d = await this._requestWithAuthRetry(
+      'GET',
+      `/sos/package/v1/vehicle_package/avaliableFuncs?vin=${vinQ}`,
+      null,
+      {},
+      '安吉星可用功能'
+    );
+    const map = d && typeof d === 'object' ? (d.map || d.data?.map || d) : null;
+    return map && typeof map === 'object' ? map : null;
   }
 
   async getNativeVehicleProfile(source) {
@@ -1678,6 +1689,8 @@ export class NativeOnStarChinaClient {
     const fuelAmountL = getVal('FUEL AMOUNT');
     const fuelCapacityL = getVal('FUEL CAPACITY');
     const fuelRangeKm = getVal('GAS RANGE');
+    const batteryPct = getVal('EV BATTERY LEVEL');
+    const batteryRangeKm = getVal('EV RANGE');
     const odometer = getVal('ODOMETER');
     const oilLifePct = getVal('OIL LIFE');
     const lastTripDistanceKm = getVal('LAST TRIP TOTAL DISTANCE');
@@ -1828,6 +1841,8 @@ export class NativeOnStarChinaClient {
       fuelAmountL: fuelAmountL != null ? Number(fuelAmountL.toFixed(2)) : undefined,
       fuelCapacityL: fuelCapacityL != null ? Number(fuelCapacityL.toFixed(1)) : undefined,
       fuelRangeKm: fuelRangeKm != null ? Math.round(fuelRangeKm) : undefined,
+      batteryPct: batteryPct != null ? Math.round(batteryPct) : undefined,
+      batteryRangeKm: batteryRangeKm != null ? Math.round(batteryRangeKm) : undefined,
       oilLifePct: oilLifePct != null ? Math.round(oilLifePct) : undefined,
       avgConsumption: avgConsumption != null ? avgConsumption : undefined,
       lastTripDistanceKm: lastTripDistanceKm != null ? Number(lastTripDistanceKm.toFixed(1)) : undefined,
@@ -2126,6 +2141,8 @@ export class NativeOnStarChinaClient {
     if (action === 'unlock') telemetryPatch.locked = false;
     if (action === 'openWindows') telemetryPatch.windowsOpen = true;
     if (action === 'closeWindows') telemetryPatch.windowsOpen = false;
+    if (action === 'openTrunk') telemetryPatch.trunkOpen = true;
+    if (action === 'closeTrunk') telemetryPatch.trunkOpen = false;
     if (action === 'horn') telemetryPatch.hornActive = true;
     if (action === 'stopHorn') telemetryPatch.hornActive = false;
 

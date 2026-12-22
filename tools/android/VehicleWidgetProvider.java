@@ -85,9 +85,8 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    private static Bitmap drawFuelGauge(int percent) {
-        final int cells = 10;
-        final int cellW = 14;
+    private static Bitmap drawEnergyGauge(int percent, boolean isElectric, int cells) {
+        final int cellW = cells <= 6 ? 20 : 14;
         final int gap = 7;
         final int cellH = 26;
         final int totalW = cells * cellW + (cells - 1) * gap;
@@ -100,17 +99,19 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
         Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         bgPaint.setColor(Color.argb(56, 255, 255, 255));
         Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        fillPaint.setColor(percent <= 15 ? Color.parseColor("#FF9F43") : Color.parseColor("#67C3FF"));
+        int normalColor = isElectric ? Color.parseColor("#34D399") : Color.parseColor("#67C3FF");
+        fillPaint.setColor(percent <= 15 ? Color.parseColor("#FF9F43") : normalColor);
 
+        float perCell = 100f / cells;
         RectF rect = new RectF();
         for (int i = 0; i < cells; i++) {
             float x = i * (cellW + gap);
             rect.set(x, top, x + cellW, top + cellH);
             canvas.drawRoundRect(rect, radius, radius, bgPaint);
 
-            int cellFill = Math.max(0, Math.min(10, percent - i * 10));
-            if (cellFill > 0) {
-                float w = cellW * (cellFill / 10f);
+            float fillRatio = Math.max(0f, Math.min(1f, (percent - i * perCell) / perCell));
+            if (fillRatio > 0f) {
+                float w = cellW * fillRatio;
                 canvas.save();
                 canvas.clipRect(x, top, x + w, top + cellH);
                 canvas.drawRoundRect(rect, radius, radius, fillPaint);
@@ -131,28 +132,86 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
 
             String rangeRaw = p.getString("range", "—");
             String odoRaw = p.getString("odometer", "");
+            int fuelPct = parseFuelPercent(p.getString("fuel", ""));
+            int battPct = parseFuelPercent(p.getString("battery", ""));
+            String fuelRangeFmt = formatNumber(p.getString("fuelRange", ""));
+            String battRangeFmt = formatNumber(p.getString("batteryRange", ""));
+            boolean hasFuel = fuelPct >= 0 || !fuelRangeFmt.equals("—");
+            boolean hasEv = battPct >= 0 || !battRangeFmt.equals("—");
+            boolean isPhev = hasFuel && hasEv;
+            boolean isEvOnly = !hasFuel && hasEv;
+
             boolean hasOdo = !formatNumber(odoRaw).equals("—");
             boolean hasRange = !formatNumber(rangeRaw).equals("—");
             boolean showMileage = p.getBoolean("showMileage", false) && hasOdo;
 
-            String label = (showMileage ? "总里程" : "预计续航") + ((hasOdo && hasRange) ? " ⇄" : "");
+            String metricName = isPhev ? "综合续航" : (isEvOnly ? "纯电续航" : "预计续航");
+            String label = (showMileage ? "总里程" : metricName) + ((hasOdo && hasRange) ? " ⇄" : "");
             views.setTextViewText(R.id.buick_metric_label, label);
             views.setTextViewText(R.id.buick_range, showMileage ? formatNumber(odoRaw) : formatNumber(rangeRaw));
-            views.setTextViewTextSize(R.id.buick_range, TypedValue.COMPLEX_UNIT_SP, showMileage ? 21f : 25f);
+            views.setTextViewTextSize(R.id.buick_range, TypedValue.COMPLEX_UNIT_SP, showMileage ? 20f : (isPhev ? 22f : 25f));
             views.setViewVisibility(R.id.buick_range_unit, View.VISIBLE);
 
-            int fuelPct = parseFuelPercent(p.getString("fuel", ""));
             String lockText = p.getString("lock", "");
             if ("已上锁".equals(lockText)) lockText = "已锁车";
             else if ("未上锁".equals(lockText)) lockText = "未锁车";
 
-            if (fuelPct >= 0) {
-                views.setImageViewBitmap(R.id.buick_fuel_bars, drawFuelGauge(fuelPct));
+            if (isPhev) {
+                views.setTextViewText(R.id.buick_time, lockText.isEmpty() ? time : (lockText + " · " + time));
+                views.setTextViewText(R.id.buick_fuel_icon, "⛽");
+                views.setTextColor(R.id.buick_fuel_icon, Color.parseColor("#67C3FF"));
+                views.setViewVisibility(R.id.buick_fuel_icon, View.VISIBLE);
+                if (fuelPct >= 0) {
+                    views.setImageViewBitmap(R.id.buick_fuel_bars, drawEnergyGauge(fuelPct, false, 6));
+                    views.setViewVisibility(R.id.buick_fuel_bars, View.VISIBLE);
+                } else {
+                    views.setViewVisibility(R.id.buick_fuel_bars, View.GONE);
+                }
+                String fTxt = (fuelPct >= 0 ? (fuelPct + "%") : "—") + (!fuelRangeFmt.equals("—") ? (" " + fuelRangeFmt + "km") : "");
+                views.setTextViewText(R.id.buick_fuel, " " + fTxt);
+                views.setTextColor(R.id.buick_fuel, Color.parseColor("#D3E6FF"));
+
+                views.setViewVisibility(R.id.buick_ev_row, View.VISIBLE);
+                if (battPct >= 0) {
+                    views.setImageViewBitmap(R.id.buick_ev_bars, drawEnergyGauge(battPct, true, 6));
+                    views.setViewVisibility(R.id.buick_ev_bars, View.VISIBLE);
+                } else {
+                    views.setViewVisibility(R.id.buick_ev_bars, View.GONE);
+                }
+                String eTxt = (battPct >= 0 ? (battPct + "%") : "—") + (!battRangeFmt.equals("—") ? (" " + battRangeFmt + "km") : "");
+                views.setTextViewText(R.id.buick_ev_text, " " + eTxt);
+                views.setTextColor(R.id.buick_ev_text, Color.parseColor("#A7F3D0"));
+            } else if (isEvOnly) {
+                views.setViewVisibility(R.id.buick_ev_row, View.GONE);
+                views.setTextViewText(R.id.buick_fuel_icon, "⚡");
+                views.setTextColor(R.id.buick_fuel_icon, Color.parseColor("#34D399"));
+                views.setViewVisibility(R.id.buick_fuel_icon, View.VISIBLE);
+                if (battPct >= 0) {
+                    views.setImageViewBitmap(R.id.buick_fuel_bars, drawEnergyGauge(battPct, true, 10));
+                    views.setViewVisibility(R.id.buick_fuel_bars, View.VISIBLE);
+                    String tail = battPct + "%" + (lockText.isEmpty() ? "" : (" · " + lockText));
+                    views.setTextViewText(R.id.buick_fuel, " " + tail);
+                    views.setTextColor(R.id.buick_fuel, "未锁车".equals(lockText)
+                        ? Color.parseColor("#FF9F43") : Color.parseColor("#34D399"));
+                } else {
+                    views.setViewVisibility(R.id.buick_fuel_bars, View.GONE);
+                    views.setTextViewText(R.id.buick_fuel, lockText);
+                    views.setTextColor(R.id.buick_fuel, Color.parseColor("#A7F3D0"));
+                }
+            } else if (fuelPct >= 0) {
+                views.setViewVisibility(R.id.buick_ev_row, View.GONE);
+                views.setTextViewText(R.id.buick_fuel_icon, "⛽");
+                views.setTextColor(R.id.buick_fuel_icon, Color.parseColor("#67C3FF"));
+                views.setViewVisibility(R.id.buick_fuel_icon, View.VISIBLE);
+                views.setImageViewBitmap(R.id.buick_fuel_bars, drawEnergyGauge(fuelPct, false, 10));
                 views.setViewVisibility(R.id.buick_fuel_bars, View.VISIBLE);
-                views.setTextViewText(R.id.buick_fuel, lockText.isEmpty() ? "" : ("  " + lockText));
+                String tail = fuelPct + "%" + (lockText.isEmpty() ? "" : (" · " + lockText));
+                views.setTextViewText(R.id.buick_fuel, " " + tail);
                 views.setTextColor(R.id.buick_fuel, "未锁车".equals(lockText)
                     ? Color.parseColor("#FF9F43") : Color.parseColor("#67C3FF"));
             } else {
+                views.setViewVisibility(R.id.buick_ev_row, View.GONE);
+                views.setViewVisibility(R.id.buick_fuel_icon, View.GONE);
                 views.setViewVisibility(R.id.buick_fuel_bars, View.GONE);
                 views.setTextViewText(R.id.buick_fuel, lockText);
                 views.setTextColor(R.id.buick_fuel, Color.parseColor("#C1E5FF"));
@@ -164,7 +223,9 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
             views.setTextViewText(R.id.buick_range, "—");
             views.setTextViewTextSize(R.id.buick_range, TypedValue.COMPLEX_UNIT_SP, 25f);
             views.setViewVisibility(R.id.buick_range_unit, View.VISIBLE);
+            views.setViewVisibility(R.id.buick_fuel_icon, View.GONE);
             views.setViewVisibility(R.id.buick_fuel_bars, View.GONE);
+            views.setViewVisibility(R.id.buick_ev_row, View.GONE);
             views.setTextViewText(R.id.buick_fuel, "打开应用同步车况");
             views.setTextColor(R.id.buick_fuel, Color.parseColor("#C1E5FF"));
         }

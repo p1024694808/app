@@ -22,6 +22,7 @@ import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normal
 import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
 import { dailyFuelEntry, fuelNumber, fuelTripsFromPage, mergeDailyFuel, summarizeFuelPeriod } from './fuel-report.mjs';
 import { escHtml } from './shared-utils.mjs';
+import { featureSupported, hasAnyFeature, loadFeatureCache, saveFeatureCache, clearFeatureCache } from './vehicle-features.js';
 
 let getLicenseVin = () => '';
 let latestNativeProfile = null;
@@ -112,17 +113,10 @@ const gpsSimCloseBtn = document.querySelector('#gpsSimCloseBtn');
 const speedHud = document.querySelector('#speedHud');
 const speedHudVal = document.querySelector('#speedHudVal');
 const speedHudMeta = document.querySelector('#speedHudMeta');
-const paintInput = document.querySelector('#paint');
 const actionLogEl = document.querySelector('#actionLog');
 const actionLogCount = document.querySelector('#actionLogCount');
 const clearLogBtn = document.querySelector('#clearLogBtn');
 const diagDoorSummary = document.querySelector('#diagDoorSummary');
-
-// ---------- UI Segmented Fuel Bar (Starts empty until real telemetry arrives) ----------
-const barEl = document.querySelector('#bar');
-if (barEl) {
-  barEl.innerHTML = Array.from({ length: 21 }, () => '<i></i>').join('');
-}
 
 // ---------- Opening Video & Vehicle Arrival ----------
 const startupMotion = configureStartupMotion(document.querySelector('#startupOpeningVideo'));
@@ -199,6 +193,7 @@ async function startIntroReveal() {
 setTimeout(() => { void startIntroReveal(); }, 9500);
 
 // ---------- App & Vehicle State ----------
+let confirmedControlHighlights = {};
 const state = {
   ready: false,
   theme: initialTheme,
@@ -239,6 +234,108 @@ const state = {
   telemetryDriving: false,
   telemetryDriveUntil: 0,
 };
+
+// ---------- Real Vehicle Status (home/control UI source of truth; 3D demo state stays separate) ----------
+const realVehicleStatus = {
+  locked: null,
+  windowsOpen: null,
+  trunkOpen: null,
+  engineOn: null,
+  sunroofOpen: null,
+  hornActive: null,
+  doors: { lf: null, rf: null, lr: null, rr: null },
+  doorWindows: { lf: null, rf: null, lr: null, rr: null },
+  updatedAt: 0,
+  source: '',
+};
+
+function resetRealVehicleStatus() {
+  realVehicleStatus.locked = null;
+  realVehicleStatus.windowsOpen = null;
+  realVehicleStatus.trunkOpen = null;
+  realVehicleStatus.engineOn = null;
+  realVehicleStatus.sunroofOpen = null;
+  realVehicleStatus.hornActive = null;
+  realVehicleStatus.doors = { lf: null, rf: null, lr: null, rr: null };
+  realVehicleStatus.doorWindows = { lf: null, rf: null, lr: null, rr: null };
+  realVehicleStatus.updatedAt = 0;
+  realVehicleStatus.source = '';
+  confirmedControlHighlights = {};
+}
+
+function realDoorOpenState() {
+  const states = Object.values(realVehicleStatus.doors);
+  if (states.some(value => value === true)) return true;
+  if (states.length && states.every(value => value === false)) return false;
+  return null;
+}
+
+function realWindowOpenState() {
+  if (typeof realVehicleStatus.windowsOpen === 'boolean') return realVehicleStatus.windowsOpen;
+  const states = Object.values(realVehicleStatus.doorWindows);
+  if (states.some(value => value === true)) return true;
+  if (states.length && states.every(value => value === false)) return false;
+  return null;
+}
+
+function syncRealControlHighlights() {
+  confirmedControlHighlights = {
+    unlocked: realVehicleStatus.locked === false,
+    windows: realWindowOpenState() === true,
+    trunk: realVehicleStatus.trunkOpen === true,
+    engine: realVehicleStatus.engineOn === true,
+    sunroof: realVehicleStatus.sunroofOpen === true,
+    horn: realVehicleStatus.hornActive === true,
+  };
+}
+
+function applyRealVehicleStatus(data, source = 'telemetry') {
+  if (!data || typeof data !== 'object') return;
+  let changed = false;
+  const setBoolean = (key, value) => {
+    if (typeof value !== 'boolean') return;
+    if (realVehicleStatus[key] !== value) changed = true;
+    realVehicleStatus[key] = value;
+  };
+
+  setBoolean('locked', data.locked);
+  setBoolean('trunkOpen', data.trunkOpen);
+  setBoolean('engineOn', data.engineOn);
+  setBoolean('sunroofOpen', data.sunroofOpen);
+  setBoolean('hornActive', data.hornActive);
+
+  if (data.doors && typeof data.doors === 'object') {
+    for (const key of ['lf', 'rf', 'lr', 'rr']) {
+      if (typeof data.doors[key] !== 'boolean') continue;
+      if (realVehicleStatus.doors[key] !== data.doors[key]) changed = true;
+      realVehicleStatus.doors[key] = data.doors[key];
+    }
+  }
+
+  let appliedWindowMap = false;
+  if (data.windows && typeof data.windows === 'object') {
+    for (const key of ['lf', 'rf', 'lr', 'rr']) {
+      if (typeof data.windows[key] !== 'boolean') continue;
+      appliedWindowMap = true;
+      if (realVehicleStatus.doorWindows[key] !== data.windows[key]) changed = true;
+      realVehicleStatus.doorWindows[key] = data.windows[key];
+    }
+  }
+  if (appliedWindowMap) {
+    const nextOpen = Object.values(realVehicleStatus.doorWindows).some(value => value === true);
+    if (realVehicleStatus.windowsOpen !== nextOpen) changed = true;
+    realVehicleStatus.windowsOpen = nextOpen;
+  } else if (typeof data.windowsOpen === 'boolean') {
+    if (realVehicleStatus.windowsOpen !== data.windowsOpen) changed = true;
+    realVehicleStatus.windowsOpen = data.windowsOpen;
+  }
+
+  if (changed) {
+    realVehicleStatus.updatedAt = Date.now();
+    realVehicleStatus.source = source;
+    syncRealControlHighlights();
+  }
+}
 
 // ---------- Audio Feedback (Optional Dual-Tone Horn) ----------
 let audioCtx = null;
@@ -352,6 +449,62 @@ const cameraViews = {
 };
 camera.position.copy(cameraViews.home.pos);
 let framingDistance = cameraViews.home.pos.distanceTo(cameraViews.home.target);
+
+const RENDER_QUALITY_KEY = 'buick_render_quality_v1';
+const RENDER_QUALITY_PRESETS = {
+  standard: { label: '标准画质', desc: '均衡省电 · 2x 渲染', maxDpr: 2.0, plateScale: 1.5, atlasMinWidth: 2048, maxAnisotropy: 8 },
+  ultra: { label: '超清画质', desc: '原生锐化 · 高清车牌', maxDpr: 3.0, plateScale: 2.0, atlasMinWidth: 4096, maxAnisotropy: 16 },
+};
+let renderQualityMode = 'ultra';
+try {
+  const savedQuality = localStorage.getItem(RENDER_QUALITY_KEY);
+  if (savedQuality && RENDER_QUALITY_PRESETS[savedQuality]) renderQualityMode = savedQuality;
+} catch {}
+function getRenderQualityPreset() {
+  return RENDER_QUALITY_PRESETS[renderQualityMode] || RENDER_QUALITY_PRESETS.ultra;
+}
+const CLARITY_TEX_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'clearcoatNormalMap', 'aoMap'];
+function enhanceMaterialClarity(material, preset = getRenderQualityPreset()) {
+  if (!material) return material;
+  const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy() || 4, preset.maxAnisotropy);
+  const mats = Array.isArray(material) ? material : [material];
+  for (const m of mats) {
+    if (!m) continue;
+    for (const slot of CLARITY_TEX_SLOTS) {
+      const tex = m[slot];
+      if (!tex || !tex.isTexture) continue;
+      tex.anisotropy = maxAniso;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+    }
+  }
+  return material;
+}
+function applyRenderQuality(mode, save = true) {
+  const next = RENDER_QUALITY_PRESETS[mode] ? mode : 'ultra';
+  renderQualityMode = next;
+  if (save) {
+    try { localStorage.setItem(RENDER_QUALITY_KEY, next); } catch {}
+  }
+  const preset = getRenderQualityPreset();
+  resize();
+  for (const mesh of mountedCarMeshes) {
+    enhanceMaterialClarity(mesh.material, preset);
+  }
+  if (plateMaterials.length && currentPlateCfg) {
+    applyCustomPlate(currentPlateCfg, false);
+  }
+  const labelEl = document.querySelector('#meQualityLabel');
+  if (labelEl) labelEl.textContent = preset.label;
+  renderer.shadowMap.needsUpdate = true;
+}
+window.BuickRenderQuality = {
+  get: () => renderQualityMode,
+  presets: RENDER_QUALITY_PRESETS,
+  set: mode => applyRenderQuality(mode, true),
+};
 
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
@@ -1900,11 +2053,11 @@ function buildLampFlares(rig) {
 function mapMaterial(material, mesh, id, rig = activeRig) {
   const matName = (material && material.name) || '';
   if (rig.useAssetMaterials) {
-    if (matName === 'zeekr.1') return trackPlateMaterial(material.clone());
+    if (matName === 'zeekr.1') return enhanceMaterialClarity(trackPlateMaterial(material.clone()));
     if (matName === rig.glassMat && !tintedGlassMats.includes(material)) {
       tintedGlassMats.push(material);
     }
-    return material;
+    return enhanceMaterialClarity(material);
   }
   if (matName === rig.paintMat) {
     return paint;
@@ -2163,6 +2316,7 @@ function mountedGeometryBox(meshes) {
 
 function mountVehicleObject(obj, rig, isInitialBoot = false) {
   finishVehicleArrival();
+  syncRealControlHighlights();
   clearMountedVehicle();
   if (rig && rig.assetPreview) {
     // 先按整车包围盒把模型对齐到标准坐标，再做自适配推理 ——
@@ -2521,11 +2675,19 @@ function setBanner(text, mode = 'ok', persistent = false) {
 }
 
 function syncUIState() {
-  const anyDoorOpen = Object.values(state.doors).some(Boolean);
   const bound = isBound();
 
   // Driving Speed HUD: strictly hidden when parked (0 km/h) so stage stays completely clean!
   const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
+
+  // Home/control status always follows the real vehicle, never local 3D showroom demo state.
+  const realLocked = realVehicleStatus.locked;
+  const realWindowsOpen = realWindowOpenState();
+  const realTrunkOpen = realVehicleStatus.trunkOpen;
+  const realEngineOn = realVehicleStatus.engineOn;
+  const realHornActive = realVehicleStatus.hornActive;
+  const realSunroofOpen = realVehicleStatus.sunroofOpen;
+  const realDoorOpen = realDoorOpenState();
 
   // Stage badges: switch lock badge to "行驶中" whenever vehicle is moving!
   const badgeLock = document.querySelector('#badgeLock');
@@ -2533,9 +2695,12 @@ function syncUIState() {
   if (badgeLock) {
     badgeLock.hidden = !bound && !isDrivingActive;
     if (badgeLockText) {
-      badgeLockText.textContent = isDrivingActive ? '行驶中' : (state.locked ? '已上锁' : '已解锁');
+      badgeLockText.textContent = isDrivingActive ? '行驶中'
+        : realLocked === true ? '已上锁'
+        : realLocked === false ? '已解锁'
+        : '车锁';
     }
-    badgeLock.classList.toggle('on', isDrivingActive || !state.locked);
+    badgeLock.classList.toggle('on', isDrivingActive || realLocked === false);
   }
   const setHidden = (sel, show, active = true) => {
     const el = document.querySelector(sel);
@@ -2543,11 +2708,11 @@ function syncUIState() {
     el.hidden = !show;
     if (active) el.classList.add('on');
   };
-  setHidden('#badgeEngine', bound && state.engineOn);
-  setHidden('#badgeWindow', bound && state.windowsOpen);
-  setHidden('#badgeSunroof', bound && state.sunroofOpen);
-  setHidden('#badgeTrunk', bound && state.trunkOpen);
-  setHidden('#badgeHorn', bound && state.hornActive, false);
+  setHidden('#badgeEngine', bound && realEngineOn === true);
+  setHidden('#badgeWindow', bound && realWindowsOpen === true);
+  setHidden('#badgeSunroof', bound && realSunroofOpen === true);
+  setHidden('#badgeTrunk', bound && realTrunkOpen === true);
+  setHidden('#badgeHorn', bound && realHornActive === true, false);
 
   if (speedHud) {
     speedHud.hidden = !isDrivingActive;
@@ -2582,42 +2747,62 @@ function syncUIState() {
   const ql = document.querySelector('#quickLockBtn');
   const qll = document.querySelector('#quickLockLabel');
   if (ql && qll) {
-    ql.classList.toggle('active', bound && !state.locked);
-    qll.textContent = !bound ? '车锁' : state.locked ? '已上锁' : '已解锁';
+    ql.classList.toggle('active', bound && realLocked === false);
+    qll.textContent = !bound ? '车锁' : realLocked === true ? '已上锁' : realLocked === false ? '已解锁' : '车锁';
   }
   const qw = document.querySelector('#quickWinBtn');
   const qwl = document.querySelector('#quickWinLabel');
   if (qw && qwl) {
-    qw.classList.toggle('active', bound && state.windowsOpen);
-    qwl.textContent = bound && state.windowsOpen ? '窗已开' : '车窗';
+    qw.classList.toggle('active', bound && realWindowsOpen === true);
+    qwl.textContent = bound && realWindowsOpen === true ? '窗已开' : '车窗';
   }
   const qt = document.querySelector('#quickTrunkBtn');
   const qtl = document.querySelector('#quickTrunkLabel');
   if (qt && qtl) {
-    qt.classList.toggle('active', bound && state.trunkOpen);
-    qtl.textContent = bound && state.trunkOpen ? '尾门已开' : '后备箱';
+    qt.classList.toggle('active', bound && realTrunkOpen === true);
+    qtl.textContent = bound && realTrunkOpen === true ? '尾门已开' : '后备箱';
   }
   const qh = document.querySelector('#quickHornBtn');
-  if (qh) qh.classList.toggle('active', bound && state.hornActive);
+  if (qh) qh.classList.toggle('active', bound && realHornActive === true);
   const qst = document.querySelector('#quickStartBtn');
   const qstl = document.querySelector('#quickStartLabel');
   if (qst && qstl) {
-    qst.classList.toggle('active', bound && state.engineOn);
-    qstl.textContent = bound && state.engineOn ? '运行中' : '远程启动';
+    qst.classList.toggle('active', bound && realEngineOn === true);
+    qstl.textContent = bound && realEngineOn === true ? '运行中' : '远程启动';
   }
+  const qac = document.querySelector('#quickAcBtn');
+  const qacl = document.querySelector('#quickAcLabel');
+  if (qac && qacl) {
+    qac.classList.toggle('active', bound && realEngineOn === true);
+    qacl.textContent = bound && realEngineOn === true ? '空调开' : '空调';
+  }
+  const racBtn = document.querySelector('#remoteAcToggleBtn');
+  const racSub = document.querySelector('#remoteAcSub');
+  if (racBtn) {
+    racBtn.classList.toggle('active', bound && realEngineOn === true);
+    racBtn.textContent = bound && realEngineOn === true ? '关闭空调' : '开启空调';
+  }
+  if (racSub) {
+    racSub.textContent = bound && realEngineOn === true
+      ? '远程空调 / 引擎预热运行中'
+      : '按车型能力启用 · 支持远程预热与制冷';
+  }
+  applyFeatureVisibility();
 
   // Flagship 2x5 OnStar tiles + 3D Showcase Pills active state
   const tileStates = {
-    start: bound && state.engineOn,
+    lock: bound && realLocked === true,
+    unlock: bound && realLocked === false,
+    start: bound && realEngineOn === true,
     cancelStart: false,
-    openWindows: bound && state.windowsOpen,
+    openWindows: bound && realWindowsOpen === true,
     closeWindows: false,
-    openTrunk: bound && state.trunkOpen,
+    openTrunk: bound && realTrunkOpen === true,
     closeTrunk: false,
-    horn: bound && state.hornActive,
+    horn: bound && realHornActive === true,
     stopHorn: false,
     lights: state.lightsOn,
-    sunroof: bound && state.sunroofOpen,
+    sunroof: bound && realSunroofOpen === true,
     lf: state.doors.lf,
     rf: state.doors.rf,
     lr: state.doors.lr,
@@ -2660,19 +2845,21 @@ function syncUIState() {
   if (cabinFloatBar) cabinFloatBar.hidden = !state.inCabin;
   stageWrap?.classList.toggle('tpms-mode', state.showTpms && !state.inCabin);
 
-  const anyWinOpen = Object.values(state.doorWindows).some(Boolean);
   const hhl1 = document.querySelector('#homeHealthLine1');
   const hhd = document.querySelector('#homeHealthDot');
   if (hhl1) {
     if (!bound) {
       hhl1.textContent = '待同步车况';
       if (hhd) hhd.style.background = 'var(--text-muted)';
-    } else if (anyDoorOpen || anyWinOpen || state.trunkOpen) {
+    } else if (realDoorOpen === true || realWindowsOpen === true || realTrunkOpen === true) {
       hhl1.textContent = '有门窗/尾门未关';
       if (hhd) hhd.style.background = 'var(--warning)';
-    } else {
+    } else if (realDoorOpen === false && realWindowsOpen === false && realTrunkOpen === false) {
       hhl1.textContent = '四门四窗全关';
       if (hhd) hhd.style.background = 'var(--success)';
+    } else {
+      hhl1.textContent = '车况待同步';
+      if (hhd) hhd.style.background = 'var(--text-muted)';
     }
   }
 
@@ -2680,11 +2867,14 @@ function syncUIState() {
   if (ribbon) {
     const mkItem = (ok, txt, muted = false) =>
       `<span class="hr-item">${muted ? CHK_CIRCLE_MUTED : ok ? CHK_CIRCLE_OK : CHK_CIRCLE_WARN}<span>${txt}</span></span>`;
+    const doorLabel = realDoorOpen === true ? '有车门开启' : realDoorOpen === false ? '四门全部关严' : '四门待同步';
+    const windowLabel = realWindowsOpen === true ? '有车窗未关' : realWindowsOpen === false ? '四窗全部关严' : '四窗待同步';
+    const trunkLabel = realTrunkOpen === true ? '后备箱已开' : realTrunkOpen === false ? '后备箱已锁' : '后备箱待同步';
     ribbon.innerHTML = !bound
       ? `${mkItem(true, '四门待同步', true)}<span class="hr-sep">·</span>${mkItem(true, '四窗待同步', true)}<span class="hr-sep">·</span>${mkItem(true, '后备箱待同步', true)}`
-      : `${mkItem(!anyDoorOpen, anyDoorOpen ? '有车门开启' : '四门全部关严')}<span class="hr-sep">·</span>` +
-        `${mkItem(!anyWinOpen, anyWinOpen ? '有车窗未关' : '四窗全部关严')}<span class="hr-sep">·</span>` +
-        `${mkItem(!state.trunkOpen, state.trunkOpen ? '后备箱已开' : '后备箱已锁')}`;
+      : `${mkItem(realDoorOpen === false, doorLabel, realDoorOpen === null)}<span class="hr-sep">·</span>` +
+        `${mkItem(realWindowsOpen === false, windowLabel, realWindowsOpen === null)}<span class="hr-sep">·</span>` +
+        `${mkItem(realTrunkOpen === false, trunkLabel, realTrunkOpen === null)}`;
   }
 
   // Diagnostics summary
@@ -2693,9 +2883,11 @@ function syncUIState() {
       diagDoorSummary.textContent = '尚未绑定安吉星车辆';
     } else {
       const parts = [];
-      parts.push(state.locked ? '车门已上锁' : anyDoorOpen ? '有车门开启' : '车门已解锁');
-      if (state.engineOn) parts.push('引擎运行中');
-      if (state.hornActive) parts.push('闪灯鸣笛中');
+      if (realLocked === true) parts.push('车门已上锁');
+      else if (realLocked === false) parts.push(realDoorOpen === true ? '有车门开启' : '车门已解锁');
+      else parts.push('车门状态待同步');
+      if (realEngineOn === true) parts.push('引擎运行中');
+      if (realHornActive === true) parts.push('闪灯鸣笛中');
       diagDoorSummary.textContent = parts.join(' · ');
     }
   }
@@ -2718,6 +2910,40 @@ function setMirrorsFolded(folded) {
   for (const m of Object.values(mirrors)) {
     m.target = folded ? m.foldAngle : 0;
   }
+}
+
+// Reset the local 3D showroom demo to remembered real vehicle values on app foreground.
+function syncPresentationFromRealStatus() {
+  const locked = realVehicleStatus.locked;
+  if (typeof locked === 'boolean') {
+    state.locked = locked;
+    setMirrorsFolded(locked);
+  }
+
+  for (const key of ['lf', 'rf', 'lr', 'rr']) {
+    const open = realVehicleStatus.doors[key];
+    updateDoorTarget(key, typeof open === 'boolean' ? open : false);
+  }
+
+  const windowKnown = ['lf', 'rf', 'lr', 'rr'].every(key =>
+    typeof realVehicleStatus.doorWindows[key] === 'boolean');
+  if (windowKnown) {
+    for (const key of ['lf', 'rf', 'lr', 'rr']) {
+      state.doorWindows[key] = realVehicleStatus.doorWindows[key];
+    }
+    state.windowsOpen = Object.values(state.doorWindows).some(Boolean);
+  } else {
+    setAllWindows(realWindowOpenState() === true);
+  }
+
+  state.hoodOpen = false;
+  state.trunkOpen = realVehicleStatus.trunkOpen === true;
+  state.sunroofOpen = realVehicleStatus.sunroofOpen === true;
+  if (typeof realVehicleStatus.engineOn === 'boolean') {
+    state.engineOn = realVehicleStatus.engineOn;
+    state.lightsOn = realVehicleStatus.engineOn;
+  }
+  syncUIState();
 }
 
 function executeAction(action, fromRemote = false) {
@@ -3059,6 +3285,135 @@ try {
     }
   }
 } catch (e) {}
+
+// ---------- 车型能力（vcvv vehicleFeatureList）→ 按钮显隐 ----------
+// 数据没拿到时一律按“支持”处理（全部显示），避免老用户按钮消失。
+function currentVehicleFeatures() {
+  const rec = loadFeatureCache(accountBinding.vin || '');
+  return rec && Array.isArray(rec.features) ? rec : null;
+}
+function hasFeature(code) {
+  const rec = currentVehicleFeatures();
+  if (!rec) return true;
+  return featureSupported(rec.features, code) === true;
+}
+function setVehicleFeatures(vin, features, bindBle, source = '') {
+  const rec = saveFeatureCache(vin, features, bindBle, source);
+  applyFeatureVisibility();
+  return rec;
+}
+window.BuickVehicleFeatures = {
+  set: setVehicleFeatures,
+  clear: () => { clearFeatureCache(); applyFeatureVisibility(); },
+  has: hasFeature,
+  current: () => currentVehicleFeatures(),
+};
+
+const FEATURE_BUTTON_RULES = [
+  ['#quickLockBtn', ['VK_All_Door_Ctrl']],
+  ['#quickWinBtn', ['VK_All_Win_Ctrl']],
+  ['#quickTrunkBtn', ['VK_Power_Rear_Closure_Ctrl']],
+  ['#quickStartBtn', ['VK_Engine_Ctrl']],
+  ['#quickAcBtn', ['VK_Air_Condition_Ctrl']],
+  ['#remoteAcBar', ['VK_Air_Condition_Ctrl']],
+  ['#quickHornBtn', ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High']],
+];
+const FEATURE_ACT_RULES = {
+  lock: ['VK_All_Door_Ctrl'],
+  unlock: ['VK_All_Door_Ctrl'],
+  toggleLock: ['VK_All_Door_Ctrl'],
+  start: ['VK_Engine_Ctrl'],
+  cancelStart: ['VK_Engine_Ctrl'],
+  toggleStart: ['VK_Engine_Ctrl'],
+  toggleAc: ['VK_Air_Condition_Ctrl'],
+  openWindows: ['VK_All_Win_Ctrl'],
+  closeWindows: ['VK_All_Win_Ctrl'],
+  toggleWindows: ['VK_All_Win_Ctrl'],
+  openTrunk: ['VK_Power_Rear_Closure_Ctrl'],
+  closeTrunk: ['VK_Power_Rear_Closure_Ctrl'],
+  toggleTrunk: ['VK_Power_Rear_Closure_Ctrl'],
+  horn: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
+  stopHorn: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
+  toggleHorn: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
+};
+function applyFeatureVisibility() {
+  // 没登录时一律全部显示；登录后按安吉星“可用功能”开关显隐
+  const rec = isBound() ? currentVehicleFeatures() : null;
+  const supported = codes => !rec || hasAnyFeature(rec.features, codes) === true;
+  for (const [sel, codes] of FEATURE_BUTTON_RULES) {
+    const el = document.querySelector(sel);
+    if (el) el.hidden = !supported(codes);
+  }
+  for (const [act, codes] of Object.entries(FEATURE_ACT_RULES)) {
+    document.querySelectorAll(`[data-act="${act}"]`).forEach(el => {
+      el.hidden = !supported(codes);
+    });
+  }
+  reflowFeatureVisibilityLayout();
+}
+
+// 隐藏功能后重排：首页圆钮按剩余个数均分列宽（6 个时自动缩小），方格奇数个时最后一个占满一行
+function reflowFeatureVisibilityLayout() {
+  const quickRow = document.querySelector('.quick-round-row');
+  if (quickRow) {
+    const visible = Array.from(quickRow.children).filter(el => !el.hidden);
+    const n = visible.length;
+    quickRow.style.gridTemplateColumns = n ? `repeat(${n}, minmax(0, 1fr))` : '';
+    quickRow.classList.toggle('many', n >= 6);
+    quickRow.hidden = n === 0;
+  }
+  document.querySelectorAll('.onstar-grid').forEach(grid => {
+    const tiles = Array.from(grid.querySelectorAll('.onstar-tile'));
+    tiles.forEach(t => t.classList.remove('onstar-tile-wide'));
+    const visible = tiles.filter(t => !t.hidden);
+    if (visible.length % 2 === 1) visible[visible.length - 1].classList.add('onstar-tile-wide');
+    grid.hidden = visible.length === 0;
+  });
+}
+
+// ---------- 安吉星“可用功能”开关（/sos/package/v1/vehicle_package/avaliableFuncs）→ 能力码 ----------
+// 只用安吉星登录态（车控同一套 token）拿能力开关；不用 iBuick 的能力表和登录。
+// 例如 remoteHVAC（远程空调）、windowsControl（车窗）、remoteStart（远程启动）等。
+const ONSTAR_FUNC_FEATURE_MAP = {
+  lock: ['VK_All_Door_Ctrl'],
+  unLock: ['VK_All_Door_Ctrl'],
+  windowsControl: ['VK_All_Win_Ctrl'],
+  trunkLockUnlock: ['VK_Power_Rear_Closure_Ctrl'],
+  trunkOpen: ['VK_Power_Rear_Closure_Ctrl'],
+  sunroofControl: ['VK_Sunroof_Ctrl'],
+  remoteStart: ['VK_Engine_Ctrl'],
+  vehicleAlert: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
+  remoteHVAC: ['VK_Air_Condition_Ctrl'],
+  vehicleLocation: ['VK_Vehicle_Location'],
+  ovdReport: ['VK_OVD_Report'],
+  dataRefresh: ['VK_Data_Refresh'],
+};
+function featuresFromOnStarAvailableFuncs(map) {
+  if (!map || typeof map !== 'object') return [];
+  const codes = new Set();
+  for (const [key, list] of Object.entries(ONSTAR_FUNC_FEATURE_MAP)) {
+    if (map[key] === true) list.forEach(code => codes.add(code));
+  }
+  return Array.from(codes, featureCode => ({ featureCode, featureValue: 'yes' }));
+}
+async function refreshVehicleCapabilities(source = '安吉星可用功能') {
+  if (!isBound() || !hasNativeOnStarHttp() || vehicleSwitching) return;
+  const vin = accountBinding.vin;
+  const username = accountBinding.username;
+  const prev = currentVehicleFeatures();
+  try {
+    nativeOnStarClient.configure(accountBinding);
+    const map = await nativeOnStarClient.getAvailableFuncs(vin);
+    if (accountBinding.vin !== vin || accountBinding.username !== username) return;
+    const features = featuresFromOnStarAvailableFuncs(map);
+    if (!features.length) return;
+    setVehicleFeatures(vin, features, prev ? prev.bindBle !== false : true, 'onstar');
+    logOnStarDiagnostic?.(`车型能力已更新 · ${source} · ${features.map(f => f.featureCode).join(',')}`);
+  } catch (err) {
+    // 拿不到就保持默认全部显示（fail-open）
+    console.warn('[features] availableFuncs 获取失败', err?.message || err);
+  }
+}
 
 function isBound() {
   return Boolean(accountBinding.username && accountBinding.token &&
@@ -3732,18 +4087,134 @@ function applyVehicleLocation(loc) {
   }
 }
 
-function renderHeroFuelSegments(pct) {
-  const fills = document.querySelectorAll('#heroFuelSegs .hero-seg-fill');
-  if (!fills.length) return;
-  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-  fills.forEach((f, idx) => {
-    const segStart = idx * 20;
-    const ratio = Math.max(0, Math.min(1, (clamped - segStart) / 20));
-    f.style.width = `${Math.round(ratio * 100)}%`;
-  });
+let heroEnergy = {
+  fuelPct: null,
+  fuelAmountL: null,
+  fuelRangeKm: null,
+  batteryPct: null,
+  batteryRangeKm: null,
+  totalMode: true,
+  canToggle: false,
+};
+
+function energyNumber(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
 }
 
+function energyPercent(value) {
+  const number = energyNumber(value);
+  return number == null ? null : Math.max(0, Math.min(100, number));
+}
+
+function energyRange(value) {
+  const number = energyNumber(value);
+  return number == null || number < 0 ? null : number;
+}
+
+function getHeroTotalRange() {
+  const fuel = energyRange(heroEnergy.fuelRangeKm);
+  const battery = energyRange(heroEnergy.batteryRangeKm);
+  if (fuel == null && battery == null) return null;
+  return Math.round((fuel || 0) + (battery || 0));
+}
+
+function renderHeroEnergy() {
+  const fuelPct = energyPercent(heroEnergy.fuelPct);
+  const batteryPct = energyPercent(heroEnergy.batteryPct);
+  const fuelAmount = energyNumber(heroEnergy.fuelAmountL);
+  const fuelRange = energyRange(heroEnergy.fuelRangeKm);
+  const batteryRange = energyRange(heroEnergy.batteryRangeKm);
+  const hasFuel = fuelPct != null || fuelAmount != null || fuelRange != null;
+  const hasBattery = batteryPct != null || batteryRange != null;
+  const canToggle = fuelRange != null && batteryRange != null;
+  heroEnergy.canToggle = canToggle;
+  if (!canToggle) heroEnergy.totalMode = true;
+  const split = canToggle && !heroEnergy.totalMode;
+  const totalRange = getHeroTotalRange();
+
+  const setHidden = (id, hidden) => {
+    const el = document.getElementById(id);
+    if (el) el.hidden = hidden;
+  };
+  setHidden('heroFuelRow', !hasFuel);
+  setHidden('heroBatteryRow', !hasBattery);
+  setHidden('heroRangeTotal', split);
+  setHidden('heroRangeSplit', !split);
+
+  const toggle = document.getElementById('heroRangeToggle');
+  if (toggle) {
+    toggle.disabled = !canToggle;
+    toggle.setAttribute('aria-label', canToggle
+      ? (split ? '切换回总续航' : '切换燃油和纯电续航')
+      : '预计续航');
+  }
+
+  const totalEl = document.getElementById('fuelCardRange');
+  if (totalEl) totalEl.textContent = totalRange != null ? String(totalRange) : '--';
+  const labelEl = document.getElementById('heroRangeLabel');
+  if (labelEl) {
+    labelEl.textContent = canToggle ? '综合预计续航' : (hasBattery && !hasFuel ? '纯电续航' : '预计续航');
+  }
+
+  const setSplit = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = `${value != null ? Math.round(value) : '--'}<small>km</small>`;
+  };
+  if (split) {
+    setSplit('heroSplitFuel', fuelRange);
+    setSplit('heroSplitBattery', batteryRange);
+  }
+
+  const fuelText = document.getElementById('heroFuelText');
+  if (fuelText) {
+    const pctText = fuelPct != null ? `${Number(fuelPct.toFixed(1))}%` : '--%';
+    const amountText = (!canToggle && fuelAmount != null) ? ` · ${fuelAmount.toFixed(1)} L` : '';
+    fuelText.textContent = `${pctText}${amountText}`;
+  }
+  const fuelRangeSub = document.getElementById('heroFuelRangeSub');
+  if (fuelRangeSub) {
+    fuelRangeSub.textContent = fuelRange != null ? `${Math.round(fuelRange)} km` : '';
+  }
+  const fuelFill = document.getElementById('heroFuelFill');
+  if (fuelFill) fuelFill.style.width = `${fuelPct != null ? fuelPct : 0}%`;
+
+  const batteryText = document.getElementById('heroBatteryText');
+  if (batteryText) {
+    batteryText.textContent = batteryPct != null ? `${Number(batteryPct.toFixed(1))}%` : '--%';
+  }
+  const batteryRangeSub = document.getElementById('heroBatteryRangeSub');
+  if (batteryRangeSub) {
+    batteryRangeSub.textContent = batteryRange != null ? `${Math.round(batteryRange)} km` : '';
+  }
+  const batteryFill = document.getElementById('heroBatteryFill');
+  if (batteryFill) batteryFill.style.width = `${batteryPct != null ? batteryPct : 0}%`;
+}
+
+function resetHeroEnergyState() {
+  heroEnergy = {
+    fuelPct: null,
+    fuelAmountL: null,
+    fuelRangeKm: null,
+    batteryPct: null,
+    batteryRangeKm: null,
+    totalMode: true,
+    canToggle: false,
+  };
+  renderHeroEnergy();
+}
+
+document.getElementById('heroRangeToggle')?.addEventListener('click', () => {
+  if (!heroEnergy.canToggle) return;
+  heroEnergy.totalMode = !heroEnergy.totalMode;
+  renderHeroEnergy();
+});
+
 function resetTelemetryDisplayToUnbound() {
+  resetRealVehicleStatus();
+  state.hornActive = false;
+  state.hornStartedAt = 0;
   fuelVehicleAverage = null;
   requestAnimationFrame(renderFuelReport);
   vehicleWidgetSnapshot = null;
@@ -3777,9 +4248,7 @@ function resetTelemetryDisplayToUnbound() {
   setText('#carSubtitle', '安吉星未绑定 · 点此登录');
   setText('#meVehicleModel', '未绑定');
   setText('#odoValue', '--');
-  setText('#fuelCardRange', '--');
-  setText('#heroFuelMeta', '油量 --% · -- L');
-  renderHeroFuelSegments(0);
+  resetHeroEnergyState();
   setText('#homeHealthSub', '综合油耗 -- L/100km');
   setText('#homeLocationSub', '点击获取实车定位');
   setText('#homeLifeSummary', '机油寿命 -- · 空滤寿命 -- · 行车报告');
@@ -3809,6 +4278,7 @@ function resetTelemetryDisplayToUnbound() {
 
 function applyRemoteTelemetry(data, persist = true) {
   if (!data || typeof data !== 'object') return;
+  applyRealVehicleStatus(data);
   if (isBound() && (!data.vin || !accountBinding.vin ||
       String(data.vin).toUpperCase() === String(accountBinding.vin).toUpperCase())) {
     const snapshot = mergeWidgetSnapshot(
@@ -3822,7 +4292,9 @@ function applyRemoteTelemetry(data, persist = true) {
   if (persist) {
     try {
       const prev = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || '{}');
-      localStorage.setItem(TELEMETRY_STORAGE_KEY, JSON.stringify({ ...prev, ...data }));
+      const cached = { ...prev, ...data };
+      delete cached.hornActive;
+      localStorage.setItem(TELEMETRY_STORAGE_KEY, JSON.stringify(cached));
     } catch (e) {}
   }
 
@@ -3898,29 +4370,20 @@ function applyRemoteTelemetry(data, persist = true) {
     state.targetSpeedKmh = 0;
   }
 
-  if (data.fuelPct != null || data.fuelAmountL != null) {
-    const pct = data.fuelPct != null ? Math.max(0, Math.min(100, Number(data.fuelPct))) : null;
-    if (pct != null) renderHeroFuelSegments(pct);
-    const hfm = document.querySelector('#heroFuelMeta');
-    if (hfm) {
-      const pTxt = pct != null ? `${Number(pct.toFixed(1))}%` : '--%';
-      const aTxt = data.fuelAmountL != null ? `${data.fuelAmountL} L` : '-- L';
-      hfm.textContent = `油量 ${pTxt} · ${aTxt}`;
+  for (const key of ['fuelPct', 'fuelAmountL', 'fuelRangeKm', 'batteryPct', 'batteryRangeKm']) {
+    if (Object.prototype.hasOwnProperty.call(data, key)) {
+      heroEnergy[key] = data[key] == null ? null : data[key];
     }
   }
-
-  if (data.fuelRangeKm != null) {
-    const fcr = document.querySelector('#fuelCardRange');
-    if (fcr) fcr.textContent = String(Math.round(Number(data.fuelRangeKm)));
-  }
+  renderHeroEnergy();
 
   // Update Health page Recent Trip summary row
-  if (data.odometer != null || data.fuelRangeKm != null) {
+  if (data.odometer != null || data.fuelRangeKm != null || data.batteryRangeKm != null) {
     const htsEl = document.querySelector('#healthTripSummary');
     if (htsEl) {
       const odoTxt = document.querySelector('#odoValue')?.textContent || '--';
-      const rngTxt = document.querySelector('#fuelCardRange')?.textContent || '--';
-      htsEl.textContent = `${odoTxt} km 总里程 · 预计续航 ${rngTxt} km`;
+      const total = getHeroTotalRange();
+      htsEl.textContent = `${odoTxt} km 总里程 · 预计续航 ${total != null ? total : '--'} km`;
     }
   }
 
@@ -4084,7 +4547,7 @@ function applyRemoteTelemetry(data, persist = true) {
   }
   if (typeof data.sunroofOpen === 'boolean') state.sunroofOpen = data.sunroofOpen;
   if (typeof data.trunkOpen === 'boolean') state.trunkOpen = data.trunkOpen;
-  if (typeof data.hornActive === 'boolean') state.hornActive = data.hornActive;
+  // Remote hazard telemetry does not identify a find-car session.
   if (typeof data.engineOn === 'boolean') {
     state.engineOn = data.engineOn;
     state.lightsOn = data.engineOn;
@@ -4173,6 +4636,39 @@ function syncAccountUI() {
   syncUIState();
 }
 
+// 退出登录：清理本机安吉星会话、车型能力缓存与车况展示（不影响蓝牙数字钥匙本地物料）
+document.querySelector('#unbindGatewayBtn')?.addEventListener('click', () => {
+  if (!isBound()) return;
+  void onStarRecovery.forget(accountBinding.username);
+  const consent = document.getElementById('onstarRecoveryConsent');
+  if (consent) consent.checked = false;
+  accountBinding = {
+    username: '',
+    permToken: '',
+    refreshGrant: '',
+    vin: '',
+    token: '',
+    pin: '',
+    lastLocation: null,
+  };
+  nativeOnStarClient.configure(accountBinding);
+  clearFeatureCache();
+  localStorage.removeItem(ACCOUNT_BINDING_STORAGE_KEY);
+  localStorage.removeItem(TELEMETRY_STORAGE_KEY);
+  localStorage.removeItem('buick_native_profile_v1');
+  latestNativeProfile = null;
+  state.lastOdometer = null;
+  mapView.carLat = null;
+  mapView.carLon = null;
+  if (mapEmptyMask) mapEmptyMask.hidden = false;
+  if (mapCarMarker) mapCarMarker.hidden = true;
+  if (mapCtrlStack) mapCtrlStack.hidden = true;
+  syncAccountUI();
+  resetTelemetryDisplayToUnbound();
+  addActionLog('已退出安吉星账号并解绑车辆信息', 'info');
+  showToast('已退出登录');
+});
+
 // Restore cached real telemetry if bound
 syncAccountUI();
 if (isBound()) {
@@ -4217,7 +4713,7 @@ const ACTION_NAME_CN = {
 };
 
 let commandBusy = false;
-async function dispatchVehicleCommand(action, expectedVehicle, bluetooth = false) {
+async function dispatchVehicleCommand(action, expectedVehicle, bluetooth = false, labelOverride = '') {
   try {
     await appLicense.verify(false);
   } catch (err) {
@@ -4243,26 +4739,46 @@ async function dispatchVehicleCommand(action, expectedVehicle, bluetooth = false
     return { ok: false };
   }
 
-  const label = ACTION_NAME_CN[action] || action;
+  const label = labelOverride || ACTION_NAME_CN[action] || action;
   if (bluetooth) {
     commandBusy = true;
-    const actionType = action === 'lock' ? 'bleLock' : 'bleUnlock';
+    const BLE_ACTION_TYPE = {
+      lock: 'bleLock',
+      unlock: 'bleUnlock',
+      openWindows: 'bleOpenWindows',
+      closeWindows: 'bleCloseWindows',
+      openTrunk: 'bleOpenTrunk',
+      closeTrunk: 'bleCloseTrunk',
+      start: 'bleStart',
+      cancelStart: 'bleStop',
+    };
+    const actionType = BLE_ACTION_TYPE[action];
     try {
       setBanner(`通过蓝牙执行「${label}」，等待车辆确认…`, 'busy');
-      const ok = await window.BuickDigitalKey.runBleAction(actionType, { connectedVin: expectedVehicle.vin || '' });
+      const ok = actionType
+        ? await window.BuickDigitalKey.runBleAction(actionType, { connectedVin: expectedVehicle.vin || '' })
+        : false;
       if (ok && expectedVehicle.username === accountBinding.username && expectedVehicle.vin === accountBinding.vin) {
-        state.locked = action === 'lock';
+        if (action === 'lock' || action === 'unlock') state.locked = action === 'lock';
+        else if (action === 'openWindows') setAllWindows(true);
+        else if (action === 'closeWindows') setAllWindows(false);
+        else if (action === 'openTrunk' || action === 'closeTrunk') {
+          // The BLE trunk command is a toggle; the rke-confirmed event recorded the result byte.
+          state.trunkOpen = realVehicleStatus.trunkOpen === true;
+        }
+        else if (action === 'start') { state.engineOn = true; state.lightsOn = true; }
+        else if (action === 'cancelStart') { state.engineOn = false; state.lightsOn = false; }
         syncUIState();
         setBanner(`蓝牙「${label}」已获车辆确认`);
         addActionLog(`蓝牙「${label}」已获车辆确认`, 'ok');
         return { ok: true, confirmed: true };
       }
       setBanner(`蓝牙「${label}」未确认，请检查车辆实际状态`, 'alert');
-      showToast('车辆未确认，请检查车锁状态');
+      showToast('车辆未确认，请检查车辆实际状态');
       return { ok: false };
     } catch (err) {
       setBanner(`蓝牙「${label}」未确认，请检查车辆实际状态`, 'alert');
-      showToast(err?.message || '蓝牙指令未确认，请检查车锁状态');
+      showToast(err?.message || '蓝牙指令未确认，请检查车辆实际状态');
       return { ok: false };
     } finally {
       commandBusy = false;
@@ -4290,13 +4806,6 @@ async function dispatchVehicleCommand(action, expectedVehicle, bluetooth = false
     if (data.status === 'pending') {
       const msg = data.message || `「${label}」等待车辆确认超时，请稍后刷新车况`;
       setBanner(msg, 'busy');
-      showToast(msg);
-      addActionLog(msg, 'info');
-      return { ok: true, confirmed: false, data };
-    }
-    if (action === 'openTrunk' || action === 'closeTrunk') {
-      const msg = `「${label}」安吉星已回执，后备箱实际状态待核实`;
-      setBanner(msg);
       showToast(msg);
       addActionLog(msg, 'info');
       return { ok: true, confirmed: false, data };
@@ -4499,6 +5008,9 @@ async function choosePasswordLoginVehicle(vehicles) {
 
 function resetPreviousVehicleData(previousVin, nextVin) {
   if (!previousVin || previousVin === nextVin) return;
+  resetRealVehicleStatus();
+  state.hornActive = false;
+  state.hornStartedAt = 0;
   accountBinding.lastLocation = null;
   trackRequestId++;
   lastAddressLookup = null;
@@ -4593,6 +5105,7 @@ async function finishPasswordLoginSuccess(data, pin, { phone, password }) {
   editingOnStarLogin = false;
   if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
   syncAccountUI();
+  void refreshVehicleCapabilities('登录后');
   if (data.telemetry) applyRemoteTelemetry(data.telemetry);
   if (data.nativeProfile) {
     applyNativeVehicleProfile(data.nativeProfile, { persist: true, autoPlate: true });
@@ -4763,6 +5276,7 @@ async function refreshNativeVehicleProfile(manual = false, source = manual ? '�
     if (accountBinding.vin !== vin || accountBinding.username !== username) return;
     if (prof) {
       applyNativeVehicleProfile(prof, { persist: true, autoPlate: true });
+      void refreshVehicleCapabilities();
       if (manual) {
         showToast('安吉星车辆档案与服务期限已同步');
         addActionLog('已同步原生车辆档案与安吉星服务天数', 'ok');
@@ -6097,7 +6611,7 @@ tripRefreshBtn?.addEventListener('click', () => {
 });
 
 // Shared strict receipt-only remote vehicle control dispatcher (used by Home, Control & 3D Lock Pins!)
-const REMOTE_VEHICLE_ACTIONS = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
+const REMOTE_VEHICLE_ACTIONS = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'toggleAc', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
 const CHINA_SUPPORTED_REMOTE_ACTIONS = [
   'lock',
   'unlock',
@@ -6111,6 +6625,31 @@ const CHINA_SUPPORTED_REMOTE_ACTIONS = [
   'stopHorn',
 ];
 
+function realVehicleOperationPatch(action) {
+  switch (action) {
+    case 'lock': return { locked: true };
+    case 'unlock': return { locked: false };
+    case 'openWindows':
+      return { windowsOpen: true, windows: { lf: true, rf: true, lr: true, rr: true } };
+    case 'closeWindows':
+      return { windowsOpen: false, windows: { lf: false, rf: false, lr: false, rr: false } };
+    case 'openTrunk': return { trunkOpen: true };
+    case 'closeTrunk': return { trunkOpen: false };
+    case 'start': return { engineOn: true };
+    case 'cancelStart': return { engineOn: false };
+    case 'horn': return { hornActive: true };
+    case 'stopHorn': return { hornActive: false };
+    default: return null;
+  }
+}
+
+// Remember the command the vehicle just accepted as the real vehicle state.
+// applyRemoteTelemetry also keeps the 3D car in sync, but home/control status reads realVehicleStatus.
+function rememberRealVehicleOperation(action) {
+  const patch = realVehicleOperationPatch(action);
+  if (patch) applyRemoteTelemetry(patch, true);
+}
+
 async function dispatchRealVehicleAction(rawAct, confirm = false) {
   if (!isBound()) {
     setBanner('尚未绑定车辆信息 · 请先前往「我的」连接安吉星', 'alert');
@@ -6119,11 +6658,17 @@ async function dispatchRealVehicleAction(rawAct, confirm = false) {
   }
 
   let resolvedAct = rawAct;
-  if (rawAct === 'toggleLock') resolvedAct = state.locked ? 'unlock' : 'lock';
-  if (rawAct === 'toggleStart') resolvedAct = state.engineOn ? 'cancelStart' : 'start';
-  if (rawAct === 'toggleHorn') resolvedAct = state.hornActive ? 'stopHorn' : 'horn';
-  if (rawAct === 'toggleWindows') resolvedAct = state.windowsOpen ? 'closeWindows' : 'openWindows';
-  if (rawAct === 'toggleTrunk') resolvedAct = state.trunkOpen ? 'closeTrunk' : 'openTrunk';
+  const realLocked = realVehicleStatus.locked;
+  const realEngineOn = realVehicleStatus.engineOn;
+  const realHornActive = realVehicleStatus.hornActive;
+  const realWindowsOpen = realWindowOpenState();
+  const realTrunkOpen = realVehicleStatus.trunkOpen;
+  if (rawAct === 'toggleLock') resolvedAct = realLocked === true ? 'unlock' : 'lock';
+  if (rawAct === 'toggleStart') resolvedAct = realEngineOn === true ? 'cancelStart' : 'start';
+  if (rawAct === 'toggleAc') resolvedAct = realEngineOn === true ? 'cancelStart' : 'start';
+  if (rawAct === 'toggleHorn') resolvedAct = realHornActive === true ? 'stopHorn' : 'horn';
+  if (rawAct === 'toggleWindows') resolvedAct = realWindowsOpen === true ? 'closeWindows' : 'openWindows';
+  if (rawAct === 'toggleTrunk') resolvedAct = realTrunkOpen === true ? 'closeTrunk' : 'openTrunk';
 
   if (!CHINA_SUPPORTED_REMOTE_ACTIONS.includes(resolvedAct)) {
     const msg = '当前实车安吉星暂不支持远程控制该部位（可在「车控 → 3D 展厅开合演示」预览）';
@@ -6133,22 +6678,44 @@ async function dispatchRealVehicleAction(rawAct, confirm = false) {
     return false;
   }
 
-  let expectedVehicle;
-  const bluetooth = confirm && rawAct === 'toggleLock'
-    && window.BuickDigitalKey?.isConnectedToVehicle(accountBinding.vin);
+  let actionLabel = ACTION_NAME_CN[resolvedAct] || resolvedAct;
+  if (rawAct === 'toggleAc') actionLabel = realEngineOn === true ? '空调关闭' : '空调开启';
+  if (resolvedAct === 'horn' && realHornActive !== true) {
+    const hornLevel = await pickHornLevel();
+    if (!hornLevel) return false;
+    state.hornLevel = hornLevel;
+    actionLabel = hornLevel === 'high' ? '闪灯鸣笛（大声）' : '闪灯鸣笛（轻声）';
+  }
+
+  const BLE_SUPPORTED_ACTIONS = new Set([
+    'lock',
+    'unlock',
+    'openWindows',
+    'closeWindows',
+    'openTrunk',
+    'closeTrunk',
+    'start',
+    'cancelStart',
+  ]);
+  const bluetooth = BLE_SUPPORTED_ACTIONS.has(resolvedAct)
+    && Boolean(window.BuickDigitalKey?.isConnectedToVehicle(accountBinding.vin));
+  const { username, vin, url } = accountBinding;
+  const expectedVehicle = { username, vin, url };
   if (confirm) {
-    const { username, vin, url } = accountBinding;
-    expectedVehicle = { username, vin, url };
     const confirmed = await showConfirmCommandModal({
       title: bluetooth ? '蓝牙车控确认' : '实车远程控制确认',
-      desc: `是否确定执行「${ACTION_NAME_CN[resolvedAct]}」？`,
+      desc: `是否确定执行「${actionLabel}」？`,
     });
     if (!confirmed) return false;
   }
 
-  const res = await dispatchVehicleCommand(resolvedAct, expectedVehicle, bluetooth);
+  const res = await dispatchVehicleCommand(resolvedAct, expectedVehicle, bluetooth, actionLabel);
   if (!res.ok || !res.confirmed) return false;
-  if (!bluetooth) executeAction(resolvedAct, true);
+  if (!bluetooth) {
+    rememberRealVehicleOperation(resolvedAct);
+    executeAction(resolvedAct, true);
+  }
+  syncUIState();
   return true;
 }
 
@@ -6191,12 +6758,52 @@ function showConfirmCommandModal({ title = '确认远程控车', desc, sub = '',
   });
 }
 
+// 寻车鸣笛两档（Low / High）选择：点「闪灯鸣笛」先弹档位选择
+const hornLevelModal = document.querySelector('#hornLevelModal');
+const hornLevelLowBtn = document.querySelector('#hornLevelLowBtn');
+const hornLevelHighBtn = document.querySelector('#hornLevelHighBtn');
+const hornLevelCancelBtn = document.querySelector('#hornLevelCancelBtn');
+let pendingHornLevelResolve = null;
+
+function resolveHornLevel(level) {
+  if (hornLevelModal) hornLevelModal.hidden = true;
+  if (pendingHornLevelResolve) {
+    const fn = pendingHornLevelResolve;
+    pendingHornLevelResolve = null;
+    fn(level || null);
+  }
+}
+hornLevelLowBtn?.addEventListener('click', () => resolveHornLevel('low'));
+hornLevelHighBtn?.addEventListener('click', () => resolveHornLevel('high'));
+hornLevelCancelBtn?.addEventListener('click', () => resolveHornLevel(null));
+hornLevelModal?.addEventListener('click', e => {
+  if (e.target === hornLevelModal) resolveHornLevel(null);
+});
+
+function pickHornLevel() {
+  const allowLow = hasFeature('VK_Locate_Alarm_Ctrl_Low');
+  const allowHigh = hasFeature('VK_Locate_Alarm_Ctrl_High');
+  if (allowLow && !allowHigh) return Promise.resolve('low');
+  if (allowHigh && !allowLow) return Promise.resolve('high');
+  if (!hornLevelModal) return Promise.resolve('low');
+  if (hornLevelLowBtn) hornLevelLowBtn.hidden = !allowLow;
+  if (hornLevelHighBtn) hornLevelHighBtn.hidden = !allowHigh;
+  if (pendingHornLevelResolve) resolveHornLevel(null);
+  return new Promise(resolve => {
+    pendingHornLevelResolve = resolve;
+    hornLevelModal.hidden = false;
+  });
+}
+
 // Strict receipt-only remote vehicle controls: 3D car ONLY animates after OnStar confirms success!
 document.querySelectorAll('[data-act]').forEach(btn => {
   btn.addEventListener('click', async () => {
     const rawAct = btn.dataset.act;
     if (REMOTE_VEHICLE_ACTIONS.includes(rawAct)) {
-      await dispatchRealVehicleAction(rawAct, btn.classList.contains('round-ctl'));
+      const needConfirm = btn.classList.contains('round-ctl')
+        || btn.classList.contains('onstar-tile')
+        || btn.classList.contains('climate-cockpit-btn');
+      await dispatchRealVehicleAction(rawAct, needConfirm);
       return;
     }
     // Local 3D camera/showcase actions (reset, lights, and ONLY the "3D 展厅开合演示" buttons in Control tab)
@@ -6755,7 +7362,6 @@ document.querySelector('#garageColorReset')?.addEventListener('click', () => sav
 document.querySelectorAll('.swatch').forEach(swatch => {
   swatch.addEventListener('click', () => saveGarageColor('body', swatch.dataset.paint));
 });
-paintInput?.addEventListener('input', event => saveGarageColor('body', event.target.value));
 
 // Custom 3D License Plate Texture Generator & Modal
 const DEFAULT_PLATE_CFG = { style: 'showroom', text: '君越白金款' };
@@ -6776,12 +7382,17 @@ function loadSavedPlateConfig() {
 }
 
 function buildPlateCanvasTexture(cfg) {
+  const preset = getRenderQualityPreset();
+  const scale = preset.plateScale || 2.0;
   const w = 1024;
   const h = 326;
   const cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
+  cv.width = Math.round(w * scale);
+  cv.height = Math.round(h * scale);
   const ctx = cv.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.scale(scale, scale);
   const style = cfg.style || 'blue';
   const rawText = (cfg.text || '君越白金款').trim().toUpperCase();
 
@@ -6871,19 +7482,27 @@ function buildPlateCanvasTexture(cfg) {
   let plateImage = cv;
   if (activeRig.plateAtlasRect && atlasImage) {
     const [u0, v0, u1, v1] = activeRig.plateAtlasRect;
+    const maxTex = Math.min(renderer.capabilities.maxTextureSize || 4096, preset.atlasMinWidth || 4096);
+    const targetW = Math.min(maxTex, Math.max(atlasImage.width || 1024, Math.min(maxTex, 2048 * (scale >= 2 ? 2 : 1))));
+    const aspect = (atlasImage.height || atlasImage.width || 1) / (atlasImage.width || 1);
+    const targetH = Math.min(maxTex, Math.round(targetW * aspect));
     plateImage = document.createElement('canvas');
-    plateImage.width = atlasImage.width;
-    plateImage.height = atlasImage.height;
+    plateImage.width = targetW;
+    plateImage.height = targetH;
     const atlasCtx = plateImage.getContext('2d');
-    atlasCtx.drawImage(atlasImage, 0, 0);
-    atlasCtx.drawImage(cv, u0 * plateImage.width, v0 * plateImage.height,
-      (u1 - u0) * plateImage.width, (v1 - v0) * plateImage.height);
+    atlasCtx.imageSmoothingEnabled = true;
+    atlasCtx.imageSmoothingQuality = 'high';
+    atlasCtx.drawImage(atlasImage, 0, 0, targetW, targetH);
+    atlasCtx.drawImage(cv, u0 * targetW, v0 * targetH, (u1 - u0) * targetW, (v1 - v0) * targetH);
   }
 
   const tex = new THREE.CanvasTexture(plateImage);
   tex.flipY = originalPlateMap?.flipY ?? false;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy() || 4, preset.maxAnisotropy);
   tex.needsUpdate = true;
   return tex;
 }
@@ -6914,6 +7533,7 @@ function applyCustomPlate(cfg, save = true) {
     for (const m of plateMaterials) {
       m.map = originalPlateMap;
       m.color.set(activeRig.useAssetMaterials ? 0xffffff : 0xdde2ea);
+      enhanceMaterialClarity(m);
       m.needsUpdate = true;
     }
     return;
@@ -6924,6 +7544,9 @@ function applyCustomPlate(cfg, save = true) {
   for (const m of plateMaterials) {
     m.map = customPlateTexture;
     m.color.set(0xffffff);
+    if (typeof m.roughness === 'number') m.roughness = Math.min(m.roughness, 0.38);
+    if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.1);
+    enhanceMaterialClarity(m);
     m.needsUpdate = true;
   }
 }
@@ -7307,6 +7930,14 @@ themeToggle?.addEventListener('click', () => {
 document.querySelector('#meThemeBtn')?.addEventListener('click', () => themeToggle?.click());
 document.querySelector('#garageThemeBtn')?.addEventListener('click', () => themeToggle?.click());
 document.querySelector('#garageResetViewBtn')?.addEventListener('click', () => flyCameraTo('home', 360));
+const meQualityBtn = document.querySelector('#meQualityBtn');
+const meQualityLabel = document.querySelector('#meQualityLabel');
+if (meQualityLabel) meQualityLabel.textContent = getRenderQualityPreset().label;
+meQualityBtn?.addEventListener('click', () => {
+  const next = renderQualityMode === 'ultra' ? 'standard' : 'ultra';
+  applyRenderQuality(next, true);
+  showToast(`已切换为${getRenderQualityPreset().label}（${getRenderQualityPreset().desc}）`);
+});
 
 // Sound toggle
 const soundToggle = document.querySelector('#soundToggle');
@@ -7333,6 +7964,7 @@ async function refreshTelemetry(live = false) {
         : '唤醒指令已下发，正在等待车机上报…';
       setBanner(message, 'busy');
     });
+    syncPresentationFromRealStatus();
     const msg = live ? '车机已上报最新实时车况' : '已同步安吉星最新车况与行程';
     setBanner(msg);
     showToast(msg);
@@ -7387,17 +8019,17 @@ async function handleRealLockPinClick(pinType, partLabel) {
   let sub = '';
 
   if (pinType === 'trunk') {
-    const willOpen = !state.trunkOpen;
+    const willOpen = realVehicleStatus.trunkOpen !== true;
     act = willOpen ? 'openTrunk' : 'closeTrunk';
     desc = willOpen ? '是否确定打开（解锁）后备箱？' : '是否确定上锁后备箱？';
     sub = '确认后将通过安吉星直接向您的实车发送后备箱控制指令。';
   } else if (pinType === 'door') {
-    const willUnlock = state.locked;
+    const willUnlock = realVehicleStatus.locked !== false;
     act = willUnlock ? 'unlock' : 'lock';
     desc = willUnlock ? '是否确定解锁全车车门？' : '是否确定上锁全车车门？';
     sub = `点击部位：${partLabel} · 安吉星实车门锁为四门统一解/上锁。`;
   } else if (pinType === 'window') {
-    const willOpen = !state.windowsOpen;
+    const willOpen = realWindowOpenState() !== true;
     act = willOpen ? 'openWindows' : 'closeWindows';
     desc = willOpen ? '是否确定打开全车四扇车窗？' : '是否确定关闭全车四扇车窗？';
     sub = `点击部位：${partLabel} · 安吉星中国区实车接口仅支持四窗同步升降（无法单控单扇窗）。`;
@@ -7427,18 +8059,18 @@ async function handleRealLockPinClick(pinType, partLabel) {
 }
 
 const interactiveHotspotDefs = [
-  { id: 'lf', kind: 'door', label: '左前门锁', pos: new THREE.Vector3(-0.92, 0.08, -0.18), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf || !state.locked, act: () => handleRealLockPinClick('door', '左前门') },
-  { id: 'rf', kind: 'door', label: '右前门锁', pos: new THREE.Vector3(0.92, 0.08, -0.18), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rf || !state.locked, act: () => handleRealLockPinClick('door', '右前门') },
-  { id: 'lr', kind: 'door', label: '左后门锁', pos: new THREE.Vector3(-0.92, 0.09, 0.78), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr || !state.locked, act: () => handleRealLockPinClick('door', '左后门') },
-  { id: 'rr', kind: 'door', label: '右后门锁', pos: new THREE.Vector3(0.92, 0.09, 0.78), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => state.doors.rr || !state.locked, act: () => handleRealLockPinClick('door', '右后门') },
+  { id: 'lf', kind: 'door', label: '左前门锁', pos: new THREE.Vector3(-0.92, 0.08, -0.18), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => realVehicleStatus.doors.lf === true || realVehicleStatus.locked === false, act: () => handleRealLockPinClick('door', '左前门') },
+  { id: 'rf', kind: 'door', label: '右前门锁', pos: new THREE.Vector3(0.92, 0.08, -0.18), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => realVehicleStatus.doors.rf === true || realVehicleStatus.locked === false, act: () => handleRealLockPinClick('door', '右前门') },
+  { id: 'lr', kind: 'door', label: '左后门锁', pos: new THREE.Vector3(-0.92, 0.09, 0.78), normal: new THREE.Vector3(-1, 0.1, 0), isOpen: () => realVehicleStatus.doors.lr === true || realVehicleStatus.locked === false, act: () => handleRealLockPinClick('door', '左后门') },
+  { id: 'rr', kind: 'door', label: '右后门锁', pos: new THREE.Vector3(0.92, 0.09, 0.78), normal: new THREE.Vector3(1, 0.1, 0), isOpen: () => realVehicleStatus.doors.rr === true || realVehicleStatus.locked === false, act: () => handleRealLockPinClick('door', '右后门') },
   { id: 'hood', kind: 'door', label: '发动机盖', pos: new THREE.Vector3(0, 0.28, -1.62), normal: new THREE.Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => handleRealLockPinClick('unsupported', '发动机盖') },
-  { id: 'trunk', kind: 'door', label: '后备箱', pos: new THREE.Vector3(0, 0.32, 2.22), normal: new THREE.Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => handleRealLockPinClick('trunk', '后备箱') },
+  { id: 'trunk', kind: 'door', label: '后备箱', pos: new THREE.Vector3(0, 0.32, 2.22), normal: new THREE.Vector3(0, 0.6, 0.8), isOpen: () => realVehicleStatus.trunkOpen === true, act: () => handleRealLockPinClick('trunk', '后备箱') },
   { id: 'sunroof', kind: 'door', label: '全景天窗', pos: new THREE.Vector3(0, 0.75, 0.14), normal: new THREE.Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => handleRealLockPinClick('unsupported', '全景天窗') },
   // 4 window pins anchored cleanly ABOVE roofline (y=0.74) — reflect individual real window sensor state & confirm real 4-window OnStar control on tap!
-  { id: 'win_lf', kind: 'window', label: '左前窗', pos: new THREE.Vector3(-0.68, 0.74, -0.18), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => handleRealLockPinClick('window', '左前窗') },
-  { id: 'win_rf', kind: 'window', label: '右前窗', pos: new THREE.Vector3(0.68, 0.74, -0.18), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => handleRealLockPinClick('window', '右前窗') },
-  { id: 'win_lr', kind: 'window', label: '左后窗', pos: new THREE.Vector3(-0.68, 0.74, 0.76), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => handleRealLockPinClick('window', '左后窗') },
-  { id: 'win_rr', kind: 'window', label: '右后窗', pos: new THREE.Vector3(0.68, 0.74, 0.76), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => handleRealLockPinClick('window', '右后窗') },
+  { id: 'win_lf', kind: 'window', label: '左前窗', pos: new THREE.Vector3(-0.68, 0.74, -0.18), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => realVehicleStatus.doorWindows.lf === true, act: () => handleRealLockPinClick('window', '左前窗') },
+  { id: 'win_rf', kind: 'window', label: '右前窗', pos: new THREE.Vector3(0.68, 0.74, -0.18), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => realVehicleStatus.doorWindows.rf === true, act: () => handleRealLockPinClick('window', '右前窗') },
+  { id: 'win_lr', kind: 'window', label: '左后窗', pos: new THREE.Vector3(-0.68, 0.74, 0.76), normal: new THREE.Vector3(-1, 0.4, 0), isOpen: () => realVehicleStatus.doorWindows.lr === true, act: () => handleRealLockPinClick('window', '左后窗') },
+  { id: 'win_rr', kind: 'window', label: '右后窗', pos: new THREE.Vector3(0.68, 0.74, 0.76), normal: new THREE.Vector3(1, 0.4, 0), isOpen: () => realVehicleStatus.doorWindows.rr === true, act: () => handleRealLockPinClick('window', '右后窗') },
   // Direct license plate editor hotspot anchored cleanly BELOW front plate so plate text stays 100% visible!
   { id: 'plate', kind: 'plate', label: '更换车牌', pos: new THREE.Vector3(0, -0.43, -2.42), normal: new THREE.Vector3(0, 0, -1), isOpen: () => false, act: () => openPlateModal() },
 ];
@@ -7563,6 +8195,25 @@ if (appleMapsButton) appleMapsButton.hidden = !mobileRelease.appleMaps;
 
 // DIGITAL_KEY_INTEGRATION: 蓝牙数字钥匙（本地拦截 + 钥匙保存/恢复，钥匙只存本机）
 mountDigitalKey({ showToast, addActionLog, getVin: () => (accountBinding && accountBinding.vin) || '' });
+// Any confirmed BLE operation (manual, scene or proximity auto lock/unlock) becomes real vehicle memory.
+window.addEventListener('buick:rke-confirmed', event => {
+  const detail = event?.detail;
+  if (!detail?.action) return;
+  switch (detail.action) {
+    case 'lock': rememberRealVehicleOperation('lock'); break;
+    case 'unlock': rememberRealVehicleOperation('unlock'); break;
+    case 'winOpen': rememberRealVehicleOperation('openWindows'); break;
+    case 'winClose': rememberRealVehicleOperation('closeWindows'); break;
+    case 'start': rememberRealVehicleOperation('start'); break;
+    case 'stop': rememberRealVehicleOperation('cancelStart'); break;
+    case 'trunk': {
+      const result = Array.isArray(detail.result) ? detail.result : [];
+      if (result[14] === 0x07) rememberRealVehicleOperation('openTrunk');
+      else if (result[14] === 0x01) rememberRealVehicleOperation('closeTrunk');
+      break;
+    }
+  }
+});
 // BLE_SCENES_STUDIO: 蓝牙创想室（iOS / Android 通用蓝牙动作编排 + 实时 RSSI 信号滑动条触发）
 mountBleScenes({ showToast, addActionLog });
 
@@ -8033,13 +8684,7 @@ async function refreshWidgetStatus() {
 if (widgetPlugin?.widgetMode) {
   refreshWidgetStatus();
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
-      refreshWidgetStatus();
-      if (window.Capacitor?.getPlatform?.() === 'ios' && isBound() &&
-          !vehicleSwitching && !commandBusy && !passwordLoginBusy) {
-        syncVehicleTelemetry(false).catch(() => {});
-      }
-    }
+    if (!document.hidden) refreshWidgetStatus();
   });
   document.querySelector('[data-jump="me"]')?.addEventListener('click', refreshWidgetStatus);
   document.querySelector('[data-tab="me"]')?.addEventListener('click', refreshWidgetStatus);
@@ -8091,6 +8736,23 @@ widgetPlugin?.addListener?.('widgetAction', async ({ action }) => {
   }
 });
 
+// Coming back from background/relaunch: discard 3D showroom demo state for home/control
+// status and restore the last real vehicle state. Live refresh stays with the wake-refresh action.
+let lastForegroundRestoreAt = 0;
+function restoreRealVehicleOnForeground() {
+  if (document.hidden || !isBound() || vehicleSwitching || passwordLoginBusy || commandBusy) return;
+  const now = Date.now();
+  if (now - lastForegroundRestoreAt < 500) return;
+  lastForegroundRestoreAt = now;
+  syncPresentationFromRealStatus();
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) restoreRealVehicleOnForeground();
+});
+window.addEventListener('pageshow', () => {
+  if (!document.hidden) restoreRealVehicleOnForeground();
+});
+
 // ---------- Responsive Resize (Telephoto Lens + High-FPS 2x Retina Cap) ----------
 function resize() {
   const width = stage.clientWidth;
@@ -8102,8 +8764,8 @@ function resize() {
     if (cameraTween) cameraTween.endFov = preferredCameraFov;
   }
   camera.updateProjectionMatrix();
-  // Cap DPR at 2.0 on iPhone Pro 3x displays: cuts fragment fill-rate by ~55% for silky 60 FPS!
-  const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+  // Use universal render quality preset (default ultra = up to 3.0 native Retina DPR, standard = 2.0)
+  const dpr = Math.min(window.devicePixelRatio || 1, getRenderQualityPreset().maxDpr);
   if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
   renderer.setSize(width, height, false);
 }
@@ -8211,6 +8873,7 @@ renderer.setAnimationLoop(() => {
   // 1. Auto-stop horn after 5.6 seconds
   if (state.hornActive && time - state.hornStartedAt >= 5600) {
     state.hornActive = false;
+    applyRealVehicleStatus({ hornActive: false });
     setBanner('闪灯鸣笛寻车已结束');
     syncUIState();
   }
@@ -8874,6 +9537,43 @@ otaResetBtn?.addEventListener('click', async () => {
   await otaUpdater.clearBundle();
   showToast('已清除更新缓存，正在恢复内置版本…');
   setTimeout(() => location.reload(), 600);
+});
+
+// ---------- 关于 / 致谢：微信讨论群二维码 ----------
+const ABOUT_QR = {
+  wechat: {
+    title: '加入微信讨论群',
+    src: './assets/about-wx-group-qr.png',
+    hint: '微信扫一扫加入讨论群；二维码过期可联系作者。',
+  },
+};
+const aboutQrModal = document.querySelector('#aboutQrModal');
+const aboutQrTitle = document.querySelector('#aboutQrTitle');
+const aboutQrImage = document.querySelector('#aboutQrImage');
+const aboutQrHint = document.querySelector('#aboutQrHint');
+
+function openAboutQr(kind) {
+  const info = ABOUT_QR[kind];
+  if (!info || !aboutQrModal) return;
+  if (aboutQrTitle) aboutQrTitle.textContent = info.title;
+  if (aboutQrHint) aboutQrHint.textContent = info.hint;
+  if (aboutQrImage) {
+    aboutQrImage.hidden = false;
+    aboutQrImage.onerror = () => {
+      aboutQrImage.hidden = true;
+      if (aboutQrHint) aboutQrHint.textContent = '二维码图片暂未配置，请稍后再试或直接联系作者。';
+    };
+    aboutQrImage.src = info.src;
+  }
+  aboutQrModal.hidden = false;
+}
+
+document.querySelector('#aboutWxGroupBtn')?.addEventListener('click', () => openAboutQr('wechat'));
+document.querySelector('#closeAboutQrBtn')?.addEventListener('click', () => {
+  if (aboutQrModal) aboutQrModal.hidden = true;
+});
+aboutQrModal?.addEventListener('click', (event) => {
+  if (event.target === aboutQrModal) aboutQrModal.hidden = true;
 });
 
 renderOtaVersionUI();

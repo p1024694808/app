@@ -51,3 +51,11 @@ test('单独开启落锁仍可工作，持续远离后才允许新一轮', () =>
   trip.observe(-94, -85, 20000);
   assert.equal(trip.canUnlock, true);
 });
+
+test('关闭自动落锁时，自动解锁后走远也会重新武装下一轮', () => {
+  const trip = createBleTrip(null, () => {});
+  trip.attempt('unlock');
+  assert.equal(trip.canUnlock, false);
+  for (let i = 0; i <= 20; i++) trip.observe(-94, -85, i * 1000);
+  assert.equal(trip.canUnlock, true);
+});

@@ -28,6 +28,10 @@ try {
     recursive: true,
     filter: isRuntimeAsset,
   });
+  // 关于页的微信讨论群二维码（assets 根下的单张图）
+  for (const name of ['about-wx-group-qr.png']) {
+    fs.copyFileSync(path.join(source, 'assets', name), path.join(staged, 'assets', name));
+  }
 
   // OTA 启动器的 BASE_VER 必须跟随当前包版本，否则旧 OTA 热更包可能覆盖新内置版本。
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));

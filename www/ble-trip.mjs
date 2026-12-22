@@ -38,9 +38,9 @@ export function createBleTrip(saved, save) {
       misses.push(now);
       if (misses.length >= 3 && now - misses[0] >= 45000) change('approach');
     },
-    observe(rssi, connect, now, lockEnabled = false) {
+    observe(rssi, connect, now) {
       misses = [];
-      if (phase === 'approach' || (phase === 'inside' && lockEnabled)) return;
+      if (phase === 'approach') return;
       if (rssi > connect - 4) {
         farSince = lastFar = null;
         return;

@@ -189,6 +189,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
   let stablePeak = null;
   let lockConfirmed = false;
   let lastSampleAt = 0;
+  let lastAutoUnlockWaitNote = 0;
   let manualBusy = false;
   let retryPending = false;
   const validSignal = (n) => Number.isInteger(n) && n >= -127 && n < 0;
@@ -1246,21 +1247,44 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       throw err;
     }
   }
+  // iBuick 实测的蓝牙车控 functionCode（docs/蓝牙无感解锁-状态核对方案梳理.md §14）
+  const RKE_COMMANDS = {
+    lock:     { cmd: 0x01, ack: 1, check: p => p[14] === 1 && p[15] === 1 && p[16] === 1 && p[17] === 1 },
+    unlock:   { cmd: 0x03, ack: 1, check: p => p[14] === 2 && p[15] === 2 && p[16] === 2 && p[17] === 2 },
+    // 尾门 0x04：开/关同一个码，重复发即翻转；结果 07=已打开 / 01=已关闭
+    trunk:    { cmd: 0x04, ack: 2, check: p => p[14] === 0x07 || p[14] === 0x01 },
+    // 车窗：0x1B 四门降下（结果 07070707），0x1C 四门升起（结果 01010101）
+    winOpen:  { cmd: 0x1B, ack: 2, check: p => p[14] === 0x07 && p[15] === 0x07 && p[16] === 0x07 && p[17] === 0x07 },
+    winClose: { cmd: 0x1C, ack: 2, check: p => p[14] === 0x01 && p[15] === 0x01 && p[16] === 0x01 && p[17] === 0x01 },
+    // 启动 0x0B / 熄火 0x0C：结果帧 result=0 只代表“执行中”，最终状态随后续 0302/9209 状态通知
+    start:    { cmd: 0x0B, ack: 2, check: p => p[14] === 0x00 },
+    stop:     { cmd: 0x0C, ack: 2, check: p => p[14] === 0x00 },
+  };
+
   async function rke(action, atc, m) {
+    const def = RKE_COMMANDS[action];
+    if (!def) throw new Error(`未知蓝牙车控动作：${action}`);
+    const { cmd, ack, check } = def;
     rkeBusy = true;
     try {
-      const cmd = action === 'lock' ? 0x01 : 0x03;
       await writeFrame(0x10, [0x02, 0x04, 0x01, 0x01, cmd], true);
       const ch = await waitFrame((f) => f.encrypted && f.plain[0] === 0x02 && f.plain[1] === 0x04 && f.plain[2] === 0x00, 6000, 'RKE 挑战');
       const token = ch.plain.slice(7, 11);
       await writeFrame(0x14, [0x02, 0x03, 0x02, 0x05, cmd, ...token], true);
       const done = await waitFrame((f) => f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x03, 8000, '执行结果');
-      const want = cmd === 0x01 ? [0x01, 0x01, 0x01, 0x01] : [0x02, 0x02, 0x02, 0x02];
-      const ok = want.every((v, i) => done.plain[14 + i] === v);
-      await writeFrame(0x00, [0x03, 0x03, 0x00, 0x01, 0x00, 0x01, 0x03, 0x01, 0x01, 0x00], true).catch(() => {});
+      const ok = check(done.plain);
+      await writeFrame(0x00, [0x03, 0x03, 0x00, 0x01, 0x00, 0x01, 0x03, ack, 0x01, 0x00], true).catch(() => {});
       if (ok) {
         m.atc = atc;
         saveMaterial(m);
+        try {
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' &&
+              typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('buick:rke-confirmed', {
+              detail: { action, result: Array.from(done.plain) },
+            }));
+          }
+        } catch {}
       }
       return ok;
     } finally {
@@ -1480,7 +1504,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
               note(`连接信号 ${rssi} dBm · 读取 ${now - tickStart} ms`);
               paintAll();
 
-              trip.observe(rssi, nearDbm(), now, autoLockAway);
+              trip.observe(rssi, nearDbm(), now);
               if (manualBusy) return;
               if (autoLockAway && trip.canLock(autoUnlock) && movedAway(rssi)) {
                 trip.attempt('lock');
@@ -1499,7 +1523,9 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
                 return;
               }
 
-              if (autoUnlock && liveSession && trip.approaching(rssi, effectiveUnlockDbm())) {
+              const approaching = autoUnlock && liveSession
+                && trip.approaching(rssi, effectiveUnlockDbm());
+              if (approaching) {
                 trip.attempt('unlock');
                 resetDeparture();
                 stablePeak = effectiveUnlockDbm();
@@ -1513,6 +1539,9 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
                   note('自动解锁未确认');
                   report('自动解锁未确认，请尝试手动解锁', 'error');
                 }
+              } else if (autoUnlock && liveSession && now - lastAutoUnlockWaitNote > 5000) {
+                lastAutoUnlockWaitNote = now;
+                note(`自动解锁等待 · 信号 ${rssi} dBm / 阈值 ${effectiveUnlockDbm()} / 阶段 ${trip.phase}`);
               }
             } else {
               note('本次信号无效');
@@ -1702,6 +1731,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
 
   /* ---------------- 动态范围刷新 & 开关交互 ---------------- */
   async function setKeyEnabled(on, silent = false) {
+    const wasEnabled = keyEnabled;
     keyEnabled = Boolean(on);
     trip.seen();
     lastNotice = '';
@@ -1713,6 +1743,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     if (keyEnabled) {
       keyRevoked = false;
       authRejectStreak = 0;
+      // 重新开启钥匙是新一轮靠近，允许再次自动解锁。
+      if (!wasEnabled) trip.reset();
       uiPhase = 'scanning';
       uiStatusDetail = '正在搜索附近车辆…';
       if (!silent) report('蓝牙钥匙已开启', 'info');
@@ -2008,10 +2040,22 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     }
   }
 
+  // 蓝牙动作名 → rke() 内部动作名
+  const BLE_ACTION_RKE = {
+    bleLock: 'lock',
+    bleUnlock: 'unlock',
+    bleOpenTrunk: 'trunk',
+    bleCloseTrunk: 'trunk',
+    bleOpenWindows: 'winOpen',
+    bleCloseWindows: 'winClose',
+    bleStart: 'start',
+    bleStop: 'stop',
+  };
+
   async function performBleAction(type, connectedVin) {
-    if (type !== 'bleLock' && type !== 'bleUnlock') {
-      throw new Error(`未知蓝牙动作：${type}`);
-    }
+    const action = BLE_ACTION_RKE[type];
+    if (!action) throw new Error(`未知蓝牙动作：${type}`);
+    const isLockAction = action === 'lock' || action === 'unlock';
     const m = loadMaterial();
     if (!m) throw new Error('请先导入蓝牙数字钥匙');
     if (!plugin || typeof plugin.bleWrite !== 'function') {
@@ -2049,9 +2093,8 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
       }
     }
 
-    const action = type === 'bleLock' ? 'lock' : 'unlock';
     if (!keyEnabled || !liveSession) throw new Error('USER_CANCELLED');
-    if (connectedVin !== undefined) {
+    if (isLockAction && connectedVin !== undefined) {
       // 即使回执丢失，随后也不能由自动控制接着发出相反指令。
       trip.attempt(action);
       resetDeparture();
@@ -2060,11 +2103,15 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     }
     const ok = await rke(action, liveSession.atc, liveSession.m);
     if (ok) {
-      lockConfirmed = action === 'lock';
-      if (connectedVin === undefined) {
-        trip.attempt(action);
-        resetDeparture();
-        addActionLog(`蓝牙创想室：${action === 'lock' ? '蓝牙上锁' : '蓝牙解锁'}成功`, 'ok');
+      if (isLockAction) {
+        lockConfirmed = action === 'lock';
+        if (connectedVin === undefined) {
+          trip.attempt(action);
+          resetDeparture();
+          addActionLog(`蓝牙创想室：${action === 'lock' ? '蓝牙上锁' : '蓝牙解锁'}成功`, 'ok');
+        }
+      } else if (connectedVin === undefined) {
+        addActionLog(`蓝牙指令 ${type} 成功`, 'ok');
       }
     }
     paintAll();
@@ -2586,6 +2633,7 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {} 
     el.autoUnlockSwitch?.addEventListener('change', async (e) => {
       autoUnlock = e.target.checked;
       resetDeparture();
+      if (autoUnlock) trip.reset();
       localStorage.setItem('buick.dk.autounlock', autoUnlock ? '1' : '0');
       if (autoUnlock && !keyEnabled) await setKeyEnabled(true);
       paintAll();

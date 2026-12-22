@@ -81,10 +81,20 @@ public class VehicleWidgetPlugin extends Plugin {
         long time = call.getData().optLong("updatedAt", 0);
         if (time <= 0 || time < prefs().getLong("updated", 0)) { call.resolve(); return; }
         Boolean locked = call.getBoolean("locked");
+        com.getcapacitor.JSObject d = call.getData();
+        String rangeStr = d.isNull("rangeKm") ? "—" : d.optString("rangeKm", "—");
+        String odoStr = d.isNull("odometerKm") ? "" : d.optString("odometerKm", "");
+        String fuelStr = d.isNull("fuelPercent") ? "" : d.optString("fuelPercent", "");
+        String fuelRangeStr = d.isNull("fuelRangeKm") ? "" : d.optString("fuelRangeKm", "");
+        String battStr = d.isNull("batteryPercent") ? "" : d.optString("batteryPercent", "");
+        String battRangeStr = d.isNull("batteryRangeKm") ? "" : d.optString("batteryRangeKm", "");
         prefs().edit().putLong("updated", time).putString("name", call.getString("name", "别克 Control"))
-            .putString("range", call.getData().optString("rangeKm", "—"))
-            .putString("odometer", call.getData().optString("odometerKm", ""))
-            .putString("fuel", call.getData().optString("fuelPercent", "—"))
+            .putString("range", rangeStr)
+            .putString("odometer", odoStr)
+            .putString("fuel", fuelStr)
+            .putString("fuelRange", fuelRangeStr)
+            .putString("battery", battStr)
+            .putString("batteryRange", battRangeStr)
             .putString("lock", locked == null ? "" : locked ? "已锁车" : "未锁车").apply();
         VehicleWidgetProvider.refresh(getContext());
         call.resolve();

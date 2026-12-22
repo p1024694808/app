@@ -82,7 +82,9 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let snapshot = VehicleWidgetSnapshot(
             name: String(name.prefix(28)), rangeKm: call.getInt("rangeKm"), fuelPercent: call.getInt("fuelPercent"),
-            odometerKm: call.getInt("odometerKm"), locked: call.getBool("locked"), updatedAt: updatedAt
+            odometerKm: call.getInt("odometerKm"), locked: call.getBool("locked"), updatedAt: updatedAt,
+            batteryPercent: call.getInt("batteryPercent"), batteryRangeKm: call.getInt("batteryRangeKm"),
+            fuelRangeKm: call.getInt("fuelRangeKm")
         )
         DispatchQueue.main.async {
             guard let file = VehicleWidgetStorage.fileURL else {

@@ -430,40 +430,55 @@
     .icon-btn.spinning svg { animation: spin 0.8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    /* Flagship Home Hero Range & Slim Fuel Bar (Exact Typography & Baseline Parity with Mockup!) */
+    /* Flagship NEV Dual-Energy Hero Strip (PHEV Fuel+⚡ / EV ⚡ / ICE ⛽) */
     .hero-range-strip {
       position: relative;
       z-index: 4;
       display: flex;
       align-items: flex-end;
       justify-content: space-between;
-      gap: 20px;
-      padding: 8px 18px 6px;
+      gap: 18px;
+      padding: 6px 18px 8px;
     }
     .hero-range-left {
       flex-shrink: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      padding: 0;
+      text-align: left;
+      cursor: default;
     }
+    .hero-range-left:not(:disabled) { cursor: pointer; }
     .hero-range-val {
-      font-size: 38px;
-      font-weight: 500;
-      line-height: 1.02;
-      letter-spacing: -0.02em;
+      font-size: 42px;
+      font-weight: 600;
+      line-height: 0.98;
+      letter-spacing: -0.03em;
       font-variant-numeric: tabular-nums;
       color: var(--text-primary);
     }
     .hero-range-unit {
       font-size: 14px;
-      font-weight: 500;
-      color: #cbd5e1;
+      font-weight: 600;
+      color: var(--text-secondary);
       margin-left: 4px;
     }
-    html[data-theme="light"] .hero-range-unit { color: var(--text-secondary); }
     .hero-range-label {
-      font-size: 12px;
-      font-weight: 400;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 500;
       line-height: 1.3;
       color: var(--text-secondary);
       margin-top: 6px;
+    }
+    .hero-range-left:not(:disabled) .hero-range-label::after {
+      content: "⇄";
+      font-size: 10px;
+      opacity: 0.72;
     }
     .hero-fuel-right {
       flex: 1;
@@ -471,41 +486,113 @@
       display: flex;
       flex-direction: column;
       justify-content: flex-end;
-      gap: 8px;
+      gap: 6px;
     }
-    .hero-seg-bar {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
+    .hero-fuel-meta {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.25;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .hero-energy-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .hero-energy-row {
+      display: flex;
+      flex-direction: column;
       gap: 5px;
+      min-width: 0;
     }
-    .hero-seg-track {
+    .hero-energy-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .hero-energy-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+    .hero-energy-ico {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      display: inline-block;
+    }
+    .hero-energy-ico.fuel { color: #4da6ff; filter: drop-shadow(0 0 5px rgba(77, 166, 255, 0.42)); }
+    .hero-energy-ico.battery { color: #20d994; filter: drop-shadow(0 0 5px rgba(32, 217, 148, 0.45)); }
+    html[data-theme="light"] .hero-energy-ico.fuel { color: #1d6bf3; filter: none; }
+    html[data-theme="light"] .hero-energy-ico.battery { color: #0fa968; filter: none; }
+    .hero-energy-name { font-weight: 650; color: var(--text-primary); }
+    .hero-energy-value { font-weight: 600; color: var(--text-primary); }
+    .hero-energy-range { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
+    .hero-energy-track {
+      position: relative;
       height: 5px;
       border-radius: 999px;
       background: var(--bar-off);
       overflow: hidden;
     }
-    .hero-seg-fill {
-      height: 100%;
+    .hero-energy-track::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(90deg, transparent 0, transparent calc(20% - 2px), var(--bg-solid) calc(20% - 2px), var(--bg-solid) 20%);
+      opacity: 0.72;
+      pointer-events: none;
+    }
+    .hero-energy-fill {
       width: 0%;
+      height: 100%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #e2e8f0, #ffffff);
-      transition: width 0.35s ease;
+      transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    html[data-theme="light"] .hero-seg-fill {
-      background: linear-gradient(90deg, #2563eb, #3b82f6);
+    .hero-energy-fill.fuel {
+      background: linear-gradient(90deg, #1d6bf3 0%, #4da6ff 100%);
+      box-shadow: 0 0 10px rgba(77, 166, 255, 0.45);
     }
-    .hero-fuel-meta {
+    .hero-energy-fill.battery {
+      background: linear-gradient(90deg, #059669 0%, #20d994 100%);
+      box-shadow: 0 0 10px rgba(32, 217, 148, 0.45);
+    }
+    .hero-range-split {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .hero-split-row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 12px;
-      font-weight: 400;
-      line-height: 1.3;
-      color: var(--text-secondary);
-      font-variant-numeric: tabular-nums;
+      gap: 6px;
       white-space: nowrap;
+      line-height: 1.05;
     }
+    .hero-split-label { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 600; }
+    .hero-split-label.fuel { color: #4da6ff; }
+    .hero-split-label.battery { color: #20d994; }
+    html[data-theme="light"] .hero-split-label.fuel { color: #1d6bf3; }
+    html[data-theme="light"] .hero-split-label.battery { color: #0fa968; }
+    .hero-split-val {
+      font-size: 21px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+    .hero-split-val small { font-size: 11px; color: var(--text-secondary); margin-left: 2px; }
 
     /* Transient Floating Sync Banner (Hidden by default; only appears briefly while OnStar syncs) */
     .sync-banner {
@@ -618,6 +705,8 @@
       display: block;
       object-fit: cover;
       object-position: center;
+      background: #080a0f;
+      transition: opacity 0.22s ease-out;
     }
     .intro-overlay video:not(.has-frame) {
       opacity: 0;
@@ -1095,6 +1184,9 @@
       gap: 6px;
       margin: 8px 0 16px;
     }
+    .quick-round-row.many { gap: 3px; }
+    .quick-round-row.many .round-circle { width: 46px; height: 46px; }
+    .quick-round-row.many .round-label { font-size: 10px; }
     .round-ctl {
       -webkit-appearance: none;
       appearance: none;
@@ -1126,16 +1218,6 @@
       box-shadow: inset 0 1px 0 #ffffff, 0 6px 16px rgba(27, 56, 112, 0.08);
     }
     .round-ctl:active .round-circle { transform: scale(0.92); }
-    .round-ctl.focal .round-circle {
-      background: radial-gradient(circle at 50% 35%, rgba(37, 99, 235, 0.34), rgba(18, 28, 52, 0.92));
-      border: 1.5px solid rgba(96, 165, 250, 0.78);
-      color: #60a5fa;
-      box-shadow: 0 0 22px rgba(59, 130, 246, 0.36);
-    }
-    html[data-theme="light"] .round-ctl.focal .round-circle {
-      background: linear-gradient(180deg, #eff6ff, #dbeafe);
-      color: #1d6bf3;
-    }
     .round-ctl.active .round-circle {
       background: linear-gradient(145deg, #3b82f6 0%, #2563eb 100%);
       border-color: transparent;
@@ -1143,7 +1225,6 @@
       box-shadow: 0 8px 20px var(--accent-glow);
     }
     .round-label { font-size: 11px; font-weight: 500; color: var(--text-secondary); }
-    .round-ctl.focal .round-label,
     .round-ctl.active .round-label { color: var(--text-primary); font-weight: 600; }
 
     /* Home Unified 3D Stage Micro-Toolbar Capsule */
@@ -1348,6 +1429,7 @@
       gap: 9px;
       margin-bottom: 16px;
     }
+    .onstar-tile.onstar-tile-wide { grid-column: 1 / -1; }
     .onstar-tile {
       -webkit-appearance: none;
       appearance: none;
@@ -1382,8 +1464,62 @@
       border-color: var(--tile-active-border);
     }
     .onstar-tile.active svg { color: #60a5fa; }
-    .onstar-tile svg { width: 20px; height: 20px; flex-shrink: 0; color: var(--text-secondary); }
-    .onstar-tile span { font-size: 13px; font-weight: 600; line-height: 1.2; }
+    .onstar-tile svg { width: 21px; height: 21px; flex-shrink: 0; color: var(--text-secondary); }
+    .onstar-tile-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+    .onstar-tile span { font-size: 13.5px; font-weight: 650; line-height: 1.2; color: var(--text-primary); }
+    .onstar-tile small { font-size: 10.5px; font-weight: 500; color: var(--text-muted); line-height: 1.2; }
+
+    /* Control Tab Enterprise Climate Cockpit Bar */
+    .climate-cockpit-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 15px;
+      margin-bottom: 14px;
+      border-radius: 17px;
+      background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
+      border: 1px solid var(--border-strong);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow-card);
+    }
+    .climate-cockpit-bar[hidden] { display: none; }
+    .climate-cockpit-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .climate-cockpit-ico {
+      width: 38px; height: 38px; border-radius: 12px;
+      background: var(--accent-soft); border: 1px solid rgba(77, 166, 255, 0.28);
+      color: #60a5fa; display: grid; place-items: center; flex-shrink: 0;
+    }
+    html[data-theme="light"] .climate-cockpit-ico { color: #1d6bf3; }
+    .climate-cockpit-title { font-size: 14px; font-weight: 700; color: var(--text-primary); line-height: 1.25; }
+    .climate-cockpit-sub { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+    .climate-cockpit-btn {
+      padding: 8px 16px; border-radius: 999px; border: 1px solid var(--border-strong);
+      background: var(--pill-bg); color: var(--text-primary);
+      font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; white-space: nowrap;
+      transition: all 0.16s ease;
+    }
+    .climate-cockpit-btn.active {
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      border-color: transparent; color: #ffffff;
+      box-shadow: 0 4px 14px var(--accent-glow);
+    }
+
+    /* Control Tab Collapsible 3D Demo Drawer */
+    .demo-fold-card {
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 11px 14px;
+      backdrop-filter: blur(14px);
+    }
+    .demo-fold-card summary {
+      display: flex; align-items: center; justify-content: space-between;
+      cursor: pointer; list-style: none; font-size: 12.5px; font-weight: 600; color: var(--text-secondary);
+    }
+    .demo-fold-card summary::-webkit-details-marker { display: none; }
+    .demo-fold-card summary::after { content: "展开 ›"; font-size: 11.5px; color: var(--text-muted); }
+    .demo-fold-card[open] summary::after { content: "收起 ▾"; color: var(--accent); }
+    .demo-fold-body { margin-top: 11px; }
 
     /* Control Tab 3D Showcase Pill Rows */
     .demo-pill-row {
@@ -1437,7 +1573,6 @@
       -webkit-backdrop-filter: blur(14px);
     }
     .hr-ok { color: var(--success); font-weight: 650; }
-    .hr-warn { color: var(--warning); font-weight: 650; }
     .ring-row-3 {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1731,25 +1866,10 @@
       gap: 6px 10px;
       border-top: 1px solid var(--border);
     }
-    .me-fold { padding-block: 0; }
-    .me-fold > summary, .me-fold > .me-link {
-      list-style: none; display: flex; align-items: center; min-height: 58px;
-      gap: 8px; padding: 10px 0; box-sizing: border-box; cursor: pointer;
-    }
-    .me-fold > summary::-webkit-details-marker { display: none; }
-    .me-fold > .me-link { width:100%; border:0; background:transparent; font:inherit; color:inherit; text-align:left; }
-    .me-fold > summary .section-title, .me-fold > .me-link .section-title { margin-right: auto; }
-    .me-fold > summary > strong { font-size: 12px; color: var(--text-secondary); text-align: right; }
-    .me-fold > summary::after, .me-fold > .me-link::after {
-      content: ""; flex: 0 0 6px; height: 6px; transform: rotate(-45deg);
-      border-right: 1.5px solid var(--text-muted); border-bottom: 1.5px solid var(--text-muted); margin-right: 3px;
-    }
     #widgetPairBtn:disabled { cursor: default; opacity: 1; }
     #widgetPairBtn:disabled::after { display: none; }
     #widgetPairStatus:not(.badge-ok) { font-size: 12px; color: var(--text-secondary); }
-    .me-fold[open] > summary::after { transform: rotate(45deg); }
     .me-fold-content { display: grid; gap: 10px; padding: 3px 0 15px; }
-    .me-fold .onstar-account-panel { padding-bottom: 15px; }
     .me-action-row { display: flex; gap: 8px; flex-wrap: wrap; }
     .me-action-row > button { flex: 1 0 auto; }
     .about-brand { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--accent-soft); }
@@ -1909,31 +2029,6 @@
       overscroll-behavior-y: contain;
     }
     #licenseGateModal .wizard-sheet > * { flex-shrink: 0; }
-    .wizard-step {
-      display: flex;
-      gap: 10px;
-      align-items: flex-start;
-      padding: 10px 12px;
-      border-radius: 14px;
-      background: var(--surface-elevated);
-      border: 1px solid var(--border);
-      font-size: 12px;
-      line-height: 1.5;
-      color: var(--text-secondary);
-    }
-    .wizard-num {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      background: var(--accent);
-      color: #ffffff;
-      font-size: 11px;
-      font-weight: 700;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-      margin-top: 1px;
-    }
     #garageModal .garage-dialog {
       position: relative;
       width: min(100%, 540px);
@@ -2323,7 +2418,6 @@
     }
     .garage-finish-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; }
     .garage-finish-actions button:disabled { opacity: .45; }
-    .garage-plate-value { display: block; margin-top: 9px; color: var(--text-secondary); font-size: 11px; }
     @media (max-width: 350px) {
       .garage-page { padding-inline: 12px; }
       .garage-finish-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -2363,12 +2457,17 @@
       position: relative;
       flex-shrink: 0;
       background: var(--nav-bg);
-      border-top: 1px solid var(--border);
-      backdrop-filter: blur(22px);
+      border-top: 1px solid var(--border-strong);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+      padding: 7px 10px calc(9px + env(safe-area-inset-bottom));
       z-index: 20;
+    }
+    html[data-theme="light"] .bottom-nav {
+      box-shadow: 0 -6px 24px rgba(20, 44, 92, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
     }
     .nav-btn {
       display: flex;
@@ -2494,7 +2593,7 @@
     .fuel-overview-top, .fuel-trend-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .fuel-overview-top strong { font-size: 14px; }
     .fuel-open-label { color: var(--accent); font-size: 12px; font-weight: 700; }
-    .fuel-reading, .fuel-summary-metrics strong, .fuel-record-row strong, .fuel-chart-value {
+    .fuel-reading, .fuel-summary-metrics strong, .fuel-record-row strong {
       font-variant-numeric: tabular-nums;
     }
     .fuel-reading { display: inline-block; font-size: 34px; font-weight: 750; letter-spacing: -.05em; line-height: 1; }
@@ -2559,7 +2658,6 @@
     }
     .fuel-chart-bar[aria-pressed="true"] > span:first-child { opacity: 1; box-shadow: 0 0 11px #55b8f59c; }
     .fuel-chart-bar[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
-    .fuel-chart-value { color: var(--accent); font-weight: 750; font-size: 13px; }
     .fuel-record-row { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
     .fuel-record-row strong { color: var(--text-primary); font-size: 12px; text-align: right; }
     .fuel-report-note { margin: 0; }
@@ -2769,20 +2867,21 @@
 
     /* 双列快捷能力 Bento 瓷砖（CarPlay + 小组件；禁用 :has() 防止 iOS WKWebView 异步取消 hidden 后不刷新） */
     .me-bento-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 9px;
     }
     .me-bento-tile {
       margin: 0 !important; padding: 0 !important;
-      border-radius: 16px; border: 1px solid var(--border);
+      border-radius: 17px; border: 1px solid var(--border);
       background: linear-gradient(155deg, var(--surface-elevated) 0%, var(--surface-solid) 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--shadow-card);
       overflow: hidden;
     }
     .me-bento-tile[open] { grid-column: 1 / -1; border-color: var(--border-strong); }
     .me-bento-tile > .me-bento-btn,
     .me-bento-tile > summary {
       -webkit-appearance: none; appearance: none;
-      width: 100%; display: flex; align-items: center; gap: 11px;
-      padding: 13px 13px; border: none; background: transparent;
+      width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 9px;
+      padding: 13px 12px; border: none; background: transparent;
       color: var(--text-primary); text-align: left; cursor: pointer; list-style: none;
     }
     .me-bento-tile > summary::-webkit-details-marker { display: none; }
@@ -3726,7 +3825,7 @@
 
   <!-- Seamless Obsidian Veil (Dissolves Straight Into Real 3D Car Welcome Light Ignition — Zero Fake 2D SVG!) -->
   <div class="intro-overlay" id="introOverlay" aria-hidden="true">
-    <video id="startupOpeningVideo" playsinline muted preload="auto" disablepictureinpicture></video>
+    <video id="startupOpeningVideo" playsinline webkit-playsinline muted preload="auto" disablepictureinpicture controlslist="nodownload noplaybackrate" poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E%3Crect width='1' height='1' fill='%23080a0f'/%3E%3C/svg%3E"></video>
   </div>
 
   <!-- Transient Sync Pill (Only shown briefly during active OnStar requests) -->
@@ -3845,25 +3944,59 @@
     </header>
 
     <div class="app-page">
-    <!-- Home Hero Range & Slim Segmented Fuel Strip (1:1 with Image 2 & Image 3) -->
+    <!-- Home Hero Range & NEV Dual-Energy Strip (⛽ Fuel + ⚡ Electric) -->
     <section class="hero-range-strip">
-      <div class="hero-range-left">
-        <div>
-          <span class="hero-range-val" id="fuelCardRange">--</span><span class="hero-range-unit">km</span>
+      <button class="hero-range-left" id="heroRangeToggle" type="button" disabled aria-label="切换续航显示">
+        <div id="heroRangeTotal">
+          <div>
+            <span class="hero-range-val" id="fuelCardRange">--</span><span class="hero-range-unit">km</span>
+          </div>
+          <div class="hero-range-label" id="heroRangeLabel">预计续航</div>
         </div>
-        <div class="hero-range-label">预计续航</div>
-      </div>
+        <div class="hero-range-split" id="heroRangeSplit" hidden>
+          <div class="hero-split-row">
+            <span class="hero-split-label fuel">
+              <svg class="hero-energy-ico fuel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 22V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v17"/><path d="M14 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0v-6.5L18.5 8"/><path d="M2 22h13"/><rect x="6" y="6.5" width="5" height="4" rx="0.8"/></svg>
+              燃油
+            </span>
+            <span class="hero-split-val" id="heroSplitFuel">--<small>km</small></span>
+          </div>
+          <div class="hero-split-row">
+            <span class="hero-split-label battery">
+              <svg class="hero-energy-ico battery" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L4.5 13.5H11L10 22L19.5 10.5H13L13 2Z"/></svg>
+              纯电
+            </span>
+            <span class="hero-split-val" id="heroSplitBattery">--<small>km</small></span>
+          </div>
+        </div>
+      </button>
       <div class="hero-fuel-right">
-        <div class="hero-seg-bar" id="heroFuelSegs">
-          <div class="hero-seg-track"><div class="hero-seg-fill"></div></div>
-          <div class="hero-seg-track"><div class="hero-seg-fill"></div></div>
-          <div class="hero-seg-track"><div class="hero-seg-fill"></div></div>
-          <div class="hero-seg-track"><div class="hero-seg-fill"></div></div>
-          <div class="hero-seg-track"><div class="hero-seg-fill"></div></div>
+        <div class="hero-energy-list">
+          <div class="hero-energy-row" id="heroFuelRow" hidden>
+            <div class="hero-energy-head">
+              <span class="hero-energy-left">
+                <svg class="hero-energy-ico fuel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 22V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v17"/><path d="M14 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0v-6.5L18.5 8"/><path d="M2 22h13"/><rect x="6" y="6.5" width="5" height="4" rx="0.8"/></svg>
+                <span class="hero-energy-name fuel">油量</span>
+                <span class="hero-energy-value" id="heroFuelText">--%</span>
+              </span>
+              <span class="hero-energy-range" id="heroFuelRangeSub"></span>
+            </div>
+            <div class="hero-energy-track"><div class="hero-energy-fill fuel" id="heroFuelFill"></div></div>
+          </div>
+          <div class="hero-energy-row" id="heroBatteryRow" hidden>
+            <div class="hero-energy-head">
+              <span class="hero-energy-left">
+                <svg class="hero-energy-ico battery" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L4.5 13.5H11L10 22L19.5 10.5H13L13 2Z"/></svg>
+                <span class="hero-energy-name battery">电量</span>
+                <span class="hero-energy-value" id="heroBatteryText">--%</span>
+              </span>
+              <span class="hero-energy-range" id="heroBatteryRangeSub"></span>
+            </div>
+            <div class="hero-energy-track"><div class="hero-energy-fill battery" id="heroBatteryFill"></div></div>
+          </div>
         </div>
         <div class="hero-fuel-meta">
-          <span id="heroFuelMeta">油量 --% · -- L</span>
-          <span><span id="odoValue">--</span> km</span>
+          <span>总里程 <span id="odoValue">--</span> km</span>
         </div>
       </div>
     </section>
@@ -4004,6 +4137,15 @@
             </span>
             <span class="round-label" id="quickStartLabel">远程启动</span>
           </button>
+          <button class="round-ctl" data-act="toggleAc" id="quickAcBtn">
+            <span class="round-circle">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3.2v17.6M4.4 7.6l15.2 8.8M19.6 7.6L4.4 16.4"/>
+                <path d="M12 3.2l-2.1 2.1M12 3.2l2.1 2.1M12 20.8l-2.1-2.1M12 20.8l2.1-2.1"/>
+              </svg>
+            </span>
+            <span class="round-label" id="quickAcLabel">空调</span>
+          </button>
           <button class="round-ctl" data-act="toggleHorn" id="quickHornBtn">
             <span class="round-circle">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -4072,57 +4214,69 @@
           <div class="bs-rail-scroll" id="bleSceneRail"></div>
         </div>
 
-        <div class="group-label">实车远控 · 全功能支持</div>
+        <!-- 远程空调快捷控制条（按车型能力 VK_Air_Condition_Ctrl 动态显隐） -->
+        <div class="climate-cockpit-bar" id="remoteAcBar">
+          <div class="climate-cockpit-left">
+            <span class="climate-cockpit-ico" aria-hidden="true">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3.2v17.6M4.4 7.6l15.2 8.8M19.6 7.6L4.4 16.4"/>
+                <path d="M12 3.2l-2.1 2.1M12 3.2l2.1 2.1M12 20.8l-2.1-2.1M12 20.8l2.1-2.1"/>
+              </svg>
+            </span>
+            <div>
+              <div class="climate-cockpit-title">远程空调</div>
+              <div class="climate-cockpit-sub" id="remoteAcSub">一键极速制冷 / 制暖 · 随远程启动联动</div>
+            </div>
+          </div>
+          <button class="climate-cockpit-btn" id="remoteAcToggleBtn" data-act="toggleAc" type="button">开启空调</button>
+        </div>
+
+        <div class="group-label">实车远控 · 按车型能力动态适配</div>
         <div class="onstar-grid">
           <button class="onstar-tile" data-act="start">
-            <!-- Engine Block Icon (1:1 with Image 3!) -->
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <path d="M7 6h7M10.5 6v3M3 10.5v5M3 13h2.5"/>
               <path d="M5.5 9.5h8.8l2 2h2.2a1.2 1.2 0 0 1 1.2 1.2v3.6a1.2 1.2 0 0 1-1.2 1.2h-2.2l-1.8 1.5H8.5l-1.5-1.5H5.5v-8z"/>
               <path d="M21 11.5v5"/>
             </svg>
-            <span>远程启动</span>
+            <div class="onstar-tile-copy"><span>远程启动</span><small>预先热车降温</small></div>
           </button>
           <button class="onstar-tile" data-act="cancelStart">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.4"/></svg>
-            <span>取消启动</span>
+            <div class="onstar-tile-copy"><span>取消启动</span><small>远程熄火停止</small></div>
           </button>
           <button class="onstar-tile" data-act="unlock">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.7-1.4"/><circle cx="12" cy="15.2" r="1" fill="currentColor"/></svg>
-            <span>车门解锁</span>
+            <div class="onstar-tile-copy"><span>车门解锁</span><small>一键全车解锁</small></div>
           </button>
           <button class="onstar-tile" data-act="lock">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/><circle cx="12" cy="15.2" r="1" fill="currentColor"/></svg>
-            <span>车门上锁</span>
+            <div class="onstar-tile-copy"><span>车门上锁</span><small>一键安全落锁</small></div>
           </button>
           <button class="onstar-tile" data-act="openWindows">
-            <!-- Window with Down Arrow (1:1 with Image 3!) -->
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4.5 13l5.5-6h8.5a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1v-5z"/>
               <path d="M12.5 11v4.5m0 0l-2-2m2 2l2-2"/>
             </svg>
-            <span>车窗开启</span>
+            <div class="onstar-tile-copy"><span>车窗开启</span><small>透气散热留缝</small></div>
           </button>
           <button class="onstar-tile" data-act="closeWindows">
-            <!-- Window with Up Arrow (1:1 with Image 3!) -->
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4.5 13l5.5-6h8.5a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1v-5z"/>
               <path d="M12.5 15.5V11m0 0l-2 2m2-2l2 2"/>
             </svg>
-            <span>车窗关闭</span>
+            <div class="onstar-tile-copy"><span>车窗关闭</span><small>四门一键升窗</small></div>
           </button>
           <button class="onstar-tile" data-act="openTrunk">
-            <!-- Exact Image 3 Iconic Rear-Half Cutaway Open Trunk Icon -->
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3.5 7.5h3.2c1.6 0 2.8 1.2 4.1 2.7.9 1 1.8 1.5 3.1 1.5h2.7a2.4 2.4 0 0 1 2.4 2.4v2.1a1.8 1.8 0 0 1-1.8 1.8h-2.4"/>
               <path d="M13.3 11.2l4.4-3.7h2.3"/>
               <path d="M3.5 18h4.5"/>
               <circle cx="11.4" cy="17.8" r="2.8"/>
             </svg>
-            <span>后备箱解锁</span>
+            <div class="onstar-tile-copy"><span>后备箱解锁</span><small>远程开启尾门</small></div>
           </button>
           <button class="onstar-tile" data-act="closeTrunk">
-            <!-- Matching Rear-Half Cutaway Trunk + Mini Lock Icon -->
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3.5 8h3.2c1.6 0 2.8 1.2 4.1 2.7.9 1 1.8 1.5 3.1 1.5h2.7a2.4 2.4 0 0 1 2.4 2.4v1.6a1.8 1.8 0 0 1-1.8 1.8h-2.4"/>
               <path d="M3.5 18h4.5"/>
@@ -4130,39 +4284,43 @@
               <rect x="14.6" y="6.2" width="5.2" height="3.8" rx="1"/>
               <path d="M15.8 6.2V5a1.4 1.4 0 0 1 2.8 0v1.2"/>
             </svg>
-            <span>后备箱上锁</span>
+            <div class="onstar-tile-copy"><span>后备箱上锁</span><small>锁定尾门防盗</small></div>
           </button>
           <button class="onstar-tile" data-act="horn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5.5L6.5 9H3.5v6h3L11 18.5v-13z"/><path d="M15.2 9a4.2 4.2 0 0 1 0 6"/><path d="M18 6.5a7.8 7.8 0 0 1 0 11"/></svg>
-            <span>闪灯鸣笛</span>
+            <div class="onstar-tile-copy"><span>闪灯鸣笛</span><small>地库快速寻车</small></div>
           </button>
           <button class="onstar-tile" data-act="stopHorn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5.5L6.5 9H3.5v6h3L11 18.5v-13z"/><line x1="21" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="21" y2="15"/></svg>
-            <span>取消鸣笛</span>
+            <div class="onstar-tile-copy"><span>取消鸣笛</span><small>停止寻车警示</small></div>
           </button>
         </div>
 
-        <div class="group-label">3D 展厅开合演示（仅本地 3D 展示，不控真车）</div>
-        <div class="demo-pill-row">
-          <button class="demo-pill-btn" data-act="demoHood">发动机盖</button>
-          <button class="demo-pill-btn" data-act="demoSunroof">全景天窗</button>
-          <button class="demo-pill-btn" data-act="demoMirrors">后视镜</button>
-          <button class="demo-pill-btn" data-act="demoAllOpen">全车展开</button>
-          <button class="demo-pill-btn" data-act="demoAllClose">全车闭合</button>
-        </div>
-        <div class="demo-pill-row">
-          <button class="demo-pill-btn" data-act="lf">左前门</button>
-          <button class="demo-pill-btn" data-act="rf">右前门</button>
-          <button class="demo-pill-btn" data-act="lr">左后门</button>
-          <button class="demo-pill-btn" data-act="rr">右后门</button>
-          <button class="demo-pill-btn" data-act="lights">迎宾车灯</button>
-        </div>
-        <div class="demo-pill-row">
-          <button class="demo-pill-btn" data-act="demoWinLf">左前窗</button>
-          <button class="demo-pill-btn" data-act="demoWinRf">右前窗</button>
-          <button class="demo-pill-btn" data-act="demoWinLr">左后窗</button>
-          <button class="demo-pill-btn" data-act="demoWinRr">右后窗</button>
-        </div>
+        <details class="demo-fold-card">
+          <summary>3D 展厅开合演示（仅本地 3D 展示，不控真车）</summary>
+          <div class="demo-fold-body">
+            <div class="demo-pill-row">
+              <button class="demo-pill-btn" data-act="demoHood">发动机盖</button>
+              <button class="demo-pill-btn" data-act="demoSunroof">全景天窗</button>
+              <button class="demo-pill-btn" data-act="demoMirrors">后视镜</button>
+              <button class="demo-pill-btn" data-act="demoAllOpen">全车展开</button>
+              <button class="demo-pill-btn" data-act="demoAllClose">全车闭合</button>
+            </div>
+            <div class="demo-pill-row">
+              <button class="demo-pill-btn" data-act="lf">左前门</button>
+              <button class="demo-pill-btn" data-act="rf">右前门</button>
+              <button class="demo-pill-btn" data-act="lr">左后门</button>
+              <button class="demo-pill-btn" data-act="rr">右后门</button>
+              <button class="demo-pill-btn" data-act="lights">迎宾车灯</button>
+            </div>
+            <div class="demo-pill-row">
+              <button class="demo-pill-btn" data-act="demoWinLf">左前窗</button>
+              <button class="demo-pill-btn" data-act="demoWinRf">右前窗</button>
+              <button class="demo-pill-btn" data-act="demoWinLr">左后窗</button>
+              <button class="demo-pill-btn" data-act="demoWinRr">右后窗</button>
+            </div>
+          </div>
+        </details>
       </section>
 
       <!-- TAB 3: 全车体检 (1:1 with ui_concept_health) -->
@@ -4795,6 +4953,10 @@
                   </div>
                 </div>
                 <div class="diag-row">
+                  <span>3D 车模清晰度</span>
+                  <button class="mini-pill-btn active" id="meQualityBtn" type="button"><span id="meQualityLabel">超清画质</span></button>
+                </div>
+                <div class="diag-row">
                   <span>鸣笛模拟音效</span>
                   <button class="mini-pill-btn active" id="soundToggle">已开启</button>
                 </div>
@@ -4926,6 +5088,20 @@
         <button class="chip-btn" id="confirmCmdCancelBtn" type="button" style="padding:11px">取消</button>
         <button class="chip-btn active" id="confirmCmdOkBtn" type="button" style="padding:11px">确定执行</button>
       </div>
+    </div>
+  </div>
+
+  <div class="wizard-backdrop" id="hornLevelModal" hidden>
+    <div class="wizard-sheet" role="dialog" aria-modal="true" aria-labelledby="hornLevelTitle" style="gap:10px">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="section-title" id="hornLevelTitle" style="font-size:15.5px">闪灯鸣笛寻车 · 选择档位</span>
+      </div>
+      <div style="font-size:12px;color:var(--text-secondary);line-height:1.5">选择寻车鸣笛的音量档位</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px">
+        <button class="chip-btn" id="hornLevelLowBtn" type="button" style="padding:11px">轻声（低）</button>
+        <button class="chip-btn" id="hornLevelHighBtn" type="button" style="padding:11px">大声（高）</button>
+      </div>
+      <button class="chip-btn" id="hornLevelCancelBtn" type="button" style="padding:11px">取消</button>
     </div>
   </div>
 
@@ -5238,7 +5414,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '6.1.16';
+      var BASE_VER = '6.1.19';
       // 6.1.0 强制使用内置包，排除旧 OTA 缓存覆盖内置 UI 的情况。
       var FORCE_BUILTIN = true;
       var DB_NAME = 'buick_ota_db_v1';

@@ -23349,38 +23349,91 @@ void main() {
   function playOpening(video, { openingSeconds, sound }) {
     return new Promise((resolve) => {
       let finished = false;
-      let deadline = setTimeout(finish, 1800);
+      let blobUrl = "";
+      let revealed = false;
+      let deadline = setTimeout(finish, 2400);
+      const rate = 5 / openingSeconds;
+      function cleanup() {
+        video.removeEventListener("loadeddata", onReady);
+        video.removeEventListener("canplay", onReady);
+        video.removeEventListener("playing", onPlaying);
+        video.removeEventListener("timeupdate", onTimeUpdate);
+        video.removeEventListener("ended", finish);
+        video.removeEventListener("error", finish);
+        if (blobUrl) {
+          const toRevoke = blobUrl;
+          blobUrl = "";
+          setTimeout(() => {
+            try {
+              URL.revokeObjectURL(toRevoke);
+            } catch {
+            }
+          }, 400);
+        }
+      }
       function finish() {
         if (finished) return;
         finished = true;
         clearTimeout(deadline);
-        video.removeEventListener("playing", onPlaying);
-        video.removeEventListener("ended", finish);
-        video.removeEventListener("error", finish);
+        cleanup();
         video.pause();
         resolve();
       }
       function showFrame() {
-        if (!finished) video.classList.add("has-frame");
+        if (finished || revealed) return;
+        revealed = true;
+        video.classList.add("has-frame");
+      }
+      function onTimeUpdate() {
+        if (!revealed && video.currentTime > 0.03) {
+          showFrame();
+          video.removeEventListener("timeupdate", onTimeUpdate);
+        }
       }
       function onPlaying() {
-        if (typeof video.requestVideoFrameCallback === "function") video.requestVideoFrameCallback(showFrame);
-        else showFrame();
+        if (Math.abs(video.playbackRate - rate) > 0.01) {
+          video.defaultPlaybackRate = rate;
+          video.playbackRate = rate;
+        }
+        if (typeof video.requestVideoFrameCallback === "function") {
+          video.requestVideoFrameCallback(() => showFrame());
+        } else if (video.readyState >= 2 && video.currentTime > 0) {
+          showFrame();
+        }
         clearTimeout(deadline);
-        deadline = setTimeout(finish, openingSeconds * 1e3 + 250);
+        deadline = setTimeout(finish, openingSeconds * 1e3 + 350);
       }
+      let playStarted = false;
+      function onReady() {
+        if (finished || playStarted) return;
+        playStarted = true;
+        video.defaultPlaybackRate = rate;
+        video.playbackRate = rate;
+        video.play().catch(() => {
+          if (finished) return;
+          if (video.muted) return finish();
+          video.muted = true;
+          return video.play().catch(finish);
+        });
+      }
+      video.addEventListener("loadeddata", onReady, { once: true });
+      video.addEventListener("canplay", onReady, { once: true });
       video.addEventListener("playing", onPlaying, { once: true });
+      video.addEventListener("timeupdate", onTimeUpdate);
       video.addEventListener("ended", finish, { once: true });
       video.addEventListener("error", finish, { once: true });
       video.muted = !sound;
-      video.defaultPlaybackRate = 5 / openingSeconds;
-      video.playbackRate = video.defaultPlaybackRate;
-      video.src = new URL("startup-opening.mp4", document.baseURI).href;
-      video.play().catch(() => {
+      video.playsInline = true;
+      const rawSrc = new URL("startup-opening.mp4", document.baseURI).href;
+      fetch(rawSrc).then((resp) => resp.ok ? resp.blob() : Promise.reject(new Error("HTTP " + resp.status))).then((blob) => {
         if (finished) return;
-        if (video.muted) return finish();
-        video.muted = true;
-        return video.play().catch(finish);
+        blobUrl = URL.createObjectURL(blob);
+        video.src = blobUrl;
+        video.load();
+      }).catch(() => {
+        if (finished) return;
+        video.src = rawSrc;
+        video.load();
       });
     });
   }
@@ -27881,9 +27934,6 @@ void main() {
     _post(apiPath, body, extra = {}, auth = true) {
       return this._request("POST", apiPath, body, extra, auth);
     }
-    _get(apiPath, extra = {}, auth = true) {
-      return this._request("GET", apiPath, null, extra, auth);
-    }
     async _postNativeOAuthJwt(payloadObj, qs = "", checkSession) {
       const httpPlugin = getNativeHttpPlugin();
       if (!httpPlugin) {
@@ -28302,6 +28352,20 @@ void main() {
         serviceCount: Array.isArray(primaryPkg && primaryPkg.pcgservices) ? primaryPkg.pcgservices.length : 0,
         dataPackageCount: dataList.length
       };
+    }
+    // 安吉星服务包/可用功能开关（一键远控按这个显示哪些控制项）
+    async getAvailableFuncs(vin) {
+      const vinQ = encodeURIComponent(vin || this.vin || "");
+      if (!vinQ) return null;
+      const d = await this._requestWithAuthRetry(
+        "GET",
+        `/sos/package/v1/vehicle_package/avaliableFuncs?vin=${vinQ}`,
+        null,
+        {},
+        "\u5B89\u5409\u661F\u53EF\u7528\u529F\u80FD"
+      );
+      const map = d && typeof d === "object" ? d.map || d.data?.map || d : null;
+      return map && typeof map === "object" ? map : null;
     }
     async getNativeVehicleProfile(source) {
       if (!this.vin) return null;
@@ -28854,6 +28918,8 @@ void main() {
       const fuelAmountL = getVal("FUEL AMOUNT");
       const fuelCapacityL = getVal("FUEL CAPACITY");
       const fuelRangeKm = getVal("GAS RANGE");
+      const batteryPct = getVal("EV BATTERY LEVEL");
+      const batteryRangeKm = getVal("EV RANGE");
       const odometer = getVal("ODOMETER");
       const oilLifePct = getVal("OIL LIFE");
       const lastTripDistanceKm = getVal("LAST TRIP TOTAL DISTANCE");
@@ -28979,6 +29045,8 @@ void main() {
         fuelAmountL: fuelAmountL != null ? Number(fuelAmountL.toFixed(2)) : void 0,
         fuelCapacityL: fuelCapacityL != null ? Number(fuelCapacityL.toFixed(1)) : void 0,
         fuelRangeKm: fuelRangeKm != null ? Math.round(fuelRangeKm) : void 0,
+        batteryPct: batteryPct != null ? Math.round(batteryPct) : void 0,
+        batteryRangeKm: batteryRangeKm != null ? Math.round(batteryRangeKm) : void 0,
         oilLifePct: oilLifePct != null ? Math.round(oilLifePct) : void 0,
         avgConsumption: avgConsumption != null ? avgConsumption : void 0,
         lastTripDistanceKm: lastTripDistanceKm != null ? Number(lastTripDistanceKm.toFixed(1)) : void 0,
@@ -29243,6 +29311,8 @@ void main() {
       if (action === "unlock") telemetryPatch.locked = false;
       if (action === "openWindows") telemetryPatch.windowsOpen = true;
       if (action === "closeWindows") telemetryPatch.windowsOpen = false;
+      if (action === "openTrunk") telemetryPatch.trunkOpen = true;
+      if (action === "closeTrunk") telemetryPatch.trunkOpen = false;
       if (action === "horn") telemetryPatch.hornActive = true;
       if (action === "stopHorn") telemetryPatch.hornActive = false;
       return {
@@ -30147,21 +30217,35 @@ void main() {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   }
   function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
-    const rangeKm = widgetNumber(data.fuelRangeKm, 3e3);
+    const fuelRangeKm = widgetNumber(data.fuelRangeKm, 3e3);
     const fuelPercent = widgetNumber(data.fuelPct, 100);
+    const batteryRangeKm = widgetNumber(data.batteryRangeKm, 3e3);
+    const batteryPercent = widgetNumber(data.batteryPct, 100);
     const odometerKm = widgetNumber(data.odometer, 3e6);
     const locked = typeof data.locked === "boolean" ? data.locked : null;
     const updatedAt = timestamp(data.dataTime) ?? timestamp(data.updatedAt) ?? fallbackTime;
-    if ([rangeKm, fuelPercent, odometerKm, locked].every((value) => value == null) || updatedAt == null || updatedAt < (previous?.updatedAt ?? 0)) return previous;
+    if ([fuelRangeKm, fuelPercent, batteryRangeKm, batteryPercent, odometerKm, locked].every((value) => value == null) || updatedAt == null || updatedAt < (previous?.updatedAt ?? 0)) return previous;
+    const mergedFuelRangeKm = fuelRangeKm ?? previous?.fuelRangeKm ?? (previous?.batteryRangeKm == null && previous?.batteryPercent == null ? previous?.rangeKm ?? null : null);
+    const mergedFuelPercent = fuelPercent ?? previous?.fuelPercent ?? null;
+    const mergedBatteryRangeKm = batteryRangeKm ?? previous?.batteryRangeKm ?? null;
+    const mergedBatteryPercent = batteryPercent ?? previous?.batteryPercent ?? null;
+    const hasEv = mergedBatteryPercent != null || mergedBatteryRangeKm != null;
+    const rangeKm = mergedFuelRangeKm != null && mergedBatteryRangeKm != null ? mergedFuelRangeKm + mergedBatteryRangeKm : mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null;
     const model = String(name ?? "").trim();
-    return {
+    const snapshot = {
       name: model && !/\bVIN\b|\b[A-HJ-NPR-Z0-9]{17}\b/i.test(model) ? model.slice(0, 28) : "\u522B\u514B\u8F66\u8F86",
-      rangeKm: rangeKm ?? previous?.rangeKm ?? null,
-      fuelPercent: fuelPercent ?? previous?.fuelPercent ?? null,
+      rangeKm,
+      fuelPercent: mergedFuelPercent,
       odometerKm: odometerKm ?? previous?.odometerKm ?? null,
       locked: locked ?? previous?.locked ?? null,
       updatedAt
     };
+    if (hasEv) {
+      snapshot.batteryPercent = mergedBatteryPercent;
+      snapshot.batteryRangeKm = mergedBatteryRangeKm;
+      if (mergedFuelRangeKm != null) snapshot.fuelRangeKm = mergedFuelRangeKm;
+    }
+    return snapshot;
   }
   function publishWidgetSnapshot(snapshot) {
     const capacitor = window.Capacitor;
@@ -30300,8 +30384,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.16";
-  var APP_BUILD = "231";
+  var APP_BASE_VERSION = "6.1.19";
+  var APP_BUILD = "234";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -30888,9 +30972,9 @@ void main() {
         misses.push(now);
         if (misses.length >= 3 && now - misses[0] >= 45e3) change("approach");
       },
-      observe(rssi, connect, now, lockEnabled = false) {
+      observe(rssi, connect, now) {
         misses = [];
-        if (phase === "approach" || phase === "inside" && lockEnabled) return;
+        if (phase === "approach") return;
         if (rssi > connect - 4) {
           farSince = lastFar = null;
           return;
@@ -31487,6 +31571,7 @@ void main() {
     let stablePeak = null;
     let lockConfirmed = false;
     let lastSampleAt = 0;
+    let lastAutoUnlockWaitNote = 0;
     let manualBusy = false;
     let retryPending = false;
     const validSignal = (n) => Number.isInteger(n) && n >= -127 && n < 0;
@@ -32497,22 +32582,43 @@ void main() {
         throw err;
       }
     }
+    const RKE_COMMANDS = {
+      lock: { cmd: 1, ack: 1, check: (p) => p[14] === 1 && p[15] === 1 && p[16] === 1 && p[17] === 1 },
+      unlock: { cmd: 3, ack: 1, check: (p) => p[14] === 2 && p[15] === 2 && p[16] === 2 && p[17] === 2 },
+      // 尾门 0x04：开/关同一个码，重复发即翻转；结果 07=已打开 / 01=已关闭
+      trunk: { cmd: 4, ack: 2, check: (p) => p[14] === 7 || p[14] === 1 },
+      // 车窗：0x1B 四门降下（结果 07070707），0x1C 四门升起（结果 01010101）
+      winOpen: { cmd: 27, ack: 2, check: (p) => p[14] === 7 && p[15] === 7 && p[16] === 7 && p[17] === 7 },
+      winClose: { cmd: 28, ack: 2, check: (p) => p[14] === 1 && p[15] === 1 && p[16] === 1 && p[17] === 1 },
+      // 启动 0x0B / 熄火 0x0C：结果帧 result=0 只代表“执行中”，最终状态随后续 0302/9209 状态通知
+      start: { cmd: 11, ack: 2, check: (p) => p[14] === 0 },
+      stop: { cmd: 12, ack: 2, check: (p) => p[14] === 0 }
+    };
     async function rke(action, atc, m) {
+      const def = RKE_COMMANDS[action];
+      if (!def) throw new Error(`\u672A\u77E5\u84DD\u7259\u8F66\u63A7\u52A8\u4F5C\uFF1A${action}`);
+      const { cmd, ack, check } = def;
       rkeBusy = true;
       try {
-        const cmd = action === "lock" ? 1 : 3;
         await writeFrame(16, [2, 4, 1, 1, cmd], true);
         const ch = await waitFrame((f) => f.encrypted && f.plain[0] === 2 && f.plain[1] === 4 && f.plain[2] === 0, 6e3, "RKE \u6311\u6218");
         const token = ch.plain.slice(7, 11);
         await writeFrame(20, [2, 3, 2, 5, cmd, ...token], true);
         const done = await waitFrame((f) => f.encrypted && f.plain[0] === 3 && f.plain[1] === 3, 8e3, "\u6267\u884C\u7ED3\u679C");
-        const want = cmd === 1 ? [1, 1, 1, 1] : [2, 2, 2, 2];
-        const ok = want.every((v, i) => done.plain[14 + i] === v);
-        await writeFrame(0, [3, 3, 0, 1, 0, 1, 3, 1, 1, 0], true).catch(() => {
+        const ok = check(done.plain);
+        await writeFrame(0, [3, 3, 0, 1, 0, 1, 3, ack, 1, 0], true).catch(() => {
         });
         if (ok) {
           m.atc = atc;
           saveMaterial(m);
+          try {
+            if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+              window.dispatchEvent(new CustomEvent("buick:rke-confirmed", {
+                detail: { action, result: Array.from(done.plain) }
+              }));
+            }
+          } catch {
+          }
         }
         return ok;
       } finally {
@@ -32717,7 +32823,7 @@ void main() {
                 lastRssi = rssi;
                 note(`\u8FDE\u63A5\u4FE1\u53F7 ${rssi} dBm \xB7 \u8BFB\u53D6 ${now - tickStart} ms`);
                 paintAll();
-                trip.observe(rssi, nearDbm(), now, autoLockAway);
+                trip.observe(rssi, nearDbm(), now);
                 if (manualBusy) return;
                 if (autoLockAway && trip.canLock(autoUnlock) && movedAway(rssi)) {
                   trip.attempt("lock");
@@ -32734,7 +32840,8 @@ void main() {
                   nextDelay = 100;
                   return;
                 }
-                if (autoUnlock && liveSession && trip.approaching(rssi, effectiveUnlockDbm())) {
+                const approaching = autoUnlock && liveSession && trip.approaching(rssi, effectiveUnlockDbm());
+                if (approaching) {
                   trip.attempt("unlock");
                   resetDeparture();
                   stablePeak = effectiveUnlockDbm();
@@ -32748,6 +32855,9 @@ void main() {
                     note("\u81EA\u52A8\u89E3\u9501\u672A\u786E\u8BA4");
                     report("\u81EA\u52A8\u89E3\u9501\u672A\u786E\u8BA4\uFF0C\u8BF7\u5C1D\u8BD5\u624B\u52A8\u89E3\u9501", "error");
                   }
+                } else if (autoUnlock && liveSession && now - lastAutoUnlockWaitNote > 5e3) {
+                  lastAutoUnlockWaitNote = now;
+                  note(`\u81EA\u52A8\u89E3\u9501\u7B49\u5F85 \xB7 \u4FE1\u53F7 ${rssi} dBm / \u9608\u503C ${effectiveUnlockDbm()} / \u9636\u6BB5 ${trip.phase}`);
                 }
               } else {
                 note("\u672C\u6B21\u4FE1\u53F7\u65E0\u6548");
@@ -32910,6 +33020,7 @@ void main() {
       }
     }
     async function setKeyEnabled(on, silent = false) {
+      const wasEnabled = keyEnabled;
       keyEnabled = Boolean(on);
       trip.seen();
       lastNotice = "";
@@ -32921,6 +33032,7 @@ void main() {
       if (keyEnabled) {
         keyRevoked = false;
         authRejectStreak = 0;
+        if (!wasEnabled) trip.reset();
         uiPhase = "scanning";
         uiStatusDetail = "\u6B63\u5728\u641C\u7D22\u9644\u8FD1\u8F66\u8F86\u2026";
         if (!silent) report("\u84DD\u7259\u94A5\u5319\u5DF2\u5F00\u542F", "info");
@@ -33178,10 +33290,20 @@ void main() {
         throw new Error(friendlyErr(err));
       }
     }
+    const BLE_ACTION_RKE = {
+      bleLock: "lock",
+      bleUnlock: "unlock",
+      bleOpenTrunk: "trunk",
+      bleCloseTrunk: "trunk",
+      bleOpenWindows: "winOpen",
+      bleCloseWindows: "winClose",
+      bleStart: "start",
+      bleStop: "stop"
+    };
     async function performBleAction(type, connectedVin) {
-      if (type !== "bleLock" && type !== "bleUnlock") {
-        throw new Error(`\u672A\u77E5\u84DD\u7259\u52A8\u4F5C\uFF1A${type}`);
-      }
+      const action = BLE_ACTION_RKE[type];
+      if (!action) throw new Error(`\u672A\u77E5\u84DD\u7259\u52A8\u4F5C\uFF1A${type}`);
+      const isLockAction = action === "lock" || action === "unlock";
       const m = loadMaterial();
       if (!m) throw new Error("\u8BF7\u5148\u5BFC\u5165\u84DD\u7259\u6570\u5B57\u94A5\u5319");
       if (!plugin || typeof plugin.bleWrite !== "function") {
@@ -33217,9 +33339,8 @@ void main() {
           throw err;
         }
       }
-      const action = type === "bleLock" ? "lock" : "unlock";
       if (!keyEnabled || !liveSession) throw new Error("USER_CANCELLED");
-      if (connectedVin !== void 0) {
+      if (isLockAction && connectedVin !== void 0) {
         trip.attempt(action);
         resetDeparture();
         lockConfirmed = false;
@@ -33227,11 +33348,15 @@ void main() {
       }
       const ok = await rke(action, liveSession.atc, liveSession.m);
       if (ok) {
-        lockConfirmed = action === "lock";
-        if (connectedVin === void 0) {
-          trip.attempt(action);
-          resetDeparture();
-          addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\uFF1A${action === "lock" ? "\u84DD\u7259\u4E0A\u9501" : "\u84DD\u7259\u89E3\u9501"}\u6210\u529F`, "ok");
+        if (isLockAction) {
+          lockConfirmed = action === "lock";
+          if (connectedVin === void 0) {
+            trip.attempt(action);
+            resetDeparture();
+            addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\uFF1A${action === "lock" ? "\u84DD\u7259\u4E0A\u9501" : "\u84DD\u7259\u89E3\u9501"}\u6210\u529F`, "ok");
+          }
+        } else if (connectedVin === void 0) {
+          addActionLog2(`\u84DD\u7259\u6307\u4EE4 ${type} \u6210\u529F`, "ok");
         }
       }
       paintAll();
@@ -33780,6 +33905,7 @@ void main() {
       el.autoUnlockSwitch?.addEventListener("change", async (e) => {
         autoUnlock = e.target.checked;
         resetDeparture();
+        if (autoUnlock) trip.reset();
         localStorage.setItem("buick.dk.autounlock", autoUnlock ? "1" : "0");
         if (autoUnlock && !keyEnabled) await setKeyEnabled(true);
         paintAll();
@@ -33922,9 +34048,21 @@ void main() {
     if (abs <= 98) return "\u7EA6 8 \u7C73 \xB7 \u8F83\u8FDC";
     return "\u7EA6 12 \u7C73+ \xB7 \u6781\u8FDC";
   }
+  var BLE_ACTION_STEPS = {
+    bleUnlock: { label: "\u84DD\u7259\u89E3\u9501", sub: "\u84DD\u7259\u76F4\u8FDE\u53D1\u9001\u89E3\u9501\u6307\u4EE4", icon: "unlock", feature: "VK_All_Door_Ctrl" },
+    bleLock: { label: "\u84DD\u7259\u4E0A\u9501", sub: "\u84DD\u7259\u76F4\u8FDE\u53D1\u9001\u4E0A\u9501\u6307\u4EE4", icon: "lock", feature: "VK_All_Door_Ctrl" },
+    bleOpenWindows: { label: "\u84DD\u7259\u964D\u7A97", sub: "\u84DD\u7259\u76F4\u8FDE\u56DB\u95E8\u964D\u7A97\u901A\u98CE", icon: "window", feature: "VK_All_Win_Ctrl" },
+    bleCloseWindows: { label: "\u84DD\u7259\u5347\u7A97", sub: "\u84DD\u7259\u76F4\u8FDE\u56DB\u95E8\u5347\u7A97\u95ED\u5408", icon: "window", feature: "VK_All_Win_Ctrl" },
+    bleOpenTrunk: { label: "\u84DD\u7259\u5C3E\u95E8", sub: "\u84DD\u7259\u76F4\u8FDE\u89E6\u53D1\u7535\u52A8\u5C3E\u95E8", icon: "trunk", feature: "VK_Power_Rear_Closure_Ctrl" },
+    bleStart: { label: "\u84DD\u7259\u542F\u52A8", sub: "\u84DD\u7259\u76F4\u8FDE\u8FDC\u7A0B\u542F\u52A8\u5F15\u64CE", icon: "power", feature: "VK_Engine_Ctrl" },
+    bleStop: { label: "\u84DD\u7259\u7184\u706B", sub: "\u84DD\u7259\u76F4\u8FDE\u53D6\u6D88\u8FDC\u7A0B\u542F\u52A8", icon: "power", feature: "VK_Engine_Ctrl" }
+  };
+  function isBleActionStep(type) {
+    return Object.prototype.hasOwnProperty.call(BLE_ACTION_STEPS, type);
+  }
   function normalizeStep(raw) {
     if (!raw || typeof raw !== "object") return null;
-    if (raw.type === "bleUnlock" || raw.type === "bleLock") {
+    if (isBleActionStep(raw.type)) {
       return { type: raw.type };
     }
     if (raw.type === "delay") {
@@ -33979,18 +34117,21 @@ void main() {
     return res;
   }
   function stepLabel(step) {
-    if (step.type === "bleUnlock") return "\u84DD\u7259\u89E3\u9501";
-    if (step.type === "bleLock") return "\u84DD\u7259\u4E0A\u9501";
+    const meta = BLE_ACTION_STEPS[step.type];
+    if (meta) return meta.label;
     return `\u7B49\u5F85 ${step.seconds}s`;
   }
   function stepSubLabel(step) {
-    if (step.type === "bleUnlock") return "\u84DD\u7259\u76F4\u8FDE\u53D1\u9001\u89E3\u9501\u6307\u4EE4";
-    if (step.type === "bleLock") return "\u84DD\u7259\u76F4\u8FDE\u53D1\u9001\u4E0A\u9501\u6307\u4EE4";
+    const meta = BLE_ACTION_STEPS[step.type];
+    if (meta) return meta.sub;
     return `\u987A\u5E8F\u5EF6\u65F6 ${step.seconds} \u79D2\u540E\u6267\u884C\u4E0B\u4E00\u6B65`;
   }
   var ICONS = {
     unlock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.4"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.7-1.4"/></svg>',
     lock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.4"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg>',
+    window: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 12h16"/></svg>',
+    trunk: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16h18v-3l-2-5H7l-4 5z"/><path d="M16 8l3-3"/></svg>',
+    power: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>',
     delay: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.8"/><path d="M9.5 3h5"/></svg>',
     check: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 12.5 10 17.5 19 7.5"/></svg>',
     play: '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5.2v13.6c0 .9 1 1.4 1.8.9l10.6-6.8c.7-.4.7-1.4 0-1.8L8.8 4.3C8 3.8 7 4.3 7 5.2z"/></svg>',
@@ -33999,8 +34140,8 @@ void main() {
     signal: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11L12 22V2l5.5 4.5-11 11"/></svg>'
   };
   function stepIcon(type) {
-    if (type === "bleUnlock") return ICONS.unlock;
-    if (type === "bleLock") return ICONS.lock;
+    const meta = BLE_ACTION_STEPS[type];
+    if (meta && ICONS[meta.icon]) return ICONS[meta.icon];
     return ICONS.delay;
   }
   function mountBleScenes({ showToast: showToast2 = () => {
@@ -34198,7 +34339,7 @@ void main() {
               finalResult = `stopped@${i + 1}`;
               break;
             }
-          } else if (step.type === "bleUnlock" || step.type === "bleLock") {
+          } else if (isBleActionStep(step.type)) {
             if (auto && dk2?.bleReadyState?.().automaticKeyControl) {
               finalResult = "stopped@key";
               break;
@@ -34654,9 +34795,19 @@ void main() {
       <div class="bs-tray">
         <div class="bs-tray-label">\u6DFB\u52A0\u52A8\u4F5C\u79EF\u6728</div>
         <div class="bs-tray-grid">
-          <button type="button" class="bs-tray-btn" data-bs-add-step="bleUnlock">${ICONS.unlock}<span>+ \u84DD\u7259\u89E3\u9501</span></button>
-          <button type="button" class="bs-tray-btn" data-bs-add-step="delay">${ICONS.delay}<span>+ \u7B49\u5F85\u5EF6\u65F6</span></button>
-          <button type="button" class="bs-tray-btn" data-bs-add-step="bleLock">${ICONS.lock}<span>+ \u84DD\u7259\u4E0A\u9501</span></button>
+          ${[
+        ["bleUnlock", "+ \u84DD\u7259\u89E3\u9501"],
+        ["bleLock", "+ \u84DD\u7259\u4E0A\u9501"],
+        ["delay", "+ \u7B49\u5F85\u5EF6\u65F6"],
+        ["bleOpenWindows", "+ \u84DD\u7259\u964D\u7A97"],
+        ["bleCloseWindows", "+ \u84DD\u7259\u5347\u7A97"],
+        ["bleOpenTrunk", "+ \u84DD\u7259\u5C3E\u95E8"],
+        ["bleStart", "+ \u84DD\u7259\u542F\u52A8"],
+        ["bleStop", "+ \u84DD\u7259\u7184\u706B"]
+      ].filter(([type]) => {
+        const feat = BLE_ACTION_STEPS[type]?.feature;
+        return !feat || !window.BuickVehicleFeatures || window.BuickVehicleFeatures.has(feat);
+      }).map(([type, text]) => `<button type="button" class="bs-tray-btn" data-bs-add-step="${type}">${stepIcon(type)}<span>${text}</span></button>`).join("")}
         </div>
       </div>
     `;
@@ -35288,6 +35439,63 @@ void main() {
     return { rows, distance: total("distance"), cost: total("cost"), trips: total("count") ?? 0 };
   }
 
+  // www/vehicle-features.js
+  var FEATURE_CACHE_KEY = "buick_vehicle_features_v1";
+  function normalizeFeatureList(list) {
+    if (!Array.isArray(list)) return null;
+    const out = [];
+    for (const item of list) {
+      const code = typeof item?.featureCode === "string" ? item.featureCode.trim() : "";
+      if (!code) continue;
+      out.push({
+        featureCode: code,
+        featureValue: item.featureValue == null ? "" : String(item.featureValue)
+      });
+    }
+    return out;
+  }
+  function featureSupported(list, code) {
+    if (!Array.isArray(list)) return null;
+    const row = list.find((item) => item.featureCode === code);
+    if (!row) return false;
+    const value = String(row.featureValue || "").trim().toLowerCase();
+    return value !== "" && value !== "no";
+  }
+  function hasAnyFeature(list, codes) {
+    if (!Array.isArray(list)) return null;
+    return codes.some((code) => featureSupported(list, code) === true);
+  }
+  function loadFeatureCache(vin) {
+    try {
+      const rec = JSON.parse(localStorage.getItem(FEATURE_CACHE_KEY) || "null");
+      if (!rec || typeof rec !== "object" || !Array.isArray(rec.features)) return null;
+      if (vin && rec.vin && rec.vin !== vin) return null;
+      return rec;
+    } catch {
+      return null;
+    }
+  }
+  function saveFeatureCache(vin, features, bindBle, source = "") {
+    const rec = {
+      vin: vin || "",
+      features: normalizeFeatureList(features) || [],
+      bindBle: Boolean(bindBle),
+      source: source || "",
+      at: Date.now()
+    };
+    try {
+      localStorage.setItem(FEATURE_CACHE_KEY, JSON.stringify(rec));
+    } catch {
+    }
+    return rec;
+  }
+  function clearFeatureCache() {
+    try {
+      localStorage.removeItem(FEATURE_CACHE_KEY);
+    } catch {
+    }
+  }
+
   // www/app.js
   var getLicenseVin = () => "";
   var latestNativeProfile = null;
@@ -35377,15 +35585,10 @@ void main() {
   var speedHud = document.querySelector("#speedHud");
   var speedHudVal = document.querySelector("#speedHudVal");
   var speedHudMeta = document.querySelector("#speedHudMeta");
-  var paintInput = document.querySelector("#paint");
   var actionLogEl = document.querySelector("#actionLog");
   var actionLogCount = document.querySelector("#actionLogCount");
   var clearLogBtn = document.querySelector("#clearLogBtn");
   var diagDoorSummary = document.querySelector("#diagDoorSummary");
-  var barEl = document.querySelector("#bar");
-  if (barEl) {
-    barEl.innerHTML = Array.from({ length: 21 }, () => "<i></i>").join("");
-  }
   var startupMotion = configureStartupMotion(document.querySelector("#startupOpeningVideo"));
   var introAnim = {
     started: false,
@@ -35498,6 +35701,97 @@ void main() {
     telemetryDriving: false,
     telemetryDriveUntil: 0
   };
+  var realVehicleStatus = {
+    locked: null,
+    windowsOpen: null,
+    trunkOpen: null,
+    engineOn: null,
+    sunroofOpen: null,
+    hornActive: null,
+    doors: { lf: null, rf: null, lr: null, rr: null },
+    doorWindows: { lf: null, rf: null, lr: null, rr: null },
+    updatedAt: 0,
+    source: ""
+  };
+  function resetRealVehicleStatus() {
+    realVehicleStatus.locked = null;
+    realVehicleStatus.windowsOpen = null;
+    realVehicleStatus.trunkOpen = null;
+    realVehicleStatus.engineOn = null;
+    realVehicleStatus.sunroofOpen = null;
+    realVehicleStatus.hornActive = null;
+    realVehicleStatus.doors = { lf: null, rf: null, lr: null, rr: null };
+    realVehicleStatus.doorWindows = { lf: null, rf: null, lr: null, rr: null };
+    realVehicleStatus.updatedAt = 0;
+    realVehicleStatus.source = "";
+    confirmedControlHighlights = {};
+  }
+  function realDoorOpenState() {
+    const states = Object.values(realVehicleStatus.doors);
+    if (states.some((value) => value === true)) return true;
+    if (states.length && states.every((value) => value === false)) return false;
+    return null;
+  }
+  function realWindowOpenState() {
+    if (typeof realVehicleStatus.windowsOpen === "boolean") return realVehicleStatus.windowsOpen;
+    const states = Object.values(realVehicleStatus.doorWindows);
+    if (states.some((value) => value === true)) return true;
+    if (states.length && states.every((value) => value === false)) return false;
+    return null;
+  }
+  function syncRealControlHighlights() {
+    confirmedControlHighlights = {
+      unlocked: realVehicleStatus.locked === false,
+      windows: realWindowOpenState() === true,
+      trunk: realVehicleStatus.trunkOpen === true,
+      engine: realVehicleStatus.engineOn === true,
+      sunroof: realVehicleStatus.sunroofOpen === true,
+      horn: realVehicleStatus.hornActive === true
+    };
+  }
+  function applyRealVehicleStatus(data, source = "telemetry") {
+    if (!data || typeof data !== "object") return;
+    let changed = false;
+    const setBoolean = (key, value) => {
+      if (typeof value !== "boolean") return;
+      if (realVehicleStatus[key] !== value) changed = true;
+      realVehicleStatus[key] = value;
+    };
+    setBoolean("locked", data.locked);
+    setBoolean("trunkOpen", data.trunkOpen);
+    setBoolean("engineOn", data.engineOn);
+    setBoolean("sunroofOpen", data.sunroofOpen);
+    setBoolean("hornActive", data.hornActive);
+    if (data.doors && typeof data.doors === "object") {
+      for (const key of ["lf", "rf", "lr", "rr"]) {
+        if (typeof data.doors[key] !== "boolean") continue;
+        if (realVehicleStatus.doors[key] !== data.doors[key]) changed = true;
+        realVehicleStatus.doors[key] = data.doors[key];
+      }
+    }
+    let appliedWindowMap = false;
+    if (data.windows && typeof data.windows === "object") {
+      for (const key of ["lf", "rf", "lr", "rr"]) {
+        if (typeof data.windows[key] !== "boolean") continue;
+        appliedWindowMap = true;
+        if (realVehicleStatus.doorWindows[key] !== data.windows[key]) changed = true;
+        realVehicleStatus.doorWindows[key] = data.windows[key];
+      }
+    }
+    if (appliedWindowMap) {
+      const nextOpen = Object.values(realVehicleStatus.doorWindows).some((value) => value === true);
+      if (realVehicleStatus.windowsOpen !== nextOpen) changed = true;
+      realVehicleStatus.windowsOpen = nextOpen;
+    } else if (typeof data.windowsOpen === "boolean") {
+      if (realVehicleStatus.windowsOpen !== data.windowsOpen) changed = true;
+      realVehicleStatus.windowsOpen = data.windowsOpen;
+    }
+    if (changed) {
+      realVehicleStatus.updatedAt = Date.now();
+      realVehicleStatus.source = source;
+      syncRealControlHighlights();
+    }
+  }
   var audioCtx = null;
   function playCarHorn(beeps = 2) {
     if (!state.soundEnabled) return;
@@ -35601,6 +35895,65 @@ void main() {
   };
   camera.position.copy(cameraViews.home.pos);
   var framingDistance = cameraViews.home.pos.distanceTo(cameraViews.home.target);
+  var RENDER_QUALITY_KEY = "buick_render_quality_v1";
+  var RENDER_QUALITY_PRESETS = {
+    standard: { label: "\u6807\u51C6\u753B\u8D28", desc: "\u5747\u8861\u7701\u7535 \xB7 2x \u6E32\u67D3", maxDpr: 2, plateScale: 1.5, atlasMinWidth: 2048, maxAnisotropy: 8 },
+    ultra: { label: "\u8D85\u6E05\u753B\u8D28", desc: "\u539F\u751F\u9510\u5316 \xB7 \u9AD8\u6E05\u8F66\u724C", maxDpr: 3, plateScale: 2, atlasMinWidth: 4096, maxAnisotropy: 16 }
+  };
+  var renderQualityMode = "ultra";
+  try {
+    const savedQuality = localStorage.getItem(RENDER_QUALITY_KEY);
+    if (savedQuality && RENDER_QUALITY_PRESETS[savedQuality]) renderQualityMode = savedQuality;
+  } catch {
+  }
+  function getRenderQualityPreset() {
+    return RENDER_QUALITY_PRESETS[renderQualityMode] || RENDER_QUALITY_PRESETS.ultra;
+  }
+  var CLARITY_TEX_SLOTS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "clearcoatNormalMap", "aoMap"];
+  function enhanceMaterialClarity(material, preset = getRenderQualityPreset()) {
+    if (!material) return material;
+    const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy() || 4, preset.maxAnisotropy);
+    const mats = Array.isArray(material) ? material : [material];
+    for (const m of mats) {
+      if (!m) continue;
+      for (const slot of CLARITY_TEX_SLOTS) {
+        const tex = m[slot];
+        if (!tex || !tex.isTexture) continue;
+        tex.anisotropy = maxAniso;
+        tex.generateMipmaps = true;
+        tex.minFilter = LinearMipmapLinearFilter;
+        tex.magFilter = LinearFilter;
+        tex.needsUpdate = true;
+      }
+    }
+    return material;
+  }
+  function applyRenderQuality(mode, save = true) {
+    const next = RENDER_QUALITY_PRESETS[mode] ? mode : "ultra";
+    renderQualityMode = next;
+    if (save) {
+      try {
+        localStorage.setItem(RENDER_QUALITY_KEY, next);
+      } catch {
+      }
+    }
+    const preset = getRenderQualityPreset();
+    resize();
+    for (const mesh of mountedCarMeshes) {
+      enhanceMaterialClarity(mesh.material, preset);
+    }
+    if (plateMaterials.length && currentPlateCfg) {
+      applyCustomPlate(currentPlateCfg, false);
+    }
+    const labelEl = document.querySelector("#meQualityLabel");
+    if (labelEl) labelEl.textContent = preset.label;
+    renderer.shadowMap.needsUpdate = true;
+  }
+  window.BuickRenderQuality = {
+    get: () => renderQualityMode,
+    presets: RENDER_QUALITY_PRESETS,
+    set: (mode) => applyRenderQuality(mode, true)
+  };
   var renderer = new WebGLRenderer({
     antialias: true,
     alpha: true,
@@ -37036,11 +37389,11 @@ void main() {
   function mapMaterial(material, mesh, id, rig = activeRig) {
     const matName = material && material.name || "";
     if (rig.useAssetMaterials) {
-      if (matName === "zeekr.1") return trackPlateMaterial(material.clone());
+      if (matName === "zeekr.1") return enhanceMaterialClarity(trackPlateMaterial(material.clone()));
       if (matName === rig.glassMat && !tintedGlassMats.includes(material)) {
         tintedGlassMats.push(material);
       }
-      return material;
+      return enhanceMaterialClarity(material);
     }
     if (matName === rig.paintMat) {
       return paint;
@@ -37272,8 +37625,8 @@ void main() {
     return box;
   }
   function mountVehicleObject(obj, rig, isInitialBoot = false) {
-    confirmedControlHighlights = {};
     finishVehicleArrival();
+    syncRealControlHighlights();
     clearMountedVehicle();
     if (rig && rig.assetPreview) {
       const alignMatrix = modelBoxAlignment(sceneMeshWorldBox(obj));
@@ -37599,17 +37952,23 @@ void main() {
     }
   }
   function syncUIState() {
-    const anyDoorOpen = Object.values(state.doors).some(Boolean);
     const bound = isBound();
     const isDrivingActive = state.currentSpeedKmh >= 2.5 || state.targetSpeedKmh >= 2.5;
+    const realLocked = realVehicleStatus.locked;
+    const realWindowsOpen = realWindowOpenState();
+    const realTrunkOpen = realVehicleStatus.trunkOpen;
+    const realEngineOn = realVehicleStatus.engineOn;
+    const realHornActive = realVehicleStatus.hornActive;
+    const realSunroofOpen = realVehicleStatus.sunroofOpen;
+    const realDoorOpen = realDoorOpenState();
     const badgeLock = document.querySelector("#badgeLock");
     const badgeLockText = document.querySelector("#badgeLockText");
     if (badgeLock) {
       badgeLock.hidden = !bound && !isDrivingActive;
       if (badgeLockText) {
-        badgeLockText.textContent = isDrivingActive ? "\u884C\u9A76\u4E2D" : state.locked ? "\u5DF2\u4E0A\u9501" : "\u5DF2\u89E3\u9501";
+        badgeLockText.textContent = isDrivingActive ? "\u884C\u9A76\u4E2D" : realLocked === true ? "\u5DF2\u4E0A\u9501" : realLocked === false ? "\u5DF2\u89E3\u9501" : "\u8F66\u9501";
       }
-      badgeLock.classList.toggle("on", isDrivingActive || !state.locked);
+      badgeLock.classList.toggle("on", isDrivingActive || realLocked === false);
     }
     const setHidden = (sel, show, active = true) => {
       const el = document.querySelector(sel);
@@ -37617,11 +37976,11 @@ void main() {
       el.hidden = !show;
       if (active) el.classList.add("on");
     };
-    setHidden("#badgeEngine", bound && state.engineOn);
-    setHidden("#badgeWindow", bound && state.windowsOpen);
-    setHidden("#badgeSunroof", bound && state.sunroofOpen);
-    setHidden("#badgeTrunk", bound && state.trunkOpen);
-    setHidden("#badgeHorn", bound && state.hornActive, false);
+    setHidden("#badgeEngine", bound && realEngineOn === true);
+    setHidden("#badgeWindow", bound && realWindowsOpen === true);
+    setHidden("#badgeSunroof", bound && realSunroofOpen === true);
+    setHidden("#badgeTrunk", bound && realTrunkOpen === true);
+    setHidden("#badgeHorn", bound && realHornActive === true, false);
     if (speedHud) {
       speedHud.hidden = !isDrivingActive;
       if (speedHudVal) speedHudVal.textContent = String(Math.round(state.currentSpeedKmh));
@@ -37653,40 +38012,58 @@ void main() {
     const ql = document.querySelector("#quickLockBtn");
     const qll = document.querySelector("#quickLockLabel");
     if (ql && qll) {
-      ql.classList.toggle("active", bound && confirmedControlHighlights.unlocked === true);
-      qll.textContent = !bound ? "\u8F66\u9501" : state.locked ? "\u5DF2\u4E0A\u9501" : "\u5DF2\u89E3\u9501";
+      ql.classList.toggle("active", bound && realLocked === false);
+      qll.textContent = !bound ? "\u8F66\u9501" : realLocked === true ? "\u5DF2\u4E0A\u9501" : realLocked === false ? "\u5DF2\u89E3\u9501" : "\u8F66\u9501";
     }
     const qw = document.querySelector("#quickWinBtn");
     const qwl = document.querySelector("#quickWinLabel");
     if (qw && qwl) {
-      qw.classList.toggle("active", bound && confirmedControlHighlights.windows === true);
-      qwl.textContent = bound && state.windowsOpen ? "\u7A97\u5DF2\u5F00" : "\u8F66\u7A97";
+      qw.classList.toggle("active", bound && realWindowsOpen === true);
+      qwl.textContent = bound && realWindowsOpen === true ? "\u7A97\u5DF2\u5F00" : "\u8F66\u7A97";
     }
     const qt = document.querySelector("#quickTrunkBtn");
     const qtl = document.querySelector("#quickTrunkLabel");
     if (qt && qtl) {
-      qt.classList.toggle("active", bound && confirmedControlHighlights.trunk === true);
-      qtl.textContent = bound && state.trunkOpen ? "\u5C3E\u95E8\u5DF2\u5F00" : "\u540E\u5907\u7BB1";
+      qt.classList.toggle("active", bound && realTrunkOpen === true);
+      qtl.textContent = bound && realTrunkOpen === true ? "\u5C3E\u95E8\u5DF2\u5F00" : "\u540E\u5907\u7BB1";
     }
     const qh = document.querySelector("#quickHornBtn");
-    if (qh) qh.classList.toggle("active", bound && confirmedControlHighlights.horn === true);
+    if (qh) qh.classList.toggle("active", bound && realHornActive === true);
     const qst = document.querySelector("#quickStartBtn");
     const qstl = document.querySelector("#quickStartLabel");
     if (qst && qstl) {
-      qst.classList.toggle("active", bound && confirmedControlHighlights.engine === true);
-      qstl.textContent = bound && state.engineOn ? "\u8FD0\u884C\u4E2D" : "\u8FDC\u7A0B\u542F\u52A8";
+      qst.classList.toggle("active", bound && realEngineOn === true);
+      qstl.textContent = bound && realEngineOn === true ? "\u8FD0\u884C\u4E2D" : "\u8FDC\u7A0B\u542F\u52A8";
     }
+    const qac = document.querySelector("#quickAcBtn");
+    const qacl = document.querySelector("#quickAcLabel");
+    if (qac && qacl) {
+      qac.classList.toggle("active", bound && realEngineOn === true);
+      qacl.textContent = bound && realEngineOn === true ? "\u7A7A\u8C03\u5F00" : "\u7A7A\u8C03";
+    }
+    const racBtn = document.querySelector("#remoteAcToggleBtn");
+    const racSub = document.querySelector("#remoteAcSub");
+    if (racBtn) {
+      racBtn.classList.toggle("active", bound && realEngineOn === true);
+      racBtn.textContent = bound && realEngineOn === true ? "\u5173\u95ED\u7A7A\u8C03" : "\u5F00\u542F\u7A7A\u8C03";
+    }
+    if (racSub) {
+      racSub.textContent = bound && realEngineOn === true ? "\u8FDC\u7A0B\u7A7A\u8C03 / \u5F15\u64CE\u9884\u70ED\u8FD0\u884C\u4E2D" : "\u6309\u8F66\u578B\u80FD\u529B\u542F\u7528 \xB7 \u652F\u6301\u8FDC\u7A0B\u9884\u70ED\u4E0E\u5236\u51B7";
+    }
+    applyFeatureVisibility();
     const tileStates = {
-      start: bound && confirmedControlHighlights.engine,
+      lock: bound && realLocked === true,
+      unlock: bound && realLocked === false,
+      start: bound && realEngineOn === true,
       cancelStart: false,
-      openWindows: bound && confirmedControlHighlights.windows,
+      openWindows: bound && realWindowsOpen === true,
       closeWindows: false,
-      openTrunk: bound && confirmedControlHighlights.trunk,
+      openTrunk: bound && realTrunkOpen === true,
       closeTrunk: false,
-      horn: bound && confirmedControlHighlights.horn,
+      horn: bound && realHornActive === true,
       stopHorn: false,
       lights: state.lightsOn,
-      sunroof: bound && confirmedControlHighlights.sunroof,
+      sunroof: bound && realSunroofOpen === true,
       lf: state.doors.lf,
       rf: state.doors.rf,
       lr: state.doors.lr,
@@ -37717,34 +38094,41 @@ void main() {
     cabinTopBtn?.classList.toggle("active", state.inCabin);
     if (cabinFloatBar) cabinFloatBar.hidden = !state.inCabin;
     stageWrap?.classList.toggle("tpms-mode", state.showTpms && !state.inCabin);
-    const anyWinOpen = Object.values(state.doorWindows).some(Boolean);
     const hhl1 = document.querySelector("#homeHealthLine1");
     const hhd = document.querySelector("#homeHealthDot");
     if (hhl1) {
       if (!bound) {
         hhl1.textContent = "\u5F85\u540C\u6B65\u8F66\u51B5";
         if (hhd) hhd.style.background = "var(--text-muted)";
-      } else if (anyDoorOpen || anyWinOpen || state.trunkOpen) {
+      } else if (realDoorOpen === true || realWindowsOpen === true || realTrunkOpen === true) {
         hhl1.textContent = "\u6709\u95E8\u7A97/\u5C3E\u95E8\u672A\u5173";
         if (hhd) hhd.style.background = "var(--warning)";
-      } else {
+      } else if (realDoorOpen === false && realWindowsOpen === false && realTrunkOpen === false) {
         hhl1.textContent = "\u56DB\u95E8\u56DB\u7A97\u5168\u5173";
         if (hhd) hhd.style.background = "var(--success)";
+      } else {
+        hhl1.textContent = "\u8F66\u51B5\u5F85\u540C\u6B65";
+        if (hhd) hhd.style.background = "var(--text-muted)";
       }
     }
     const ribbon = document.querySelector("#healthStatusRibbon");
     if (ribbon) {
       const mkItem = (ok, txt, muted = false) => `<span class="hr-item">${muted ? CHK_CIRCLE_MUTED : ok ? CHK_CIRCLE_OK : CHK_CIRCLE_WARN}<span>${txt}</span></span>`;
-      ribbon.innerHTML = !bound ? `${mkItem(true, "\u56DB\u95E8\u5F85\u540C\u6B65", true)}<span class="hr-sep">\xB7</span>${mkItem(true, "\u56DB\u7A97\u5F85\u540C\u6B65", true)}<span class="hr-sep">\xB7</span>${mkItem(true, "\u540E\u5907\u7BB1\u5F85\u540C\u6B65", true)}` : `${mkItem(!anyDoorOpen, anyDoorOpen ? "\u6709\u8F66\u95E8\u5F00\u542F" : "\u56DB\u95E8\u5168\u90E8\u5173\u4E25")}<span class="hr-sep">\xB7</span>${mkItem(!anyWinOpen, anyWinOpen ? "\u6709\u8F66\u7A97\u672A\u5173" : "\u56DB\u7A97\u5168\u90E8\u5173\u4E25")}<span class="hr-sep">\xB7</span>${mkItem(!state.trunkOpen, state.trunkOpen ? "\u540E\u5907\u7BB1\u5DF2\u5F00" : "\u540E\u5907\u7BB1\u5DF2\u9501")}`;
+      const doorLabel = realDoorOpen === true ? "\u6709\u8F66\u95E8\u5F00\u542F" : realDoorOpen === false ? "\u56DB\u95E8\u5168\u90E8\u5173\u4E25" : "\u56DB\u95E8\u5F85\u540C\u6B65";
+      const windowLabel = realWindowsOpen === true ? "\u6709\u8F66\u7A97\u672A\u5173" : realWindowsOpen === false ? "\u56DB\u7A97\u5168\u90E8\u5173\u4E25" : "\u56DB\u7A97\u5F85\u540C\u6B65";
+      const trunkLabel = realTrunkOpen === true ? "\u540E\u5907\u7BB1\u5DF2\u5F00" : realTrunkOpen === false ? "\u540E\u5907\u7BB1\u5DF2\u9501" : "\u540E\u5907\u7BB1\u5F85\u540C\u6B65";
+      ribbon.innerHTML = !bound ? `${mkItem(true, "\u56DB\u95E8\u5F85\u540C\u6B65", true)}<span class="hr-sep">\xB7</span>${mkItem(true, "\u56DB\u7A97\u5F85\u540C\u6B65", true)}<span class="hr-sep">\xB7</span>${mkItem(true, "\u540E\u5907\u7BB1\u5F85\u540C\u6B65", true)}` : `${mkItem(realDoorOpen === false, doorLabel, realDoorOpen === null)}<span class="hr-sep">\xB7</span>${mkItem(realWindowsOpen === false, windowLabel, realWindowsOpen === null)}<span class="hr-sep">\xB7</span>${mkItem(realTrunkOpen === false, trunkLabel, realTrunkOpen === null)}`;
     }
     if (diagDoorSummary) {
       if (!bound) {
         diagDoorSummary.textContent = "\u5C1A\u672A\u7ED1\u5B9A\u5B89\u5409\u661F\u8F66\u8F86";
       } else {
         const parts = [];
-        parts.push(state.locked ? "\u8F66\u95E8\u5DF2\u4E0A\u9501" : anyDoorOpen ? "\u6709\u8F66\u95E8\u5F00\u542F" : "\u8F66\u95E8\u5DF2\u89E3\u9501");
-        if (state.engineOn) parts.push("\u5F15\u64CE\u8FD0\u884C\u4E2D");
-        if (state.hornActive) parts.push("\u95EA\u706F\u9E23\u7B1B\u4E2D");
+        if (realLocked === true) parts.push("\u8F66\u95E8\u5DF2\u4E0A\u9501");
+        else if (realLocked === false) parts.push(realDoorOpen === true ? "\u6709\u8F66\u95E8\u5F00\u542F" : "\u8F66\u95E8\u5DF2\u89E3\u9501");
+        else parts.push("\u8F66\u95E8\u72B6\u6001\u5F85\u540C\u6B65");
+        if (realEngineOn === true) parts.push("\u5F15\u64CE\u8FD0\u884C\u4E2D");
+        if (realHornActive === true) parts.push("\u95EA\u706F\u9E23\u7B1B\u4E2D");
         diagDoorSummary.textContent = parts.join(" \xB7 ");
       }
     }
@@ -37764,6 +38148,34 @@ void main() {
     for (const m of Object.values(mirrors)) {
       m.target = folded ? m.foldAngle : 0;
     }
+  }
+  function syncPresentationFromRealStatus() {
+    const locked = realVehicleStatus.locked;
+    if (typeof locked === "boolean") {
+      state.locked = locked;
+      setMirrorsFolded(locked);
+    }
+    for (const key of ["lf", "rf", "lr", "rr"]) {
+      const open = realVehicleStatus.doors[key];
+      updateDoorTarget(key, typeof open === "boolean" ? open : false);
+    }
+    const windowKnown = ["lf", "rf", "lr", "rr"].every((key) => typeof realVehicleStatus.doorWindows[key] === "boolean");
+    if (windowKnown) {
+      for (const key of ["lf", "rf", "lr", "rr"]) {
+        state.doorWindows[key] = realVehicleStatus.doorWindows[key];
+      }
+      state.windowsOpen = Object.values(state.doorWindows).some(Boolean);
+    } else {
+      setAllWindows(realWindowOpenState() === true);
+    }
+    state.hoodOpen = false;
+    state.trunkOpen = realVehicleStatus.trunkOpen === true;
+    state.sunroofOpen = realVehicleStatus.sunroofOpen === true;
+    if (typeof realVehicleStatus.engineOn === "boolean") {
+      state.engineOn = realVehicleStatus.engineOn;
+      state.lightsOn = realVehicleStatus.engineOn;
+    }
+    syncUIState();
   }
   function executeAction(action, fromRemote = false) {
     if (!state.ready && action !== "reset") {
@@ -38092,6 +38504,126 @@ void main() {
       }
     }
   } catch (e) {
+  }
+  function currentVehicleFeatures() {
+    const rec = loadFeatureCache(accountBinding.vin || "");
+    return rec && Array.isArray(rec.features) ? rec : null;
+  }
+  function hasFeature(code) {
+    const rec = currentVehicleFeatures();
+    if (!rec) return true;
+    return featureSupported(rec.features, code) === true;
+  }
+  function setVehicleFeatures(vin, features, bindBle, source = "") {
+    const rec = saveFeatureCache(vin, features, bindBle, source);
+    applyFeatureVisibility();
+    return rec;
+  }
+  window.BuickVehicleFeatures = {
+    set: setVehicleFeatures,
+    clear: () => {
+      clearFeatureCache();
+      applyFeatureVisibility();
+    },
+    has: hasFeature,
+    current: () => currentVehicleFeatures()
+  };
+  var FEATURE_BUTTON_RULES = [
+    ["#quickLockBtn", ["VK_All_Door_Ctrl"]],
+    ["#quickWinBtn", ["VK_All_Win_Ctrl"]],
+    ["#quickTrunkBtn", ["VK_Power_Rear_Closure_Ctrl"]],
+    ["#quickStartBtn", ["VK_Engine_Ctrl"]],
+    ["#quickAcBtn", ["VK_Air_Condition_Ctrl"]],
+    ["#remoteAcBar", ["VK_Air_Condition_Ctrl"]],
+    ["#quickHornBtn", ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"]]
+  ];
+  var FEATURE_ACT_RULES = {
+    lock: ["VK_All_Door_Ctrl"],
+    unlock: ["VK_All_Door_Ctrl"],
+    toggleLock: ["VK_All_Door_Ctrl"],
+    start: ["VK_Engine_Ctrl"],
+    cancelStart: ["VK_Engine_Ctrl"],
+    toggleStart: ["VK_Engine_Ctrl"],
+    toggleAc: ["VK_Air_Condition_Ctrl"],
+    openWindows: ["VK_All_Win_Ctrl"],
+    closeWindows: ["VK_All_Win_Ctrl"],
+    toggleWindows: ["VK_All_Win_Ctrl"],
+    openTrunk: ["VK_Power_Rear_Closure_Ctrl"],
+    closeTrunk: ["VK_Power_Rear_Closure_Ctrl"],
+    toggleTrunk: ["VK_Power_Rear_Closure_Ctrl"],
+    horn: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
+    stopHorn: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
+    toggleHorn: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"]
+  };
+  function applyFeatureVisibility() {
+    const rec = isBound() ? currentVehicleFeatures() : null;
+    const supported = (codes) => !rec || hasAnyFeature(rec.features, codes) === true;
+    for (const [sel, codes] of FEATURE_BUTTON_RULES) {
+      const el = document.querySelector(sel);
+      if (el) el.hidden = !supported(codes);
+    }
+    for (const [act, codes] of Object.entries(FEATURE_ACT_RULES)) {
+      document.querySelectorAll(`[data-act="${act}"]`).forEach((el) => {
+        el.hidden = !supported(codes);
+      });
+    }
+    reflowFeatureVisibilityLayout();
+  }
+  function reflowFeatureVisibilityLayout() {
+    const quickRow = document.querySelector(".quick-round-row");
+    if (quickRow) {
+      const visible = Array.from(quickRow.children).filter((el) => !el.hidden);
+      const n = visible.length;
+      quickRow.style.gridTemplateColumns = n ? `repeat(${n}, minmax(0, 1fr))` : "";
+      quickRow.classList.toggle("many", n >= 6);
+      quickRow.hidden = n === 0;
+    }
+    document.querySelectorAll(".onstar-grid").forEach((grid) => {
+      const tiles = Array.from(grid.querySelectorAll(".onstar-tile"));
+      tiles.forEach((t) => t.classList.remove("onstar-tile-wide"));
+      const visible = tiles.filter((t) => !t.hidden);
+      if (visible.length % 2 === 1) visible[visible.length - 1].classList.add("onstar-tile-wide");
+      grid.hidden = visible.length === 0;
+    });
+  }
+  var ONSTAR_FUNC_FEATURE_MAP = {
+    lock: ["VK_All_Door_Ctrl"],
+    unLock: ["VK_All_Door_Ctrl"],
+    windowsControl: ["VK_All_Win_Ctrl"],
+    trunkLockUnlock: ["VK_Power_Rear_Closure_Ctrl"],
+    trunkOpen: ["VK_Power_Rear_Closure_Ctrl"],
+    sunroofControl: ["VK_Sunroof_Ctrl"],
+    remoteStart: ["VK_Engine_Ctrl"],
+    vehicleAlert: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
+    remoteHVAC: ["VK_Air_Condition_Ctrl"],
+    vehicleLocation: ["VK_Vehicle_Location"],
+    ovdReport: ["VK_OVD_Report"],
+    dataRefresh: ["VK_Data_Refresh"]
+  };
+  function featuresFromOnStarAvailableFuncs(map) {
+    if (!map || typeof map !== "object") return [];
+    const codes = /* @__PURE__ */ new Set();
+    for (const [key, list] of Object.entries(ONSTAR_FUNC_FEATURE_MAP)) {
+      if (map[key] === true) list.forEach((code) => codes.add(code));
+    }
+    return Array.from(codes, (featureCode) => ({ featureCode, featureValue: "yes" }));
+  }
+  async function refreshVehicleCapabilities(source = "\u5B89\u5409\u661F\u53EF\u7528\u529F\u80FD") {
+    if (!isBound() || !hasNativeOnStarHttp() || vehicleSwitching) return;
+    const vin = accountBinding.vin;
+    const username = accountBinding.username;
+    const prev = currentVehicleFeatures();
+    try {
+      nativeOnStarClient2.configure(accountBinding);
+      const map = await nativeOnStarClient2.getAvailableFuncs(vin);
+      if (accountBinding.vin !== vin || accountBinding.username !== username) return;
+      const features = featuresFromOnStarAvailableFuncs(map);
+      if (!features.length) return;
+      setVehicleFeatures(vin, features, prev ? prev.bindBle !== false : true, "onstar");
+      logOnStarDiagnostic?.(`\u8F66\u578B\u80FD\u529B\u5DF2\u66F4\u65B0 \xB7 ${source} \xB7 ${features.map((f) => f.featureCode).join(",")}`);
+    } catch (err) {
+      console.warn("[features] availableFuncs \u83B7\u53D6\u5931\u8D25", err?.message || err);
+    }
   }
   function isBound() {
     return Boolean(accountBinding.username && accountBinding.token && (accountBinding.permToken || accountBinding.token === "native-direct" && useNativeChinaDirect()));
@@ -38700,18 +39232,116 @@ void main() {
       linksWrap.style.gridTemplateColumns = mobileRelease.appleMaps ? "repeat(2, minmax(0, 1fr))" : "1fr";
     }
   }
-  function renderHeroFuelSegments(pct) {
-    const fills = document.querySelectorAll("#heroFuelSegs .hero-seg-fill");
-    if (!fills.length) return;
-    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-    fills.forEach((f, idx) => {
-      const segStart = idx * 20;
-      const ratio = Math.max(0, Math.min(1, (clamped - segStart) / 20));
-      f.style.width = `${Math.round(ratio * 100)}%`;
-    });
+  var heroEnergy = {
+    fuelPct: null,
+    fuelAmountL: null,
+    fuelRangeKm: null,
+    batteryPct: null,
+    batteryRangeKm: null,
+    totalMode: true,
+    canToggle: false
+  };
+  function energyNumber(value) {
+    if (value == null || value === "") return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
   }
+  function energyPercent(value) {
+    const number = energyNumber(value);
+    return number == null ? null : Math.max(0, Math.min(100, number));
+  }
+  function energyRange(value) {
+    const number = energyNumber(value);
+    return number == null || number < 0 ? null : number;
+  }
+  function getHeroTotalRange() {
+    const fuel = energyRange(heroEnergy.fuelRangeKm);
+    const battery = energyRange(heroEnergy.batteryRangeKm);
+    if (fuel == null && battery == null) return null;
+    return Math.round((fuel || 0) + (battery || 0));
+  }
+  function renderHeroEnergy() {
+    const fuelPct = energyPercent(heroEnergy.fuelPct);
+    const batteryPct = energyPercent(heroEnergy.batteryPct);
+    const fuelAmount = energyNumber(heroEnergy.fuelAmountL);
+    const fuelRange = energyRange(heroEnergy.fuelRangeKm);
+    const batteryRange = energyRange(heroEnergy.batteryRangeKm);
+    const hasFuel = fuelPct != null || fuelAmount != null || fuelRange != null;
+    const hasBattery = batteryPct != null || batteryRange != null;
+    const canToggle = fuelRange != null && batteryRange != null;
+    heroEnergy.canToggle = canToggle;
+    if (!canToggle) heroEnergy.totalMode = true;
+    const split = canToggle && !heroEnergy.totalMode;
+    const totalRange = getHeroTotalRange();
+    const setHidden = (id, hidden) => {
+      const el = document.getElementById(id);
+      if (el) el.hidden = hidden;
+    };
+    setHidden("heroFuelRow", !hasFuel);
+    setHidden("heroBatteryRow", !hasBattery);
+    setHidden("heroRangeTotal", split);
+    setHidden("heroRangeSplit", !split);
+    const toggle = document.getElementById("heroRangeToggle");
+    if (toggle) {
+      toggle.disabled = !canToggle;
+      toggle.setAttribute("aria-label", canToggle ? split ? "\u5207\u6362\u56DE\u603B\u7EED\u822A" : "\u5207\u6362\u71C3\u6CB9\u548C\u7EAF\u7535\u7EED\u822A" : "\u9884\u8BA1\u7EED\u822A");
+    }
+    const totalEl = document.getElementById("fuelCardRange");
+    if (totalEl) totalEl.textContent = totalRange != null ? String(totalRange) : "--";
+    const labelEl = document.getElementById("heroRangeLabel");
+    if (labelEl) {
+      labelEl.textContent = canToggle ? "\u7EFC\u5408\u9884\u8BA1\u7EED\u822A" : hasBattery && !hasFuel ? "\u7EAF\u7535\u7EED\u822A" : "\u9884\u8BA1\u7EED\u822A";
+    }
+    const setSplit = (id, value) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = `${value != null ? Math.round(value) : "--"}<small>km</small>`;
+    };
+    if (split) {
+      setSplit("heroSplitFuel", fuelRange);
+      setSplit("heroSplitBattery", batteryRange);
+    }
+    const fuelText = document.getElementById("heroFuelText");
+    if (fuelText) {
+      const pctText = fuelPct != null ? `${Number(fuelPct.toFixed(1))}%` : "--%";
+      const amountText = !canToggle && fuelAmount != null ? ` \xB7 ${fuelAmount.toFixed(1)} L` : "";
+      fuelText.textContent = `${pctText}${amountText}`;
+    }
+    const fuelRangeSub = document.getElementById("heroFuelRangeSub");
+    if (fuelRangeSub) {
+      fuelRangeSub.textContent = fuelRange != null ? `${Math.round(fuelRange)} km` : "";
+    }
+    const fuelFill = document.getElementById("heroFuelFill");
+    if (fuelFill) fuelFill.style.width = `${fuelPct != null ? fuelPct : 0}%`;
+    const batteryText = document.getElementById("heroBatteryText");
+    if (batteryText) {
+      batteryText.textContent = batteryPct != null ? `${Number(batteryPct.toFixed(1))}%` : "--%";
+    }
+    const batteryRangeSub = document.getElementById("heroBatteryRangeSub");
+    if (batteryRangeSub) {
+      batteryRangeSub.textContent = batteryRange != null ? `${Math.round(batteryRange)} km` : "";
+    }
+    const batteryFill = document.getElementById("heroBatteryFill");
+    if (batteryFill) batteryFill.style.width = `${batteryPct != null ? batteryPct : 0}%`;
+  }
+  function resetHeroEnergyState() {
+    heroEnergy = {
+      fuelPct: null,
+      fuelAmountL: null,
+      fuelRangeKm: null,
+      batteryPct: null,
+      batteryRangeKm: null,
+      totalMode: true,
+      canToggle: false
+    };
+    renderHeroEnergy();
+  }
+  document.getElementById("heroRangeToggle")?.addEventListener("click", () => {
+    if (!heroEnergy.canToggle) return;
+    heroEnergy.totalMode = !heroEnergy.totalMode;
+    renderHeroEnergy();
+  });
   function resetTelemetryDisplayToUnbound() {
-    confirmedControlHighlights = {};
+    resetRealVehicleStatus();
     state.hornActive = false;
     state.hornStartedAt = 0;
     fuelVehicleAverage = null;
@@ -38758,9 +39388,7 @@ void main() {
     setText("#carSubtitle", "\u5B89\u5409\u661F\u672A\u7ED1\u5B9A \xB7 \u70B9\u6B64\u767B\u5F55");
     setText("#meVehicleModel", "\u672A\u7ED1\u5B9A");
     setText("#odoValue", "--");
-    setText("#fuelCardRange", "--");
-    setText("#heroFuelMeta", "\u6CB9\u91CF --% \xB7 -- L");
-    renderHeroFuelSegments(0);
+    resetHeroEnergyState();
     setText("#homeHealthSub", "\u7EFC\u5408\u6CB9\u8017 -- L/100km");
     setText("#homeLocationSub", "\u70B9\u51FB\u83B7\u53D6\u5B9E\u8F66\u5B9A\u4F4D");
     setText("#homeLifeSummary", "\u673A\u6CB9\u5BFF\u547D -- \xB7 \u7A7A\u6EE4\u5BFF\u547D -- \xB7 \u884C\u8F66\u62A5\u544A");
@@ -38792,6 +39420,7 @@ void main() {
   }
   function applyRemoteTelemetry(data, persist = true) {
     if (!data || typeof data !== "object") return;
+    applyRealVehicleStatus(data);
     if (isBound() && (!data.vin || !accountBinding.vin || String(data.vin).toUpperCase() === String(accountBinding.vin).toUpperCase())) {
       const snapshot = mergeWidgetSnapshot(
         vehicleWidgetSnapshot,
@@ -38879,26 +39508,18 @@ void main() {
       state.driveMode = "off";
       state.targetSpeedKmh = 0;
     }
-    if (data.fuelPct != null || data.fuelAmountL != null) {
-      const pct = data.fuelPct != null ? Math.max(0, Math.min(100, Number(data.fuelPct))) : null;
-      if (pct != null) renderHeroFuelSegments(pct);
-      const hfm = document.querySelector("#heroFuelMeta");
-      if (hfm) {
-        const pTxt = pct != null ? `${Number(pct.toFixed(1))}%` : "--%";
-        const aTxt = data.fuelAmountL != null ? `${data.fuelAmountL} L` : "-- L";
-        hfm.textContent = `\u6CB9\u91CF ${pTxt} \xB7 ${aTxt}`;
+    for (const key of ["fuelPct", "fuelAmountL", "fuelRangeKm", "batteryPct", "batteryRangeKm"]) {
+      if (Object.prototype.hasOwnProperty.call(data, key)) {
+        heroEnergy[key] = data[key] == null ? null : data[key];
       }
     }
-    if (data.fuelRangeKm != null) {
-      const fcr = document.querySelector("#fuelCardRange");
-      if (fcr) fcr.textContent = String(Math.round(Number(data.fuelRangeKm)));
-    }
-    if (data.odometer != null || data.fuelRangeKm != null) {
+    renderHeroEnergy();
+    if (data.odometer != null || data.fuelRangeKm != null || data.batteryRangeKm != null) {
       const htsEl = document.querySelector("#healthTripSummary");
       if (htsEl) {
         const odoTxt = document.querySelector("#odoValue")?.textContent || "--";
-        const rngTxt = document.querySelector("#fuelCardRange")?.textContent || "--";
-        htsEl.textContent = `${odoTxt} km \u603B\u91CC\u7A0B \xB7 \u9884\u8BA1\u7EED\u822A ${rngTxt} km`;
+        const total = getHeroTotalRange();
+        htsEl.textContent = `${odoTxt} km \u603B\u91CC\u7A0B \xB7 \u9884\u8BA1\u7EED\u822A ${total != null ? total : "--"} km`;
       }
     }
     if (data.oilLifePct != null) {
@@ -39133,6 +39754,37 @@ void main() {
     renderTripHistory();
     syncUIState();
   }
+  document.querySelector("#unbindGatewayBtn")?.addEventListener("click", () => {
+    if (!isBound()) return;
+    void onStarRecovery.forget(accountBinding.username);
+    const consent = document.getElementById("onstarRecoveryConsent");
+    if (consent) consent.checked = false;
+    accountBinding = {
+      username: "",
+      permToken: "",
+      refreshGrant: "",
+      vin: "",
+      token: "",
+      pin: "",
+      lastLocation: null
+    };
+    nativeOnStarClient2.configure(accountBinding);
+    clearFeatureCache();
+    localStorage.removeItem(ACCOUNT_BINDING_STORAGE_KEY);
+    localStorage.removeItem(TELEMETRY_STORAGE_KEY);
+    localStorage.removeItem("buick_native_profile_v1");
+    latestNativeProfile = null;
+    state.lastOdometer = null;
+    mapView.carLat = null;
+    mapView.carLon = null;
+    if (mapEmptyMask) mapEmptyMask.hidden = false;
+    if (mapCarMarker) mapCarMarker.hidden = true;
+    if (mapCtrlStack) mapCtrlStack.hidden = true;
+    syncAccountUI();
+    resetTelemetryDisplayToUnbound();
+    addActionLog("\u5DF2\u9000\u51FA\u5B89\u5409\u661F\u8D26\u53F7\u5E76\u89E3\u7ED1\u8F66\u8F86\u4FE1\u606F", "info");
+    showToast("\u5DF2\u9000\u51FA\u767B\u5F55");
+  });
   syncAccountUI();
   if (isBound()) {
     try {
@@ -39175,7 +39827,7 @@ void main() {
     diagnostics: "\u5524\u9192\u8F66\u673A\u5237\u65B0\u8F66\u51B5"
   };
   var commandBusy = false;
-  async function dispatchVehicleCommand(action, expectedVehicle, bluetooth = false) {
+  async function dispatchVehicleCommand(action, expectedVehicle, bluetooth = false, labelOverride = "") {
     try {
       await appLicense.verify(false);
     } catch (err) {
@@ -39199,26 +39851,47 @@ void main() {
       showToast("\u7ED1\u5B9A\u8F66\u8F86\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4\u64CD\u4F5C");
       return { ok: false };
     }
-    const label = ACTION_NAME_CN[action] || action;
+    const label = labelOverride || ACTION_NAME_CN[action] || action;
     if (bluetooth) {
       commandBusy = true;
-      const actionType = action === "lock" ? "bleLock" : "bleUnlock";
+      const BLE_ACTION_TYPE = {
+        lock: "bleLock",
+        unlock: "bleUnlock",
+        openWindows: "bleOpenWindows",
+        closeWindows: "bleCloseWindows",
+        openTrunk: "bleOpenTrunk",
+        closeTrunk: "bleCloseTrunk",
+        start: "bleStart",
+        cancelStart: "bleStop"
+      };
+      const actionType = BLE_ACTION_TYPE[action];
       try {
         setBanner(`\u901A\u8FC7\u84DD\u7259\u6267\u884C\u300C${label}\u300D\uFF0C\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u2026`, "busy");
-        const ok = await window.BuickDigitalKey.runBleAction(actionType, { connectedVin: expectedVehicle.vin || "" });
+        const ok = actionType ? await window.BuickDigitalKey.runBleAction(actionType, { connectedVin: expectedVehicle.vin || "" }) : false;
         if (ok && expectedVehicle.username === accountBinding.username && expectedVehicle.vin === accountBinding.vin) {
-          state.locked = action === "lock";
+          if (action === "lock" || action === "unlock") state.locked = action === "lock";
+          else if (action === "openWindows") setAllWindows(true);
+          else if (action === "closeWindows") setAllWindows(false);
+          else if (action === "openTrunk" || action === "closeTrunk") {
+            state.trunkOpen = realVehicleStatus.trunkOpen === true;
+          } else if (action === "start") {
+            state.engineOn = true;
+            state.lightsOn = true;
+          } else if (action === "cancelStart") {
+            state.engineOn = false;
+            state.lightsOn = false;
+          }
           syncUIState();
           setBanner(`\u84DD\u7259\u300C${label}\u300D\u5DF2\u83B7\u8F66\u8F86\u786E\u8BA4`);
           addActionLog(`\u84DD\u7259\u300C${label}\u300D\u5DF2\u83B7\u8F66\u8F86\u786E\u8BA4`, "ok");
           return { ok: true, confirmed: true };
         }
         setBanner(`\u84DD\u7259\u300C${label}\u300D\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u8F86\u5B9E\u9645\u72B6\u6001`, "alert");
-        showToast("\u8F66\u8F86\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u9501\u72B6\u6001");
+        showToast("\u8F66\u8F86\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u8F86\u5B9E\u9645\u72B6\u6001");
         return { ok: false };
       } catch (err) {
         setBanner(`\u84DD\u7259\u300C${label}\u300D\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u8F86\u5B9E\u9645\u72B6\u6001`, "alert");
-        showToast(err?.message || "\u84DD\u7259\u6307\u4EE4\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u9501\u72B6\u6001");
+        showToast(err?.message || "\u84DD\u7259\u6307\u4EE4\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u8F66\u8F86\u5B9E\u9645\u72B6\u6001");
         return { ok: false };
       } finally {
         commandBusy = false;
@@ -39241,13 +39914,6 @@ void main() {
       if (data.status === "pending") {
         const msg = data.message || `\u300C${label}\u300D\u7B49\u5F85\u8F66\u8F86\u786E\u8BA4\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u8F66\u51B5`;
         setBanner(msg, "busy");
-        showToast(msg);
-        addActionLog(msg, "info");
-        return { ok: true, confirmed: false, data };
-      }
-      if (action === "openTrunk" || action === "closeTrunk") {
-        const msg = `\u300C${label}\u300D\u5B89\u5409\u661F\u5DF2\u56DE\u6267\uFF0C\u540E\u5907\u7BB1\u5B9E\u9645\u72B6\u6001\u5F85\u6838\u5B9E`;
-        setBanner(msg);
         showToast(msg);
         addActionLog(msg, "info");
         return { ok: true, confirmed: false, data };
@@ -39283,14 +39949,6 @@ void main() {
     try {
       nativeOnStarClient2.configure(accountBinding);
       const data = await nativeOnStarClient2.getTelemetry(live, onProgress);
-      confirmedControlHighlights = {
-        unlocked: data?.locked === false,
-        windows: data?.windows && typeof data.windows === "object" ? Object.values(data.windows).some((value) => value === true) : data?.windowsOpen === true,
-        trunk: data?.trunkOpen === true,
-        engine: data?.engineOn === true,
-        sunroof: data?.sunroofOpen === true,
-        horn: data?.hornActive === true
-      };
       applyRemoteTelemetry(data);
       return data;
     } finally {
@@ -39445,7 +40103,7 @@ void main() {
   }
   function resetPreviousVehicleData(previousVin, nextVin) {
     if (!previousVin || previousVin === nextVin) return;
-    confirmedControlHighlights = {};
+    resetRealVehicleStatus();
     state.hornActive = false;
     state.hornStartedAt = 0;
     accountBinding.lastLocation = null;
@@ -39537,6 +40195,7 @@ void main() {
     editingOnStarLogin = false;
     if (onstarCaptchaModal) onstarCaptchaModal.hidden = true;
     syncAccountUI();
+    void refreshVehicleCapabilities("\u767B\u5F55\u540E");
     if (data.telemetry) applyRemoteTelemetry(data.telemetry);
     if (data.nativeProfile) {
       applyNativeVehicleProfile(data.nativeProfile, { persist: true, autoPlate: true });
@@ -39702,6 +40361,7 @@ void main() {
       if (accountBinding.vin !== vin || accountBinding.username !== username) return;
       if (prof) {
         applyNativeVehicleProfile(prof, { persist: true, autoPlate: true });
+        void refreshVehicleCapabilities();
         if (manual) {
           showToast("\u5B89\u5409\u661F\u8F66\u8F86\u6863\u6848\u4E0E\u670D\u52A1\u671F\u9650\u5DF2\u540C\u6B65");
           addActionLog("\u5DF2\u540C\u6B65\u539F\u751F\u8F66\u8F86\u6863\u6848\u4E0E\u5B89\u5409\u661F\u670D\u52A1\u5929\u6570", "ok");
@@ -40861,7 +41521,7 @@ void main() {
     refreshTelemetry(false);
     loadCloudDrivingReports(false);
   });
-  var REMOTE_VEHICLE_ACTIONS = ["lock", "unlock", "toggleLock", "start", "cancelStart", "toggleStart", "openWindows", "closeWindows", "toggleWindows", "sunroof", "openTrunk", "closeTrunk", "toggleTrunk", "horn", "stopHorn", "toggleHorn"];
+  var REMOTE_VEHICLE_ACTIONS = ["lock", "unlock", "toggleLock", "start", "cancelStart", "toggleStart", "toggleAc", "openWindows", "closeWindows", "toggleWindows", "sunroof", "openTrunk", "closeTrunk", "toggleTrunk", "horn", "stopHorn", "toggleHorn"];
   var CHINA_SUPPORTED_REMOTE_ACTIONS = [
     "lock",
     "unlock",
@@ -40874,6 +41534,36 @@ void main() {
     "horn",
     "stopHorn"
   ];
+  function realVehicleOperationPatch(action) {
+    switch (action) {
+      case "lock":
+        return { locked: true };
+      case "unlock":
+        return { locked: false };
+      case "openWindows":
+        return { windowsOpen: true, windows: { lf: true, rf: true, lr: true, rr: true } };
+      case "closeWindows":
+        return { windowsOpen: false, windows: { lf: false, rf: false, lr: false, rr: false } };
+      case "openTrunk":
+        return { trunkOpen: true };
+      case "closeTrunk":
+        return { trunkOpen: false };
+      case "start":
+        return { engineOn: true };
+      case "cancelStart":
+        return { engineOn: false };
+      case "horn":
+        return { hornActive: true };
+      case "stopHorn":
+        return { hornActive: false };
+      default:
+        return null;
+    }
+  }
+  function rememberRealVehicleOperation(action) {
+    const patch = realVehicleOperationPatch(action);
+    if (patch) applyRemoteTelemetry(patch, true);
+  }
   async function dispatchRealVehicleAction(rawAct, confirm = false) {
     if (!isBound()) {
       setBanner("\u5C1A\u672A\u7ED1\u5B9A\u8F66\u8F86\u4FE1\u606F \xB7 \u8BF7\u5148\u524D\u5F80\u300C\u6211\u7684\u300D\u8FDE\u63A5\u5B89\u5409\u661F", "alert");
@@ -40881,11 +41571,17 @@ void main() {
       return false;
     }
     let resolvedAct = rawAct;
-    if (rawAct === "toggleLock") resolvedAct = state.locked ? "unlock" : "lock";
-    if (rawAct === "toggleStart") resolvedAct = state.engineOn ? "cancelStart" : "start";
-    if (rawAct === "toggleHorn") resolvedAct = state.hornActive ? "stopHorn" : "horn";
-    if (rawAct === "toggleWindows") resolvedAct = state.windowsOpen ? "closeWindows" : "openWindows";
-    if (rawAct === "toggleTrunk") resolvedAct = state.trunkOpen ? "closeTrunk" : "openTrunk";
+    const realLocked = realVehicleStatus.locked;
+    const realEngineOn = realVehicleStatus.engineOn;
+    const realHornActive = realVehicleStatus.hornActive;
+    const realWindowsOpen = realWindowOpenState();
+    const realTrunkOpen = realVehicleStatus.trunkOpen;
+    if (rawAct === "toggleLock") resolvedAct = realLocked === true ? "unlock" : "lock";
+    if (rawAct === "toggleStart") resolvedAct = realEngineOn === true ? "cancelStart" : "start";
+    if (rawAct === "toggleAc") resolvedAct = realEngineOn === true ? "cancelStart" : "start";
+    if (rawAct === "toggleHorn") resolvedAct = realHornActive === true ? "stopHorn" : "horn";
+    if (rawAct === "toggleWindows") resolvedAct = realWindowsOpen === true ? "closeWindows" : "openWindows";
+    if (rawAct === "toggleTrunk") resolvedAct = realTrunkOpen === true ? "closeTrunk" : "openTrunk";
     if (!CHINA_SUPPORTED_REMOTE_ACTIONS.includes(resolvedAct)) {
       const msg = "\u5F53\u524D\u5B9E\u8F66\u5B89\u5409\u661F\u6682\u4E0D\u652F\u6301\u8FDC\u7A0B\u63A7\u5236\u8BE5\u90E8\u4F4D\uFF08\u53EF\u5728\u300C\u8F66\u63A7 \u2192 3D \u5C55\u5385\u5F00\u5408\u6F14\u793A\u300D\u9884\u89C8\uFF09";
       setBanner(msg, "alert");
@@ -40893,20 +41589,41 @@ void main() {
       addActionLog(`\u62E6\u622A\u4E0D\u652F\u6301\u6307\u4EE4\uFF1A${resolvedAct}`, "err");
       return false;
     }
-    let expectedVehicle;
-    const bluetooth = confirm && rawAct === "toggleLock" && window.BuickDigitalKey?.isConnectedToVehicle(accountBinding.vin);
+    let actionLabel = ACTION_NAME_CN[resolvedAct] || resolvedAct;
+    if (rawAct === "toggleAc") actionLabel = realEngineOn === true ? "\u7A7A\u8C03\u5173\u95ED" : "\u7A7A\u8C03\u5F00\u542F";
+    if (resolvedAct === "horn" && realHornActive !== true) {
+      const hornLevel = await pickHornLevel();
+      if (!hornLevel) return false;
+      state.hornLevel = hornLevel;
+      actionLabel = hornLevel === "high" ? "\u95EA\u706F\u9E23\u7B1B\uFF08\u5927\u58F0\uFF09" : "\u95EA\u706F\u9E23\u7B1B\uFF08\u8F7B\u58F0\uFF09";
+    }
+    const BLE_SUPPORTED_ACTIONS = /* @__PURE__ */ new Set([
+      "lock",
+      "unlock",
+      "openWindows",
+      "closeWindows",
+      "openTrunk",
+      "closeTrunk",
+      "start",
+      "cancelStart"
+    ]);
+    const bluetooth = BLE_SUPPORTED_ACTIONS.has(resolvedAct) && Boolean(window.BuickDigitalKey?.isConnectedToVehicle(accountBinding.vin));
+    const { username, vin, url } = accountBinding;
+    const expectedVehicle = { username, vin, url };
     if (confirm) {
-      const { username, vin, url } = accountBinding;
-      expectedVehicle = { username, vin, url };
       const confirmed = await showConfirmCommandModal({
         title: bluetooth ? "\u84DD\u7259\u8F66\u63A7\u786E\u8BA4" : "\u5B9E\u8F66\u8FDC\u7A0B\u63A7\u5236\u786E\u8BA4",
-        desc: `\u662F\u5426\u786E\u5B9A\u6267\u884C\u300C${ACTION_NAME_CN[resolvedAct]}\u300D\uFF1F`
+        desc: `\u662F\u5426\u786E\u5B9A\u6267\u884C\u300C${actionLabel}\u300D\uFF1F`
       });
       if (!confirmed) return false;
     }
-    const res = await dispatchVehicleCommand(resolvedAct, expectedVehicle, bluetooth);
+    const res = await dispatchVehicleCommand(resolvedAct, expectedVehicle, bluetooth, actionLabel);
     if (!res.ok || !res.confirmed) return false;
-    if (!bluetooth) executeAction(resolvedAct, true);
+    if (!bluetooth) {
+      rememberRealVehicleOperation(resolvedAct);
+      executeAction(resolvedAct, true);
+    }
+    syncUIState();
     return true;
   }
   var confirmCmdModal = document.querySelector("#confirmCmdModal");
@@ -40944,11 +41661,45 @@ void main() {
       pendingConfirmResolve = resolve;
     });
   }
+  var hornLevelModal = document.querySelector("#hornLevelModal");
+  var hornLevelLowBtn = document.querySelector("#hornLevelLowBtn");
+  var hornLevelHighBtn = document.querySelector("#hornLevelHighBtn");
+  var hornLevelCancelBtn = document.querySelector("#hornLevelCancelBtn");
+  var pendingHornLevelResolve = null;
+  function resolveHornLevel(level) {
+    if (hornLevelModal) hornLevelModal.hidden = true;
+    if (pendingHornLevelResolve) {
+      const fn = pendingHornLevelResolve;
+      pendingHornLevelResolve = null;
+      fn(level || null);
+    }
+  }
+  hornLevelLowBtn?.addEventListener("click", () => resolveHornLevel("low"));
+  hornLevelHighBtn?.addEventListener("click", () => resolveHornLevel("high"));
+  hornLevelCancelBtn?.addEventListener("click", () => resolveHornLevel(null));
+  hornLevelModal?.addEventListener("click", (e) => {
+    if (e.target === hornLevelModal) resolveHornLevel(null);
+  });
+  function pickHornLevel() {
+    const allowLow = hasFeature("VK_Locate_Alarm_Ctrl_Low");
+    const allowHigh = hasFeature("VK_Locate_Alarm_Ctrl_High");
+    if (allowLow && !allowHigh) return Promise.resolve("low");
+    if (allowHigh && !allowLow) return Promise.resolve("high");
+    if (!hornLevelModal) return Promise.resolve("low");
+    if (hornLevelLowBtn) hornLevelLowBtn.hidden = !allowLow;
+    if (hornLevelHighBtn) hornLevelHighBtn.hidden = !allowHigh;
+    if (pendingHornLevelResolve) resolveHornLevel(null);
+    return new Promise((resolve) => {
+      pendingHornLevelResolve = resolve;
+      hornLevelModal.hidden = false;
+    });
+  }
   document.querySelectorAll("[data-act]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const rawAct = btn.dataset.act;
       if (REMOTE_VEHICLE_ACTIONS.includes(rawAct)) {
-        await dispatchRealVehicleAction(rawAct, btn.classList.contains("round-ctl"));
+        const needConfirm = btn.classList.contains("round-ctl") || btn.classList.contains("onstar-tile") || btn.classList.contains("climate-cockpit-btn");
+        await dispatchRealVehicleAction(rawAct, needConfirm);
         return;
       }
       executeAction(rawAct, false);
@@ -41505,7 +42256,6 @@ void main() {
   document.querySelectorAll(".swatch").forEach((swatch) => {
     swatch.addEventListener("click", () => saveGarageColor("body", swatch.dataset.paint));
   });
-  paintInput?.addEventListener("input", (event) => saveGarageColor("body", event.target.value));
   var DEFAULT_PLATE_CFG = { style: "showroom", text: "\u541B\u8D8A\u767D\u91D1\u6B3E" };
   var currentPlateCfg = loadSavedPlateConfig();
   var editingPlateStyle = currentPlateCfg.style;
@@ -41523,12 +42273,17 @@ void main() {
     return { ...DEFAULT_PLATE_CFG };
   }
   function buildPlateCanvasTexture(cfg) {
+    const preset = getRenderQualityPreset();
+    const scale = preset.plateScale || 2;
     const w = 1024;
     const h = 326;
     const cv = document.createElement("canvas");
-    cv.width = w;
-    cv.height = h;
+    cv.width = Math.round(w * scale);
+    cv.height = Math.round(h * scale);
     const ctx = cv.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.scale(scale, scale);
     const style = cfg.style || "blue";
     const rawText = (cfg.text || "\u541B\u8D8A\u767D\u91D1\u6B3E").trim().toUpperCase();
     if (style === "blue") {
@@ -41603,23 +42358,26 @@ void main() {
     let plateImage = cv;
     if (activeRig.plateAtlasRect && atlasImage) {
       const [u0, v0, u1, v1] = activeRig.plateAtlasRect;
+      const maxTex = Math.min(renderer.capabilities.maxTextureSize || 4096, preset.atlasMinWidth || 4096);
+      const targetW = Math.min(maxTex, Math.max(atlasImage.width || 1024, Math.min(maxTex, 2048 * (scale >= 2 ? 2 : 1))));
+      const aspect2 = (atlasImage.height || atlasImage.width || 1) / (atlasImage.width || 1);
+      const targetH = Math.min(maxTex, Math.round(targetW * aspect2));
       plateImage = document.createElement("canvas");
-      plateImage.width = atlasImage.width;
-      plateImage.height = atlasImage.height;
+      plateImage.width = targetW;
+      plateImage.height = targetH;
       const atlasCtx = plateImage.getContext("2d");
-      atlasCtx.drawImage(atlasImage, 0, 0);
-      atlasCtx.drawImage(
-        cv,
-        u0 * plateImage.width,
-        v0 * plateImage.height,
-        (u1 - u0) * plateImage.width,
-        (v1 - v0) * plateImage.height
-      );
+      atlasCtx.imageSmoothingEnabled = true;
+      atlasCtx.imageSmoothingQuality = "high";
+      atlasCtx.drawImage(atlasImage, 0, 0, targetW, targetH);
+      atlasCtx.drawImage(cv, u0 * targetW, v0 * targetH, (u1 - u0) * targetW, (v1 - v0) * targetH);
     }
     const tex = new CanvasTexture(plateImage);
     tex.flipY = originalPlateMap?.flipY ?? false;
     tex.colorSpace = SRGBColorSpace;
-    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    tex.generateMipmaps = true;
+    tex.minFilter = LinearMipmapLinearFilter;
+    tex.magFilter = LinearFilter;
+    tex.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy() || 4, preset.maxAnisotropy);
     tex.needsUpdate = true;
     return tex;
   }
@@ -41650,6 +42408,7 @@ void main() {
       for (const m of plateMaterials) {
         m.map = originalPlateMap;
         m.color.set(activeRig.useAssetMaterials ? 16777215 : 14541546);
+        enhanceMaterialClarity(m);
         m.needsUpdate = true;
       }
       return;
@@ -41659,6 +42418,9 @@ void main() {
     for (const m of plateMaterials) {
       m.map = customPlateTexture;
       m.color.set(16777215);
+      if (typeof m.roughness === "number") m.roughness = Math.min(m.roughness, 0.38);
+      if (typeof m.metalness === "number") m.metalness = Math.min(m.metalness, 0.1);
+      enhanceMaterialClarity(m);
       m.needsUpdate = true;
     }
   }
@@ -42010,6 +42772,14 @@ void main() {
   document.querySelector("#meThemeBtn")?.addEventListener("click", () => themeToggle?.click());
   document.querySelector("#garageThemeBtn")?.addEventListener("click", () => themeToggle?.click());
   document.querySelector("#garageResetViewBtn")?.addEventListener("click", () => flyCameraTo("home", 360));
+  var meQualityBtn = document.querySelector("#meQualityBtn");
+  var meQualityLabel = document.querySelector("#meQualityLabel");
+  if (meQualityLabel) meQualityLabel.textContent = getRenderQualityPreset().label;
+  meQualityBtn?.addEventListener("click", () => {
+    const next = renderQualityMode === "ultra" ? "standard" : "ultra";
+    applyRenderQuality(next, true);
+    showToast(`\u5DF2\u5207\u6362\u4E3A${getRenderQualityPreset().label}\uFF08${getRenderQualityPreset().desc}\uFF09`);
+  });
   var soundToggle = document.querySelector("#soundToggle");
   soundToggle?.addEventListener("click", () => {
     state.soundEnabled = !state.soundEnabled;
@@ -42030,6 +42800,7 @@ void main() {
         const message = elapsedSec > 0 ? `\u6B63\u5728\u7B49\u5F85\u8F66\u673A\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5\u2026 \u5DF2\u7B49\u5F85 ${elapsedSec}s` : "\u5524\u9192\u6307\u4EE4\u5DF2\u4E0B\u53D1\uFF0C\u6B63\u5728\u7B49\u5F85\u8F66\u673A\u4E0A\u62A5\u2026";
         setBanner(message, "busy");
       });
+      syncPresentationFromRealStatus();
       const msg = live ? "\u8F66\u673A\u5DF2\u4E0A\u62A5\u6700\u65B0\u5B9E\u65F6\u8F66\u51B5" : "\u5DF2\u540C\u6B65\u5B89\u5409\u661F\u6700\u65B0\u8F66\u51B5\u4E0E\u884C\u7A0B";
       setBanner(msg);
       showToast(msg);
@@ -42077,17 +42848,17 @@ void main() {
     let desc = "";
     let sub = "";
     if (pinType === "trunk") {
-      const willOpen = !state.trunkOpen;
+      const willOpen = realVehicleStatus.trunkOpen !== true;
       act = willOpen ? "openTrunk" : "closeTrunk";
       desc = willOpen ? "\u662F\u5426\u786E\u5B9A\u6253\u5F00\uFF08\u89E3\u9501\uFF09\u540E\u5907\u7BB1\uFF1F" : "\u662F\u5426\u786E\u5B9A\u4E0A\u9501\u540E\u5907\u7BB1\uFF1F";
       sub = "\u786E\u8BA4\u540E\u5C06\u901A\u8FC7\u5B89\u5409\u661F\u76F4\u63A5\u5411\u60A8\u7684\u5B9E\u8F66\u53D1\u9001\u540E\u5907\u7BB1\u63A7\u5236\u6307\u4EE4\u3002";
     } else if (pinType === "door") {
-      const willUnlock = state.locked;
+      const willUnlock = realVehicleStatus.locked !== false;
       act = willUnlock ? "unlock" : "lock";
       desc = willUnlock ? "\u662F\u5426\u786E\u5B9A\u89E3\u9501\u5168\u8F66\u8F66\u95E8\uFF1F" : "\u662F\u5426\u786E\u5B9A\u4E0A\u9501\u5168\u8F66\u8F66\u95E8\uFF1F";
       sub = `\u70B9\u51FB\u90E8\u4F4D\uFF1A${partLabel} \xB7 \u5B89\u5409\u661F\u5B9E\u8F66\u95E8\u9501\u4E3A\u56DB\u95E8\u7EDF\u4E00\u89E3/\u4E0A\u9501\u3002`;
     } else if (pinType === "window") {
-      const willOpen = !state.windowsOpen;
+      const willOpen = realWindowOpenState() !== true;
       act = willOpen ? "openWindows" : "closeWindows";
       desc = willOpen ? "\u662F\u5426\u786E\u5B9A\u6253\u5F00\u5168\u8F66\u56DB\u6247\u8F66\u7A97\uFF1F" : "\u662F\u5426\u786E\u5B9A\u5173\u95ED\u5168\u8F66\u56DB\u6247\u8F66\u7A97\uFF1F";
       sub = `\u70B9\u51FB\u90E8\u4F4D\uFF1A${partLabel} \xB7 \u5B89\u5409\u661F\u4E2D\u56FD\u533A\u5B9E\u8F66\u63A5\u53E3\u4EC5\u652F\u6301\u56DB\u7A97\u540C\u6B65\u5347\u964D\uFF08\u65E0\u6CD5\u5355\u63A7\u5355\u6247\u7A97\uFF09\u3002`;
@@ -42114,18 +42885,18 @@ void main() {
     await dispatchRealVehicleAction(act);
   }
   var interactiveHotspotDefs = [
-    { id: "lf", kind: "door", label: "\u5DE6\u524D\u95E8\u9501", pos: new Vector3(-0.92, 0.08, -0.18), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lf || !state.locked, act: () => handleRealLockPinClick("door", "\u5DE6\u524D\u95E8") },
-    { id: "rf", kind: "door", label: "\u53F3\u524D\u95E8\u9501", pos: new Vector3(0.92, 0.08, -0.18), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rf || !state.locked, act: () => handleRealLockPinClick("door", "\u53F3\u524D\u95E8") },
-    { id: "lr", kind: "door", label: "\u5DE6\u540E\u95E8\u9501", pos: new Vector3(-0.92, 0.09, 0.78), normal: new Vector3(-1, 0.1, 0), isOpen: () => state.doors.lr || !state.locked, act: () => handleRealLockPinClick("door", "\u5DE6\u540E\u95E8") },
-    { id: "rr", kind: "door", label: "\u53F3\u540E\u95E8\u9501", pos: new Vector3(0.92, 0.09, 0.78), normal: new Vector3(1, 0.1, 0), isOpen: () => state.doors.rr || !state.locked, act: () => handleRealLockPinClick("door", "\u53F3\u540E\u95E8") },
+    { id: "lf", kind: "door", label: "\u5DE6\u524D\u95E8\u9501", pos: new Vector3(-0.92, 0.08, -0.18), normal: new Vector3(-1, 0.1, 0), isOpen: () => realVehicleStatus.doors.lf === true || realVehicleStatus.locked === false, act: () => handleRealLockPinClick("door", "\u5DE6\u524D\u95E8") },
+    { id: "rf", kind: "door", label: "\u53F3\u524D\u95E8\u9501", pos: new Vector3(0.92, 0.08, -0.18), normal: new Vector3(1, 0.1, 0), isOpen: () => realVehicleStatus.doors.rf === true || realVehicleStatus.locked === false, act: () => handleRealLockPinClick("door", "\u53F3\u524D\u95E8") },
+    { id: "lr", kind: "door", label: "\u5DE6\u540E\u95E8\u9501", pos: new Vector3(-0.92, 0.09, 0.78), normal: new Vector3(-1, 0.1, 0), isOpen: () => realVehicleStatus.doors.lr === true || realVehicleStatus.locked === false, act: () => handleRealLockPinClick("door", "\u5DE6\u540E\u95E8") },
+    { id: "rr", kind: "door", label: "\u53F3\u540E\u95E8\u9501", pos: new Vector3(0.92, 0.09, 0.78), normal: new Vector3(1, 0.1, 0), isOpen: () => realVehicleStatus.doors.rr === true || realVehicleStatus.locked === false, act: () => handleRealLockPinClick("door", "\u53F3\u540E\u95E8") },
     { id: "hood", kind: "door", label: "\u53D1\u52A8\u673A\u76D6", pos: new Vector3(0, 0.28, -1.62), normal: new Vector3(0, 0.7, -0.7), isOpen: () => state.hoodOpen, act: () => handleRealLockPinClick("unsupported", "\u53D1\u52A8\u673A\u76D6") },
-    { id: "trunk", kind: "door", label: "\u540E\u5907\u7BB1", pos: new Vector3(0, 0.32, 2.22), normal: new Vector3(0, 0.6, 0.8), isOpen: () => state.trunkOpen, act: () => handleRealLockPinClick("trunk", "\u540E\u5907\u7BB1") },
+    { id: "trunk", kind: "door", label: "\u540E\u5907\u7BB1", pos: new Vector3(0, 0.32, 2.22), normal: new Vector3(0, 0.6, 0.8), isOpen: () => realVehicleStatus.trunkOpen === true, act: () => handleRealLockPinClick("trunk", "\u540E\u5907\u7BB1") },
     { id: "sunroof", kind: "door", label: "\u5168\u666F\u5929\u7A97", pos: new Vector3(0, 0.75, 0.14), normal: new Vector3(0, 1, 0), isOpen: () => state.sunroofOpen, act: () => handleRealLockPinClick("unsupported", "\u5168\u666F\u5929\u7A97") },
     // 4 window pins anchored cleanly ABOVE roofline (y=0.74) — reflect individual real window sensor state & confirm real 4-window OnStar control on tap!
-    { id: "win_lf", kind: "window", label: "\u5DE6\u524D\u7A97", pos: new Vector3(-0.68, 0.74, -0.18), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lf, act: () => handleRealLockPinClick("window", "\u5DE6\u524D\u7A97") },
-    { id: "win_rf", kind: "window", label: "\u53F3\u524D\u7A97", pos: new Vector3(0.68, 0.74, -0.18), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rf, act: () => handleRealLockPinClick("window", "\u53F3\u524D\u7A97") },
-    { id: "win_lr", kind: "window", label: "\u5DE6\u540E\u7A97", pos: new Vector3(-0.68, 0.74, 0.76), normal: new Vector3(-1, 0.4, 0), isOpen: () => state.doorWindows.lr, act: () => handleRealLockPinClick("window", "\u5DE6\u540E\u7A97") },
-    { id: "win_rr", kind: "window", label: "\u53F3\u540E\u7A97", pos: new Vector3(0.68, 0.74, 0.76), normal: new Vector3(1, 0.4, 0), isOpen: () => state.doorWindows.rr, act: () => handleRealLockPinClick("window", "\u53F3\u540E\u7A97") },
+    { id: "win_lf", kind: "window", label: "\u5DE6\u524D\u7A97", pos: new Vector3(-0.68, 0.74, -0.18), normal: new Vector3(-1, 0.4, 0), isOpen: () => realVehicleStatus.doorWindows.lf === true, act: () => handleRealLockPinClick("window", "\u5DE6\u524D\u7A97") },
+    { id: "win_rf", kind: "window", label: "\u53F3\u524D\u7A97", pos: new Vector3(0.68, 0.74, -0.18), normal: new Vector3(1, 0.4, 0), isOpen: () => realVehicleStatus.doorWindows.rf === true, act: () => handleRealLockPinClick("window", "\u53F3\u524D\u7A97") },
+    { id: "win_lr", kind: "window", label: "\u5DE6\u540E\u7A97", pos: new Vector3(-0.68, 0.74, 0.76), normal: new Vector3(-1, 0.4, 0), isOpen: () => realVehicleStatus.doorWindows.lr === true, act: () => handleRealLockPinClick("window", "\u5DE6\u540E\u7A97") },
+    { id: "win_rr", kind: "window", label: "\u53F3\u540E\u7A97", pos: new Vector3(0.68, 0.74, 0.76), normal: new Vector3(1, 0.4, 0), isOpen: () => realVehicleStatus.doorWindows.rr === true, act: () => handleRealLockPinClick("window", "\u53F3\u540E\u7A97") },
     // Direct license plate editor hotspot anchored cleanly BELOW front plate so plate text stays 100% visible!
     { id: "plate", kind: "plate", label: "\u66F4\u6362\u8F66\u724C", pos: new Vector3(0, -0.43, -2.42), normal: new Vector3(0, 0, -1), isOpen: () => false, act: () => openPlateModal() }
   ];
@@ -42234,6 +43005,36 @@ void main() {
   var appleMapsButton = document.querySelector("#openAppleMapLink");
   if (appleMapsButton) appleMapsButton.hidden = !mobileRelease.appleMaps;
   mountDigitalKey({ showToast, addActionLog, getVin: () => accountBinding && accountBinding.vin || "" });
+  window.addEventListener("buick:rke-confirmed", (event) => {
+    const detail = event?.detail;
+    if (!detail?.action) return;
+    switch (detail.action) {
+      case "lock":
+        rememberRealVehicleOperation("lock");
+        break;
+      case "unlock":
+        rememberRealVehicleOperation("unlock");
+        break;
+      case "winOpen":
+        rememberRealVehicleOperation("openWindows");
+        break;
+      case "winClose":
+        rememberRealVehicleOperation("closeWindows");
+        break;
+      case "start":
+        rememberRealVehicleOperation("start");
+        break;
+      case "stop":
+        rememberRealVehicleOperation("cancelStart");
+        break;
+      case "trunk": {
+        const result = Array.isArray(detail.result) ? detail.result : [];
+        if (result[14] === 7) rememberRealVehicleOperation("openTrunk");
+        else if (result[14] === 1) rememberRealVehicleOperation("closeTrunk");
+        break;
+      }
+    }
+  });
   mountBleScenes({ showToast, addActionLog });
   (() => {
     const heroModel = document.querySelector("#meHeroModel");
@@ -42688,13 +43489,7 @@ void main() {
   if (widgetPlugin?.widgetMode) {
     refreshWidgetStatus();
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) {
-        refreshWidgetStatus();
-        if (window.Capacitor?.getPlatform?.() === "ios" && isBound() && !vehicleSwitching && !commandBusy && !passwordLoginBusy) {
-          syncVehicleTelemetry(false).catch(() => {
-          });
-        }
-      }
+      if (!document.hidden) refreshWidgetStatus();
     });
     document.querySelector('[data-jump="me"]')?.addEventListener("click", refreshWidgetStatus);
     document.querySelector('[data-tab="me"]')?.addEventListener("click", refreshWidgetStatus);
@@ -42749,6 +43544,20 @@ void main() {
       });
     }
   });
+  var lastForegroundRestoreAt = 0;
+  function restoreRealVehicleOnForeground() {
+    if (document.hidden || !isBound() || vehicleSwitching || passwordLoginBusy || commandBusy) return;
+    const now = Date.now();
+    if (now - lastForegroundRestoreAt < 500) return;
+    lastForegroundRestoreAt = now;
+    syncPresentationFromRealStatus();
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) restoreRealVehicleOnForeground();
+  });
+  window.addEventListener("pageshow", () => {
+    if (!document.hidden) restoreRealVehicleOnForeground();
+  });
   function resize() {
     const width = stage.clientWidth;
     const height = stage.clientHeight;
@@ -42759,7 +43568,7 @@ void main() {
       if (cameraTween) cameraTween.endFov = preferredCameraFov;
     }
     camera.updateProjectionMatrix();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, getRenderQualityPreset().maxDpr);
     if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
   }
@@ -42849,6 +43658,7 @@ void main() {
     }
     if (state.hornActive && time - state.hornStartedAt >= 5600) {
       state.hornActive = false;
+      applyRealVehicleStatus({ hornActive: false });
       setBanner("\u95EA\u706F\u9E23\u7B1B\u5BFB\u8F66\u5DF2\u7ED3\u675F");
       syncUIState();
     }

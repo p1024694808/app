@@ -9,7 +9,35 @@ struct VehicleWidgetSnapshot: Codable, Equatable {
     let odometerKm: Int?
     let locked: Bool?
     let updatedAt: Double
+    let batteryPercent: Int?
+    let batteryRangeKm: Int?
+    let fuelRangeKm: Int?
 
+    init(
+        name: String,
+        rangeKm: Int?,
+        fuelPercent: Int?,
+        odometerKm: Int?,
+        locked: Bool?,
+        updatedAt: Double,
+        batteryPercent: Int? = nil,
+        batteryRangeKm: Int? = nil,
+        fuelRangeKm: Int? = nil
+    ) {
+        self.name = name
+        self.rangeKm = rangeKm
+        self.fuelPercent = fuelPercent
+        self.odometerKm = odometerKm
+        self.locked = locked
+        self.updatedAt = updatedAt
+        self.batteryPercent = batteryPercent
+        self.batteryRangeKm = batteryRangeKm
+        self.fuelRangeKm = fuelRangeKm
+    }
+
+    var isPHEV: Bool { (fuelPercent != nil || fuelRangeKm != nil) && (batteryPercent != nil || batteryRangeKm != nil) }
+    var isEV: Bool { fuelPercent == nil && fuelRangeKm == nil && (batteryPercent != nil || batteryRangeKm != nil) }
+    var metricTitle: String { isPHEV ? "综合续航" : (isEV ? "纯电续航" : "预计续航") }
     var syncDate: Date { Date(timeIntervalSince1970: updatedAt / 1000) }
     var staleDate: Date { syncDate.addingTimeInterval(2 * 60 * 60) }
 }

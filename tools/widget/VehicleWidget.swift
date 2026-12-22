@@ -135,11 +135,32 @@ private struct VehicleWidgetView: View {
         }
     }
 
+    private var evAccent: Color {
+        light ? Color(red: 0.04, green: 0.56, blue: 0.39) : Color(red: 0.20, green: 0.83, blue: 0.60)
+    }
+
     private var showcase: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 4) {
             header
             Spacer(minLength: 1)
-            if medium { controls }
+            if !VehicleWidgetStorage.supportsPairing {
+                Label("小组件权限未匹配", systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: medium ? 12 : 11, weight: .semibold))
+                    .foregroundStyle(.orange)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Text(medium ? "重签需同时勾选 App Group · 点此进 App 诊断" : "签名缺少 App Group")
+                    .font(.system(size: 10)).foregroundStyle(muted).lineLimit(2)
+            } else if VehicleWidgetStorage.paired {
+                Text("小组件已配对").font(.system(size: medium ? 12 : 11, weight: .semibold)).foregroundStyle(ink)
+                Text("打开 App 登录安吉星自动同步车况")
+                    .font(.system(size: 10)).foregroundStyle(muted).lineLimit(2)
+            } else {
+                Text("点击打开 App 配对").font(.system(size: medium ? 12 : 11, weight: .semibold)).foregroundStyle(accent)
+                Text("回到 App → 我的 → 小组件")
+                    .font(.system(size: 10)).foregroundStyle(muted).lineLimit(2)
+            }
+            Spacer(minLength: 1)
+            if medium { controls.opacity(0.62) }
         }
     }
 
@@ -181,8 +202,8 @@ private struct VehicleWidgetView: View {
                 } else {
                     range(snapshot)
                 }
-                fuel(snapshot.fuelPercent)
-                if !medium { lockStatus(snapshot.locked).padding(.top, 4) }
+                energyView(snapshot)
+                if !medium { lockStatus(snapshot.locked).padding(.top, 3) }
             }
             Spacer(minLength: 2)
             if medium { controls.padding(.top, 3) }
@@ -204,9 +225,9 @@ private struct VehicleWidgetView: View {
                             .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.6)
                         Text("km").font(.system(size: 10)).foregroundStyle(muted)
                         Spacer(minLength: 1)
-                        if medium { fuel(snapshot.fuelPercent) }
+                        if medium { energyView(snapshot) }
                     }
-                    if !medium { fuel(snapshot.fuelPercent) }
+                    if !medium { energyView(snapshot) }
                 } else {
                     Text("打开 App 同步车况").font(.system(size: 10)).foregroundStyle(muted)
                 }
@@ -291,9 +312,9 @@ private struct VehicleWidgetView: View {
                 } else if !night, let car = entry.artwork {
                     Image(uiImage: car)
                         .resizable().scaledToFit()
-                        .frame(width: width * (medium ? (entry.snapshot == nil && !VehicleWidgetStorage.needsPairing ? 0.62 : 0.52) : 0.86))
+                        .frame(width: width * (medium ? 0.52 : 0.86))
                         .shadow(color: .black.opacity(0.22), radius: 5, x: 0, y: 4)
-                        .position(x: width * (medium ? (entry.snapshot == nil && !VehicleWidgetStorage.needsPairing ? 0.50 : 0.73) : 0.50), y: height * (medium ? 0.405 : 0.62))
+                        .position(x: width * (medium ? 0.73 : 0.50), y: height * (medium ? 0.405 : 0.62))
                 }
                 LinearGradient(stops: [
                     .init(color: shade.opacity(light ? 0.72 : 0.84), location: 0),
@@ -334,9 +355,23 @@ private struct VehicleWidgetView: View {
                 } else if entry.date >= snapshot.staleDate {
                     Text("数据较旧").font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
                 } else if medium {
-                    (Text("更新于 ") + Text(snapshot.syncDate, style: .time))
-                        .font(.system(size: 9)).foregroundStyle(muted).monospacedDigit()
+                    HStack(spacing: 4) {
+                        if snapshot.isPHEV, snapshot.locked != nil {
+                            lockStatus(snapshot.locked)
+                            Text("·").font(.system(size: 9)).foregroundStyle(muted)
+                        }
+                        (Text("更新于 ") + Text(snapshot.syncDate, style: .time))
+                            .font(.system(size: 9)).foregroundStyle(muted).monospacedDigit()
+                    }
                 }
+            } else if medium {
+                let tagText = !VehicleWidgetStorage.supportsPairing ? "未授权共享组" : (VehicleWidgetStorage.paired ? "待同步" : "待配对")
+                let tagColor: Color = !VehicleWidgetStorage.supportsPairing ? .orange : (VehicleWidgetStorage.paired ? evAccent : accent)
+                Text(tagText)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(tagColor)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(tagColor.opacity(0.18), in: Capsule())
             }
         }
     }
@@ -345,16 +380,82 @@ private struct VehicleWidgetView: View {
         VStack(alignment: .leading, spacing: 0) {
             let showMileage = entry.mileage && snapshot.odometerKm != nil && snapshot.rangeKm != nil
             HStack(spacing: 4) {
-                Text(showMileage ? "总里程" : "预计续航")
+                Text(showMileage ? "总里程" : snapshot.metricTitle)
                 if #available(iOSApplicationExtension 17.0, *), snapshot.odometerKm != nil, snapshot.rangeKm != nil {
                     Image(systemName: "arrow.left.arrow.right").font(.system(size: 8))
                 }
             }.font(.system(size: 10)).foregroundStyle(muted)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text((showMileage ? snapshot.odometerKm : snapshot.rangeKm).map { $0.formatted() } ?? "—")
-                    .font(.system(size: showMileage ? 23 : 31, weight: .bold, design: .rounded)).monospacedDigit()
+                    .font(.system(size: showMileage ? 22 : (snapshot.isPHEV && medium ? 27 : 30), weight: .bold, design: .rounded)).monospacedDigit()
                     .foregroundStyle(ink).minimumScaleFactor(0.55).lineLimit(1)
                 Text("km").font(.system(size: 11, weight: .medium)).foregroundStyle(muted)
+            }
+        }
+    }
+
+    @ViewBuilder private func energyView(_ snapshot: VehicleWidgetSnapshot) -> some View {
+        if snapshot.isPHEV {
+            if medium && !night {
+                VStack(alignment: .leading, spacing: 2.5) {
+                    energyBarRow(symbol: "fuelpump.fill", percent: snapshot.fuelPercent, subKm: snapshot.fuelRangeKm, barColor: accent, cells: 6)
+                    energyBarRow(symbol: "bolt.fill", percent: snapshot.batteryPercent, subKm: snapshot.batteryRangeKm, barColor: evAccent, cells: 6)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    HStack(spacing: 2) {
+                        Image(systemName: "fuelpump.fill").foregroundStyle(accent)
+                        Text(snapshot.fuelPercent.map { "\($0)%" } ?? "—").foregroundStyle(ink)
+                    }
+                    HStack(spacing: 2) {
+                        Image(systemName: "bolt.fill").foregroundStyle(evAccent)
+                        Text(snapshot.batteryPercent.map { "\($0)%" } ?? "—").foregroundStyle(ink)
+                    }
+                }
+                .font(.system(size: 10, weight: .medium)).monospacedDigit()
+            }
+        } else if snapshot.isEV {
+            HStack(spacing: 4) {
+                Image(systemName: "bolt.fill").foregroundStyle(evAccent)
+                if !night && medium {
+                    segmentedBar(percent: snapshot.batteryPercent, color: evAccent, cells: 10)
+                } else { Text("电量").foregroundStyle(muted) }
+                Text(snapshot.batteryPercent.map { "\($0)%" } ?? "—").foregroundStyle(ink)
+                if medium, snapshot.locked != nil {
+                    Circle().fill(muted.opacity(0.5)).frame(width: 2, height: 2)
+                    lockStatus(snapshot.locked)
+                }
+            }
+            .font(.system(size: 10, weight: .medium)).monospacedDigit()
+        } else {
+            fuel(snapshot.fuelPercent)
+        }
+    }
+
+    private func energyBarRow(symbol: String, percent: Int?, subKm: Int?, barColor: Color, cells: Int) -> some View {
+        HStack(spacing: 3.5) {
+            Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).foregroundStyle(barColor).frame(width: 10)
+            segmentedBar(percent: percent, color: barColor, cells: cells)
+            Text(percent.map { "\($0)%" } ?? "—").foregroundStyle(ink)
+            if let km = subKm {
+                Text("\(km)km").foregroundStyle(muted)
+            }
+        }
+        .font(.system(size: 9.5, weight: .medium)).monospacedDigit().lineLimit(1)
+    }
+
+    private func segmentedBar(percent: Int?, color: Color, cells: Int) -> some View {
+        let perCell = 100.0 / Double(cells)
+        let pct = Double(percent ?? 0)
+        return HStack(spacing: 2) {
+            ForEach(0..<cells, id: \.self) { index in
+                let fill = min(1.0, max(0.0, (pct - Double(index) * perCell) / perCell))
+                RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.17))
+                    .frame(width: cells <= 6 ? 4 : 3, height: 6.5)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill((percent ?? 100) <= 15 ? Color.orange : color)
+                            .frame(width: (cells <= 6 ? 4 : 3) * CGFloat(fill))
+                    }
             }
         }
     }
@@ -363,16 +464,7 @@ private struct VehicleWidgetView: View {
         HStack(spacing: 4) {
             Image(systemName: "fuelpump.fill").foregroundStyle(accent)
             if !night && medium {
-                HStack(spacing: 2) {
-                    ForEach(0..<10, id: \.self) { index in
-                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.17))
-                            .frame(width: 3, height: 7)
-                            .overlay(alignment: .leading) {
-                                Rectangle().fill((percent ?? 100) <= 15 ? Color.orange : accent)
-                                    .frame(width: 3 * CGFloat(min(10, max(0, (percent ?? 0) - index * 10))) / 10)
-                            }
-                    }
-                }
+                segmentedBar(percent: percent, color: accent, cells: 10)
             } else { Text("油量").foregroundStyle(muted) }
             Text(percent.map { "\($0)%" } ?? "—").foregroundStyle(ink)
             if medium, let snapshot = entry.snapshot, snapshot.locked != nil {

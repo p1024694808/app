@@ -14,23 +14,40 @@ function timestamp(value) {
 }
 
 export function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
-  const rangeKm = widgetNumber(data.fuelRangeKm, 3000);
+  const fuelRangeKm = widgetNumber(data.fuelRangeKm, 3000);
   const fuelPercent = widgetNumber(data.fuelPct, 100);
+  const batteryRangeKm = widgetNumber(data.batteryRangeKm, 3000);
+  const batteryPercent = widgetNumber(data.batteryPct, 100);
   const odometerKm = widgetNumber(data.odometer, 3000000);
   const locked = typeof data.locked === 'boolean' ? data.locked : null;
   const updatedAt = timestamp(data.dataTime) ?? timestamp(data.updatedAt) ?? fallbackTime;
-  if ([rangeKm, fuelPercent, odometerKm, locked].every(value => value == null) ||
+  if ([fuelRangeKm, fuelPercent, batteryRangeKm, batteryPercent, odometerKm, locked].every(value => value == null) ||
       updatedAt == null || updatedAt < (previous?.updatedAt ?? 0)) return previous;
 
+  const mergedFuelRangeKm = fuelRangeKm ?? previous?.fuelRangeKm ?? (previous?.batteryRangeKm == null && previous?.batteryPercent == null ? previous?.rangeKm ?? null : null);
+  const mergedFuelPercent = fuelPercent ?? previous?.fuelPercent ?? null;
+  const mergedBatteryRangeKm = batteryRangeKm ?? previous?.batteryRangeKm ?? null;
+  const mergedBatteryPercent = batteryPercent ?? previous?.batteryPercent ?? null;
+  const hasEv = mergedBatteryPercent != null || mergedBatteryRangeKm != null;
+  const rangeKm = (mergedFuelRangeKm != null && mergedBatteryRangeKm != null)
+    ? (mergedFuelRangeKm + mergedBatteryRangeKm)
+    : (mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null);
+
   const model = String(name ?? '').trim();
-  return {
+  const snapshot = {
     name: model && !/\bVIN\b|\b[A-HJ-NPR-Z0-9]{17}\b/i.test(model) ? model.slice(0, 28) : '别克车辆',
-    rangeKm: rangeKm ?? previous?.rangeKm ?? null,
-    fuelPercent: fuelPercent ?? previous?.fuelPercent ?? null,
+    rangeKm,
+    fuelPercent: mergedFuelPercent,
     odometerKm: odometerKm ?? previous?.odometerKm ?? null,
     locked: locked ?? previous?.locked ?? null,
     updatedAt,
   };
+  if (hasEv) {
+    snapshot.batteryPercent = mergedBatteryPercent;
+    snapshot.batteryRangeKm = mergedBatteryRangeKm;
+    if (mergedFuelRangeKm != null) snapshot.fuelRangeKm = mergedFuelRangeKm;
+  }
+  return snapshot;
 }
 
 export function publishWidgetSnapshot(snapshot) {

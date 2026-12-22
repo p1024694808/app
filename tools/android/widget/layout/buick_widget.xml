@@ -12,8 +12,14 @@
         <TextView android:id="@+id/buick_range_unit" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="3dp" android:paddingBottom="3dp" android:text="km" android:textSize="11sp" android:textColor="#9EC2E6" android:singleLine="true"/>
       </LinearLayout>
       <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:orientation="horizontal" android:gravity="center_vertical">
-        <ImageView android:id="@+id/buick_fuel_bars" android:layout_width="68dp" android:layout_height="11dp" android:scaleType="fitStart" android:visibility="gone" android:contentDescription="油量"/>
-        <TextView android:id="@+id/buick_fuel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="打开应用同步车况" android:textSize="10sp" android:textColor="#C1E5FF" android:singleLine="true"/>
+        <TextView android:id="@+id/buick_fuel_icon" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="3dp" android:text="⛽" android:textSize="9sp" android:textColor="#67C3FF" android:visibility="gone"/>
+        <ImageView android:id="@+id/buick_fuel_bars" android:layout_width="52dp" android:layout_height="10dp" android:scaleType="fitStart" android:visibility="gone" android:contentDescription="油量"/>
+        <TextView android:id="@+id/buick_fuel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="打开应用同步车况" android:textSize="9.5sp" android:textColor="#C1E5FF" android:singleLine="true" android:ellipsize="end"/>
+      </LinearLayout>
+      <LinearLayout android:id="@+id/buick_ev_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1.5dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+        <TextView android:id="@+id/buick_ev_icon" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="3dp" android:text="⚡" android:textSize="9sp" android:textColor="#34D399"/>
+        <ImageView android:id="@+id/buick_ev_bars" android:layout_width="52dp" android:layout_height="10dp" android:scaleType="fitStart" android:visibility="gone" android:contentDescription="电量"/>
+        <TextView android:id="@+id/buick_ev_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="9.5sp" android:textColor="#A7F3D0" android:singleLine="true" android:ellipsize="end"/>
       </LinearLayout>
     </LinearLayout>
     <ImageView android:id="@+id/buick_car" android:layout_width="0dp" android:layout_weight="1.05" android:layout_height="match_parent" android:scaleType="fitCenter" android:src="@drawable/buick_fallback" android:contentDescription="车辆外观"/>

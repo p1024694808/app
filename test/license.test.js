@@ -518,7 +518,7 @@ test('Cloud models require a fresh ticket for the requested model and activated 
   const lights = { front: [{ name: 'lamp', nodes: ['headlight'] }], rear: ['tail-lamp'] };
   fs.writeFileSync(path.join(models, 'catalog.json'), JSON.stringify({
     models: {
-      'fixture-model': { brand: 'Buick', series: 'LaCrosse', year: 2025, trim: 'Avenir', materials: { lights },
+      'fixture-model': { brand: 'Buick', series: 'LaCrosse', year: 2025, trim: 'Avenir', materials: { lights, rig: { front: '+Z', doors: { lf: ['panel'] } } },
         slidingDoors: ['lr', 'lr', 'invalid', 'rr'], slideDistance: 0.7 },
       'another-model': { published: false },
       'missing-model': { published: true },
@@ -550,6 +550,7 @@ test('Cloud models require a fresh ticket for the requested model and activated 
     { id: 'fixture-model', year: 2025, trim: 'Avenir' },
   ]);
   assert.deepEqual(catalog.data.models[0].materials.lights, lights);
+  assert.deepEqual(catalog.data.models[0].materials.rig, { front: '+Z', doors: { lf: ['panel'] } });
   assert.deepEqual(catalog.data.models[0].slidingDoors, ['lr', 'rr']);
   assert.equal(catalog.data.models[0].slideDistance, 0.7);
   const httpsHeaders = { 'X-Forwarded-Proto': 'https' };

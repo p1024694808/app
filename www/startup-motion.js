@@ -56,38 +56,98 @@ export function configureStartupMotion(video) {
 function playOpening(video, { openingSeconds, sound }) {
   return new Promise(resolve => {
     let finished = false;
-    let deadline = setTimeout(finish, 1800);
+    let blobUrl = '';
+    let revealed = false;
+    let deadline = setTimeout(finish, 2400);
+    const rate = 5 / openingSeconds;
+
+    function cleanup() {
+      video.removeEventListener('loadeddata', onReady);
+      video.removeEventListener('canplay', onReady);
+      video.removeEventListener('playing', onPlaying);
+      video.removeEventListener('timeupdate', onTimeUpdate);
+      video.removeEventListener('ended', finish);
+      video.removeEventListener('error', finish);
+      if (blobUrl) {
+        const toRevoke = blobUrl;
+        blobUrl = '';
+        setTimeout(() => { try { URL.revokeObjectURL(toRevoke); } catch {} }, 400);
+      }
+    }
+
     function finish() {
       if (finished) return;
       finished = true;
       clearTimeout(deadline);
-      video.removeEventListener('playing', onPlaying);
-      video.removeEventListener('ended', finish);
-      video.removeEventListener('error', finish);
+      cleanup();
       video.pause();
       resolve();
     }
+
     function showFrame() {
-      if (!finished) video.classList.add('has-frame');
+      if (finished || revealed) return;
+      revealed = true;
+      video.classList.add('has-frame');
     }
+
+    function onTimeUpdate() {
+      if (!revealed && video.currentTime > 0.03) {
+        showFrame();
+        video.removeEventListener('timeupdate', onTimeUpdate);
+      }
+    }
+
     function onPlaying() {
-      if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(showFrame);
-      else showFrame();
+      if (Math.abs(video.playbackRate - rate) > 0.01) {
+        video.defaultPlaybackRate = rate;
+        video.playbackRate = rate;
+      }
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        video.requestVideoFrameCallback(() => showFrame());
+      } else if (video.readyState >= 2 && video.currentTime > 0) {
+        showFrame();
+      }
       clearTimeout(deadline);
-      deadline = setTimeout(finish, openingSeconds * 1000 + 250);
+      deadline = setTimeout(finish, openingSeconds * 1000 + 350);
     }
+
+    let playStarted = false;
+    function onReady() {
+      if (finished || playStarted) return;
+      playStarted = true;
+      video.defaultPlaybackRate = rate;
+      video.playbackRate = rate;
+      video.play().catch(() => {
+        if (finished) return;
+        if (video.muted) return finish();
+        video.muted = true;
+        return video.play().catch(finish);
+      });
+    }
+
+    video.addEventListener('loadeddata', onReady, { once: true });
+    video.addEventListener('canplay', onReady, { once: true });
     video.addEventListener('playing', onPlaying, { once: true });
+    video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('ended', finish, { once: true });
     video.addEventListener('error', finish, { once: true });
     video.muted = !sound;
-    video.defaultPlaybackRate = 5 / openingSeconds;
-    video.playbackRate = video.defaultPlaybackRate;
-    video.src = new URL('startup-opening.mp4', document.baseURI).href;
-    video.play().catch(() => {
-      if (finished) return;
-      if (video.muted) return finish();
-      video.muted = true;
-      return video.play().catch(finish);
-    });
+    video.playsInline = true;
+
+    const rawSrc = new URL('startup-opening.mp4', document.baseURI).href;
+    // Preload into local Blob URL to prevent iOS WKWebView custom scheme range re-buffer replay
+    fetch(rawSrc)
+      .then(resp => (resp.ok ? resp.blob() : Promise.reject(new Error('HTTP ' + resp.status))))
+      .then(blob => {
+        if (finished) return;
+        blobUrl = URL.createObjectURL(blob);
+        video.src = blobUrl;
+        video.load();
+      })
+      .catch(() => {
+        if (finished) return;
+        video.src = rawSrc;
+        video.load();
+      });
   });
 }
