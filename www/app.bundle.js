@@ -27699,8 +27699,18 @@ void main() {
   }
   function toNum(val) {
     if (val === null || val === void 0 || val === "") return null;
-    const n = Number(val);
-    return Number.isFinite(n) ? n : null;
+    if (typeof val === "number") return Number.isFinite(val) ? val : null;
+    const s = String(val).trim();
+    if (!s || /^(na|n\/a|null|undefined|unknown|--|-)$/i.test(s)) return null;
+    const direct = Number(s);
+    if (Number.isFinite(direct)) return direct;
+    const match = s.replace(/,/g, "").match(/^([+-]?\d+(?:\.\d+)?)\s*(?:%|km|mi|l|kwh|kpa|psi|v|°c|c)?$/i);
+    if (!match) return null;
+    const parsed = Number(match[1]);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  function normalizeDiagKey(name) {
+    return String(name || "").trim().toUpperCase().replace(/[_\-\s]+/g, " ");
   }
   function normalizeFuelEconomyL100(item) {
     if (!item) return null;
@@ -28859,16 +28869,39 @@ void main() {
     parseDiagnostics(res) {
       const out = {};
       const body = res && res.body || {};
-      let groups = body.diagnosticResponse || [];
-      if (groups && !Array.isArray(groups)) groups = [groups];
+      const collectGroups = (raw) => {
+        if (!raw) return [];
+        return Array.isArray(raw) ? raw : [raw];
+      };
+      const groups = [
+        ...collectGroups(body.diagnosticResponse),
+        ...collectGroups(body.evDiagnosticResponse),
+        ...collectGroups(body.chargingMetrics)
+      ];
       for (const grp of groups) {
-        for (const el of grp && grp.diagnosticElement || []) {
-          if (!el || !el.name) continue;
-          out[el.name] = {
-            value: el.value,
-            unit: el.unit || "",
-            message: el.message || ""
-          };
+        if (!grp || typeof grp !== "object") continue;
+        const rawEls = grp.diagnosticElement;
+        const elements = Array.isArray(rawEls) ? rawEls : rawEls && typeof rawEls === "object" ? [rawEls] : [];
+        if (elements.length > 0) {
+          for (const el of elements) {
+            if (!el || !el.name) continue;
+            const key = String(el.name).trim();
+            if (!key) continue;
+            out[key] = {
+              value: el.value,
+              unit: el.unit || "",
+              message: el.message || ""
+            };
+          }
+        } else if (grp.name && (grp.value !== void 0 || grp.message !== void 0)) {
+          const key = String(grp.name).trim();
+          if (key) {
+            out[key] = {
+              value: grp.value,
+              unit: grp.unit || "",
+              message: grp.message || ""
+            };
+          }
         }
       }
       out._meta = {
@@ -28896,8 +28929,39 @@ void main() {
     }
     buildTelemetry(parsed) {
       const p = parsed || {};
-      const getVal = (key) => p[key] ? toNum(p[key].value) : null;
-      const getMsg = (key) => p[key] ? String(p[key].message || "").trim() : "";
+      const normMap = /* @__PURE__ */ new Map();
+      for (const [k, item] of Object.entries(p)) {
+        if (k === "_meta" || !item || typeof item !== "object") continue;
+        const nk = normalizeDiagKey(k);
+        if (nk && !normMap.has(nk)) normMap.set(nk, item);
+      }
+      const getItem = (key) => p[key] || normMap.get(normalizeDiagKey(key)) || null;
+      const getVal = (key) => {
+        const item = getItem(key);
+        return item ? toNum(item.value) : null;
+      };
+      const getValAny = (keys) => {
+        for (const k of keys) {
+          const v = getVal(k);
+          if (v != null) return v;
+        }
+        return null;
+      };
+      const findValByPattern = (includeRe, excludeRe, minVal, maxVal, unitHintRe = null) => {
+        let fallback = null;
+        for (const [nk, item] of normMap.entries()) {
+          if (!includeRe.test(nk) || excludeRe && excludeRe.test(nk)) continue;
+          const v = toNum(item.value);
+          if (v == null || v < minVal || v > maxVal) continue;
+          if (!unitHintRe || unitHintRe.test(String(item.unit || ""))) return v;
+          if (fallback == null) fallback = v;
+        }
+        return fallback;
+      };
+      const getMsg = (key) => {
+        const item = getItem(key);
+        return item ? String(item.message || "").trim() : "";
+      };
       const tireStatus = {
         lf: getMsg("TIRE PRESSURE LF"),
         rf: getMsg("TIRE PRESSURE RF"),
@@ -28914,17 +28978,86 @@ void main() {
         rr: getVal("TIRE PRESSURE RR")
       };
       const hasTires = Object.values(tirePressure).some((v) => v !== null);
-      const fuelPct = getVal("FUEL LEVEL");
-      const fuelAmountL = getVal("FUEL AMOUNT");
-      const fuelCapacityL = getVal("FUEL CAPACITY");
-      const fuelRangeKm = getVal("GAS RANGE");
-      const batteryPct = getVal("EV BATTERY LEVEL");
-      const batteryRangeKm = getVal("EV RANGE");
+      const fuelPct = getValAny(["FUEL LEVEL", "GAS LEVEL"]);
+      const fuelAmountL = getValAny(["FUEL AMOUNT", "FUEL VOLUME"]);
+      const fuelCapacityL = getValAny(["FUEL CAPACITY"]);
+      const fuelRangeKm = getValAny(["GAS RANGE", "FUEL RANGE", "PETROL RANGE"]);
+      let batteryPct = getValAny([
+        "EV BATTERY LEVEL",
+        "HV BATTERY LEVEL",
+        "HIGH VOLTAGE BATTERY LEVEL",
+        "HIGH VOLTAGE BATTERY",
+        "HV BATTERY CHARGE",
+        "HV BATTERY SOC",
+        "EV BATTERY SOC",
+        "EV CHARGE LEVEL",
+        "EV SOC",
+        "BATTERY LEVEL",
+        "BATTERY SOC",
+        "HYBRID BATTERY LEVEL",
+        "TRACTION BATTERY LEVEL",
+        "STATE OF CHARGE",
+        "SOC",
+        "ENERGY LEVEL",
+        "REMAINING BATTERY",
+        "BATTERY PERCENTAGE"
+      ]);
+      if (batteryPct == null) {
+        batteryPct = findValByPattern(
+          /(?:(?:EV|HV|HIGH\s+VOLT|HYBRID|TRACTION|POWER).*(?:BATT|SOC|CHARGE|LEVEL|ENERGY)|^(?:BATTERY|BATT)\s*(?:LEVEL|SOC|CHARGE|PCT|PERCENT)?$)/,
+          /(?:12V|AUX|KEY|FOB|OIL|FILTER|VOLT|TEMP|TIME|PLUG|STATUS|STATE|MODE|RATE|CURRENT|CAPACITY|HEALTH|LIFE|TARGET|LIMIT|WARN)/,
+          0,
+          100,
+          /%/
+        );
+      }
+      let batteryRangeKm = getValAny([
+        "EV RANGE",
+        "ELECTRIC RANGE",
+        "EV ESTIMATED RANGE",
+        "EV DRIVING RANGE",
+        "ELECTRIC DRIVING RANGE",
+        "PURE EV RANGE",
+        "BATTERY RANGE",
+        "HV BATTERY RANGE",
+        "EV MAX RANGE",
+        "EV MIN RANGE"
+      ]);
+      if (batteryRangeKm == null) {
+        batteryRangeKm = findValByPattern(
+          /(?:EV|ELECTRIC|BATTERY|HV|PURE).*RANGE/,
+          /(?:GAS|FUEL|PETROL|OIL|TIRE|TARGET|LIMIT|MIN|MAX)/,
+          0,
+          3e3,
+          /KM|MI/i
+        );
+      }
+      const isPureEvPayload = fuelPct == null && fuelAmountL == null && fuelRangeKm == null;
+      if (batteryRangeKm == null && isPureEvPayload) {
+        batteryRangeKm = getValAny([
+          "TOTAL RANGE",
+          "VEHICLE RANGE",
+          "DRIVING RANGE",
+          "ESTIMATED RANGE",
+          "REMAINING RANGE",
+          "CRUISING RANGE",
+          "RANGE"
+        ]);
+      }
+      const energyDiagSummary = [];
+      for (const [nk, item] of normMap.entries()) {
+        if (/(?:EV|BATT|SOC|CHARGE|RANGE|FUEL|ENERGY|ELEC|HV)/.test(nk)) {
+          const valStr = item.value == null ? "" : String(item.value).trim();
+          const unitStr = item.unit ? `(${item.unit})` : "";
+          energyDiagSummary.push(`${nk}${unitStr}=${valStr || "na"}`);
+        }
+      }
+      const diagnosticEnergyKeys = energyDiagSummary.length > 0 ? energyDiagSummary.slice(0, 14).join(", ").slice(0, 260) : isPureEvPayload && batteryPct == null && batteryRangeKm == null ? Array.from(normMap.keys()).slice(0, 20).join(", ").slice(0, 260) : "";
       const odometer = getVal("ODOMETER");
       const oilLifePct = getVal("OIL LIFE");
       const lastTripDistanceKm = getVal("LAST TRIP TOTAL DISTANCE");
-      const lastTripEcon = normalizeFuelEconomyL100(p["LAST TRIP FUEL ECON"]);
-      const avgConsumption = normalizeFuelEconomyL100(p["LIFETIME FUEL ECON"]);
+      const lastTripEcon = normalizeFuelEconomyL100(getItem("LAST TRIP FUEL ECON"));
+      const avgConsumption = normalizeFuelEconomyL100(getItem("LIFETIME FUEL ECON"));
       const airFilterLifePct = getVal("ENGINE AIR FILTER LIFE REMAINING");
       const parseStateByPattern = (keyRegex, trueRegex, falseRegex) => {
         let matched = void 0;
@@ -29047,6 +29180,7 @@ void main() {
         fuelRangeKm: fuelRangeKm != null ? Math.round(fuelRangeKm) : void 0,
         batteryPct: batteryPct != null ? Math.round(batteryPct) : void 0,
         batteryRangeKm: batteryRangeKm != null ? Math.round(batteryRangeKm) : void 0,
+        diagnosticEnergyKeys: diagnosticEnergyKeys || void 0,
         oilLifePct: oilLifePct != null ? Math.round(oilLifePct) : void 0,
         avgConsumption: avgConsumption != null ? avgConsumption : void 0,
         lastTripDistanceKm: lastTripDistanceKm != null ? Number(lastTripDistanceKm.toFixed(1)) : void 0,
@@ -30384,8 +30518,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.19";
-  var APP_BUILD = "234";
+  var APP_BASE_VERSION = "6.1.20";
+  var APP_BUILD = "235";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -39514,6 +39648,9 @@ void main() {
       }
     }
     renderHeroEnergy();
+    if (persist && data.diagnosticEnergyKeys && heroEnergy.fuelPct == null && heroEnergy.fuelRangeKm == null && heroEnergy.batteryPct == null && heroEnergy.batteryRangeKm == null) {
+      logOnStarDiagnostic(`\u8F66\u51B5\u672A\u5339\u914D\u5230\u6CB9/\u7535\u5B57\u6BB5 \xB7 \u539F\u59CB\u952E\uFF1A${data.diagnosticEnergyKeys}`);
+    }
     if (data.odometer != null || data.fuelRangeKm != null || data.batteryRangeKm != null) {
       const htsEl = document.querySelector("#healthTripSummary");
       if (htsEl) {

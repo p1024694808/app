@@ -642,3 +642,23 @@ test('buildTelemetry exposes PHEV fuel and EV battery/range fields', async () =>
   assert.equal(telemetry.batteryRangeKm, 440);
   assert.equal(telemetry.odometer, 28047);
 });
+
+test('parseDiagnostics & buildTelemetry handle single-object EV groups, unit strings, alias keys and TOTAL RANGE', async () => {
+  const Client = await loadNativeClient();
+  const client = new Client();
+  client.vin = 'LSGVELITE6EV00001';
+  const parsed = client.parseDiagnostics({
+    completionTime: '2026-12-22T04:15:00Z',
+    body: {
+      diagnosticResponse: [
+        { diagnosticElement: { name: 'hv_battery_soc', value: '74%', unit: '%' } },
+        { diagnosticElement: [{ name: 'TOTAL RANGE', value: '318 km', unit: 'KM' }, { name: 'ODOMETER', value: '45452', unit: 'KM' }] },
+      ],
+    },
+  });
+  const telemetry = client.buildTelemetry(parsed);
+  assert.equal(telemetry.batteryPct, 74);
+  assert.equal(telemetry.batteryRangeKm, 318);
+  assert.equal(telemetry.fuelPct, undefined);
+  assert.equal(telemetry.odometer, 45452);
+});

@@ -4376,6 +4376,11 @@ function applyRemoteTelemetry(data, persist = true) {
     }
   }
   renderHeroEnergy();
+  if (persist && data.diagnosticEnergyKeys &&
+      heroEnergy.fuelPct == null && heroEnergy.fuelRangeKm == null &&
+      heroEnergy.batteryPct == null && heroEnergy.batteryRangeKm == null) {
+    logOnStarDiagnostic(`车况未匹配到油/电字段 · 原始键：${data.diagnosticEnergyKeys}`);
+  }
 
   // Update Health page Recent Trip summary row
   if (data.odometer != null || data.fuelRangeKm != null || data.batteryRangeKm != null) {
