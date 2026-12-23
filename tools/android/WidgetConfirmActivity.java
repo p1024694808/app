@@ -79,7 +79,7 @@ public final class WidgetConfirmActivity extends Activity {
         if (state != null || !unlocked() || nonce == null || !nonce.equals(getIntent().getStringExtra("widgetNonce"))
             || !Arrays.asList(VehicleWidgetProvider.ALL_ACTIONS).contains(key)) { finish(); return; }
         JSONObject s = session;
-        if (!valid(s) || s.optJSONObject("commands") == null) { result("请先打开别克刷新车况，再回桌面操作"); return; }
+        if (!valid(s) || s.optJSONObject("commands") == null) { promptOpenApp("请先打开别克刷新车况，再回桌面操作"); return; }
         String cmd = s.optJSONObject("commands").optString(key);
         String name = label(cmd), vin = s.optString("vin");
         if (name == null || vin.length()!=17) { finish(); return; }
@@ -115,6 +115,17 @@ public final class WidgetConfirmActivity extends Activity {
         if (isFinishing() || isDestroyed()) return;
         dialog = new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("知道了",(d,i)->finish())
             .setOnCancelListener(d->finish()).show();
+    }
+    private void promptOpenApp(String msg) {
+        if (isFinishing() || isDestroyed()) return;
+        dialog = new AlertDialog.Builder(this).setMessage(msg)
+            .setNegativeButton("取消", (d, i) -> finish())
+            .setPositiveButton("去打开", (d, i) -> {
+                startActivity(new android.content.Intent(this, MainActivity.class)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                finish();
+            })
+            .setOnCancelListener(d -> finish()).show();
     }
     private JSONObject post(JSONObject s,String path,JSONObject body) throws Exception {
         HttpsURLConnection h=(HttpsURLConnection)new URL("https://api.shanghaionstar.com/sos/"+path).openConnection();

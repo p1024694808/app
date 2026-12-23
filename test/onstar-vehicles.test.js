@@ -342,7 +342,7 @@ test('account suite lists unique vehicles and selects the matching account IDs b
   });
 
   const available = await client.getVehicleList();
-  assert.deepEqual(available, [
+  assert.deepEqual(available.map(({ vin, modelName }) => ({ vin, modelName })), [
     { vin: first.vin, modelName: '别克 君越 2025' },
     { vin: second.vin, modelName: '凯迪拉克 XT5 2024' },
   ]);
@@ -352,6 +352,41 @@ test('account suite lists unique vehicles and selects the matching account IDs b
   assert.equal(client.accountId, 'B');
   assert.throws(() => client.selectVehicle('LSGZA5N27PH100003'));
   assert.equal(client.vin, second.vin);
+
+  // Merges VCvv queryUserVehicle bindVehicleList[] (multi-vehicle account with brand, series, plate, image)
+  const third = {
+    vin: 'LSGZA5N27PH105538',
+    source: 'BIND',
+    brand: { brandNameCH: '凯迪拉克', brandNameEN: 'CADILLAC' },
+    vehicleSeries: '全新GT4',
+    modelYear: 2024,
+    vehicleInfo: { plateNumber: '鲁Q***LZ', vehicleImageUrl: 'https://example.com/gt4.png' },
+    accountId: 'C',
+  };
+  client._requestWithAuthRetry = async () => ({
+    currentSuite,
+    subscriber: { subscriberId: 'account-owner' },
+  });
+  client._fetchVcvvUserVehicles = async () => [first, third];
+  const mergedList = await client.getVehicleList();
+  assert.equal(mergedList.length, 2);
+  assert.equal(mergedList[1].vin, third.vin);
+  assert.equal(mergedList[1].brandName, '凯迪拉克');
+  assert.equal(mergedList[1].series, '全新GT4');
+  assert.equal(mergedList[1].plateNumber, '鲁Q***LZ');
+  assert.equal(mergedList[1].imageUrl, 'https://example.com/gt4.png');
+  client.selectVehicle(third.vin);
+  assert.equal(client.accountId, 'C');
+
+  // Restore original two-vehicle suite for the loginWithPassword assertion below
+  client._fetchVcvvUserVehicles = async () => [];
+  client._requestWithAuthRetry = async () => ({
+    currentSuite,
+    subscriber: { subscriberId: 'account-owner' },
+    suites: [currentSuite, { vehicle: second, account: { accountId: 'B' } }],
+  });
+  await client.getVehicleList();
+  client.selectVehicle(second.vin);
 
   client._postNativeOAuthJwt = async () => ({
     res: { status: 200 },

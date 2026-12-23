@@ -269,16 +269,31 @@ function createLicenseService({ publicKey, directory, clock = Date.now }) {
         }
       }
 
-      // Enforce strict single-vehicle VIN lock
-      const effectiveLockedVin = rec.lockedVin || parsed.lockedVin || rec.boundVin || '';
-      if (requireExistingBinding && effectiveLockedVin && !cleanVin) {
+      // Enforce VIN binding: hard-locked keys stay single-VIN; normal keys allow multi-vehicle accounts (up to maxVehicles, default 5)
+      const hardLockedVin = rec.lockedVin || parsed.lockedVin || '';
+      const boundVins = Array.from(new Set(
+        [
+          ...(Array.isArray(rec.boundVins) ? rec.boundVins : []),
+          rec.boundVin || '',
+        ].map(normalizeVin).filter(Boolean)
+      ));
+      const maxVehicles = Math.max(1, Number(rec.maxVehicles || 5));
+      if (requireExistingBinding && (hardLockedVin || boundVins.length > 0) && !cleanVin) {
         throw licenseError('VIN_MISMATCH', 403, '下载车型时需提供已绑定车辆的 VIN');
       }
       if (cleanVin) {
-        if (effectiveLockedVin && cleanVin !== effectiveLockedVin) {
-          throw licenseError('VIN_MISMATCH', 403, `该序列码已绑定车辆 ${maskVin(effectiveLockedVin)}，无法用于其他车辆`);
+        if (hardLockedVin && cleanVin !== hardLockedVin) {
+          throw licenseError('VIN_MISMATCH', 403, `该序列码已锁定车辆 ${maskVin(hardLockedVin)}，无法用于其他车辆`);
         }
-        if (!rec.boundVin) {
+        if (!hardLockedVin && !boundVins.includes(cleanVin)) {
+          if (requireExistingBinding || boundVins.length >= maxVehicles) {
+            throw licenseError('VIN_MISMATCH', 403, `该序列码已绑定 ${boundVins.length} 辆车（上限 ${maxVehicles} 辆），无法用于其他车辆`);
+          }
+          boundVins.push(cleanVin);
+          rec.boundVins = boundVins;
+          if (!rec.boundVin) rec.boundVin = cleanVin;
+          dirty = true;
+        } else if (!rec.boundVin) {
           rec.boundVin = cleanVin;
           dirty = true;
         }

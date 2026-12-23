@@ -1,5 +1,5 @@
-export function buildClimateSettings({ temperature, fan, mode }) {
-  if (!Number.isInteger(temperature) || temperature < 22 || temperature > 26 ||
+export function buildClimateSettings({ temperature, fan, mode, rearDefog = false, recirculate = false }) {
+  if (!Number.isInteger(temperature) || temperature < 16 || temperature > 30 ||
       !Number.isInteger(fan) || fan < 1 || fan > 6 ||
       !['manual', 'auto', 'defrost'].includes(mode)) {
     throw new RangeError('空调参数超出可选范围');
@@ -13,7 +13,7 @@ export function buildClimateSettings({ temperature, fan, mode }) {
     hvacSetAutoClimate: mode === 'auto',
     hvacFanSpeed: mode === 'auto' ? 0 : mode === 'defrost' ? 1 : fan,
     hvacAcClimateMode: 'AC_NORM_ACTIVE',
-    hvacRecirculateAir: false,
-    hvacRearDefogOn: false,
+    hvacRecirculateAir: Boolean(recirculate),
+    hvacRearDefogOn: Boolean(rearDefog),
   };
 }

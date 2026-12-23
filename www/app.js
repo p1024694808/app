@@ -19,7 +19,7 @@ import { createVehicleFraming } from './vehicle-framing.js';
 import { mountAndroidInterconnect } from './android-interconnect.js';
 import { mountDigitalKey } from './digital-key.js';
 import { mountBleScenes } from './ble-scenes.js';
-import { mountLeaderboard } from './leaderboard.mjs';
+import { mountLeaderboard, getOwnerAvatar, saveOwnerAvatar } from './leaderboard.mjs';
 import { createChargingRig3D, formatChargingSummary, normalizeBuickAppSnapshot, isElectrifiedVehicleText } from './ev-charging.mjs';
 import { fitTripCamera, longitudeNear, mapNavigationLinks, moveMapCamera, normalizeTrack, projectMapPoint, trackColorSegments, vehicleMapPoint } from './vehicle-map.mjs';
 import { estimateDays, fuelArchive, phoneRegion, readQuote } from './fuel-local.mjs';
@@ -1178,13 +1178,13 @@ for (let i = 0; i < 18; i++) {
 // ---------- Realistic 2-Layer Automotive Clearcoat Lacquer ----------
 const paint = new THREE.MeshPhysicalMaterial({
   color: 0x05070b,
-  metalness: 0.18,
-  roughness: 0.22,
+  metalness: 0.56,
+  roughness: 0.16,
   clearcoat: 1.0,
-  clearcoatRoughness: 0.024,
+  clearcoatRoughness: 0.018,
   ior: 1.56,
   reflectivity: 1.0,
-  envMapIntensity: 1.5,
+  envMapIntensity: 2.35,
   side: THREE.DoubleSide,
 });
 
@@ -8612,50 +8612,98 @@ cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
   const draftControls = document.querySelector('#climateDraft');
   const enabled = document.querySelector('#climateEnabled');
   const temperature = document.querySelector('#climateTemperature');
+  const tempDown = document.querySelector('#climateTempDown');
+  const tempUp = document.querySelector('#climateTempUp');
   const fan = document.querySelector('#climateFan');
+  const fanSegs = Array.from(document.querySelectorAll('#climateFanSegments .climate-fan-seg'));
   const mode = document.querySelector('#climateMode');
+  const modeAutoBtn = document.querySelector('#climateModeAuto');
+  const modeCoolBtn = document.querySelector('#climateModeCool');
+  const modeHeatBtn = document.querySelector('#climateModeHeat');
+  const modeDefrostBtn = document.querySelector('#climateModeDefrost');
+  const modeRearDefogBtn = document.querySelector('#climateModeRearDefog');
   const preview = document.querySelector('#climatePreview');
   const apply = document.querySelector('#applyClimateCockpit');
   const airflow = document.createElement('div');
   airflow.id = 'climateAirflow';
   airflow.hidden = true;
   airflow.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 3; i++) airflow.append(document.createElement('i'));
+  for (let i = 0; i < 5; i++) airflow.append(document.createElement('i'));
   document.querySelector('#stageWrap').append(airflow);
 
   const confirmedByVehicle = new Map();
   let previousView = 'home';
   let openVehicle = '';
   let pending = false;
+  let rearDefogOn = false;
   const vehicleKey = () => JSON.stringify([accountBinding.username, accountBinding.vin]);
   const readDraft = () => ({
-    enabled: enabled.checked, temperature: Number(temperature.value), fan: Number(fan.value), mode: mode.value,
+    enabled: enabled.checked,
+    temperature: Number(temperature.value),
+    fan: Number(fan.value),
+    mode: mode.value,
+    rearDefog: rearDefogOn,
   });
 
   function refreshPreview() {
     const draft = readDraft();
-    const confirmed = confirmedByVehicle.get(openVehicle);
-    const previewing = preview.getAttribute('aria-pressed') === 'true';
-    const visible = previewing ? draft : confirmed;
-    document.querySelector('#climateTemperatureText').textContent = draft.temperature + '°C';
-    document.querySelector('#climateFanText').textContent = draft.mode === 'auto' ? '自动' : draft.mode === 'defrost' ? '1 档' : draft.fan + ' 档';
-    const tint = value => value < 24 ? '#3899ff' : value > 24 ? '#f16c7a' : '#8b99b0';
-    temperature.style.setProperty('--climate-tint', tint(draft.temperature));
-    airflow.hidden = panel.hidden || !state.ready || !state.inCabin || !visible?.enabled;
-    if (visible) {
-      airflow.style.setProperty('--climate-tint', tint(visible.temperature));
-      const speed = visible.mode === 'defrost' ? 1 : visible.fan;
-      airflow.style.setProperty('--climate-speed', (1.7 - speed * 0.2) + 's');
+    const tempText = document.querySelector('#climateTemperatureText');
+    const zoneSub = document.querySelector('#climateTempZoneSub');
+    const fanText = document.querySelector('#climateFanText');
+    if (tempText) tempText.textContent = draft.enabled ? `${draft.temperature}°C` : '--';
+    if (zoneSub) {
+      zoneSub.textContent = !draft.enabled
+        ? '空调已关闭 · 发送将取消远程启动'
+        : draft.temperature < 24
+          ? '冷风制冷 · 低于 24°C 冷暖分界'
+          : draft.temperature > 24
+            ? '暖风制热 · 高于 24°C 冷暖分界'
+            : '舒适恒温 · 24°C 冷暖分界';
     }
-    mode.disabled = temperature.disabled = !draft.enabled;
-    fan.disabled = !draft.enabled || draft.mode !== 'manual';
+    if (fanText) {
+      fanText.textContent = !draft.enabled ? '0 档' : draft.mode === 'auto' ? 'AUTO 自动' : draft.mode === 'defrost' ? '1 档（除雾）' : `${draft.fan} 档`;
+    }
+    const tint = value => (value < 24 ? '#38bdf8' : value > 24 ? '#fb923c' : '#93c5fd');
+    const currentTint = draft.enabled ? tint(draft.temperature) : '#94a3b8';
+    panel.style.setProperty('--climate-tint', currentTint);
+    temperature.style.setProperty('--climate-tint', currentTint);
+
+    // 3D cabin airflow animation: live preview whenever panel is open & A/C is enabled
+    airflow.hidden = panel.hidden || !state.ready || !draft.enabled;
+    if (draft.enabled) {
+      airflow.style.setProperty('--climate-tint', tint(draft.temperature));
+      const effectiveFan = draft.mode === 'auto' ? 3 : draft.mode === 'defrost' ? 2 : draft.fan;
+      airflow.style.setProperty('--climate-speed', `${Math.max(0.45, 1.65 - effectiveFan * 0.2)}s`);
+      airflow.style.setProperty('--climate-scale', String((0.68 + effectiveFan * 0.14).toFixed(2)));
+      airflow.style.setProperty('--climate-opacity', String((0.36 + effectiveFan * 0.09).toFixed(2)));
+    }
+
+    const dis = !draft.enabled;
+    mode.disabled = temperature.disabled = dis;
+    if (tempDown) tempDown.disabled = dis || draft.temperature <= 16;
+    if (tempUp) tempUp.disabled = dis || draft.temperature >= 30;
+    fan.disabled = dis || draft.mode !== 'manual';
+    const activeFanLevel = !draft.enabled ? 0 : draft.mode === 'auto' ? 0 : draft.mode === 'defrost' ? 1 : draft.fan;
+    fanSegs.forEach(seg => {
+      const lv = Number(seg.dataset.fan || 0);
+      seg.classList.toggle('filled', lv <= activeFanLevel);
+      seg.disabled = dis;
+    });
+    modeAutoBtn?.classList.toggle('active', draft.enabled && draft.mode === 'auto');
+    modeCoolBtn?.classList.toggle('active', draft.enabled && draft.mode === 'manual' && draft.temperature <= 18 && draft.fan >= 5);
+    modeHeatBtn?.classList.toggle('active', draft.enabled && draft.mode === 'manual' && draft.temperature >= 28 && draft.fan >= 5);
+    modeDefrostBtn?.classList.toggle('active', draft.enabled && draft.mode === 'defrost');
+    modeRearDefogBtn?.classList.toggle('active', draft.enabled && draft.rearDefog);
+    [modeAutoBtn, modeCoolBtn, modeHeatBtn, modeDefrostBtn, modeRearDefogBtn].forEach(btn => {
+      if (btn) btn.disabled = dis;
+    });
+    if (apply) apply.textContent = draft.enabled ? '发送到车' : '关闭空调（取消启动）';
   }
 
   function closePanel() {
     if (panel.hidden) return;
     panel.hidden = true;
     openVehicle = '';
-    preview.setAttribute('aria-pressed', 'false');
     refreshPreview();
     if (state.inCabin && previousView !== 'cabin') flyCameraTo(previousView);
   }
@@ -8666,12 +8714,13 @@ cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
     openVehicle = key;
     previousView = state.activeView || 'home';
     const current = confirmedByVehicle.get(key);
-    const saved = current || { enabled: true, temperature: 24, fan: 3, mode: 'manual' };
+    const saved = current || { enabled: true, temperature: 24, fan: 3, mode: 'manual', rearDefog: false };
     enabled.checked = saved.enabled;
     temperature.value = saved.temperature;
     fan.value = saved.fan;
     mode.value = saved.mode;
-    status.textContent = current ? current.enabled ? '上次已确认 · ' + current.temperature + '°C · ' + ({ manual: '手动', auto: 'AUTO', defrost: '前挡除雾' })[current.mode] : '上次已确认 · 空调已关闭' : '实车空调状态未知';
+    rearDefogOn = Boolean(saved.rearDefog);
+    status.textContent = current ? current.enabled ? `已确认 · ${current.temperature}°C · ${({ manual: '手动', auto: 'AUTO', defrost: '前除雾' })[current.mode]}` : '已确认 · 空调关闭' : '待发送到车';
     draftControls.disabled = pending;
     panel.hidden = false;
     if (state.ready && !state.inCabin) flyCameraTo('cabin');
@@ -8683,23 +8732,60 @@ cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
     if (entry.hidden || (openVehicle && openVehicle !== vehicleKey())) closePanel();
   }).observe(entry, { attributes: true, attributeFilter: ['hidden'] });
   panel.addEventListener('input', refreshPreview);
-  preview.addEventListener('click', () => {
-    preview.setAttribute('aria-pressed', String(preview.getAttribute('aria-pressed') !== 'true'));
+  tempDown?.addEventListener('click', () => {
+    temperature.value = String(Math.max(16, Number(temperature.value) - 1));
     refreshPreview();
   });
+  tempUp?.addEventListener('click', () => {
+    temperature.value = String(Math.min(30, Number(temperature.value) + 1));
+    refreshPreview();
+  });
+  fanSegs.forEach(seg => {
+    seg.addEventListener('click', () => {
+      mode.value = 'manual';
+      fan.value = String(seg.dataset.fan || '3');
+      refreshPreview();
+    });
+  });
+  modeAutoBtn?.addEventListener('click', () => {
+    mode.value = mode.value === 'auto' ? 'manual' : 'auto';
+    refreshPreview();
+  });
+  modeCoolBtn?.addEventListener('click', () => {
+    mode.value = 'manual';
+    temperature.value = '18';
+    fan.value = '6';
+    refreshPreview();
+  });
+  modeHeatBtn?.addEventListener('click', () => {
+    mode.value = 'manual';
+    temperature.value = '28';
+    fan.value = '6';
+    refreshPreview();
+  });
+  modeDefrostBtn?.addEventListener('click', () => {
+    mode.value = mode.value === 'defrost' ? 'manual' : 'defrost';
+    if (mode.value === 'defrost') fan.value = '1';
+    refreshPreview();
+  });
+  modeRearDefogBtn?.addEventListener('click', () => {
+    rearDefogOn = !rearDefogOn;
+    refreshPreview();
+  });
+  preview?.addEventListener('click', refreshPreview);
   apply.addEventListener('click', async () => {
     if (pending || commandBusy || vehicleSwitching || passwordLoginBusy || !climateSupported()) return;
     const key = vehicleKey();
     const draft = readDraft();
-    const label = draft.mode === 'defrost' ? '前挡除雾' : '空调设置';
+    const label = draft.mode === 'defrost' ? '前挡除雾' : draft.mode === 'auto' ? 'AUTO 自动空调' : '空调设置';
     pending = true;
     draftControls.disabled = true;
     let ownsCommand = false;
     let started = false;
     try {
       const accepted = await showConfirmCommandModal({
-        title: draft.enabled ? '执行' + label : '关闭空调',
-        desc: draft.enabled ? '将向当前绑定车辆发送指令，必要时先远程启动车辆。' : '关闭空调将同时取消远程启动。',
+        title: draft.enabled ? '发送到车 · ' + label : '关闭空调',
+        desc: draft.enabled ? '将先远程启动车辆并下发空调设置，持续约 30 分钟后自动关闭，请确认车辆在 P 档。' : '关闭空调将发送取消远程启动指令。',
       });
       if (!accepted || key !== vehicleKey() || panel.hidden || !climateSupported()) return;
       await appLicense.verify(false);
@@ -8707,26 +8793,27 @@ cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
       commandBusy = true;
       ownsCommand = true;
       nativeOnStarClient.configure(accountBinding);
-      status.textContent = '等待车辆确认…';
       let hvac;
       if (draft.enabled) hvac = buildClimateSettings(draft);
-      if (!draft.enabled || realVehicleStatus.engineOn !== true) {
-        const action = draft.enabled ? 'start' : 'cancelStart';
-        const result = await nativeOnStarClient.sendCommand(action);
-        if (key !== vehicleKey()) return;
-        if (result.status !== 'succeeded') throw new Error(result.message || '车辆尚未确认远程启动状态');
-        started = draft.enabled;
-        if (result.telemetry) applyRemoteTelemetry(result.telemetry);
+      // 对齐官方安吉星 11.2.2：开空调必须先下发 start (microService) 再下发 setHvacSettings (legacy)；关空调直接下发 cancelStart
+      status.textContent = draft.enabled ? '正在远程启动车辆…' : '正在取消远程启动…';
+      const action = draft.enabled ? 'start' : 'cancelStart';
+      const result = await nativeOnStarClient.sendCommand(action);
+      if (key !== vehicleKey()) return;
+      if (result.status !== 'succeeded') throw new Error(result.message || '车辆尚未确认远程启动状态');
+      started = draft.enabled;
+      if (result.telemetry) applyRemoteTelemetry(result.telemetry);
+      if (draft.enabled) {
+        status.textContent = '正在下发空调设置…';
+        await nativeOnStarClient.setClimateSettings(hvac);
       }
-      if (draft.enabled) await nativeOnStarClient.setClimateSettings(hvac);
       if (key !== vehicleKey()) return;
       confirmedByVehicle.set(key, draft);
       if (openVehicle === key) {
-        preview.setAttribute('aria-pressed', 'false');
-        status.textContent = draft.enabled ? '车辆已确认 · ' + label : '车辆已确认 · 空调已关闭';
+        status.textContent = draft.enabled ? `已确认 · ${draft.temperature}°C · ${label}` : '已确认 · 空调已关闭';
         refreshPreview();
       }
-      showToast(draft.enabled ? label + '已确认' : '空调已关闭');
+      showToast(draft.enabled ? label + '已下发成功' : '空调已关闭');
     } catch (err) {
       if (key === vehicleKey()) {
         const message = (started ? '车辆已启动，' + label + '未确认：' : '') + (err.message || label + '执行失败');
@@ -8872,6 +8959,53 @@ function getLeaderboardContext() {
     licenseCode: appLicense.getStoredCode(),
     deviceId: appLicense.deviceId,
   };
+}
+
+
+// ---------- Owner Avatar Upload (Me tab -> Leaderboard sync) ----------
+{
+  const avatarBtn = document.querySelector('#meAvatarBtn');
+  const avatarImg = document.querySelector('#meAvatarImg');
+  const avatarInput = document.querySelector('#meAvatarInput');
+  const syncMeAvatar = () => {
+    if (!avatarImg) return;
+    const saved = getOwnerAvatar();
+    avatarImg.src = saved || 'buick-official-logo.png';
+    avatarImg.style.objectFit = saved ? 'cover' : 'contain';
+    avatarImg.style.padding = saved ? '0' : '6px';
+  };
+  syncMeAvatar();
+  avatarBtn?.addEventListener('click', () => avatarInput?.click());
+  avatarInput?.addEventListener('change', () => {
+    const file = avatarInput.files && avatarInput.files[0];
+    avatarInput.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 96;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        if (saveOwnerAvatar(dataUrl)) {
+          syncMeAvatar();
+          showToast('头像已更新，排行榜将同步展示');
+          leaderboardCtrl?.maybeReport?.(true);
+        } else {
+          showToast('头像保存失败，请换一张图片重试');
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 let leaderboardCtrl = null;

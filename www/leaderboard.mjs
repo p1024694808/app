@@ -14,6 +14,31 @@ const DEFAULT_LEADERBOARD_SERVER = 'https://buick-api.sunywonders.com';
 
 const STORAGE_OPTIN_KEY = 'buick_leaderboard_optin_v1';
 const STORAGE_SUMMARY_KEY = 'buick_leaderboard_summary_v1';
+export const STORAGE_AVATAR_KEY = 'buick_owner_avatar_v1';
+
+export function getOwnerAvatar() {
+  try {
+    const raw = String(localStorage.getItem(STORAGE_AVATAR_KEY) || '').trim();
+    return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]{16,32000}$/.test(raw) ? raw : '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveOwnerAvatar(dataUrl) {
+  try {
+    const clean = String(dataUrl || '').trim();
+    if (!clean) {
+      localStorage.removeItem(STORAGE_AVATAR_KEY);
+      return '';
+    }
+    if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]{16,32000}$/.test(clean)) return '';
+    localStorage.setItem(STORAGE_AVATAR_KEY, clean);
+    return clean;
+  } catch {
+    return '';
+  }
+}
 const REPORT_MIN_INTERVAL_MS = 5 * 60 * 1000;
 const HTTP_TIMEOUT_MS = 10000;
 
@@ -188,15 +213,20 @@ export function deriveSeriesName(modelName) {
 }
 
 export function derivePowerType(heroEnergy = {}, modelName = '') {
-  const hasFuel = Number.isFinite(Number(heroEnergy?.fuelPct)) && Number(heroEnergy.fuelPct) >= 0;
-  const hasBatt = Number.isFinite(Number(heroEnergy?.batteryPct)) && Number(heroEnergy.batteryPct) >= 0;
-  const hasBattRange = Number.isFinite(Number(heroEnergy?.batteryRangeKm)) && Number(heroEnergy.batteryRangeKm) > 0;
-  const hasFuelRange = Number.isFinite(Number(heroEnergy?.fuelRangeKm)) && Number(heroEnergy.fuelRangeKm) > 0;
-  if ((hasFuel || hasFuelRange) && (hasBatt || hasBattRange)) return 'phev';
-  if ((hasBatt || hasBattRange) && !hasFuel && !hasFuelRange) return 'ev';
+  const num = v => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  const fuelPct = num(heroEnergy?.fuelPct);
+  const battPct = num(heroEnergy?.batteryPct);
+  const battRange = num(heroEnergy?.batteryRangeKm);
+  const fuelRange = num(heroEnergy?.fuelRangeKm);
   const m = String(modelName || '');
-  if (/PHEV|插混|插电|混动/i.test(m)) return 'phev';
-  if (/微蓝\s*6|VELITE|ELECTRA\s*E[457]|\bE[457]\b|锐歌|LYRIQ|傲歌|OPTIQ|VISTIQ|纯电/i.test(m)) return 'ev';
+  const isModelPhev = /PHEV|插混|插电|混动|增程/i.test(m);
+  const isModelEv = /微蓝\s*6|VELITE|ELECTRA\s*E[457]|\bE[457]\b|锐歌|LYRIQ|傲歌|OPTIQ|VISTIQ|纯电/i.test(m);
+  if (isModelPhev) return 'phev';
+  if (isModelEv) return 'ev';
+  const hasFuel = (fuelPct !== null && fuelPct >= 0) || (fuelRange !== null && fuelRange > 0);
+  const hasBatt = (battPct !== null && battPct > 0) || (battRange !== null && battRange > 0);
+  if (hasFuel && hasBatt && (battRange !== null && battRange > 0)) return 'phev';
+  if (hasBatt && !hasFuel) return 'ev';
   return 'ice';
 }
 
@@ -240,6 +270,7 @@ export function buildLeaderboardPayload(ctx = {}) {
     maxSpeedKmh: finite(ctx.maxSpeedKmh, 10, 260, 0),
     citiesCount: finite(ctx.citiesCount, 1, 400, 0),
     drivingScore: finite(ctx.drivingScore, 10, 100, 1),
+    avatar: ctx.avatar !== undefined ? String(ctx.avatar || '') : getOwnerAvatar(),
   };
   return payload;
 }
@@ -514,18 +545,32 @@ export function mountLeaderboard({
     }
 
     // Top 3 Podium (2 - 1 - 3 classic podium order when >= 3 items)
+    const avatarHtml = (item, sizeCls = '') => {
+      const src = item.avatar || (item.isMe ? getOwnerAvatar() : '');
+      if (src && /^data:image\/(jpeg|jpg|png|webp);base64,/.test(src)) {
+        return `<div class="lb-avatar ${sizeCls}"><img src="${src}" alt="头像"></div>`;
+      }
+      const ch = String(item.maskedPlate || item.modelName || '车').replace(/[^A-Za-z0-9\u4e00-\u9fa5]/g, '').slice(0, 1) || '车';
+      return `<div class="lb-avatar is-fallback ${sizeCls}"><span>${escHtml(ch)}</span></div>`;
+    };
     if (el.podiumWrap) {
       const top3 = items.slice(0, 3);
       const podiumOrder = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
       el.podiumWrap.classList.toggle('is-compact', top3.length < 3);
       el.podiumWrap.innerHTML = podiumOrder.map(item => {
         const rankCls = item.rank === 1 ? 'r1' : item.rank === 2 ? 'r2' : 'r3';
-        const crown = item.rank === 1 ? '👑 ' : '';
+        const gloryTitle = item.rank === 1 ? '荣耀冠军' : item.rank === 2 ? '铂银亚军' : '曜铜季军';
+        const crownHtml = item.rank === 1 ? '<span class="lb-crown" aria-hidden="true">👑</span>' : '';
         const meCls = item.isMe ? ' is-me' : '';
         const valText = formatMetricValue(spec.key, item.value);
         return `
           <div class="lb-podium-card ${rankCls}${meCls}">
-            <div class="lb-podium-rank">${crown}NO.${item.rank}</div>
+            <div class="lb-podium-avatar-wrap">
+              ${crownHtml}
+              ${avatarHtml(item, 'is-podium')}
+              <span class="lb-podium-medal">NO.${item.rank}</span>
+            </div>
+            <div class="lb-podium-glory">${gloryTitle}</div>
             ${plateBadgeHtml(item.maskedPlate, item.isEvPlate)}
             <div class="lb-podium-model" title="${escHtml(item.modelName)}">${escHtml(item.modelName)}</div>
             <div class="lb-podium-meta">${escHtml(item.city || '全国车友')}${powerTagHtml(item.powerType)}</div>
@@ -545,6 +590,7 @@ export function mountLeaderboard({
           return `
             <div class="lb-row${item.isMe ? ' is-me' : ''}">
               <div class="lb-row-rank">${item.rank}</div>
+              ${avatarHtml(item, 'is-row')}
               <div class="lb-row-info">
                 <div class="lb-row-top">
                   ${plateBadgeHtml(item.maskedPlate, item.isEvPlate)}

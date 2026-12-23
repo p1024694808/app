@@ -1653,19 +1653,138 @@
     #openClimateCockpit { width: 100%; text-align: left; margin-bottom: 12px; color: var(--text-primary); }
     #openClimateCockpit[hidden], #climatePanel[hidden], #climateAirflow[hidden] { display: none; }
     #climatePanel {
-      position: fixed; inset: auto 0 0; z-index: 70; max-height: 60dvh; overflow: auto;
-      padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
-      border: 1px solid var(--border-strong); border-radius: 22px 22px 0 0;
-      background: var(--surface-solid); color: var(--text-primary);
+      position: fixed; inset: auto 0 0; z-index: 70; max-height: 64dvh; overflow: auto;
+      padding: 16px 18px calc(18px + env(safe-area-inset-bottom));
+      border-top: 1px solid rgba(255, 255, 255, 0.12); border-radius: 26px 26px 0 0;
+      background: linear-gradient(180deg, rgba(18, 22, 31, 0.96) 0%, rgba(12, 15, 22, 0.99) 100%);
+      backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+      color: var(--text-primary); box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.52);
     }
-    #climatePanel header, .climate-controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    #climatePanel label { display: block; margin: 12px 0; }
-    #climatePanel input[type="range"] { width: 100%; }
-    #climateTemperature { accent-color: var(--climate-tint, #8b99b0); }
-    #climateTemperatureScale { height: 4px; border-radius: 4px; background: linear-gradient(90deg,#3899ff,#8b99b0,#f16c7a); }
-    #climateAirflow { position: absolute; inset: 43% 16% auto; display: flex; justify-content: space-around; pointer-events: none; z-index: 4; }
-    #climateAirflow i { width: 12%; height: 32px; border-radius: 50%; background: linear-gradient(180deg,transparent,var(--climate-tint),transparent); animation: cabin-airflow var(--climate-speed,1s) infinite linear; }
-    @keyframes cabin-airflow { from { transform: translateY(0) scale(.5); opacity: .6; } to { transform: translateY(28px) scale(1.5); opacity: 0; } }
+    html[data-theme="light"] #climatePanel {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(245, 247, 252, 0.99) 100%);
+      border-top-color: rgba(15, 23, 42, 0.08);
+      box-shadow: 0 -14px 36px rgba(15, 23, 42, 0.12);
+    }
+    .climate-sheet-hdr { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+    .climate-sheet-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .climate-sheet-title-wrap strong { font-size: 16px; font-weight: 750; letter-spacing: -0.01em; }
+    .climate-status-pill {
+      font-size: 11px; color: var(--text-secondary); padding: 2px 8px; border-radius: 999px;
+      background: rgba(148, 163, 184, 0.12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px;
+    }
+    .climate-sheet-body { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+    .climate-power-row { display: flex; align-items: center; justify-content: space-between; }
+    .climate-power-label { font-size: 15px; font-weight: 650; color: var(--text-primary); }
+    .climate-ios-switch { position: relative; display: inline-block; width: 52px; height: 30px; cursor: pointer; }
+    .climate-ios-switch input { opacity: 0; width: 0; height: 0; }
+    .climate-ios-slider {
+      position: absolute; inset: 0; border-radius: 999px; background: rgba(148, 163, 184, 0.28);
+      transition: background 0.22s ease;
+    }
+    .climate-ios-slider::before {
+      content: ''; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%;
+      background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); transition: transform 0.22s ease;
+    }
+    .climate-ios-switch input:checked + .climate-ios-slider { background: #2563eb; box-shadow: 0 0 12px rgba(37, 99, 235, 0.45); }
+    .climate-ios-switch input:checked + .climate-ios-slider::before { transform: translateX(22px); }
+
+    .climate-temp-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 4px; }
+    .climate-step-btn {
+      width: 64px; height: 38px; border-radius: 999px; border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.05); color: var(--text-primary);
+      font-size: 22px; font-weight: 400; line-height: 1; display: grid; place-items: center; cursor: pointer;
+      transition: transform 0.14s ease, background 0.14s ease;
+    }
+    html[data-theme="light"] .climate-step-btn { background: #fff; border-color: rgba(15, 23, 42, 0.14); }
+    .climate-step-btn:active { transform: scale(0.94); }
+    .climate-step-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .climate-temp-readout { text-align: center; flex: 1; }
+    .climate-temp-readout output {
+      display: block; font-size: 42px; font-weight: 700; line-height: 1.05; letter-spacing: -0.03em;
+      color: var(--climate-tint, var(--text-primary)); font-variant-numeric: tabular-nums;
+      transition: color 0.2s ease;
+    }
+    .climate-temp-sub { display: block; font-size: 11px; color: var(--text-secondary); margin-top: 3px; }
+
+    .climate-slider-wrap { display: flex; flex-direction: column; gap: 5px; }
+    #climateTemperature {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px; outline: none;
+      background: linear-gradient(90deg, #38bdf8 0%, #60a5fa 42%, #cbd5e1 57%, #fb923c 80%, #f97316 100%);
+    }
+    #climateTemperature::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 50%;
+      background: #fff; border: 3px solid var(--climate-tint, #60a5fa);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); cursor: pointer;
+    }
+    .climate-slider-ticks { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-muted); }
+
+    .climate-fan-row { display: flex; flex-direction: column; gap: 7px; }
+    .climate-fan-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--text-secondary); }
+    .climate-fan-head output { font-weight: 650; color: var(--text-primary); }
+    .climate-fan-segments { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .climate-fan-seg {
+      height: 30px; border-radius: 9px; border: 1px solid var(--border-subtle, rgba(255,255,255,0.1));
+      background: rgba(148, 163, 184, 0.1); color: var(--text-secondary);
+      font-size: 12px; font-weight: 650; cursor: pointer; transition: all 0.16s ease;
+    }
+    .climate-fan-seg.filled {
+      background: linear-gradient(180deg, rgba(59, 130, 246, 0.35), rgba(37, 99, 235, 0.2));
+      border-color: rgba(96, 165, 250, 0.55); color: #fff;
+    }
+    html[data-theme="light"] .climate-fan-seg.filled { color: #1d4ed8; }
+    .climate-fan-seg:disabled { opacity: 0.32; cursor: not-allowed; }
+
+    .climate-mode-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .climate-mode-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      padding: 9px 4px; border-radius: 13px; border: 1px solid transparent;
+      background: rgba(148, 163, 184, 0.08); color: var(--text-secondary); cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .climate-mode-ico { font-size: 15px; font-weight: 750; line-height: 1.1; }
+    .climate-mode-lbl { font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+    .climate-mode-btn.active {
+      background: rgba(37, 99, 235, 0.18); border-color: rgba(59, 130, 246, 0.6); color: #60a5fa;
+      box-shadow: 0 0 12px rgba(37, 99, 235, 0.18);
+    }
+    html[data-theme="light"] .climate-mode-btn.active { color: #1d4ed8; background: rgba(37, 99, 235, 0.1); }
+    .climate-mode-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .climate-send-btn {
+      width: 100%; height: 46px; border: 0; border-radius: 999px;
+      background: linear-gradient(90deg, #1d6bf3 0%, #2563eb 55%, #3b82f6 100%);
+      color: #fff; font-size: 15.5px; font-weight: 700; letter-spacing: 0.02em;
+      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.38); cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .climate-send-btn:active { transform: scale(0.985); }
+    .climate-send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .climate-send-note { text-align: center; font-size: 11px; color: var(--text-muted); margin-top: -6px; }
+
+    /* 3D Cabin Volumetric Airflow Ribbons (scales with fan speed & 24°C cold/warm boundary) */
+    #climateAirflow {
+      position: absolute; inset: 28% 8% auto; height: 46%; display: grid;
+      grid-template-columns: repeat(5, 1fr); align-items: start; justify-items: center;
+      pointer-events: none; z-index: 4; overflow: hidden;
+    }
+    #climateAirflow i {
+      width: calc(22px * var(--climate-scale, 1));
+      height: calc(74px * var(--climate-scale, 1));
+      border-radius: 999px;
+      background: linear-gradient(180deg, transparent 0%, var(--climate-tint, #38bdf8) 42%, rgba(255,255,255,0.42) 68%, transparent 100%);
+      filter: blur(calc(5px + var(--climate-scale, 1) * 2px));
+      opacity: 0;
+      animation: cabin-airflow var(--climate-speed, 1.1s) infinite cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
+    #climateAirflow i:nth-child(2) { animation-delay: -0.22s; }
+    #climateAirflow i:nth-child(3) { animation-delay: -0.46s; }
+    #climateAirflow i:nth-child(4) { animation-delay: -0.15s; }
+    #climateAirflow i:nth-child(5) { animation-delay: -0.38s; }
+    @keyframes cabin-airflow {
+      0% { transform: translateY(-10px) scaleX(0.55) scaleY(0.45); opacity: 0; }
+      25% { opacity: var(--climate-opacity, 0.65); }
+      100% { transform: translateY(115px) scaleX(1.65) scaleY(1.35); opacity: 0; }
+    }
     @media (prefers-reduced-motion: reduce) { #climateAirflow i { animation: none; opacity: .35; } }
 
     /* Control Tab Enterprise Climate Cockpit Bar */
@@ -4162,6 +4281,66 @@
     }
     .lb-refresh-btn:disabled { opacity: 0.5; }
 
+    /* Deep Obsidian Nighttime Backdrop for Metallic 3D Car Contrast */
+    html[data-theme="dark"] body,
+    html[data-theme="dark"] .app-shell,
+    html:not([data-theme="light"]) body,
+    html:not([data-theme="light"]) .app-shell {
+      background: radial-gradient(circle at 50% 22%, #111827 0%, #070a10 56%, #030508 100%) !important;
+    }
+
+    /* Prestige Leaderboard Podium & Owner Avatars */
+    .me-avatar-btn { position: relative; padding: 0; border: 1.5px solid rgba(96, 165, 250, 0.35); cursor: pointer; overflow: visible; flex-shrink: 0; }
+    .me-avatar-cam {
+      position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px; border-radius: 50%;
+      background: #2563eb; color: #fff; font-size: 9px; display: grid; place-items: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4); border: 1.5px solid var(--surface-solid);
+    }
+    .lb-avatar {
+      border-radius: 50%; overflow: hidden; display: grid; place-items: center; flex-shrink: 0;
+      background: linear-gradient(135deg, #1e293b, #0f172a); color: #e2e8f0; font-weight: 700;
+      border: 2px solid rgba(148, 163, 184, 0.35);
+    }
+    .lb-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .lb-avatar.is-podium { width: 46px; height: 46px; font-size: 16px; }
+    .lb-avatar.is-row { width: 34px; height: 34px; font-size: 13px; margin-right: 2px; }
+    .lb-podium-avatar-wrap { position: relative; display: flex; flex-direction: column; align-items: center; margin-bottom: 6px; }
+    .lb-crown { font-size: 18px; line-height: 1; margin-bottom: -4px; filter: drop-shadow(0 2px 8px rgba(250, 204, 21, 0.7)); }
+    .lb-podium-medal {
+      margin-top: -8px; padding: 1px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800;
+      letter-spacing: 0.04em; background: #334155; color: #fff; border: 1px solid rgba(255,255,255,0.2); z-index: 2;
+    }
+    .lb-podium-glory { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 4px; opacity: 0.92; }
+    .lb-podium-card.r1 {
+      transform: translateY(-8px);
+      background: radial-gradient(circle at 50% 0%, rgba(250, 204, 21, 0.24), rgba(18, 22, 31, 0.92) 72%) !important;
+      border-color: rgba(250, 204, 21, 0.65) !important;
+      box-shadow: 0 12px 28px rgba(250, 204, 21, 0.16), inset 0 1px 0 rgba(254, 240, 138, 0.4);
+    }
+    .lb-podium-card.r1 .lb-avatar.is-podium { width: 54px; height: 54px; border: 2.5px solid #facc15; box-shadow: 0 0 16px rgba(250, 204, 21, 0.45); }
+    .lb-podium-card.r1 .lb-podium-medal { background: linear-gradient(90deg, #ca8a04, #facc15); color: #111827; }
+    .lb-podium-card.r1 .lb-podium-glory { color: #fde047; }
+    .lb-podium-card.r2 {
+      background: radial-gradient(circle at 50% 0%, rgba(203, 213, 225, 0.18), rgba(18, 22, 31, 0.9) 75%) !important;
+      border-color: rgba(203, 213, 225, 0.48) !important;
+    }
+    .lb-podium-card.r2 .lb-avatar.is-podium { border: 2px solid #cbd5e1; box-shadow: 0 0 12px rgba(203, 213, 225, 0.3); }
+    .lb-podium-card.r2 .lb-podium-medal { background: linear-gradient(90deg, #64748b, #cbd5e1); color: #0f172a; }
+    .lb-podium-card.r2 .lb-podium-glory { color: #e2e8f0; }
+    .lb-podium-card.r3 {
+      background: radial-gradient(circle at 50% 0%, rgba(217, 119, 6, 0.18), rgba(18, 22, 31, 0.9) 75%) !important;
+      border-color: rgba(217, 119, 6, 0.48) !important;
+    }
+    .lb-podium-card.r3 .lb-avatar.is-podium { border: 2px solid #f59e0b; box-shadow: 0 0 12px rgba(245, 158, 11, 0.3); }
+    .lb-podium-card.r3 .lb-podium-medal { background: linear-gradient(90deg, #9a3412, #f59e0b); color: #fff; }
+    .lb-podium-card.r3 .lb-podium-glory { color: #fdba74; }
+    html[data-theme="light"] .lb-podium-card.r1 { background: radial-gradient(circle at 50% 0%, rgba(250, 204, 21, 0.28), #fff 78%) !important; }
+    html[data-theme="light"] .lb-podium-card.r1 .lb-podium-glory { color: #a16207; }
+    html[data-theme="light"] .lb-podium-card.r2 { background: radial-gradient(circle at 50% 0%, rgba(148, 163, 184, 0.22), #fff 78%) !important; }
+    html[data-theme="light"] .lb-podium-card.r2 .lb-podium-glory { color: #475569; }
+    html[data-theme="light"] .lb-podium-card.r3 { background: radial-gradient(circle at 50% 0%, rgba(217, 119, 6, 0.18), #fff 78%) !important; }
+    html[data-theme="light"] .lb-podium-card.r3 .lb-podium-glory { color: #9a3412; }
+
     section[data-panel="leaderboard"] {
       display: flex; flex-direction: column; gap: 11px;
       padding-bottom: 92px;
@@ -5131,9 +5310,11 @@
       <section data-panel="me" hidden>
         <!-- 1. 车主与车辆身份主卡（官方标准别克三盾徽标） -->
         <div class="me-identity-card" id="meIdentityCard">
-          <div class="me-brand-emblem" aria-hidden="true">
-            <img src="buick-official-logo.png" alt="别克" style="width:32px;height:32px;object-fit:contain;display:block">
-          </div>
+          <button type="button" class="me-brand-emblem me-avatar-btn" id="meAvatarBtn" title="点击上传车主头像" aria-label="上传车主头像">
+            <img id="meAvatarImg" src="buick-official-logo.png" alt="车主头像" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:12px">
+            <span class="me-avatar-cam" aria-hidden="true">📷</span>
+          </button>
+          <input type="file" id="meAvatarInput" accept="image/*" hidden>
           <div class="me-identity-copy">
             <div class="me-identity-top">
               <span class="me-identity-name" id="meHeroModel">全新一代君越</span>
@@ -5685,22 +5866,79 @@
 
   <!-- Real Vehicle Control Confirmation Modal for 3D Lock Pins -->
   <section id="climatePanel" aria-labelledby="climateTitle" hidden>
-    <header><strong id="climateTitle">空调座舱</strong><button class="chip-btn" id="closeClimateCockpit" type="button">关闭面板</button></header>
-    <p id="climateStatus" role="status">实车空调状态未知</p>
-    <fieldset id="climateDraft">
-      <label><input id="climateEnabled" type="checkbox" checked> 开启空调</label>
-      <label>设定温度 <output id="climateTemperatureText">24°C</output>
-        <input id="climateTemperature" type="range" min="22" max="26" step="1" value="24">
-        <div id="climateTemperatureScale"></div><span class="climate-cockpit-sub">24°C 冷暖分界</span>
-      </label>
-      <label>风速 <output id="climateFanText">3 档</output>
-        <input id="climateFan" type="range" min="1" max="6" step="1" value="3">
-      </label>
-      <div class="climate-controls">
-        <label>模式 <select id="climateMode"><option value="manual">手动</option><option value="auto">AUTO</option><option value="defrost">前挡除雾</option></select></label>
-        <button class="chip-btn" id="climatePreview" type="button" aria-pressed="false">预览风效</button>
+    <header class="climate-sheet-hdr">
+      <div class="climate-sheet-title-wrap">
+        <strong id="climateTitle">空调座舱</strong>
+        <span id="climateStatus" class="climate-status-pill" role="status">实车空调状态未知</span>
       </div>
-      <button class="chip-btn" id="applyClimateCockpit" type="button">立即执行</button>
+      <button class="mini-pill-btn" id="closeClimateCockpit" type="button">关闭</button>
+    </header>
+    <fieldset id="climateDraft" class="climate-sheet-body">
+      <div class="climate-power-row">
+        <span class="climate-power-label">空调开启</span>
+        <label class="climate-ios-switch">
+          <input id="climateEnabled" type="checkbox" checked>
+          <span class="climate-ios-slider"></span>
+        </label>
+      </div>
+
+      <div class="climate-temp-hero">
+        <button class="climate-step-btn" id="climateTempDown" type="button" aria-label="降低温度">−</button>
+        <div class="climate-temp-readout">
+          <output id="climateTemperatureText">24°C</output>
+          <span class="climate-temp-sub" id="climateTempZoneSub">预设温度 · 24°C 冷暖分界</span>
+        </div>
+        <button class="climate-step-btn" id="climateTempUp" type="button" aria-label="升高温度">+</button>
+      </div>
+
+      <div class="climate-slider-wrap">
+        <input id="climateTemperature" type="range" min="16" max="30" step="1" value="24" aria-label="设定温度">
+        <div class="climate-slider-ticks"><span>16°C 极冷</span><span>24°C 分界</span><span>30°C 极暖</span></div>
+      </div>
+
+      <div class="climate-fan-row">
+        <div class="climate-fan-head">
+          <span>风速强度</span>
+          <output id="climateFanText">3 档</output>
+        </div>
+        <div class="climate-fan-segments" id="climateFanSegments" role="group" aria-label="风速档位">
+          <button type="button" class="climate-fan-seg" data-fan="1">1</button>
+          <button type="button" class="climate-fan-seg" data-fan="2">2</button>
+          <button type="button" class="climate-fan-seg active" data-fan="3">3</button>
+          <button type="button" class="climate-fan-seg" data-fan="4">4</button>
+          <button type="button" class="climate-fan-seg" data-fan="5">5</button>
+          <button type="button" class="climate-fan-seg" data-fan="6">6</button>
+        </div>
+        <input id="climateFan" type="range" min="1" max="6" step="1" value="3" hidden>
+      </div>
+
+      <div class="climate-mode-grid" role="group" aria-label="空调快捷模式">
+        <button type="button" class="climate-mode-btn" id="climateModeAuto" data-climate-mode="auto">
+          <span class="climate-mode-ico">AUTO</span>
+          <span class="climate-mode-lbl">自动空调</span>
+        </button>
+        <button type="button" class="climate-mode-btn" id="climateModeCool" data-climate-preset="cool">
+          <span class="climate-mode-ico">❄</span>
+          <span class="climate-mode-lbl">极速降温</span>
+        </button>
+        <button type="button" class="climate-mode-btn" id="climateModeHeat" data-climate-preset="heat">
+          <span class="climate-mode-ico">☀</span>
+          <span class="climate-mode-lbl">极速升温</span>
+        </button>
+        <button type="button" class="climate-mode-btn" id="climateModeDefrost" data-climate-mode="defrost">
+          <span class="climate-mode-ico">♨</span>
+          <span class="climate-mode-lbl">前除雾</span>
+        </button>
+        <button type="button" class="climate-mode-btn" id="climateModeRearDefog" data-climate-toggle="rearDefog">
+          <span class="climate-mode-ico">⊞</span>
+          <span class="climate-mode-lbl">后除雾</span>
+        </button>
+      </div>
+      <select id="climateMode" hidden><option value="manual">手动</option><option value="auto">AUTO</option><option value="defrost">前挡除雾</option></select>
+      <button id="climatePreview" type="button" aria-pressed="true" hidden>预览风效</button>
+
+      <button class="climate-send-btn" id="applyClimateCockpit" type="button">发送到车</button>
+      <div class="climate-send-note">使用空调功能将启动车辆，关闭空调将取消远程启动</div>
     </fieldset>
   </section>
   <div class="wizard-backdrop" id="confirmCmdModal" hidden>

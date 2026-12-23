@@ -200,6 +200,11 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
     const citiesCount = boundedNum(payload.citiesCount, METRIC_SPECS.cities.min, METRIC_SPECS.cities.max, 0) ?? prev.citiesCount ?? null;
     const drivingScore = boundedNum(payload.drivingScore, METRIC_SPECS.score.min, METRIC_SPECS.score.max, 1) ?? prev.drivingScore ?? null;
 
+    const rawAvatar = typeof payload.avatar === 'string' ? payload.avatar.trim() : '';
+    const avatar = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]{16,32000}$/.test(rawAvatar)
+      ? rawAvatar
+      : (prev.avatar || '');
+
     const record = {
       key,
       maskedPlate,
@@ -208,6 +213,7 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
       series,
       powerType,
       city,
+      avatar,
       fuelL100,
       monthFuelCost,
       odometerKm,
@@ -273,6 +279,7 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
       series: rec.series || '其他车型',
       powerType: rec.powerType || 'ice',
       city: rec.city || '未知城市',
+      avatar: rec.avatar || '',
       value,
       updatedAt: rec.updatedAt || 0,
       isMe: Boolean(myKey && rec.key === myKey),

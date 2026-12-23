@@ -5,6 +5,25 @@
       __defProp(target, name, { get: all[name], enumerable: true });
   };
 
+  // www/climate-cockpit.mjs
+  function buildClimateSettings({ temperature, fan, mode, rearDefog = false, recirculate = false }) {
+    if (!Number.isInteger(temperature) || temperature < 16 || temperature > 30 || !Number.isInteger(fan) || fan < 1 || fan > 6 || !["manual", "auto", "defrost"].includes(mode)) {
+      throw new RangeError("\u7A7A\u8C03\u53C2\u6570\u8D85\u51FA\u53EF\u9009\u8303\u56F4");
+    }
+    const distribution = mode === "defrost" ? "COMBI_DEFROST" : "COMBI_OFF";
+    return {
+      hvacDriverTemperature: temperature,
+      hvacPassengerTemperature: temperature,
+      hvacDriverAirDist: distribution,
+      hvacPassengerAirDist: distribution,
+      hvacSetAutoClimate: mode === "auto",
+      hvacFanSpeed: mode === "auto" ? 0 : mode === "defrost" ? 1 : fan,
+      hvacAcClimateMode: "AC_NORM_ACTIVE",
+      hvacRecirculateAir: Boolean(recirculate),
+      hvacRearDefogOn: Boolean(rearDefog)
+    };
+  }
+
   // www/vehicle-defaults.json
   var vehicle_defaults_default = {
     initial: {
@@ -37107,6 +37126,64 @@ void main() {
     if (series) return year ? `${series} ${year}` : series;
     return "";
   }
+  var IBUICK_TICKET_RSA_N = BigInt(
+    "0xc6e1470e4cb8ffb61851aab7c1ab6eff10c677697cae99ece3dddf2ba810326e86463eb982f076b9bd81dd2d2c9ae177c1e68e890ef85dcb2c54d5e17ae3ea0abc91c30bd1f9d4efac588cc43f12fd84ecef3ac6cd51b97a7317967d0a9665fa7d7a431232c355e64936a1720ce655c7df4fbdd76390d524716d8ff2d649f77b06cee995fc5d38e1d6be0993495fd1ce4ce409599d7c052ae2a8addbcc956b6cceb9e310d26742b2edc1c56285d05ee424a56ee13ae1108be197ed7bf957dd38f2f1f7c5afd12c49e06126f6f13d309054d5f051a3066b5b089ac26734bf2b103c10af74a1f01054baa9cf9b85a624ca5891680500ec8c16c936cedbe1f7631b"
+  );
+  var IBUICK_TICKET_CLIENT_ID = "AqI2q9elt9p5aATgE33ucUAao0c5D7wgH07a1vNUd7VTH1xj7d06YNEP414";
+  var VCVV_CLIENT_ID = "VCVV0dy35IFELg9kfsT5885FCi3c5wWALR0oshem4r6A9PZ001BBO0vNVIh";
+  function modPowBigInt(base, exp, mod2) {
+    let result = 1n;
+    let b = base % mod2;
+    let e = exp;
+    while (e > 0n) {
+      if (e & 1n) result = result * b % mod2;
+      e >>= 1n;
+      b = b * b % mod2;
+    }
+    return result;
+  }
+  function rsaPkcs1EncryptBase64(plainBytes) {
+    const kLen = 256;
+    const psLen = kLen - plainBytes.length - 3;
+    const block = new Uint8Array(kLen);
+    block[0] = 0;
+    block[1] = 2;
+    const rnd = new Uint8Array(psLen);
+    crypto.getRandomValues(rnd);
+    for (let i = 0; i < psLen; i++) {
+      block[2 + i] = rnd[i] === 0 ? 1 : rnd[i];
+    }
+    block[2 + psLen] = 0;
+    block.set(plainBytes, 3 + psLen);
+    let m = 0n;
+    for (let i = 0; i < kLen; i++) m = m << 8n | BigInt(block[i]);
+    let c = modPowBigInt(m, 65537n, IBUICK_TICKET_RSA_N);
+    const out = new Uint8Array(kLen);
+    for (let i = kLen - 1; i >= 0; i--) {
+      out[i] = Number(c & 0xffn);
+      c >>= 8n;
+    }
+    let bin = "";
+    for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
+    return btoa(bin);
+  }
+  function randomAsciiKey16() {
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const rnd = new Uint8Array(16);
+    crypto.getRandomValues(rnd);
+    let out = "";
+    for (let i = 0; i < 16; i++) out += chars[rnd[i] % chars.length];
+    return out;
+  }
+  async function decryptAes128CbcBase64(cipherB64, keyStr) {
+    const rawBin = atob(cipherB64);
+    const cipherBytes = new Uint8Array(rawBin.length);
+    for (let i = 0; i < rawBin.length; i++) cipherBytes[i] = rawBin.charCodeAt(i);
+    const keyBytes = new TextEncoder().encode(keyStr);
+    const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-CBC" }, false, ["decrypt"]);
+    const plainBuf = await crypto.subtle.decrypt({ name: "AES-CBC", iv: keyBytes }, cryptoKey, cipherBytes);
+    return new TextDecoder().decode(plainBuf);
+  }
   var NativeOnStarChinaClient = class {
     constructor() {
       this.username = "";
@@ -37620,21 +37697,228 @@ void main() {
         throw error;
       }
     }
+    async _obtainVcvvAccessToken() {
+      const now2 = Date.now();
+      if (this._vcvvToken && this._vcvvTokenUser === this.username && now2 < (this._vcvvTokenExp || 0)) {
+        return this._vcvvToken;
+      }
+      const httpPlugin = getNativeHttpPlugin();
+      if (!httpPlugin || !this.accessToken || !this.username || typeof crypto === "undefined" || !crypto.subtle) {
+        return "";
+      }
+      try {
+        const kStr = randomAsciiKey16();
+        const cipher = rsaPkcs1EncryptBase64(new TextEncoder().encode(kStr));
+        const devId = this._vcvvDevId || (this._vcvvDevId = crypto.randomUUID ? crypto.randomUUID() : "bc2203fa-de65-4812-9c90-55434a427921");
+        const tRes = await httpPlugin.request({
+          method: "GET",
+          url: "https://ibuick.apps.sgmsonline.com/service/ibuick/rest/api/private/userInfo/getTicket",
+          headers: {
+            access_token: this.accessToken,
+            cipher,
+            client_id: IBUICK_TICKET_CLIENT_ID,
+            appId: "iBuick",
+            idpUserId: this.username,
+            buId: this.username,
+            uuId: devId,
+            deviceId: devId,
+            app_version: "12.12.1",
+            "Content-Type": "application/json;charset=utf-8"
+          },
+          connectTimeout: 5e3,
+          readTimeout: 6e3
+        });
+        if (Number(tRes?.status || 0) !== 200) return "";
+        let tBody = tRes?.data;
+        if (typeof tBody === "string") {
+          try {
+            tBody = JSON.parse(tBody);
+          } catch {
+            return "";
+          }
+        }
+        if (!tBody?.data || typeof tBody.data !== "string") return "";
+        const decrypted = await decryptAes128CbcBase64(tBody.data, kStr);
+        const parsedTicket = JSON.parse(decrypted);
+        const ticket = String(parsedTicket?.ticket || "").trim();
+        if (!ticket) return "";
+        const exRes = await httpPlugin.request({
+          method: "POST",
+          url: "https://vcvv.apps.sgmlink.com/vcvv/am/auth/token/exchangeTokenByTicket",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            client_Id: VCVV_CLIENT_ID,
+            idpUserId: this.username
+          },
+          data: { ticket },
+          connectTimeout: 5e3,
+          readTimeout: 6e3
+        });
+        if (Number(exRes?.status || 0) !== 200) return "";
+        let exBody = exRes?.data;
+        if (typeof exBody === "string") {
+          try {
+            exBody = JSON.parse(exBody);
+          } catch {
+            return "";
+          }
+        }
+        const vcvvToken = String(exBody?.data?.accessToken || "").trim();
+        if (!vcvvToken) return "";
+        this._vcvvToken = vcvvToken;
+        this._vcvvTokenUser = this.username;
+        this._vcvvTokenExp = now2 + 25 * 60 * 1e3;
+        return vcvvToken;
+      } catch {
+        return "";
+      }
+    }
+    async _fetchVcvvUserVehicles() {
+      const httpPlugin = getNativeHttpPlugin();
+      if (!httpPlugin || !this.accessToken || !this.username) return [];
+      const vcvvToken = await this._obtainVcvvAccessToken();
+      if (!vcvvToken) return [];
+      const mobileOs = /iPhone|iPad|iOS/i.test(globalThis.navigator?.userAgent || "") ? "IOS" : "ANDROID";
+      const commonHeaders = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        client_Id: VCVV_CLIENT_ID,
+        idpUserId: this.username,
+        channel: "BUICK",
+        mobileOs,
+        access_token: vcvvToken,
+        funVersion: "3.3.0"
+      };
+      const results = [];
+      try {
+        const res = await httpPlugin.request({
+          method: "POST",
+          url: "https://vcvv.apps.sgmlink.com/vcvv/private/css/vehicle/queryUserVehicle",
+          headers: commonHeaders,
+          data: {},
+          connectTimeout: 5e3,
+          readTimeout: 6e3
+        });
+        if (Number(res?.status || 0) === 200) {
+          let body = res?.data;
+          if (typeof body === "string") {
+            try {
+              body = JSON.parse(body);
+            } catch {
+              body = null;
+            }
+          }
+          if (Array.isArray(body?.data?.bindVehicleList)) results.push(...body.data.bindVehicleList);
+        }
+      } catch {
+      }
+      if (results.length <= 1) {
+        try {
+          const res = await httpPlugin.request({
+            method: "GET",
+            url: "https://vcvv.apps.sgmlink.com/vcvv/private/vcvc/vehicle/searchList",
+            headers: commonHeaders,
+            connectTimeout: 5e3,
+            readTimeout: 6e3
+          });
+          if (Number(res?.status || 0) === 200) {
+            let body = res?.data;
+            if (typeof body === "string") {
+              try {
+                body = JSON.parse(body);
+              } catch {
+                body = null;
+              }
+            }
+            if (Array.isArray(body?.data?.vehicleList)) results.push(...body.data.vehicleList);
+          }
+        } catch {
+        }
+      }
+      return results;
+    }
+    async _fetchMobileBizVehicleList() {
+      const collected = [];
+      const extract = (root2) => {
+        if (!root2 || typeof root2 !== "object") return;
+        const stack = [root2];
+        while (stack.length) {
+          const node = stack.pop();
+          if (!node || typeof node !== "object") continue;
+          if (Array.isArray(node)) {
+            for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+            continue;
+          }
+          if (node.vehicle && typeof node.vehicle === "object") collected.push(node);
+          else if (typeof node.vin === "string" && /^[A-HJ-NPR-Z0-9]{17}$/i.test(node.vin.trim())) collected.push(node);
+          for (const val of Object.values(node).reverse()) {
+            if (val && typeof val === "object") stack.push(val);
+          }
+        }
+      };
+      try {
+        const d = await this._postWithAuthRetry("/sos/mobileBizAggr/v2/user/vehicle/list", {});
+        extract(d);
+      } catch {
+        try {
+          const d = await this._requestWithAuthRetry("GET", "/sos/mobileBizAggr/v2/user/vehicle/list");
+          extract(d);
+        } catch {
+        }
+      }
+      if (collected.length <= 1) {
+        try {
+          const acc = await this._requestWithAuthRetry("GET", "/sos/mobileuser/v1/user/subscriber/account");
+          extract(acc);
+        } catch {
+        }
+      }
+      return collected;
+    }
     async getVehicleList() {
       const username = this.username;
       const d = await this._requestWithAuthRetry("GET", `/sos/mobileaggr/v1/user/${encodeURIComponent(this.username)}/suite`);
       if (username !== this.username) throw new Error("\u5B89\u5409\u661F\u8D26\u53F7\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6\u8F66\u8F86\u5217\u8868");
       const suites = /* @__PURE__ */ new Map();
-      const add = (vehicle, suite) => {
+      const add = (vehicle, suite = {}) => {
+        if (!vehicle || typeof vehicle !== "object") return;
         const vin = String(vehicle?.vin || "").trim().toUpperCase();
         if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return;
         const previous = suites.get(vin);
+        const rawBrandName = String(
+          vehicle?.brand?.brandNameCH || vehicle?.brandNameCH || vehicle?.make || previous?.brandName || ""
+        ).trim();
+        const brandCode = String(
+          vehicle?.brand?.brandNameEN || vehicle?.brandNameEN || previous?.brandCode || ""
+        ).trim().toUpperCase();
+        const series = String(
+          vehicle?.vehicleSeries || vehicle?.modelDesc || vehicle?.model || previous?.series || ""
+        ).trim();
+        const brandName = rawBrandName.length >= 2 ? rawBrandName : /CADILLAC|凯迪拉克|GT4|CT[456]|XT[456]|LYRIQ|OPTIQ|VISTIQ/i.test(`${brandCode} ${series}`) ? "\u51EF\u8FEA\u62C9\u514B" : /BUICK|别克|君越|君威|昂科|威朗|微蓝|世纪|GL8|E[457]|L7/i.test(`${brandCode} ${series}`) ? "\u522B\u514B" : "";
+        const modelYear = vehicle?.modelYear || vehicle?.year || previous?.modelYear || "";
+        const plateNumber = String(
+          vehicle?.vehicleInfo?.plateNumber || vehicle?.plateNumber || vehicle?.licensePlate || previous?.plateNumber || ""
+        ).trim();
+        const imageUrl = String(
+          vehicle?.vehicleInfo?.vehicleImageUrl || vehicle?.vehicleImageUrl || previous?.imageUrl || ""
+        ).trim();
+        const source = String(vehicle?.source || previous?.source || "").trim();
+        const vehicleFeatureList = Array.isArray(vehicle?.vehicleFeatureList) ? vehicle.vehicleFeatureList : previous?.vehicleFeatureList || null;
         suites.set(vin, {
           vehicle: previous?.vehicle || vehicle,
-          subscriberId: previous?.subscriberId || suite.subscriber?.subscriberId || suite.subscriberId || d?.subscriber?.subscriberId || "",
-          accountId: previous?.accountId || suite.account?.accountId || suite.accountId || vehicle.accountId || "",
-          supportedRemote: previous?.supportedRemote || suite.supportedRemote || vehicle.supportedRemote || null,
-          showDataSet: previous?.showDataSet || suite.showDataSet || vehicle.showDataSet || null
+          subscriberId: previous?.subscriberId || suite?.subscriber?.subscriberId || suite?.subscriberId || d?.subscriber?.subscriberId || "",
+          accountId: previous?.accountId || suite?.account?.accountId || suite?.accountId || vehicle?.accountId || "",
+          supportedRemote: previous?.supportedRemote || suite?.supportedRemote || vehicle?.supportedRemote || null,
+          showDataSet: previous?.showDataSet || suite?.showDataSet || vehicle?.showDataSet || null,
+          brandName,
+          brandCode,
+          series,
+          modelYear,
+          plateNumber,
+          imageUrl,
+          source,
+          vehicleFeatureList
         });
       };
       if (d?.currentSuite?.vehicle) add(d.currentSuite.vehicle, d.currentSuite);
@@ -37643,15 +37927,39 @@ void main() {
         const node = pending.pop();
         if (!node || typeof node !== "object") continue;
         if (node.vehicle) add(node.vehicle, node);
-        for (const key of ["vehicles", "vehicleList"]) {
-          if (Array.isArray(node[key])) node[key].forEach((vehicle) => add(vehicle, node));
+        for (const key of ["vehicles", "vehicleList", "bindVehicleList"]) {
+          if (Array.isArray(node[key])) node[key].forEach((vehicle) => add(vehicle?.vehicle || vehicle, node));
         }
         for (const value of Object.values(node).reverse()) {
           if (value && typeof value === "object") pending.push(value);
         }
       }
+      const [vcvvList, bizList] = await Promise.all([
+        this._fetchVcvvUserVehicles(),
+        suites.size <= 1 ? this._fetchMobileBizVehicleList() : Promise.resolve([])
+      ]);
+      if (username !== this.username) throw new Error("\u5B89\u5409\u661F\u8D26\u53F7\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6\u8F66\u8F86\u5217\u8868");
+      for (const item of [...vcvvList, ...bizList]) {
+        if (item && typeof item === "object") {
+          add(item.vehicle || item, item);
+        }
+      }
       this.vehicleSuites = suites;
-      return Array.from(suites, ([vin, suite]) => ({ vin, modelName: formatVehicleModel(suite.vehicle) }));
+      return Array.from(suites, ([vin, suite]) => {
+        const fallbackName = [suite.brandName, suite.series, suite.modelYear].filter(Boolean).join(" ").trim();
+        return {
+          vin,
+          modelName: formatVehicleModel(suite.vehicle) || fallbackName,
+          brandName: suite.brandName || "",
+          brandCode: suite.brandCode || "",
+          series: suite.series || "",
+          modelYear: suite.modelYear || "",
+          plateNumber: suite.plateNumber || "",
+          imageUrl: suite.imageUrl || "",
+          source: suite.source || "",
+          vehicleFeatureList: suite.vehicleFeatureList || null
+        };
+      });
     }
     selectVehicle(vin) {
       const suite = this.vehicleSuites.get(vin);
@@ -38115,7 +38423,7 @@ void main() {
       }
       this.pinVerifiedAt = Date.now() / 1e3;
     }
-    async control(cmd) {
+    async control(cmd, hvacSettings) {
       const spec = this._resolveCmdSpec(cmd);
       const primaryCmd = spec.cmd;
       const fallbackCmd = CMD_FALLBACK_ALIASES[primaryCmd] || "";
@@ -38129,7 +38437,7 @@ void main() {
           }
           const d = await this._postWithAuthRetry(
             "/sos/vehoa/v2/remote/control",
-            { type: targetCmd, vin: this.vin, requestChannel: reqChannel },
+            { type: targetCmd, vin: this.vin, requestChannel: reqChannel, ...targetCmd === CMD_SET_HVAC && hvacSettings ? { hvacSettings } : {} },
             { "client-user-id": this.username, channel: "SOSWMP" }
           );
           const code = d.bizCode;
@@ -38176,11 +38484,11 @@ void main() {
         rawData: d.data || {}
       };
     }
-    async runCommand(cmd, timeoutSec = 120, intervalMs = 3e3, onProgress = null) {
+    async runCommand(cmd, timeoutSec = 120, intervalMs = 3e3, onProgress = null, hvacSettings) {
       let requestId;
       let activeChannel = CMD_REQUEST_CHANNELS[cmd] || "legacy";
       try {
-        const ctrl = await this.control(cmd);
+        const ctrl = hvacSettings ? await this.control(cmd, hvacSettings) : await this.control(cmd);
         requestId = typeof ctrl === "string" ? ctrl : ctrl.requestId;
         if (ctrl && typeof ctrl === "object" && ctrl.requestChannel) {
           activeChannel = ctrl.requestChannel;
@@ -39040,6 +39348,14 @@ void main() {
         }
       }
       return telemetry;
+    }
+    async setClimateSettings(hvacSettings) {
+      const result = await this.runCommand(CMD_SET_HVAC, 120, 3e3, null, hvacSettings);
+      const response = result.commandResponse || {};
+      if (!result.completed) throw new Error("\u7B49\u5F85\u7A7A\u8C03\u8BBE\u7F6E\u786E\u8BA4\u8D85\u65F6");
+      if (!SUCCESS_STATUSES.has(String(response.status || "").trim().toLowerCase())) {
+        throw new Error(response.errorMessage || response.message || result.bizCode || "\u8F66\u8F86\u672A\u786E\u8BA4\u7A7A\u8C03\u8BBE\u7F6E");
+      }
     }
     async sendCommand(action, onProgress = null) {
       const cmd = ACTION_TO_CMD[action];
@@ -40201,8 +40517,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.32";
-  var APP_BUILD = "247";
+  var APP_BASE_VERSION = "6.3.0";
+  var APP_BUILD = "249";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -40703,6 +41019,10 @@ void main() {
           card.classList.add("is-connected");
           badge.textContent = "\u522B\u514BCar \xB7 \u5DF2\u8FDE\u63A5";
           badge.style.color = "#1f9d6b";
+        } else if (s?.connecting) {
+          card.classList.remove("is-connected");
+          badge.textContent = "\u522B\u514BCar \xB7 \u8FDE\u63A5\u4E2D\u2026";
+          badge.style.color = "#9cc8ff";
         } else {
           card.classList.remove("is-connected");
           badge.textContent = "\u522B\u514BCar \xB7 \u672A\u8FDE\u63A5";
@@ -42638,13 +42958,22 @@ void main() {
       const def = RKE_COMMANDS[action];
       if (!def) throw new Error(`\u672A\u77E5\u84DD\u7259\u8F66\u63A7\u52A8\u4F5C\uFF1A${action}`);
       const { cmd, ack, check } = def;
-      const isMultiStep = action === "trunk" || action === "winOpen" || action === "winClose";
-      const resultTimeoutMs = isMultiStep ? 12e3 : 8e3;
+      const isWindow = action === "winOpen" || action === "winClose";
+      const isMultiStep = action === "trunk" || isWindow;
+      const minResultLen = action === "lock" || action === "unlock" || isWindow ? 18 : 15;
+      const resultTimeoutMs = isMultiStep ? 16e3 : 8e3;
+      const nonZeroBytes = (arr) => Array.isArray(arr) && arr.length === 4 && arr.some((b) => b !== 0);
+      const sameToken = (a, b) => a.length === 4 && b.length === 4 && a.every((v, idx) => v === b[idx]);
       rkeBusy = true;
       try {
+        const challengeMinOrder = frameOrder;
         await writeFrame(16, [2, 4, 1, 1, cmd], true);
-        const ch = await waitFrame((f) => f.encrypted && f.plain[0] === 2 && f.plain[1] === 4 && f.plain[2] === 0, 6e3, "RKE \u6311\u6218");
-        const token = ch.plain.slice(7, 11);
+        const ch = await waitFrame(
+          (f) => f.order > challengeMinOrder && f.encrypted && f.plain[0] === 2 && f.plain[1] === 4 && f.plain[2] === 0 && f.plain.length >= 11,
+          6e3,
+          "RKE \u6311\u6218"
+        );
+        const token = Array.from(ch.plain.slice(7, 11));
         await writeFrame(20, [2, 3, 2, 5, cmd, ...token], true);
         const deadline = Date.now() + resultTimeoutMs;
         let done = null;
@@ -42652,16 +42981,30 @@ void main() {
         while (Date.now() < deadline) {
           const remaining = deadline - Date.now();
           if (remaining <= 0) break;
-          const frame2 = await waitFrame((f) => f.encrypted && f.plain[0] === 3 && f.plain[1] === 3, remaining, "\u6267\u884C\u7ED3\u679C");
-          done = frame2;
+          const frame2 = await waitFrame(
+            (f) => f.order > challengeMinOrder && f.encrypted && f.plain[0] === 3 && f.plain[1] === 3 && f.plain.length >= minResultLen,
+            remaining,
+            "\u6267\u884C\u7ED3\u679C"
+          );
           await writeFrame(0, [3, 3, 0, 1, 0, 1, 3, ack, 1, 0], true).catch(() => {
           });
+          const frameToken = Array.from(frame2.plain.slice(6, 10));
+          if (nonZeroBytes(token) && nonZeroBytes(frameToken) && !sameToken(token, frameToken)) {
+            note(`\u5FFD\u7565\u65E7\u4EE4\u724C RKE \u7ED3\u679C ${action}`);
+            continue;
+          }
+          done = frame2;
+          note(`RKE ${action} \u7ED3\u679C ${toHex(frame2.plain.slice(12, Math.min(frame2.plain.length, 18)))}`);
           if (check(frame2.plain)) {
             ok = true;
             break;
           }
-          const isProgress = action === "trunk" && frame2.plain[14] === 2 || (action === "winOpen" || action === "winClose") && [2, 3, 4, 5, 6].includes(frame2.plain[14]);
+          const winBytes = isWindow ? frame2.plain.slice(14, 18) : null;
+          const isProgress = action === "trunk" && (frame2.plain[14] === 0 || frame2.plain[14] === 2) || isWindow && winBytes.length === 4 && winBytes.every((b) => b >= 1 && b <= 7);
           if (!isProgress) break;
+        }
+        if (!ok) {
+          note(`RKE ${action} \u672A\u786E\u8BA4\u7EC8\u6001`);
         }
         if (ok && done) {
           m.atc = atc;
@@ -44279,6 +44622,7 @@ void main() {
     const triggerRuntime = /* @__PURE__ */ new Map();
     let lastGlobalAutoFiredAt = 0;
     let lastGlobalAutoMode = "";
+    let pendingAutoCheck = false;
     function loadScenes() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY2);
@@ -44484,7 +44828,7 @@ void main() {
             }
             if (!ok) {
               finalResult = `failed@${i + 1}`;
-              const hint = errMsg ? `\uFF1A${errMsg}` : "";
+              const hint = errMsg ? `\uFF1A${errMsg}` : "\uFF1A\u8F66\u8F86\u672A\u786E\u8BA4\u6267\u884C\u7ED3\u679C";
               showToast2(`\u7B2C ${i + 1} \u6B65\u5931\u8D25${hint}`);
               addActionLog2(`\u84DD\u7259\u521B\u60F3\u5BA4\u300C${scene2.name}\u300D\u7B2C ${i + 1} \u6B65\u5931\u8D25${hint}`, "error");
               break;
@@ -44532,16 +44876,26 @@ void main() {
         if (tr.mode === "near") {
           if (rssi <= threshold - HYSTERESIS_DBM) {
             rt.armed = true;
-          } else if (rssi >= threshold && rt.armed && !runCtx && !crossBlocked && now2 - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
-            rt.armed = false;
-            rt.lastFiredAt = now2;
-            lastGlobalAutoFiredAt = now2;
-            lastGlobalAutoMode = "near";
+          } else if (rssi >= threshold && rt.armed && !runCtx && !pendingAutoCheck && !crossBlocked && now2 - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
+            pendingAutoCheck = true;
             Promise.resolve(dk2?.isDrivingBlocked?.()).then((blocked) => {
-              if (blocked) return;
+              if (blocked || runCtx || !rt.armed) return;
+              const fireAt = Date.now();
+              rt.armed = false;
+              rt.lastFiredAt = fireAt;
+              lastGlobalAutoFiredAt = fireAt;
+              lastGlobalAutoMode = "near";
               void run(scene2.id, { auto: true });
             }).catch(() => {
+              if (runCtx || !rt.armed) return;
+              const fireAt = Date.now();
+              rt.armed = false;
+              rt.lastFiredAt = fireAt;
+              lastGlobalAutoFiredAt = fireAt;
+              lastGlobalAutoMode = "near";
               void run(scene2.id, { auto: true });
+            }).finally(() => {
+              pendingAutoCheck = false;
             });
             break;
           }
@@ -44551,17 +44905,28 @@ void main() {
             rt.awayStreak = 0;
           } else if (rssi <= threshold) {
             rt.awayStreak += 1;
-            if (rt.awayStreak >= AWAY_TICKS_REQUIRED && rt.armed && !runCtx && !crossBlocked && now2 - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
-              rt.armed = false;
-              rt.awayStreak = 0;
-              rt.lastFiredAt = now2;
-              lastGlobalAutoFiredAt = now2;
-              lastGlobalAutoMode = "away";
+            if (rt.awayStreak >= AWAY_TICKS_REQUIRED && rt.armed && !runCtx && !pendingAutoCheck && !crossBlocked && now2 - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
+              pendingAutoCheck = true;
               Promise.resolve(dk2?.isDrivingBlocked?.()).then((blocked) => {
-                if (blocked) return;
+                if (blocked || runCtx || !rt.armed) return;
+                const fireAt = Date.now();
+                rt.armed = false;
+                rt.awayStreak = 0;
+                rt.lastFiredAt = fireAt;
+                lastGlobalAutoFiredAt = fireAt;
+                lastGlobalAutoMode = "away";
                 void run(scene2.id, { auto: true });
               }).catch(() => {
+                if (runCtx || !rt.armed) return;
+                const fireAt = Date.now();
+                rt.armed = false;
+                rt.awayStreak = 0;
+                rt.lastFiredAt = fireAt;
+                lastGlobalAutoFiredAt = fireAt;
+                lastGlobalAutoMode = "away";
                 void run(scene2.id, { auto: true });
+              }).finally(() => {
+                pendingAutoCheck = false;
               });
               break;
             }
@@ -45349,6 +45714,29 @@ void main() {
   var DEFAULT_LEADERBOARD_SERVER = "https://buick-api.sunywonders.com";
   var STORAGE_OPTIN_KEY = "buick_leaderboard_optin_v1";
   var STORAGE_SUMMARY_KEY = "buick_leaderboard_summary_v1";
+  var STORAGE_AVATAR_KEY = "buick_owner_avatar_v1";
+  function getOwnerAvatar() {
+    try {
+      const raw = String(localStorage.getItem(STORAGE_AVATAR_KEY) || "").trim();
+      return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]{16,32000}$/.test(raw) ? raw : "";
+    } catch {
+      return "";
+    }
+  }
+  function saveOwnerAvatar(dataUrl) {
+    try {
+      const clean2 = String(dataUrl || "").trim();
+      if (!clean2) {
+        localStorage.removeItem(STORAGE_AVATAR_KEY);
+        return "";
+      }
+      if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]{16,32000}$/.test(clean2)) return "";
+      localStorage.setItem(STORAGE_AVATAR_KEY, clean2);
+      return clean2;
+    } catch {
+      return "";
+    }
+  }
   var REPORT_MIN_INTERVAL_MS = 5 * 60 * 1e3;
   var HTTP_TIMEOUT_MS3 = 1e4;
   var LEADERBOARD_METRICS = [
@@ -45516,15 +45904,20 @@ void main() {
     return "\u5176\u4ED6\u8F66\u578B";
   }
   function derivePowerType(heroEnergy2 = {}, modelName2 = "") {
-    const hasFuel = Number.isFinite(Number(heroEnergy2?.fuelPct)) && Number(heroEnergy2.fuelPct) >= 0;
-    const hasBatt = Number.isFinite(Number(heroEnergy2?.batteryPct)) && Number(heroEnergy2.batteryPct) >= 0;
-    const hasBattRange = Number.isFinite(Number(heroEnergy2?.batteryRangeKm)) && Number(heroEnergy2.batteryRangeKm) > 0;
-    const hasFuelRange = Number.isFinite(Number(heroEnergy2?.fuelRangeKm)) && Number(heroEnergy2.fuelRangeKm) > 0;
-    if ((hasFuel || hasFuelRange) && (hasBatt || hasBattRange)) return "phev";
-    if ((hasBatt || hasBattRange) && !hasFuel && !hasFuelRange) return "ev";
+    const num = (v) => v !== null && v !== void 0 && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
+    const fuelPct = num(heroEnergy2?.fuelPct);
+    const battPct = num(heroEnergy2?.batteryPct);
+    const battRange = num(heroEnergy2?.batteryRangeKm);
+    const fuelRange = num(heroEnergy2?.fuelRangeKm);
     const m = String(modelName2 || "");
-    if (/PHEV|插混|插电|混动/i.test(m)) return "phev";
-    if (/微蓝\s*6|VELITE|ELECTRA\s*E[457]|\bE[457]\b|锐歌|LYRIQ|傲歌|OPTIQ|VISTIQ|纯电/i.test(m)) return "ev";
+    const isModelPhev = /PHEV|插混|插电|混动|增程/i.test(m);
+    const isModelEv = /微蓝\s*6|VELITE|ELECTRA\s*E[457]|\bE[457]\b|锐歌|LYRIQ|傲歌|OPTIQ|VISTIQ|纯电/i.test(m);
+    if (isModelPhev) return "phev";
+    if (isModelEv) return "ev";
+    const hasFuel = fuelPct !== null && fuelPct >= 0 || fuelRange !== null && fuelRange > 0;
+    const hasBatt = battPct !== null && battPct > 0 || battRange !== null && battRange > 0;
+    if (hasFuel && hasBatt && (battRange !== null && battRange > 0)) return "phev";
+    if (hasBatt && !hasFuel) return "ev";
     return "ice";
   }
   function cleanCityName(raw) {
@@ -45560,7 +45953,8 @@ void main() {
       monthFuelCost: powerType === "ev" ? null : finite(ctx.monthFuelCost, 10, 3e4, 0),
       maxSpeedKmh: finite(ctx.maxSpeedKmh, 10, 260, 0),
       citiesCount: finite(ctx.citiesCount, 1, 400, 0),
-      drivingScore: finite(ctx.drivingScore, 10, 100, 1)
+      drivingScore: finite(ctx.drivingScore, 10, 100, 1),
+      avatar: ctx.avatar !== void 0 ? String(ctx.avatar || "") : getOwnerAvatar()
     };
     return payload;
   }
@@ -45818,18 +46212,32 @@ void main() {
         renderMyBar();
         return;
       }
+      const avatarHtml = (item, sizeCls = "") => {
+        const src = item.avatar || (item.isMe ? getOwnerAvatar() : "");
+        if (src && /^data:image\/(jpeg|jpg|png|webp);base64,/.test(src)) {
+          return `<div class="lb-avatar ${sizeCls}"><img src="${src}" alt="\u5934\u50CF"></div>`;
+        }
+        const ch = String(item.maskedPlate || item.modelName || "\u8F66").replace(/[^A-Za-z0-9\u4e00-\u9fa5]/g, "").slice(0, 1) || "\u8F66";
+        return `<div class="lb-avatar is-fallback ${sizeCls}"><span>${escHtml(ch)}</span></div>`;
+      };
       if (el.podiumWrap) {
         const top3 = items.slice(0, 3);
         const podiumOrder = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
         el.podiumWrap.classList.toggle("is-compact", top3.length < 3);
         el.podiumWrap.innerHTML = podiumOrder.map((item) => {
           const rankCls = item.rank === 1 ? "r1" : item.rank === 2 ? "r2" : "r3";
-          const crown = item.rank === 1 ? "\u{1F451} " : "";
+          const gloryTitle = item.rank === 1 ? "\u8363\u8000\u51A0\u519B" : item.rank === 2 ? "\u94C2\u94F6\u4E9A\u519B" : "\u66DC\u94DC\u5B63\u519B";
+          const crownHtml = item.rank === 1 ? '<span class="lb-crown" aria-hidden="true">\u{1F451}</span>' : "";
           const meCls = item.isMe ? " is-me" : "";
           const valText = formatMetricValue(spec.key, item.value);
           return `
           <div class="lb-podium-card ${rankCls}${meCls}">
-            <div class="lb-podium-rank">${crown}NO.${item.rank}</div>
+            <div class="lb-podium-avatar-wrap">
+              ${crownHtml}
+              ${avatarHtml(item, "is-podium")}
+              <span class="lb-podium-medal">NO.${item.rank}</span>
+            </div>
+            <div class="lb-podium-glory">${gloryTitle}</div>
             ${plateBadgeHtml(item.maskedPlate, item.isEvPlate)}
             <div class="lb-podium-model" title="${escHtml(item.modelName)}">${escHtml(item.modelName)}</div>
             <div class="lb-podium-meta">${escHtml(item.city || "\u5168\u56FD\u8F66\u53CB")}${powerTagHtml(item.powerType)}</div>
@@ -45847,6 +46255,7 @@ void main() {
             return `
             <div class="lb-row${item.isMe ? " is-me" : ""}">
               <div class="lb-row-rank">${item.rank}</div>
+              ${avatarHtml(item, "is-row")}
               <div class="lb-row-info">
                 <div class="lb-row-top">
                   ${plateBadgeHtml(item.maskedPlate, item.isEvPlate)}
@@ -47578,13 +47987,13 @@ void main() {
   }
   var paint = new MeshPhysicalMaterial({
     color: 329483,
-    metalness: 0.18,
-    roughness: 0.22,
+    metalness: 0.56,
+    roughness: 0.16,
     clearcoat: 1,
-    clearcoatRoughness: 0.024,
+    clearcoatRoughness: 0.018,
     ior: 1.56,
     reflectivity: 1,
-    envMapIntensity: 1.5,
+    envMapIntensity: 2.35,
     side: DoubleSide
   });
   var frontDRLGroup = new Group();
@@ -49032,21 +49441,6 @@ void main() {
       qst.classList.toggle("active", bound && realEngineOn === true);
       qstl.textContent = bound && realEngineOn === true ? "\u8FD0\u884C\u4E2D" : "\u8FDC\u7A0B\u542F\u52A8";
     }
-    const qac = document.querySelector("#quickAcBtn");
-    const qacl = document.querySelector("#quickAcLabel");
-    if (qac && qacl) {
-      qac.classList.toggle("active", bound && realEngineOn === true);
-      qacl.textContent = bound && realEngineOn === true ? "\u7A7A\u8C03\u5F00" : "\u7A7A\u8C03";
-    }
-    const racBtn = document.querySelector("#remoteAcToggleBtn");
-    const racSub = document.querySelector("#remoteAcSub");
-    if (racBtn) {
-      racBtn.classList.toggle("active", bound && realEngineOn === true);
-      racBtn.textContent = bound && realEngineOn === true ? "\u5173\u95ED\u7A7A\u8C03" : "\u5F00\u542F\u7A7A\u8C03";
-    }
-    if (racSub) {
-      racSub.textContent = bound && realEngineOn === true ? "\u8FDC\u7A0B\u7A7A\u8C03 / \u5F15\u64CE\u9884\u70ED\u8FD0\u884C\u4E2D" : "\u6309\u8F66\u578B\u80FD\u529B\u542F\u7528 \xB7 \u652F\u6301\u8FDC\u7A0B\u9884\u70ED\u4E0E\u5236\u51B7";
-    }
     applyFeatureVisibility();
     const tileStates = {
       lock: bound && realLocked === true,
@@ -49545,8 +49939,6 @@ void main() {
     ["#quickWinBtn", ["VK_All_Win_Ctrl"]],
     ["#quickTrunkBtn", ["VK_Power_Rear_Closure_Ctrl"]],
     ["#quickStartBtn", ["VK_Engine_Ctrl"]],
-    ["#quickAcBtn", ["VK_Air_Condition_Ctrl"]],
-    ["#remoteAcBar", ["VK_Air_Condition_Ctrl"]],
     ["#quickHornBtn", ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"]]
   ];
   var FEATURE_ACT_RULES = {
@@ -49556,7 +49948,6 @@ void main() {
     start: ["VK_Engine_Ctrl"],
     cancelStart: ["VK_Engine_Ctrl"],
     toggleStart: ["VK_Engine_Ctrl"],
-    toggleAc: ["VK_Air_Condition_Ctrl"],
     openWindows: ["VK_All_Win_Ctrl"],
     closeWindows: ["VK_All_Win_Ctrl"],
     toggleWindows: ["VK_All_Win_Ctrl"],
@@ -49576,7 +49967,12 @@ void main() {
     "VK_Locate_Alarm_Ctrl_Low",
     "VK_Locate_Alarm_Ctrl_High"
   ];
+  function climateSupported() {
+    return isBound() && hasNativeOnStarHttp() && hasAnyFeature(currentVehicleFeatures()?.features || [], ["VK_Air_Condition_Ctrl"]) === true;
+  }
   function applyFeatureVisibility() {
+    const climateEntry = document.querySelector("#openClimateCockpit");
+    if (climateEntry) climateEntry.hidden = !climateSupported();
     const rec = isBound() ? currentVehicleFeatures() : null;
     const hasControlRules = Boolean(rec && hasAnyFeature(rec.features, CONTROL_FEATURE_CODES) === true);
     const supported = (codes) => !hasControlRules || hasAnyFeature(rec.features, codes) === true;
@@ -51360,9 +51756,22 @@ void main() {
     }
   }
   var finishVehicleSelection = null;
-  function pickBoundVehicle(vehicles, currentVin = "") {
+  function openHomeNameModal() {
+    if (!homeNameModal || !homeNameInput) return;
+    homeNameInput.value = customHomeName;
+    homeNameModal.hidden = false;
+    homeNameInput.focus();
+  }
+  function maskVehicleVin(vin = "") {
+    const clean2 = String(vin || "").trim().toUpperCase();
+    if (clean2.length >= 10) return `VIN:${clean2.slice(0, 3)}******${clean2.slice(-4)}`;
+    return clean2 ? `VIN:${clean2}` : "";
+  }
+  function pickBoundVehicle(vehicles, currentVin = "", { allowRename = false } = {}) {
     return new Promise((resolve) => {
       const trigger = document.activeElement;
+      const renameBtn = document.querySelector("#boundVehicleRenameBtn");
+      if (renameBtn) renameBtn.hidden = !allowRename;
       finishVehicleSelection = (vin) => {
         finishVehicleSelection = null;
         boundVehicleModal.hidden = true;
@@ -51372,13 +51781,50 @@ void main() {
       boundVehicleList.replaceChildren(...vehicles.map((vehicle) => {
         const button = document.createElement("button");
         button.type = "button";
-        button.className = "diag-row";
+        button.className = "bound-vehicle-card";
+        const isCurrent = vehicle.vin === currentVin;
+        if (isCurrent) {
+          button.setAttribute("aria-current", "true");
+          const badge = document.createElement("span");
+          badge.className = "bound-vehicle-badge";
+          badge.textContent = "\u5F53\u524D\u8F66\u8F86";
+          button.append(badge);
+        }
+        const info = document.createElement("div");
+        info.className = "bound-vehicle-info";
+        const top = document.createElement("div");
+        top.className = "bound-vehicle-card-top";
+        if (vehicle.brandName) {
+          const brand = document.createElement("span");
+          brand.className = "bound-vehicle-brand-pill";
+          brand.textContent = vehicle.brandName;
+          top.append(brand);
+        }
         const title = document.createElement("strong");
-        title.textContent = vehicle.modelName || "\u5B89\u5409\u661F\u8F66\u8F86";
-        const detail = document.createElement("small");
-        detail.textContent = `${vehicle.vin === currentVin ? "\u5F53\u524D \xB7 " : ""}VIN \u5C3E\u53F7 ${vehicle.vin.slice(-6)}`;
-        if (vehicle.vin === currentVin) button.setAttribute("aria-current", "true");
-        button.append(title, detail);
+        title.className = "bound-vehicle-card-title";
+        title.textContent = vehicle.series || vehicle.modelName || "\u5B89\u5409\u661F\u8F66\u8F86";
+        top.append(title);
+        info.append(top);
+        const vinLine = document.createElement("div");
+        vinLine.className = "bound-vehicle-card-vin";
+        vinLine.textContent = maskVehicleVin(vehicle.vin);
+        info.append(vinLine);
+        if (vehicle.plateNumber) {
+          const plateLine = document.createElement("div");
+          plateLine.className = "bound-vehicle-card-plate";
+          plateLine.textContent = vehicle.plateNumber;
+          info.append(plateLine);
+        }
+        button.append(info);
+        if (vehicle.imageUrl) {
+          const img = document.createElement("img");
+          img.className = "bound-vehicle-thumb";
+          img.src = vehicle.imageUrl;
+          img.alt = title.textContent;
+          img.loading = "lazy";
+          img.addEventListener("error", () => img.remove());
+          button.append(img);
+        }
         button.addEventListener("click", () => finishVehicleSelection?.(vehicle.vin));
         return button;
       }));
@@ -51386,6 +51832,10 @@ void main() {
       boundVehicleList.querySelector("button")?.focus();
     });
   }
+  document.querySelector("#boundVehicleRenameBtn")?.addEventListener("click", () => {
+    finishVehicleSelection?.("");
+    openHomeNameModal();
+  });
   document.querySelector("#cancelBoundVehicleBtn")?.addEventListener("click", () => finishVehicleSelection?.(""));
   boundVehicleModal?.addEventListener("click", (event) => {
     if (event.target === boundVehicleModal) finishVehicleSelection?.("");
@@ -51437,7 +51887,7 @@ void main() {
     applyNativeVehicleProfile({}, { persist: false, autoPlate: false });
     latestNativeProfile = null;
   }
-  boundVehicleBtn?.addEventListener("click", async () => {
+  async function openBoundVehicleSwitcher() {
     if (!isBound() || !useNativeChinaDirect() || vehicleSwitching || passwordLoginBusy) return;
     if (commandBusy || nativeTelemetryRequests || cloudReportState.loading) {
       showToast("\u8F66\u8F86\u8BF7\u6C42\u6B63\u5728\u5904\u7406\uFF0C\u8BF7\u7A0D\u540E\u518D\u5207\u6362");
@@ -51445,13 +51895,13 @@ void main() {
     }
     const binding = accountBinding;
     vehicleSwitching = true;
-    boundVehicleBtn.disabled = true;
+    if (boundVehicleBtn) boundVehicleBtn.disabled = true;
     try {
       nativeOnStarClient2.configure(binding);
       const vehicles = await nativeOnStarClient2.getVehicleList();
       if (binding !== accountBinding) return;
       if (!vehicles.length) throw new Error("\u5B89\u5409\u661F\u6682\u672A\u8FD4\u56DE\u7ED1\u5B9A\u8F66\u8F86\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
-      const vin = await pickBoundVehicle(vehicles, binding.vin);
+      const vin = await pickBoundVehicle(vehicles, binding.vin, { allowRename: true });
       if (!vin || vin === binding.vin || binding !== accountBinding) return;
       await appLicense.verify(true, vin);
       if (binding !== accountBinding) return;
@@ -51462,18 +51912,23 @@ void main() {
       resetPreviousVehicleData(previousVin, vin);
       localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
       syncAccountUI();
+      syncModelHeaderLabels();
       applyRemoteTelemetry({ vin, vehicle, modelName: selected.modelName || `VIN \u5C3E\u53F7 ${vin.slice(-6)}` });
       showToast("\u5DF2\u5207\u6362\u7ED1\u5B9A\u8F66\u8F86");
     } catch (err) {
       showToast(err.message || "\u5207\u6362\u8F66\u8F86\u5931\u8D25");
     } finally {
       vehicleSwitching = false;
-      boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
+      if (boundVehicleBtn) boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
     }
     if (accountBinding !== binding && isBound()) {
+      void refreshVehicleCapabilities("\u5207\u6362\u8F66\u8F86\u540E");
       void syncVehicleTelemetry(false).catch(() => showToast("\u5DF2\u5207\u6362\u8F66\u8F86\uFF0C\u6682\u672A\u540C\u6B65\u5230\u8F66\u51B5"));
       void refreshNativeVehicleProfile(false);
     }
+  }
+  boundVehicleBtn?.addEventListener("click", () => {
+    void openBoundVehicleSwitcher();
   });
   async function finishPasswordLoginSuccess(data, pin, { phone, password }) {
     const previousVin = accountBinding.vin;
@@ -52832,7 +53287,7 @@ void main() {
     refreshTelemetry(false);
     loadCloudDrivingReports(false);
   });
-  var REMOTE_VEHICLE_ACTIONS = ["lock", "unlock", "toggleLock", "start", "cancelStart", "toggleStart", "toggleAc", "openWindows", "closeWindows", "toggleWindows", "sunroof", "openTrunk", "closeTrunk", "toggleTrunk", "horn", "stopHorn", "toggleHorn"];
+  var REMOTE_VEHICLE_ACTIONS = ["lock", "unlock", "toggleLock", "start", "cancelStart", "toggleStart", "openWindows", "closeWindows", "toggleWindows", "sunroof", "openTrunk", "closeTrunk", "toggleTrunk", "horn", "stopHorn", "toggleHorn"];
   var CHINA_SUPPORTED_REMOTE_ACTIONS = [
     "lock",
     "unlock",
@@ -52889,7 +53344,6 @@ void main() {
     const realTrunkOpen = realVehicleStatus.trunkOpen;
     if (rawAct === "toggleLock") resolvedAct = realLocked === true ? "unlock" : "lock";
     if (rawAct === "toggleStart") resolvedAct = realEngineOn === true ? "cancelStart" : "start";
-    if (rawAct === "toggleAc") resolvedAct = realEngineOn === true ? "cancelStart" : "start";
     if (rawAct === "toggleHorn") resolvedAct = realHornActive === true ? "stopHorn" : "horn";
     if (rawAct === "toggleWindows") resolvedAct = realWindowsOpen === true ? "closeWindows" : "openWindows";
     if (rawAct === "toggleTrunk") resolvedAct = realTrunkOpen === true ? "closeTrunk" : "openTrunk";
@@ -52901,7 +53355,6 @@ void main() {
       return false;
     }
     let actionLabel = ACTION_NAME_CN[resolvedAct] || resolvedAct;
-    if (rawAct === "toggleAc") actionLabel = realEngineOn === true ? "\u7A7A\u8C03\u5173\u95ED" : "\u7A7A\u8C03\u5F00\u542F";
     if (resolvedAct === "horn" && realHornActive !== true) {
       const hornLevel = await pickHornLevel();
       if (!hornLevel) return false;
@@ -53117,10 +53570,11 @@ void main() {
     carTitleEl?.focus({ preventScroll: true });
   }
   carTitleEl?.addEventListener("click", () => {
-    if (!homeNameModal || !homeNameInput) return;
-    homeNameInput.value = customHomeName;
-    homeNameModal.hidden = false;
-    homeNameInput.focus();
+    if (isBound() && useNativeChinaDirect()) {
+      void openBoundVehicleSwitcher();
+      return;
+    }
+    openHomeNameModal();
   });
   document.querySelector("#cancelHomeNameBtn")?.addEventListener("click", closeHomeNameModal);
   homeNameModal?.addEventListener("click", (event) => {
@@ -54312,6 +54766,213 @@ void main() {
   cabinTopBtn?.addEventListener("click", toggleCabinView);
   cabinExitBtn?.addEventListener("click", toggleCabinView);
   cabinSunroofBtn?.addEventListener("click", () => executeAction("demoSunroof"));
+  {
+    let refreshPreview = function() {
+      const draft = readDraft();
+      const tempText = document.querySelector("#climateTemperatureText");
+      const zoneSub = document.querySelector("#climateTempZoneSub");
+      const fanText = document.querySelector("#climateFanText");
+      if (tempText) tempText.textContent = draft.enabled ? `${draft.temperature}\xB0C` : "--";
+      if (zoneSub) {
+        zoneSub.textContent = !draft.enabled ? "\u7A7A\u8C03\u5DF2\u5173\u95ED \xB7 \u53D1\u9001\u5C06\u53D6\u6D88\u8FDC\u7A0B\u542F\u52A8" : draft.temperature < 24 ? "\u51B7\u98CE\u5236\u51B7 \xB7 \u4F4E\u4E8E 24\xB0C \u51B7\u6696\u5206\u754C" : draft.temperature > 24 ? "\u6696\u98CE\u5236\u70ED \xB7 \u9AD8\u4E8E 24\xB0C \u51B7\u6696\u5206\u754C" : "\u8212\u9002\u6052\u6E29 \xB7 24\xB0C \u51B7\u6696\u5206\u754C";
+      }
+      if (fanText) {
+        fanText.textContent = !draft.enabled ? "0 \u6863" : draft.mode === "auto" ? "AUTO \u81EA\u52A8" : draft.mode === "defrost" ? "1 \u6863\uFF08\u9664\u96FE\uFF09" : `${draft.fan} \u6863`;
+      }
+      const tint = (value) => value < 24 ? "#38bdf8" : value > 24 ? "#fb923c" : "#93c5fd";
+      const currentTint = draft.enabled ? tint(draft.temperature) : "#94a3b8";
+      panel.style.setProperty("--climate-tint", currentTint);
+      temperature.style.setProperty("--climate-tint", currentTint);
+      airflow.hidden = panel.hidden || !state.ready || !draft.enabled;
+      if (draft.enabled) {
+        airflow.style.setProperty("--climate-tint", tint(draft.temperature));
+        const effectiveFan = draft.mode === "auto" ? 3 : draft.mode === "defrost" ? 2 : draft.fan;
+        airflow.style.setProperty("--climate-speed", `${Math.max(0.45, 1.65 - effectiveFan * 0.2)}s`);
+        airflow.style.setProperty("--climate-scale", String((0.68 + effectiveFan * 0.14).toFixed(2)));
+        airflow.style.setProperty("--climate-opacity", String((0.36 + effectiveFan * 0.09).toFixed(2)));
+      }
+      const dis = !draft.enabled;
+      mode.disabled = temperature.disabled = dis;
+      if (tempDown) tempDown.disabled = dis || draft.temperature <= 16;
+      if (tempUp) tempUp.disabled = dis || draft.temperature >= 30;
+      fan.disabled = dis || draft.mode !== "manual";
+      const activeFanLevel = !draft.enabled ? 0 : draft.mode === "auto" ? 0 : draft.mode === "defrost" ? 1 : draft.fan;
+      fanSegs.forEach((seg) => {
+        const lv = Number(seg.dataset.fan || 0);
+        seg.classList.toggle("filled", lv <= activeFanLevel);
+        seg.disabled = dis;
+      });
+      modeAutoBtn?.classList.toggle("active", draft.enabled && draft.mode === "auto");
+      modeCoolBtn?.classList.toggle("active", draft.enabled && draft.mode === "manual" && draft.temperature <= 18 && draft.fan >= 5);
+      modeHeatBtn?.classList.toggle("active", draft.enabled && draft.mode === "manual" && draft.temperature >= 28 && draft.fan >= 5);
+      modeDefrostBtn?.classList.toggle("active", draft.enabled && draft.mode === "defrost");
+      modeRearDefogBtn?.classList.toggle("active", draft.enabled && draft.rearDefog);
+      [modeAutoBtn, modeCoolBtn, modeHeatBtn, modeDefrostBtn, modeRearDefogBtn].forEach((btn) => {
+        if (btn) btn.disabled = dis;
+      });
+      if (apply) apply.textContent = draft.enabled ? "\u53D1\u9001\u5230\u8F66" : "\u5173\u95ED\u7A7A\u8C03\uFF08\u53D6\u6D88\u542F\u52A8\uFF09";
+    }, closePanel = function() {
+      if (panel.hidden) return;
+      panel.hidden = true;
+      openVehicle = "";
+      refreshPreview();
+      if (state.inCabin && previousView !== "cabin") flyCameraTo(previousView);
+    };
+    const entry = document.querySelector("#openClimateCockpit");
+    const panel = document.querySelector("#climatePanel");
+    const status = document.querySelector("#climateStatus");
+    const draftControls = document.querySelector("#climateDraft");
+    const enabled = document.querySelector("#climateEnabled");
+    const temperature = document.querySelector("#climateTemperature");
+    const tempDown = document.querySelector("#climateTempDown");
+    const tempUp = document.querySelector("#climateTempUp");
+    const fan = document.querySelector("#climateFan");
+    const fanSegs = Array.from(document.querySelectorAll("#climateFanSegments .climate-fan-seg"));
+    const mode = document.querySelector("#climateMode");
+    const modeAutoBtn = document.querySelector("#climateModeAuto");
+    const modeCoolBtn = document.querySelector("#climateModeCool");
+    const modeHeatBtn = document.querySelector("#climateModeHeat");
+    const modeDefrostBtn = document.querySelector("#climateModeDefrost");
+    const modeRearDefogBtn = document.querySelector("#climateModeRearDefog");
+    const preview = document.querySelector("#climatePreview");
+    const apply = document.querySelector("#applyClimateCockpit");
+    const airflow = document.createElement("div");
+    airflow.id = "climateAirflow";
+    airflow.hidden = true;
+    airflow.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 5; i++) airflow.append(document.createElement("i"));
+    document.querySelector("#stageWrap").append(airflow);
+    const confirmedByVehicle = /* @__PURE__ */ new Map();
+    let previousView = "home";
+    let openVehicle = "";
+    let pending = false;
+    let rearDefogOn = false;
+    const vehicleKey = () => JSON.stringify([accountBinding.username, accountBinding.vin]);
+    const readDraft = () => ({
+      enabled: enabled.checked,
+      temperature: Number(temperature.value),
+      fan: Number(fan.value),
+      mode: mode.value,
+      rearDefog: rearDefogOn
+    });
+    entry.addEventListener("click", () => {
+      if (!climateSupported()) return;
+      const key = vehicleKey();
+      openVehicle = key;
+      previousView = state.activeView || "home";
+      const current = confirmedByVehicle.get(key);
+      const saved = current || { enabled: true, temperature: 24, fan: 3, mode: "manual", rearDefog: false };
+      enabled.checked = saved.enabled;
+      temperature.value = saved.temperature;
+      fan.value = saved.fan;
+      mode.value = saved.mode;
+      rearDefogOn = Boolean(saved.rearDefog);
+      status.textContent = current ? current.enabled ? `\u5DF2\u786E\u8BA4 \xB7 ${current.temperature}\xB0C \xB7 ${{ manual: "\u624B\u52A8", auto: "AUTO", defrost: "\u524D\u9664\u96FE" }[current.mode]}` : "\u5DF2\u786E\u8BA4 \xB7 \u7A7A\u8C03\u5173\u95ED" : "\u5F85\u53D1\u9001\u5230\u8F66";
+      draftControls.disabled = pending;
+      panel.hidden = false;
+      if (state.ready && !state.inCabin) flyCameraTo("cabin");
+      refreshPreview();
+      document.querySelector("#closeClimateCockpit").focus();
+    });
+    document.querySelector("#closeClimateCockpit").addEventListener("click", closePanel);
+    new MutationObserver(() => {
+      if (entry.hidden || openVehicle && openVehicle !== vehicleKey()) closePanel();
+    }).observe(entry, { attributes: true, attributeFilter: ["hidden"] });
+    panel.addEventListener("input", refreshPreview);
+    tempDown?.addEventListener("click", () => {
+      temperature.value = String(Math.max(16, Number(temperature.value) - 1));
+      refreshPreview();
+    });
+    tempUp?.addEventListener("click", () => {
+      temperature.value = String(Math.min(30, Number(temperature.value) + 1));
+      refreshPreview();
+    });
+    fanSegs.forEach((seg) => {
+      seg.addEventListener("click", () => {
+        mode.value = "manual";
+        fan.value = String(seg.dataset.fan || "3");
+        refreshPreview();
+      });
+    });
+    modeAutoBtn?.addEventListener("click", () => {
+      mode.value = mode.value === "auto" ? "manual" : "auto";
+      refreshPreview();
+    });
+    modeCoolBtn?.addEventListener("click", () => {
+      mode.value = "manual";
+      temperature.value = "18";
+      fan.value = "6";
+      refreshPreview();
+    });
+    modeHeatBtn?.addEventListener("click", () => {
+      mode.value = "manual";
+      temperature.value = "28";
+      fan.value = "6";
+      refreshPreview();
+    });
+    modeDefrostBtn?.addEventListener("click", () => {
+      mode.value = mode.value === "defrost" ? "manual" : "defrost";
+      if (mode.value === "defrost") fan.value = "1";
+      refreshPreview();
+    });
+    modeRearDefogBtn?.addEventListener("click", () => {
+      rearDefogOn = !rearDefogOn;
+      refreshPreview();
+    });
+    preview?.addEventListener("click", refreshPreview);
+    apply.addEventListener("click", async () => {
+      if (pending || commandBusy || vehicleSwitching || passwordLoginBusy || !climateSupported()) return;
+      const key = vehicleKey();
+      const draft = readDraft();
+      const label = draft.mode === "defrost" ? "\u524D\u6321\u9664\u96FE" : draft.mode === "auto" ? "AUTO \u81EA\u52A8\u7A7A\u8C03" : "\u7A7A\u8C03\u8BBE\u7F6E";
+      pending = true;
+      draftControls.disabled = true;
+      let ownsCommand = false;
+      let started = false;
+      try {
+        const accepted = await showConfirmCommandModal({
+          title: draft.enabled ? "\u53D1\u9001\u5230\u8F66 \xB7 " + label : "\u5173\u95ED\u7A7A\u8C03",
+          desc: draft.enabled ? "\u5C06\u5148\u8FDC\u7A0B\u542F\u52A8\u8F66\u8F86\u5E76\u4E0B\u53D1\u7A7A\u8C03\u8BBE\u7F6E\uFF0C\u6301\u7EED\u7EA6 30 \u5206\u949F\u540E\u81EA\u52A8\u5173\u95ED\uFF0C\u8BF7\u786E\u8BA4\u8F66\u8F86\u5728 P \u6863\u3002" : "\u5173\u95ED\u7A7A\u8C03\u5C06\u53D1\u9001\u53D6\u6D88\u8FDC\u7A0B\u542F\u52A8\u6307\u4EE4\u3002"
+        });
+        if (!accepted || key !== vehicleKey() || panel.hidden || !climateSupported()) return;
+        await appLicense.verify(false);
+        if (key !== vehicleKey() || commandBusy || vehicleSwitching || passwordLoginBusy || !climateSupported()) return;
+        commandBusy = true;
+        ownsCommand = true;
+        nativeOnStarClient2.configure(accountBinding);
+        let hvac;
+        if (draft.enabled) hvac = buildClimateSettings(draft);
+        status.textContent = draft.enabled ? "\u6B63\u5728\u8FDC\u7A0B\u542F\u52A8\u8F66\u8F86\u2026" : "\u6B63\u5728\u53D6\u6D88\u8FDC\u7A0B\u542F\u52A8\u2026";
+        const action = draft.enabled ? "start" : "cancelStart";
+        const result = await nativeOnStarClient2.sendCommand(action);
+        if (key !== vehicleKey()) return;
+        if (result.status !== "succeeded") throw new Error(result.message || "\u8F66\u8F86\u5C1A\u672A\u786E\u8BA4\u8FDC\u7A0B\u542F\u52A8\u72B6\u6001");
+        started = draft.enabled;
+        if (result.telemetry) applyRemoteTelemetry(result.telemetry);
+        if (draft.enabled) {
+          status.textContent = "\u6B63\u5728\u4E0B\u53D1\u7A7A\u8C03\u8BBE\u7F6E\u2026";
+          await nativeOnStarClient2.setClimateSettings(hvac);
+        }
+        if (key !== vehicleKey()) return;
+        confirmedByVehicle.set(key, draft);
+        if (openVehicle === key) {
+          status.textContent = draft.enabled ? `\u5DF2\u786E\u8BA4 \xB7 ${draft.temperature}\xB0C \xB7 ${label}` : "\u5DF2\u786E\u8BA4 \xB7 \u7A7A\u8C03\u5DF2\u5173\u95ED";
+          refreshPreview();
+        }
+        showToast(draft.enabled ? label + "\u5DF2\u4E0B\u53D1\u6210\u529F" : "\u7A7A\u8C03\u5DF2\u5173\u95ED");
+      } catch (err) {
+        if (key === vehicleKey()) {
+          const message = (started ? "\u8F66\u8F86\u5DF2\u542F\u52A8\uFF0C" + label + "\u672A\u786E\u8BA4\uFF1A" : "") + (err.message || label + "\u6267\u884C\u5931\u8D25");
+          if (openVehicle === key) status.textContent = message;
+          showToast(message);
+        }
+      } finally {
+        if (ownsCommand) commandBusy = false;
+        pending = false;
+        draftControls.disabled = false;
+      }
+    });
+  }
   if (mobileRelease.androidInterconnect) mountAndroidInterconnect(showToast);
   var appleMapsButton = document.querySelector("#openAppleMapLink");
   if (appleMapsButton) appleMapsButton.hidden = !mobileRelease.appleMaps;
@@ -54435,6 +55096,50 @@ void main() {
       licenseCode: appLicense.getStoredCode(),
       deviceId: appLicense.deviceId
     };
+  }
+  {
+    const avatarBtn = document.querySelector("#meAvatarBtn");
+    const avatarImg = document.querySelector("#meAvatarImg");
+    const avatarInput = document.querySelector("#meAvatarInput");
+    const syncMeAvatar = () => {
+      if (!avatarImg) return;
+      const saved = getOwnerAvatar();
+      avatarImg.src = saved || "buick-official-logo.png";
+      avatarImg.style.objectFit = saved ? "cover" : "contain";
+      avatarImg.style.padding = saved ? "0" : "6px";
+    };
+    syncMeAvatar();
+    avatarBtn?.addEventListener("click", () => avatarInput?.click());
+    avatarInput?.addEventListener("change", () => {
+      const file = avatarInput.files && avatarInput.files[0];
+      avatarInput.value = "";
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const size = 96;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          const side = Math.min(img.width, img.height);
+          const sx = (img.width - side) / 2;
+          const sy = (img.height - side) / 2;
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+          if (saveOwnerAvatar(dataUrl)) {
+            syncMeAvatar();
+            showToast("\u5934\u50CF\u5DF2\u66F4\u65B0\uFF0C\u6392\u884C\u699C\u5C06\u540C\u6B65\u5C55\u793A");
+            leaderboardCtrl?.maybeReport?.(true);
+          } else {
+            showToast("\u5934\u50CF\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u6362\u4E00\u5F20\u56FE\u7247\u91CD\u8BD5");
+          }
+        };
+        img.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
   }
   var leaderboardCtrl = null;
   leaderboardCtrl = mountLeaderboard({
