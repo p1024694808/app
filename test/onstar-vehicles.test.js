@@ -698,3 +698,62 @@ test('parseDiagnostics & buildTelemetry handle single-object EV groups, unit str
   assert.equal(lowFuelTel.fuelRangeEstimated, true);
   assert.equal(lowFuelTel.odometer, 983);
 });
+
+test('openTrunk sends microService openTrunk first and falls back to legacy unlockTrunk when rejected', async () => {
+  const Client = await loadNativeClient();
+  const client = new Client();
+  client.configure({
+    username: 'owner', permToken: 'perm', vin: 'LSGJA52U2RH100001', pin: '123456',
+    accessSession: { accessToken: 'tok', expiresAt: Date.now() / 1000 + 1800 },
+  });
+  client.pinVerifiedAt = Date.now() / 1000;
+
+  const sent = [];
+  client._postWithAuthRetry = async (apiPath, body) => {
+    if (apiPath === '/sos/vehoa/v2/remote/control') {
+      sent.push({ type: body.type, channel: body.requestChannel });
+      if (body.type === 'openTrunk') {
+        return { bizCode: 'E7701', bizMsg: 'unsupported command' };
+      }
+      return { bizCode: 'E0000', data: { requestId: 'req-fallback-1', requestChannel: 'legacy' } };
+    }
+    return { bizCode: 'E0000', data: {} };
+  };
+
+  const res = await client.control('openTrunk');
+  assert.deepEqual(sent, [
+    { type: 'openTrunk', channel: 'microService' },
+    { type: 'unlockTrunk', channel: 'legacy' },
+  ]);
+  assert.equal(res.requestId, 'req-fallback-1');
+  assert.equal(res.usedCmd, 'unlockTrunk');
+});
+
+test('buildTelemetry parses HEADLIGHTS STATUS and CONTENT THEFT DETERRENT STATE from OnStar 11.2.2 diagnostics', async () => {
+  const Client = await loadNativeClient();
+  const client = new Client();
+  const parsed = client.parseDiagnostics({
+    completionTime: '2026-12-23T00:50:41.948Z',
+    body: {
+      diagnosticResponse: [
+        { diagnosticElement: [
+          { name: 'ODOMETER', value: '12070.2', unit: 'KM' },
+          { name: 'OIL LIFE', value: '98.4', unit: '%', message: 'GREEN' },
+          { name: 'HEADLIGHTS STATUS', value: 'true', unit: '' },
+          { name: 'CONTENT THEFT DETERRENT STATE', value: 'TRUE', unit: '' },
+          { name: 'REAR CLOSURE LOCK STATUS', value: 'LOCKED', unit: '' },
+          { name: 'FUEL AMOUNT', value: '26.532', unit: 'L' },
+          { name: 'FUEL CAPACITY', value: '44.0', unit: 'L' },
+          { name: 'FUEL LEVEL', value: '60.3', unit: '%' },
+        ] },
+      ],
+    },
+  });
+  const tel = client.buildTelemetry(parsed);
+  assert.equal(tel.odometer, 12070);
+  assert.equal(tel.oilLifePct, 98);
+  assert.equal(tel.headlightsOn, true);
+  assert.equal(tel.locked, true);
+  assert.equal(tel.trunkOpen, false);
+  assert.equal(tel.fuelPct, 60);
+});

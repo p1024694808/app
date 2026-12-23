@@ -55,8 +55,8 @@ struct VehicleWidgetSnapshot: Codable, Equatable {
         case "unlockDoor": nextLocked = false
         case "openWindows": nextWindows = true
         case "closeWindows": nextWindows = false
-        case "unlockTrunk": nextTrunk = true
-        case "lockTrunk": nextTrunk = false
+        case "openTrunk", "unlockTrunk": nextTrunk = true
+        case "closeTrunk", "lockTrunk": nextTrunk = false
         case "start": nextEngine = true
         case "cancelStart": nextEngine = false
         default: break

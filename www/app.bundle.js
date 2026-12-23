@@ -36482,12 +36482,15 @@ void main() {
   var CMD_UNLOCK = "unlockDoor";
   var CMD_OPEN_WINDOWS = "openWindows";
   var CMD_CLOSE_WINDOWS = "closeWindows";
+  var CMD_OPEN_TRUNK = "openTrunk";
+  var CMD_CLOSE_TRUNK = "closeTrunk";
   var CMD_UNLOCK_TRUNK = "unlockTrunk";
   var CMD_LOCK_TRUNK = "lockTrunk";
   var CMD_FLASH = "alert";
   var CMD_CANCEL_FLASH = "cancelAlert";
   var CMD_LOCATION = "location";
   var CMD_DIAGNOSTICS = "diagnostics";
+  var CMD_SET_HVAC = "setHvacSettings";
   function renewalSource(apiPath, body) {
     if (apiPath.includes("/lastDiagnostics")) return "\u8F66\u51B5\u5FEB\u7167";
     if (apiPath.startsWith("/sos/package/") || apiPath.startsWith("/sos/vehInfo/")) return "\u8F66\u8F86\u6863\u6848/\u670D\u52A1\u671F\u9650";
@@ -36512,29 +36515,49 @@ void main() {
     return { code: knownCode ? code : code ? "\u5176\u4ED6\u9519\u8BEF\u7801" : "", description: category };
   }
   var CMD_REQUEST_CHANNELS = {
+    [CMD_LOCK]: "microService",
+    [CMD_UNLOCK]: "microService",
+    [CMD_OPEN_WINDOWS]: "microService",
+    [CMD_CLOSE_WINDOWS]: "microService",
+    [CMD_OPEN_TRUNK]: "microService",
+    [CMD_CLOSE_TRUNK]: "microService",
+    [CMD_UNLOCK_TRUNK]: "microService",
+    [CMD_LOCK_TRUNK]: "microService",
+    [CMD_START]: "microService",
+    [CMD_CANCEL_START]: "microService",
+    [CMD_FLASH]: "microService",
     [CMD_CANCEL_FLASH]: "microService",
-    [CMD_LOCATION]: "microService"
+    [CMD_LOCATION]: "microService",
+    [CMD_DIAGNOSTICS]: "legacy",
+    [CMD_SET_HVAC]: "legacy"
+  };
+  var CMD_FALLBACK_ALIASES = {
+    [CMD_OPEN_TRUNK]: CMD_UNLOCK_TRUNK,
+    [CMD_CLOSE_TRUNK]: CMD_LOCK_TRUNK
   };
   var CMDS_NEED_PIN = /* @__PURE__ */ new Set([
     CMD_LOCK,
     CMD_UNLOCK,
     CMD_OPEN_WINDOWS,
     CMD_CLOSE_WINDOWS,
+    CMD_OPEN_TRUNK,
+    CMD_CLOSE_TRUNK,
     CMD_UNLOCK_TRUNK,
     CMD_LOCK_TRUNK,
     CMD_START,
     CMD_CANCEL_START,
     CMD_FLASH,
     CMD_CANCEL_FLASH,
-    CMD_LOCATION
+    CMD_LOCATION,
+    CMD_SET_HVAC
   ]);
   var ACTION_TO_CMD = {
     lock: CMD_LOCK,
     unlock: CMD_UNLOCK,
     openWindows: CMD_OPEN_WINDOWS,
     closeWindows: CMD_CLOSE_WINDOWS,
-    openTrunk: CMD_UNLOCK_TRUNK,
-    closeTrunk: CMD_LOCK_TRUNK,
+    openTrunk: CMD_OPEN_TRUNK,
+    closeTrunk: CMD_CLOSE_TRUNK,
     start: CMD_START,
     cancelStart: CMD_CANCEL_START,
     horn: CMD_FLASH,
@@ -37609,7 +37632,9 @@ void main() {
         suites.set(vin, {
           vehicle: previous?.vehicle || vehicle,
           subscriberId: previous?.subscriberId || suite.subscriber?.subscriberId || suite.subscriberId || d?.subscriber?.subscriberId || "",
-          accountId: previous?.accountId || suite.account?.accountId || suite.accountId || vehicle.accountId || ""
+          accountId: previous?.accountId || suite.account?.accountId || suite.accountId || vehicle.accountId || "",
+          supportedRemote: previous?.supportedRemote || suite.supportedRemote || vehicle.supportedRemote || null,
+          showDataSet: previous?.showDataSet || suite.showDataSet || vehicle.showDataSet || null
         });
       };
       if (d?.currentSuite?.vehicle) add(d.currentSuite.vehicle, d.currentSuite);
@@ -37635,7 +37660,24 @@ void main() {
       this.vehicle = suite.vehicle;
       this.subscriberId = suite.subscriberId;
       this.accountId = suite.accountId;
+      this.supportedRemote = suite.supportedRemote || null;
+      this.showDataSet = suite.showDataSet || null;
       return this.vehicle;
+    }
+    _resolveCmdSpec(cmd) {
+      const funs = Array.isArray(this.supportedRemote?.remoteFuns) ? this.supportedRemote.remoteFuns : [];
+      const exact = funs.find((f) => f && f.funName === cmd && f.remoteSupported !== false);
+      if (exact) {
+        return { cmd: exact.funName, channel: exact.requestChannel || CMD_REQUEST_CHANNELS[cmd] || "microService" };
+      }
+      const alias = CMD_FALLBACK_ALIASES[cmd];
+      if (alias) {
+        const alt = funs.find((f) => f && f.funName === alias && f.remoteSupported !== false);
+        if (alt) {
+          return { cmd: alt.funName, channel: alt.requestChannel || CMD_REQUEST_CHANNELS[alias] || "legacy" };
+        }
+      }
+      return { cmd, channel: CMD_REQUEST_CHANNELS[cmd] || "legacy" };
     }
     async getVehicleInfo() {
       const available = await this.getVehicleList();
@@ -38074,38 +38116,50 @@ void main() {
       this.pinVerifiedAt = Date.now() / 1e3;
     }
     async control(cmd) {
-      const needPin = CMDS_NEED_PIN.has(cmd);
-      let lastMsg = "";
-      let reqChannel = CMD_REQUEST_CHANNELS[cmd] || "legacy";
-      for (const attempt of [1, 2, 3]) {
-        if (needPin && (attempt > 1 || !this._pinFresh())) {
-          await this.verifyPin(cmd === CMD_LOCK ? "\u4E0A\u9501\xB7\u6821\u9A8C\u670D\u52A1\u5BC6\u7801" : "\u8F66\u63A7\xB7\u6821\u9A8C\u670D\u52A1\u5BC6\u7801");
+      const spec = this._resolveCmdSpec(cmd);
+      const primaryCmd = spec.cmd;
+      const fallbackCmd = CMD_FALLBACK_ALIASES[primaryCmd] || "";
+      const needPin = CMDS_NEED_PIN.has(primaryCmd);
+      const trySingleCmd = async (targetCmd, initialChannel) => {
+        let lastMsg = "";
+        let reqChannel = initialChannel;
+        for (const attempt of [1, 2, 3]) {
+          if (needPin && (attempt > 1 || !this._pinFresh())) {
+            await this.verifyPin(targetCmd === CMD_LOCK ? "\u4E0A\u9501\xB7\u6821\u9A8C\u670D\u52A1\u5BC6\u7801" : "\u8F66\u63A7\xB7\u6821\u9A8C\u670D\u52A1\u5BC6\u7801");
+          }
+          const d = await this._postWithAuthRetry(
+            "/sos/vehoa/v2/remote/control",
+            { type: targetCmd, vin: this.vin, requestChannel: reqChannel },
+            { "client-user-id": this.username, channel: "SOSWMP" }
+          );
+          const code = d.bizCode;
+          if (code === "E0000" && d.data && d.data.requestId) {
+            const resolvedChannel = d.data && d.data.requestChannel || reqChannel;
+            return { ok: true, requestId: d.data.requestId, requestChannel: resolvedChannel, usedCmd: targetCmd };
+          }
+          lastMsg = `${code || "UNKNOWN"} ${d.bizMsg || ""}`.trim();
+          if (needPin && code === "E7011" && attempt === 1) {
+            this.pinVerifiedAt = 0;
+            continue;
+          }
+          if (code === "E7712" && attempt <= 2) {
+            reqChannel = reqChannel === "microService" ? "legacy" : "microService";
+            continue;
+          }
+          if (code === "E7011") {
+            throw new Error(`\u6307\u4EE4\u88AB\u62D2\u7EDD (${lastMsg})\uFF1A\u670D\u52A1\u5BC6\u7801\u4F1A\u8BDD\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u68C0\u67E5 PIN \u7801`);
+          }
+          return { ok: false, code, lastMsg };
         }
-        const d = await this._postWithAuthRetry(
-          "/sos/vehoa/v2/remote/control",
-          { type: cmd, vin: this.vin, requestChannel: reqChannel },
-          { "client-user-id": this.username, channel: "SOSWMP" }
-        );
-        const code = d.bizCode;
-        if (code === "E0000" && d.data && d.data.requestId) {
-          const resolvedChannel = d.data && d.data.requestChannel || reqChannel;
-          return { requestId: d.data.requestId, requestChannel: resolvedChannel };
-        }
-        lastMsg = `${code || "UNKNOWN"} ${d.bizMsg || ""}`.trim();
-        if (needPin && code === "E7011" && attempt === 1) {
-          this.pinVerifiedAt = 0;
-          continue;
-        }
-        if (code === "E7712" && attempt <= 2) {
-          reqChannel = reqChannel === "microService" ? "legacy" : "microService";
-          continue;
-        }
-        if (code === "E7011") {
-          throw new Error(`\u6307\u4EE4\u88AB\u62D2\u7EDD (${lastMsg})\uFF1A\u670D\u52A1\u5BC6\u7801\u4F1A\u8BDD\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u68C0\u67E5 PIN \u7801`);
-        }
-        throw new Error(`\u6307\u4EE4 ${cmd} \u4E0B\u53D1\u5931\u8D25: ${lastMsg}`);
+        return { ok: false, code: "UNKNOWN", lastMsg };
+      };
+      const first = await trySingleCmd(primaryCmd, spec.channel);
+      if (first.ok) return { requestId: first.requestId, requestChannel: first.requestChannel, usedCmd: first.usedCmd };
+      if (fallbackCmd && fallbackCmd !== primaryCmd) {
+        const second = await trySingleCmd(fallbackCmd, "legacy");
+        if (second.ok) return { requestId: second.requestId, requestChannel: second.requestChannel, usedCmd: second.usedCmd };
       }
-      throw new Error(`\u6307\u4EE4 ${cmd} \u4E0B\u53D1\u5931\u8D25: ${lastMsg}`);
+      throw new Error(`\u6307\u4EE4 ${primaryCmd} \u4E0B\u53D1\u5931\u8D25: ${first.lastMsg}`);
     }
     async getResult(requestId, cmd = "", overrideChannel = "") {
       const reqChannel = overrideChannel || CMD_REQUEST_CHANNELS[cmd] || "legacy";
@@ -38627,6 +38681,15 @@ void main() {
         /DOOR.*LOCK/i,
         /(^|\b)(LOCKED|LOCK|TRUE|1)(\b|$)/,
         /(^|\b)(UNLOCKED|UNLOCK|OPEN|FALSE|0)(\b|$)/
+      ) ?? parseStateByPattern(
+        /THEFT\s*DETERRENT/i,
+        /(^|\b)(TRUE|ARMED|ACTIVE|1)(\b|$)/,
+        /(^|\b)(FALSE|DISARMED|INACTIVE|0)(\b|$)/
+      );
+      const headlightsOn = parseStateByPattern(
+        /HEADLIGHT/i,
+        /(^|\b)(ON|TRUE|ACTIVE|1)(\b|$)/,
+        /(^|\b)(OFF|FALSE|INACTIVE|0)(\b|$)/
       );
       const windowsOpenState = hasWinPos ? Object.values(windowsMapState).some(Boolean) : parseStateByPattern(
         /WINDOW.*POSITION|WINDOW.*STATUS/i,
@@ -38683,6 +38746,7 @@ void main() {
         windowsOpen: windowsOpenState,
         trunkOpen: trunkOpenState,
         engineOn: remoteStartOn,
+        headlightsOn,
         hornActive: hazardActive,
         airFilterLifePct: airFilterLifePct != null ? Math.round(airFilterLifePct) : void 0,
         fuelPct: fuelPct != null ? Math.round(fuelPct) : void 0,
@@ -40137,8 +40201,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.1.31";
-  var APP_BUILD = "246";
+  var APP_BASE_VERSION = "6.1.32";
+  var APP_BUILD = "247";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -49561,6 +49625,8 @@ void main() {
     trunklockunlock: ["VK_Power_Rear_Closure_Ctrl"],
     trunkopen: ["VK_Power_Rear_Closure_Ctrl"],
     trunkcontrol: ["VK_Power_Rear_Closure_Ctrl"],
+    opentrunk: ["VK_Power_Rear_Closure_Ctrl"],
+    closetrunk: ["VK_Power_Rear_Closure_Ctrl"],
     unlocktrunk: ["VK_Power_Rear_Closure_Ctrl"],
     locktrunk: ["VK_Power_Rear_Closure_Ctrl"],
     sunroofcontrol: ["VK_Sunroof_Ctrl"],
@@ -49571,6 +49637,7 @@ void main() {
     flashhorn: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
     alert: ["VK_Locate_Alarm_Ctrl_Low", "VK_Locate_Alarm_Ctrl_High"],
     remotehvac: ["VK_Air_Condition_Ctrl"],
+    sethvacsettings: ["VK_Air_Condition_Ctrl"],
     aircondition: ["VK_Air_Condition_Ctrl"],
     hvac: ["VK_Air_Condition_Ctrl"],
     vehiclelocation: ["VK_Vehicle_Location"],
@@ -50893,7 +50960,16 @@ void main() {
     if (typeof data.trunkOpen === "boolean") state.trunkOpen = data.trunkOpen;
     if (typeof data.engineOn === "boolean") {
       state.engineOn = data.engineOn;
-      state.lightsOn = data.engineOn;
+      state.lightsOn = data.engineOn || data.headlightsOn === true;
+    } else if (typeof data.headlightsOn === "boolean") {
+      state.lightsOn = data.headlightsOn;
+    }
+    if (typeof data.headlightsOn === "boolean") {
+      const hlEl = document.querySelector("#diagHeadlights");
+      if (hlEl) {
+        hlEl.textContent = data.headlightsOn ? "\u5DF2\u5F00\u542F" : "\u5DF2\u5173\u95ED";
+        hlEl.style.color = data.headlightsOn ? "var(--warning)" : "var(--success)";
+      }
     }
     syncUIState();
     leaderboardCtrl?.maybeReport();
@@ -54806,9 +54882,9 @@ void main() {
       windows: "openWindows",
       openWindows: "openWindows",
       closeWindows: "closeWindows",
-      trunk: "unlockTrunk",
-      openTrunk: "unlockTrunk",
-      closeTrunk: "lockTrunk",
+      trunk: "openTrunk",
+      openTrunk: "openTrunk",
+      closeTrunk: "closeTrunk",
       start: "start",
       stop: "cancelStart",
       find: "alert"

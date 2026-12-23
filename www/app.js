@@ -3451,6 +3451,8 @@ const ONSTAR_FUNC_FEATURE_MAP = {
   trunklockunlock: ['VK_Power_Rear_Closure_Ctrl'],
   trunkopen: ['VK_Power_Rear_Closure_Ctrl'],
   trunkcontrol: ['VK_Power_Rear_Closure_Ctrl'],
+  opentrunk: ['VK_Power_Rear_Closure_Ctrl'],
+  closetrunk: ['VK_Power_Rear_Closure_Ctrl'],
   unlocktrunk: ['VK_Power_Rear_Closure_Ctrl'],
   locktrunk: ['VK_Power_Rear_Closure_Ctrl'],
   sunroofcontrol: ['VK_Sunroof_Ctrl'],
@@ -3461,6 +3463,7 @@ const ONSTAR_FUNC_FEATURE_MAP = {
   flashhorn: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
   alert: ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High'],
   remotehvac: ['VK_Air_Condition_Ctrl'],
+  sethvacsettings: ['VK_Air_Condition_Ctrl'],
   aircondition: ['VK_Air_Condition_Ctrl'],
   hvac: ['VK_Air_Condition_Ctrl'],
   vehiclelocation: ['VK_Vehicle_Location'],
@@ -4880,7 +4883,16 @@ function applyRemoteTelemetry(data, persist = true) {
   // Remote hazard telemetry does not identify a find-car session.
   if (typeof data.engineOn === 'boolean') {
     state.engineOn = data.engineOn;
-    state.lightsOn = data.engineOn;
+    state.lightsOn = data.engineOn || data.headlightsOn === true;
+  } else if (typeof data.headlightsOn === 'boolean') {
+    state.lightsOn = data.headlightsOn;
+  }
+  if (typeof data.headlightsOn === 'boolean') {
+    const hlEl = document.querySelector('#diagHeadlights');
+    if (hlEl) {
+      hlEl.textContent = data.headlightsOn ? '已开启' : '已关闭';
+      hlEl.style.color = data.headlightsOn ? 'var(--warning)' : 'var(--success)';
+    }
   }
   syncUIState();
   leaderboardCtrl?.maybeReport();
@@ -9137,9 +9149,9 @@ window.buickDesktopSession = () => {
     windows: 'openWindows',
     openWindows: 'openWindows',
     closeWindows: 'closeWindows',
-    trunk: 'unlockTrunk',
-    openTrunk: 'unlockTrunk',
-    closeTrunk: 'lockTrunk',
+    trunk: 'openTrunk',
+    openTrunk: 'openTrunk',
+    closeTrunk: 'closeTrunk',
     start: 'start',
     stop: 'cancelStart',
     find: 'alert',

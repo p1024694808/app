@@ -257,6 +257,7 @@ private final class BuickNoRedirect: NSObject, URLSessionTaskDelegate {
     static let labels = [
         "unlockDoor":"解锁", "lockDoor":"锁车",
         "openWindows":"降车窗", "closeWindows":"关车窗",
+        "openTrunk":"开后备箱", "closeTrunk":"关后备箱",
         "unlockTrunk":"开后备箱", "lockTrunk":"关后备箱",
         "start":"远程启动", "cancelStart":"远程熄火",
         "alert":"闪灯鸣笛"
@@ -294,15 +295,26 @@ private final class BuickNoRedirect: NSObject, URLSessionTaskDelegate {
             _ = try await post("personoa/v1/pin/verifyPin", ["vin":vin,"pin":pin])
             guard valid, !Task.isCancelled else { return "已取消" }
             sent = true
-            let result = try await post("vehoa/v2/remote/control", ["vin":vin,"type":cmd,"requestChannel":"legacy"])
+            let result: [String:Any]
+            if let r = try? await post("vehoa/v2/remote/control", ["vin":vin,"type":cmd,"requestChannel":"microService"]) {
+                result = r
+            } else if let r = try? await post("vehoa/v2/remote/control", ["vin":vin,"type":cmd,"requestChannel":"legacy"]) {
+                result = r
+            } else if cmd == "openTrunk", let r = try? await post("vehoa/v2/remote/control", ["vin":vin,"type":"unlockTrunk","requestChannel":"legacy"]) {
+                result = r
+            } else if cmd == "closeTrunk", let r = try? await post("vehoa/v2/remote/control", ["vin":vin,"type":"lockTrunk","requestChannel":"legacy"]) {
+                result = r
+            } else {
+                throw URLError(.badServerResponse)
+            }
             guard let id = result["requestId"] else { return "回执未知，请核实车况" }
             for _ in 0..<4 {
                 try await Task.sleep(nanoseconds: 1_500_000_000)
-                let data = try await post("vehoa/v2/remote/result", ["vin":vin,"requestId":id,"requestChannel":result["requestChannel"] as? String ?? "legacy"])
+                let data = try await post("vehoa/v2/remote/result", ["vin":vin,"requestId":id,"requestChannel":result["requestChannel"] as? String ?? "microService"])
                 let response = data["commandResponse"] as? [String:Any]
                 let status = (response?["status"] as? String ?? "").lowercased()
                 if ["success","succeeded","complete","completed"].contains(status) {
-                    return ["lockTrunk", "unlockTrunk"].contains(cmd) ? "已回执，状态待核实" : "执行成功"
+                    return ["openTrunk", "closeTrunk", "lockTrunk", "unlockTrunk"].contains(cmd) ? "已回执，状态待核实" : "执行成功"
                 }
                 if ["failed","failure","rejected"].contains(status) { return "执行失败" }
             }

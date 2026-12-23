@@ -4910,6 +4910,7 @@
             <div class="diag-row"><span>空气滤清器寿命</span><strong id="diagAirFilter">--</strong></div>
             <div class="diag-row"><span>四门关闭状态</span><strong id="diagDoorsAjar">--</strong></div>
             <div class="diag-row"><span>四门车窗状态</span><strong id="diagWindowsPos">--</strong></div>
+            <div class="diag-row"><span>车辆大灯状态</span><strong id="diagHeadlights">--</strong></div>
             <div class="diag-row"><span>车况上报时间</span><strong id="diagDataTime">未同步</strong></div>
             <div class="diag-row"><span>最近远程指令结果</span><strong id="diagLastCmd">暂无</strong></div>
             <div class="diag-row"><span>当前车辆连接状态</span><strong id="diagDoorSummary">尚未绑定安吉星</strong></div>
@@ -6003,7 +6004,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '6.1.31';
+      var BASE_VER = '6.1.32';
       // 允许加载版本严格高于当前内置包的已签名 OTA 缓存；低版本缓存会被忽略。
       var FORCE_BUILTIN = false;
       var DB_NAME = 'buick_ota_db_v1';

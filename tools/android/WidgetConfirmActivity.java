@@ -41,8 +41,10 @@ public final class WidgetConfirmActivity extends Activity {
             case "lockDoor": return "锁车";
             case "openWindows": return "降车窗";
             case "closeWindows": return "关车窗";
-            case "lockTrunk": return "关后备箱";
+            case "openTrunk":
             case "unlockTrunk": return "开后备箱";
+            case "closeTrunk":
+            case "lockTrunk": return "关后备箱";
             case "start": return "远程启动";
             case "cancelStart": return "远程熄火";
             case "alert": return "闪灯鸣笛";
@@ -56,7 +58,9 @@ public final class WidgetConfirmActivity extends Activity {
             case "unlockDoor": ed.putString("lockedState", "0").putString("lock", "未锁车"); break;
             case "openWindows": ed.putString("windowsOpenState", "1"); break;
             case "closeWindows": ed.putString("windowsOpenState", "0"); break;
+            case "openTrunk":
             case "unlockTrunk": ed.putString("trunkOpenState", "1"); break;
+            case "closeTrunk":
             case "lockTrunk": ed.putString("trunkOpenState", "0"); break;
             case "start": ed.putString("engineOnState", "1"); break;
             case "cancelStart": ed.putString("engineOnState", "0"); break;
@@ -139,8 +143,20 @@ public final class WidgetConfirmActivity extends Activity {
             post(s,"personoa/v1/pin/verifyPin",new JSONObject().put("pin",s.getString("pin")));
             if(!valid(s) || !unlocked()) return "已取消";
             sent=true;
-            JSONObject ctrl=post(s,"vehoa/v2/remote/control",new JSONObject().put("type",cmd).put("requestChannel","legacy"));
-            JSONObject query=new JSONObject().put("requestChannel",ctrl.optString("requestChannel","legacy")).put("requestId",ctrl.get("requestId"));
+            JSONObject ctrl = null;
+            String[][] attempts = "openTrunk".equals(cmd)
+                ? new String[][]{{cmd,"microService"},{cmd,"legacy"},{"unlockTrunk","legacy"}}
+                : "closeTrunk".equals(cmd)
+                    ? new String[][]{{cmd,"microService"},{cmd,"legacy"},{"lockTrunk","legacy"}}
+                    : new String[][]{{cmd,"microService"},{cmd,"legacy"}};
+            for (String[] a : attempts) {
+                try {
+                    ctrl = post(s,"vehoa/v2/remote/control",new JSONObject().put("type",a[0]).put("requestChannel",a[1]));
+                    if (ctrl != null && ctrl.has("requestId")) break;
+                } catch (Exception ignoredAttempt) {}
+            }
+            if (ctrl == null || !ctrl.has("requestId")) return "回执未知，请核实车况";
+            JSONObject query=new JSONObject().put("requestChannel",ctrl.optString("requestChannel","microService")).put("requestId",ctrl.get("requestId"));
             for(int i=0;i<6;i++) {
                 Thread.sleep(1500);
                 JSONObject data=post(s,"vehoa/v2/remote/result",query);
@@ -148,7 +164,7 @@ public final class WidgetConfirmActivity extends Activity {
                 if(res==null) continue;
                 String status=res.optString("status").toLowerCase(Locale.ROOT);
                 if (Arrays.asList("success", "succeeded", "complete", "completed").contains(status)) {
-                    return "lockTrunk".equals(cmd) || "unlockTrunk".equals(cmd)
+                    return "openTrunk".equals(cmd) || "closeTrunk".equals(cmd) || "lockTrunk".equals(cmd) || "unlockTrunk".equals(cmd)
                         ? "已回执，状态待核实" : "执行成功";
                 }
                 if(Arrays.asList("failed","failure","rejected").contains(status)) return "执行失败";
