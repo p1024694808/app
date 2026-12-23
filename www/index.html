@@ -5349,6 +5349,12 @@
 
       <!-- SUBPAGE: 多维车友排行榜 -->
       <section data-panel="leaderboard" hidden>
+        <div class="lb-power-tabs" id="lbPowerTabs" role="tablist" aria-label="能源类型">
+          <button type="button" class="lb-power-btn active" data-power="all">综合</button>
+          <button type="button" class="lb-power-btn" data-power="ice">燃油榜</button>
+          <button type="button" class="lb-power-btn" data-power="ev">纯电榜</button>
+          <button type="button" class="lb-power-btn" data-power="phev">插混榜</button>
+        </div>
         <div class="lb-tabs" id="lbMetricTabs" role="tablist" aria-label="排行维度"></div>
         <div class="lb-order-bar" role="group" aria-label="排序方向">
           <button type="button" class="lb-order-btn active" id="lbOrderAsc">↓ 最少 · 最省油</button>
