@@ -259,7 +259,15 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
       if (spec.excludeEv && rec.powerType === 'ev') continue;
       const usePeriod = ['day', 'week', 'month'].includes(period) ? period : 'all';
       const periodBucket = usePeriod !== 'all' ? rec.periods?.[usePeriod] : null;
-      const val = (periodBucket && typeof periodBucket[spec.field] === 'number') ? periodBucket[spec.field] : (usePeriod === 'all' ? rec[spec.field] : null);
+      const nowMs = Date.now();
+      const updatedMs = Number(rec.updatedAt || 0);
+      const inWindow = usePeriod === 'all'
+        || (usePeriod === 'day' && updatedMs >= nowMs - 86400000)
+        || (usePeriod === 'week' && updatedMs >= nowMs - 7 * 86400000)
+        || (usePeriod === 'month' && updatedMs >= nowMs - 30 * 86400000);
+      const val = (periodBucket && typeof periodBucket[spec.field] === 'number')
+        ? periodBucket[spec.field]
+        : (inWindow ? rec[spec.field] : null);
       if (typeof val !== 'number' || !Number.isFinite(val)) continue;
       const effPower = normalizeLegacyPowerType(rec.powerType, rec.modelName);
       if (spec.excludeEv && effPower === 'ev') continue;

@@ -46236,18 +46236,19 @@ void main() {
           const meCls = item.isMe ? " is-me" : "";
           const valText = formatMetricValue(spec.key, item.value);
           return `
-          <div class="lb-podium-card ${rankCls}${meCls}">
-            <div class="lb-podium-avatar-wrap">
-              ${crownHtml}
-              ${avatarHtml(item, "is-podium")}
-              <span class="lb-podium-medal">NO.${item.rank}</span>
+          <div class="lb-podium-slot ${rankCls}${meCls}">
+            <div class="lb-podium-float">
+              <div class="lb-podium-avatar-wrap">
+                ${crownHtml}
+                ${avatarHtml(item, "is-podium")}
+                <span class="lb-podium-medal">NO.${item.rank}</span>
+              </div>
+              <div class="lb-podium-glory">${gloryTitle}</div>
+              <div class="lb-podium-plate-text">${escHtml(item.maskedPlate)}</div>
+              <div class="lb-podium-model" title="${escHtml(item.modelName)}">${escHtml(item.modelName)} ${powerTagHtml(item.powerType)}</div>
+              <div class="lb-podium-val">${escHtml(valText)}<small> ${escHtml(spec.unit)}</small></div>
             </div>
-            <div class="lb-podium-glory">${gloryTitle}</div>
-            ${plateBadgeHtml(item.maskedPlate, item.isEvPlate)}
-            <div class="lb-podium-model" title="${escHtml(item.modelName)}">${escHtml(item.modelName)}</div>
-            <div class="lb-podium-meta">${escHtml(item.city || "\u5168\u56FD\u8F66\u53CB")}${powerTagHtml(item.powerType)}</div>
-            <div class="lb-podium-val">${escHtml(valText)}<small>${escHtml(spec.unit)}</small></div>
-            <div class="lb-podium-pedestal" aria-hidden="true">${item.rank}</div>
+            <div class="lb-podium-block" aria-hidden="true"></div>
           </div>`;
         }).join("");
       }
@@ -46303,9 +46304,13 @@ void main() {
       if (me && me.rank != null) {
         const valText = formatMetricValue(spec.key, me.item?.value);
         const beatText = me.beatPct != null ? `\u8D85\u8D8A ${me.beatPct}% \u8F66\u53CB` : "";
+        const myAvSrc = me.item?.avatar || getOwnerAvatar();
+        const myAvHtml = myAvSrc && /^data:image\/(jpeg|jpg|png|webp);base64,/.test(myAvSrc) ? `<div class="lb-avatar is-row"><img src="${myAvSrc}" alt="\u6211\u7684\u5934\u50CF"></div>` : `<div class="lb-avatar is-fallback is-row"><span>\u6211</span></div>`;
         el.myBar.innerHTML = `
+        <span class="lb-my-corner-tag">\u6211\u7684\u6392\u540D</span>
         <div class="lb-my-left">
-          <div class="lb-my-rank">#${me.rank}</div>
+          ${myAvHtml}
+          <div class="lb-my-rank">\u7B2C ${me.rank} \u540D</div>
           <div class="lb-my-info">
             <div class="lb-my-top">
               ${plateBadgeHtml(me.item?.maskedPlate || payload.plate, me.item?.isEvPlate ?? payload.isEvPlate)}
@@ -46391,6 +46396,8 @@ void main() {
       try {
         const params = new URLSearchParams({
           metric: uiState.metric,
+          powerType: uiState.powerType || "all",
+          period: uiState.period || "all",
           order: uiState.order,
           scope: uiState.scope,
           limit: "50"

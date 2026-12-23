@@ -569,18 +569,19 @@ export function mountLeaderboard({
         const meCls = item.isMe ? ' is-me' : '';
         const valText = formatMetricValue(spec.key, item.value);
         return `
-          <div class="lb-podium-card ${rankCls}${meCls}">
-            <div class="lb-podium-avatar-wrap">
-              ${crownHtml}
-              ${avatarHtml(item, 'is-podium')}
-              <span class="lb-podium-medal">NO.${item.rank}</span>
+          <div class="lb-podium-slot ${rankCls}${meCls}">
+            <div class="lb-podium-float">
+              <div class="lb-podium-avatar-wrap">
+                ${crownHtml}
+                ${avatarHtml(item, 'is-podium')}
+                <span class="lb-podium-medal">NO.${item.rank}</span>
+              </div>
+              <div class="lb-podium-glory">${gloryTitle}</div>
+              <div class="lb-podium-plate-text">${escHtml(item.maskedPlate)}</div>
+              <div class="lb-podium-model" title="${escHtml(item.modelName)}">${escHtml(item.modelName)} ${powerTagHtml(item.powerType)}</div>
+              <div class="lb-podium-val">${escHtml(valText)}<small> ${escHtml(spec.unit)}</small></div>
             </div>
-            <div class="lb-podium-glory">${gloryTitle}</div>
-            ${plateBadgeHtml(item.maskedPlate, item.isEvPlate)}
-            <div class="lb-podium-model" title="${escHtml(item.modelName)}">${escHtml(item.modelName)}</div>
-            <div class="lb-podium-meta">${escHtml(item.city || '全国车友')}${powerTagHtml(item.powerType)}</div>
-            <div class="lb-podium-val">${escHtml(valText)}<small>${escHtml(spec.unit)}</small></div>
-            <div class="lb-podium-pedestal" aria-hidden="true">${item.rank}</div>
+            <div class="lb-podium-block" aria-hidden="true"></div>
           </div>`;
       }).join('');
     }
@@ -642,9 +643,15 @@ export function mountLeaderboard({
     if (me && me.rank != null) {
       const valText = formatMetricValue(spec.key, me.item?.value);
       const beatText = me.beatPct != null ? `超越 ${me.beatPct}% 车友` : '';
+      const myAvSrc = me.item?.avatar || getOwnerAvatar();
+      const myAvHtml = myAvSrc && /^data:image\/(jpeg|jpg|png|webp);base64,/.test(myAvSrc)
+        ? `<div class="lb-avatar is-row"><img src="${myAvSrc}" alt="我的头像"></div>`
+        : `<div class="lb-avatar is-fallback is-row"><span>我</span></div>`;
       el.myBar.innerHTML = `
+        <span class="lb-my-corner-tag">我的排名</span>
         <div class="lb-my-left">
-          <div class="lb-my-rank">#${me.rank}</div>
+          ${myAvHtml}
+          <div class="lb-my-rank">第 ${me.rank} 名</div>
           <div class="lb-my-info">
             <div class="lb-my-top">
               ${plateBadgeHtml(me.item?.maskedPlate || payload.plate, me.item?.isEvPlate ?? payload.isEvPlate)}
@@ -743,6 +750,8 @@ export function mountLeaderboard({
     try {
       const params = new URLSearchParams({
         metric: uiState.metric,
+        powerType: uiState.powerType || 'all',
+        period: uiState.period || 'all',
         order: uiState.order,
         scope: uiState.scope,
         limit: '50',

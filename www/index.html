@@ -4583,6 +4583,297 @@
       color: #fdba74; border-top-color: rgba(245, 158, 11, 0.42);
     }
 
+
+    /* Floating-Avatar + Compact 3-Tier Metallic Podium (Matches Approved Prototype) */
+    .lb-podium { display: grid; grid-template-columns: 1fr 1.12fr 1fr; gap: 8px; align-items: flex-end !important; padding-top: 10px; }
+    .lb-podium-slot { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+    .lb-podium-slot .lb-podium-avatar-wrap { position: relative; z-index: 3; margin-bottom: -10px; }
+    .lb-podium-slot.r1 .lb-avatar.is-podium { width: 58px; height: 58px; border: 2.5px solid #facc15; box-shadow: 0 0 22px rgba(250, 204, 21, 0.5); }
+    .lb-podium-slot.r2 .lb-avatar.is-podium { width: 48px; height: 48px; border: 2px solid #cbd5e1; box-shadow: 0 0 14px rgba(203, 213, 225, 0.35); }
+    .lb-podium-slot.r3 .lb-avatar.is-podium { width: 46px; height: 46px; border: 2px solid #f59e0b; box-shadow: 0 0 14px rgba(245, 158, 11, 0.35); }
+    .lb-podium-slot.r1 .lb-podium-medal { background: linear-gradient(90deg, #ca8a04, #facc15); color: #111827; }
+    .lb-podium-slot.r2 .lb-podium-medal { background: linear-gradient(90deg, #64748b, #cbd5e1); color: #0f172a; }
+    .lb-podium-slot.r3 .lb-podium-medal { background: linear-gradient(90deg, #9a3412, #f59e0b); color: #fff; }
+    .lb-podium-stage {
+      width: 100%; border-radius: 16px 16px 8px 8px; padding: 18px 6px 10px;
+      display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+      border: 1px solid rgba(255, 255, 255, 0.14); border-bottom: 0;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+    .lb-podium-slot.r1 .lb-podium-stage {
+      min-height: 126px;
+      background: linear-gradient(180deg, rgba(250, 204, 21, 0.24) 0%, rgba(161, 98, 7, 0.12) 48%, rgba(15, 20, 30, 0.92) 100%);
+      border-color: rgba(250, 204, 21, 0.55);
+      box-shadow: 0 -6px 24px rgba(250, 204, 21, 0.16), inset 0 1px 0 rgba(254, 240, 138, 0.45);
+    }
+    .lb-podium-slot.r2 .lb-podium-stage {
+      min-height: 106px;
+      background: linear-gradient(180deg, rgba(203, 213, 225, 0.2) 0%, rgba(71, 85, 105, 0.1) 52%, rgba(15, 20, 30, 0.9) 100%);
+      border-color: rgba(203, 213, 225, 0.42);
+    }
+    .lb-podium-slot.r3 .lb-podium-stage {
+      min-height: 92px;
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.2) 0%, rgba(124, 45, 18, 0.1) 52%, rgba(15, 20, 30, 0.9) 100%);
+      border-color: rgba(245, 158, 11, 0.42);
+    }
+    .lb-podium-slot.r1 .lb-podium-glory { color: #fde047; }
+    .lb-podium-slot.r2 .lb-podium-glory { color: #e2e8f0; }
+    .lb-podium-slot.r3 .lb-podium-glory { color: #fdba74; }
+    .lb-podium-slot .lb-podium-model { font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; }
+    .lb-podium-slot .lb-podium-val { font-size: 16px; font-weight: 800; margin-top: auto; padding-top: 2px; }
+    .lb-podium-slot.r1 .lb-podium-val { font-size: 18px; color: #fde047; }
+
+
+    /* Rich Gold/Silver/Bronze to Obsidian-Black Spotlight Podium Gradient */
+    .lb-podium {
+      position: relative;
+      background: radial-gradient(ellipse 70% 60% at 50% 16%, rgba(218, 175, 68, 0.22) 0%, rgba(120, 90, 30, 0.06) 48%, transparent 78%);
+      border-radius: 18px;
+      padding: 14px 4px 2px;
+    }
+    .lb-podium-slot.r1 .lb-podium-stage {
+      background: linear-gradient(180deg, rgba(218, 178, 86, 0.44) 0%, rgba(112, 86, 36, 0.34) 32%, rgba(24, 20, 14, 0.86) 72%, rgba(8, 10, 15, 0.98) 100%) !important;
+      border-top: 1.5px solid rgba(250, 214, 118, 0.72) !important;
+      border-left: 1px solid rgba(218, 178, 86, 0.26) !important;
+      border-right: 1px solid rgba(218, 178, 86, 0.26) !important;
+      box-shadow: 0 -10px 28px rgba(218, 178, 86, 0.2), inset 0 2px 10px rgba(254, 240, 138, 0.22) !important;
+    }
+    .lb-podium-slot.r2 .lb-podium-stage {
+      background: linear-gradient(180deg, rgba(186, 198, 218, 0.36) 0%, rgba(68, 78, 96, 0.3) 34%, rgba(16, 20, 28, 0.88) 74%, rgba(8, 10, 15, 0.98) 100%) !important;
+      border-top: 1.5px solid rgba(226, 232, 240, 0.6) !important;
+      border-left: 1px solid rgba(186, 198, 218, 0.2) !important;
+      border-right: 1px solid rgba(186, 198, 218, 0.2) !important;
+    }
+    .lb-podium-slot.r3 .lb-podium-stage {
+      background: linear-gradient(180deg, rgba(196, 134, 96, 0.36) 0%, rgba(84, 52, 36, 0.3) 34%, rgba(20, 15, 13, 0.88) 74%, rgba(8, 10, 15, 0.98) 100%) !important;
+      border-top: 1.5px solid rgba(240, 178, 136, 0.58) !important;
+      border-left: 1px solid rgba(196, 134, 96, 0.2) !important;
+      border-right: 1px solid rgba(196, 134, 96, 0.2) !important;
+    }
+
+
+    /* 1:1 Prototype Polish: Hide verbose rule, 3D beveled metallic podium fading into black, unified list & gold-tagged MyBar */
+    #lbBoardRule { display: none !important; }
+    .lb-podium {
+      gap: 6px !important;
+      padding: 18px 2px 0 !important;
+      margin-bottom: -8px !important;
+      background: radial-gradient(ellipse 68% 62% at 50% 14%, rgba(234, 179, 8, 0.26) 0%, rgba(161, 98, 7, 0.08) 46%, transparent 76%) !important;
+    }
+    .lb-podium-slot .lb-podium-stage {
+      position: relative;
+      border-radius: 14px 14px 0 0 !important;
+      border-bottom: 0 !important;
+      padding: 20px 6px 14px !important;
+    }
+    .lb-podium-slot .lb-podium-stage::before {
+      content: '';
+      position: absolute; left: 0; right: 0; top: 0; height: 10px;
+      border-radius: 14px 14px 0 0;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, transparent 100%);
+      pointer-events: none;
+    }
+    .lb-podium-slot.r1 .lb-podium-stage {
+      min-height: 132px !important;
+      background: linear-gradient(180deg, rgba(212, 170, 74, 0.52) 0%, rgba(108, 82, 34, 0.42) 28%, rgba(26, 21, 14, 0.92) 72%, rgba(9, 11, 16, 1) 100%) !important;
+      border-top: 1.5px solid rgba(254, 240, 138, 0.85) !important;
+    }
+    .lb-podium-slot.r2 .lb-podium-stage {
+      min-height: 112px !important;
+      background: linear-gradient(180deg, rgba(176, 190, 212, 0.42) 0%, rgba(64, 76, 96, 0.36) 30%, rgba(16, 20, 28, 0.92) 72%, rgba(9, 11, 16, 1) 100%) !important;
+      border-top: 1.5px solid rgba(226, 232, 240, 0.72) !important;
+    }
+    .lb-podium-slot.r3 .lb-podium-stage {
+      min-height: 98px !important;
+      background: linear-gradient(180deg, rgba(196, 132, 92, 0.42) 0%, rgba(84, 52, 36, 0.36) 30%, rgba(20, 15, 13, 0.92) 72%, rgba(9, 11, 16, 1) 100%) !important;
+      border-top: 1.5px solid rgba(253, 186, 116, 0.72) !important;
+    }
+    #lbList {
+      position: relative; z-index: 2;
+      background: linear-gradient(180deg, rgba(18, 22, 30, 0.96) 0%, rgba(11, 14, 20, 0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 20px;
+      padding: 6px 10px;
+    }
+    #lbList .lb-row {
+      background: transparent !important;
+      border: 0 !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+      border-radius: 0 !important;
+      padding: 10px 4px !important;
+    }
+    #lbList .lb-row:last-of-type { border-bottom: 0 !important; }
+    #lbMyBar {
+      position: sticky !important;
+      overflow: visible !important;
+      background: linear-gradient(135deg, rgba(30, 26, 18, 0.96) 0%, rgba(15, 19, 28, 0.98) 100%) !important;
+      border: 1px solid rgba(234, 179, 8, 0.42) !important;
+      box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.55) !important;
+    }
+    .lb-my-corner-tag {
+      position: absolute; top: -10px; left: 12px;
+      padding: 2px 9px; border-radius: 999px;
+      background: linear-gradient(90deg, #d97706, #facc15);
+      color: #111827; font-size: 10px; font-weight: 800; letter-spacing: 0.03em;
+    }
+    #lbMyBar .lb-my-rank {
+      width: auto !important; padding: 0 6px !important; background: transparent !important;
+      color: #fde047 !important; font-size: 13px !important; font-weight: 800 !important;
+    }
+
+
+    /* Fix #lbMyBar bottom gap (no row peeking underneath) & seamless podium-to-list transition */
+    #lbMyBar {
+      bottom: 0 !important;
+      margin-top: 8px !important;
+      margin-bottom: 0 !important;
+      z-index: 12 !important;
+    }
+    section[data-panel="leaderboard"] {
+      padding-bottom: 0 !important;
+    }
+
+
+    /* Exact 1:1 Prototype: Floating Avatar & Info ABOVE Pure 3D Metallic Pedestal Blocks */
+    .lb-podium {
+      display: grid !important;
+      grid-template-columns: 1fr 1.08fr 1fr !important;
+      gap: 10px !important;
+      align-items: flex-end !important;
+      padding: 16px 4px 0 !important;
+      margin-bottom: -2px !important;
+      background: radial-gradient(ellipse 64% 58% at 50% 24%, rgba(234, 179, 8, 0.22) 0%, rgba(120, 86, 24, 0.06) 52%, transparent 78%) !important;
+    }
+    .lb-podium-slot { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+    .lb-podium-float {
+      display: flex; flex-direction: column; align-items: center; text-align: center;
+      gap: 3px; width: 100%; padding-bottom: 10px;
+    }
+    .lb-podium-slot .lb-podium-avatar-wrap { margin-bottom: 4px !important; }
+    .lb-podium-plate-text {
+      font-size: 13px; font-weight: 750; color: var(--text-primary); letter-spacing: 0.02em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+    }
+    .lb-podium-slot .lb-podium-model {
+      display: flex; align-items: center; justify-content: center; gap: 4px;
+      font-size: 10.5px; color: var(--text-secondary); max-width: 100%;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .lb-podium-slot .lb-podium-val {
+      font-size: 17px !important; font-weight: 800 !important; margin-top: 2px !important;
+      font-variant-numeric: tabular-nums;
+    }
+    .lb-podium-slot .lb-podium-val small { font-size: 10.5px; font-weight: 500; opacity: 0.72; }
+    .lb-podium-slot.r1 .lb-podium-val { font-size: 20px !important; color: #fde047 !important; }
+    .lb-podium-slot.r2 .lb-podium-val { color: #f1f5f9 !important; }
+    .lb-podium-slot.r3 .lb-podium-val { color: #fed7aa !important; }
+
+    /* Pure 3D Metallic Pedestal Blocks (NO text inside, beveled top face, melting into dark list) */
+    .lb-podium-block {
+      position: relative;
+      width: 100%;
+      border-radius: 6px 6px 0 0;
+      overflow: hidden;
+    }
+    .lb-podium-block::before {
+      content: '';
+      position: absolute; left: 0; right: 0; top: 0; height: 9px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.04) 100%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .lb-podium-slot.r1 .lb-podium-block {
+      height: 54px;
+      background: linear-gradient(180deg, rgba(168, 134, 62, 0.52) 0%, rgba(72, 56, 26, 0.42) 45%, rgba(12, 14, 20, 0.95) 100%);
+      border-top: 1px solid rgba(250, 214, 118, 0.75);
+      box-shadow: 0 -8px 24px rgba(234, 179, 8, 0.18);
+    }
+    .lb-podium-slot.r2 .lb-podium-block {
+      height: 38px;
+      background: linear-gradient(180deg, rgba(130, 144, 168, 0.44) 0%, rgba(44, 52, 68, 0.38) 48%, rgba(12, 14, 20, 0.95) 100%);
+      border-top: 1px solid rgba(203, 213, 225, 0.6);
+    }
+    .lb-podium-slot.r3 .lb-podium-block {
+      height: 26px;
+      background: linear-gradient(180deg, rgba(148, 98, 68, 0.44) 0%, rgba(56, 36, 26, 0.38) 48%, rgba(12, 14, 20, 0.95) 100%);
+      border-top: 1px solid rgba(245, 180, 136, 0.58);
+    }
+    .lb-board-head { display: none !important; }
+
+
+    /* Fix flex-shrink collapse on #lbPowerTabs/#lbMetricTabs, seal #lbMyBar bottom gap, and clean model truncation */
+    #lbPowerTabs, #lbMetricTabs, .lb-toolbar, .lb-order-bar, .lb-scope-row { flex-shrink: 0 !important; }
+    #lbPowerTabs { min-height: 38px !important; }
+    #lbMetricTabs { min-height: 38px !important; align-items: center; }
+    .lb-podium-slot .lb-podium-model { display: block !important; text-align: center !important; }
+    #lbMyBar {
+      position: sticky !important;
+      bottom: 0 !important;
+      margin-bottom: 0 !important;
+      border-radius: 16px 16px 0 0 !important;
+      box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.72), 0 24px 0 12px #070a10 !important;
+    }
+
+
+    /* Unified Seamless 3D Stepped Podium (Zero Gap, Real 3D Perspective Top Face, Seamless Melt Into List) */
+    .lb-podium {
+      gap: 0 !important;
+      padding: 18px 8px 0 !important;
+      margin-bottom: -14px !important;
+      background: radial-gradient(ellipse 68% 65% at 50% 28%, rgba(234, 179, 8, 0.24) 0%, rgba(120, 86, 24, 0.08) 48%, transparent 76%) !important;
+    }
+    .lb-podium-slot.r1 { z-index: 3; }
+    .lb-podium-slot.r2, .lb-podium-slot.r3 { z-index: 2; }
+    .lb-podium-float { padding-bottom: 10px !important; }
+    .lb-podium-block {
+      position: relative;
+      width: 100%;
+      border-radius: 0 !important;
+      overflow: visible !important;
+    }
+    .lb-podium-block::before {
+      content: '' !important;
+      position: absolute !important;
+      left: 0; right: 0; top: -10px !important; height: 10px !important;
+      clip-path: polygon(6% 0%, 94% 0%, 100% 100%, 0% 100%);
+      border-bottom: 0 !important;
+    }
+    .lb-podium-slot.r1 .lb-podium-block {
+      height: 62px !important;
+      background: linear-gradient(180deg, rgba(168, 134, 62, 0.48) 0%, rgba(72, 56, 26, 0.36) 42%, rgba(16, 20, 28, 0.96) 100%) !important;
+      border-top: 1px solid rgba(254, 240, 138, 0.72) !important;
+      border-left: 1px solid rgba(218, 178, 86, 0.22) !important;
+      border-right: 1px solid rgba(218, 178, 86, 0.22) !important;
+      box-shadow: 0 -12px 28px rgba(234, 179, 8, 0.2) !important;
+    }
+    .lb-podium-slot.r1 .lb-podium-block::before {
+      background: linear-gradient(180deg, rgba(250, 214, 118, 0.36) 0%, rgba(212, 170, 74, 0.62) 100%) !important;
+    }
+    .lb-podium-slot.r2 .lb-podium-block {
+      height: 44px !important;
+      background: linear-gradient(180deg, rgba(130, 144, 168, 0.4) 0%, rgba(44, 52, 68, 0.32) 45%, rgba(16, 20, 28, 0.96) 100%) !important;
+      border-top: 1px solid rgba(226, 232, 240, 0.55) !important;
+      border-left: 1px solid rgba(186, 198, 218, 0.16) !important;
+    }
+    .lb-podium-slot.r2 .lb-podium-block::before {
+      background: linear-gradient(180deg, rgba(226, 232, 240, 0.24) 0%, rgba(148, 163, 184, 0.5) 100%) !important;
+      clip-path: polygon(10% 0%, 100% 0%, 100% 100%, 0% 100%);
+    }
+    .lb-podium-slot.r3 .lb-podium-block {
+      height: 32px !important;
+      background: linear-gradient(180deg, rgba(148, 98, 68, 0.4) 0%, rgba(56, 36, 26, 0.32) 45%, rgba(16, 20, 28, 0.96) 100%) !important;
+      border-top: 1px solid rgba(253, 186, 116, 0.55) !important;
+      border-right: 1px solid rgba(196, 134, 96, 0.16) !important;
+    }
+    .lb-podium-slot.r3 .lb-podium-block::before {
+      background: linear-gradient(180deg, rgba(253, 186, 116, 0.24) 0%, rgba(180, 118, 82, 0.5) 100%) !important;
+      clip-path: polygon(0% 0%, 90% 0%, 100% 100%, 0% 100%);
+    }
+    #lbList {
+      margin-top: 0 !important;
+      border-radius: 18px 18px 0 0 !important;
+      border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+    }
+
     .lb-period-tabs {
       display: inline-flex; align-items: center; gap: 2px; padding: 2px;
       border-radius: 999px; background: rgba(148, 163, 184, 0.14);
