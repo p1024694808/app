@@ -1188,6 +1188,196 @@ const paint = new THREE.MeshPhysicalMaterial({
   side: THREE.DoubleSide,
 });
 
+
+// ---------- Real 3D Dashboard Vent Volumetric Airflow (Three.js Ribbons + Mist Particles) ----------
+const cabinAirflow3D = (() => {
+  const group = new THREE.Group();
+  group.visible = false;
+  group.renderOrder = 20;
+  scene.add(group);
+
+  // Soft longitudinal mist ribbon texture (fades at both ends, bright core)
+  const ribCanvas = document.createElement('canvas');
+  ribCanvas.width = 256; ribCanvas.height = 64;
+  const rctx = ribCanvas.getContext('2d');
+  const grad = rctx.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0.0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.18, 'rgba(255,255,255,0.65)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.95)');
+  grad.addColorStop(0.82, 'rgba(255,255,255,0.45)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0)');
+  rctx.fillStyle = grad;
+  rctx.fillRect(0, 0, 256, 64);
+  const vGrad = rctx.createLinearGradient(0, 0, 0, 64);
+  vGrad.addColorStop(0.0, 'rgba(0,0,0,1)');
+  vGrad.addColorStop(0.35, 'rgba(0,0,0,0)');
+  vGrad.addColorStop(0.65, 'rgba(0,0,0,0)');
+  vGrad.addColorStop(1.0, 'rgba(0,0,0,1)');
+  rctx.globalCompositeOperation = 'destination-out';
+  rctx.fillStyle = vGrad;
+  rctx.fillRect(0, 0, 256, 64);
+  const ribbonTex = new THREE.CanvasTexture(ribCanvas);
+  ribbonTex.wrapS = THREE.RepeatWrapping;
+  ribbonTex.wrapT = THREE.ClampToEdgeWrapping;
+  ribbonTex.repeat.set(1.6, 1);
+
+  // Soft radial mist particle sprite
+  const ptCanvas = document.createElement('canvas');
+  ptCanvas.width = 64; ptCanvas.height = 64;
+  const pctx = ptCanvas.getContext('2d');
+  const pGrad = pctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  pGrad.addColorStop(0, 'rgba(255,255,255,0.95)');
+  pGrad.addColorStop(0.45, 'rgba(255,255,255,0.4)');
+  pGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  pctx.fillStyle = pGrad;
+  pctx.fillRect(0, 0, 64, 64);
+  const particleTex = new THREE.CanvasTexture(ptCanvas);
+
+  const ribbonMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    map: ribbonTex,
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  // 4 front dashboard vents (left, center-left, center-right, right)
+  const dashVents = [
+    { x: -0.52, y: 0.85, z: -0.62, dx: -0.10, dy: 0.05 },
+    { x: -0.15, y: 0.86, z: -0.66, dx: -0.04, dy: 0.04 },
+    { x:  0.15, y: 0.86, z: -0.66, dx:  0.04, dy: 0.04 },
+    { x:  0.52, y: 0.85, z: -0.62, dx:  0.10, dy: 0.05 },
+  ];
+  const defrostVents = [
+    { x: -0.40, y: 0.94, z: -0.78, dx: -0.04, dy: 0.34 },
+    { x: -0.14, y: 0.95, z: -0.80, dx: -0.01, dy: 0.36 },
+    { x:  0.14, y: 0.95, z: -0.80, dx:  0.01, dy: 0.36 },
+    { x:  0.40, y: 0.94, z: -0.78, dx:  0.04, dy: 0.34 },
+  ];
+
+  const dashGroup = new THREE.Group();
+  const defrostGroup = new THREE.Group();
+  group.add(dashGroup, defrostGroup);
+
+  const buildStreams = (parent, vents, isDefrost) => {
+    vents.forEach((v, vi) => {
+      for (let s = 0; s < 3; s++) {
+        const spread = (s - 1) * 0.045;
+        const pts = [];
+        for (let i = 0; i <= 10; i++) {
+          const t = i / 10;
+          const wave = Math.sin(t * Math.PI * 2.2 + vi * 1.1 + s * 1.7) * 0.022 * t;
+          if (isDefrost) {
+            pts.push(new THREE.Vector3(
+              v.x + spread * (1 + t * 1.4) + v.dx * t + wave,
+              v.y + v.dy * t,
+              v.z + 0.34 * t
+            ));
+          } else {
+            pts.push(new THREE.Vector3(
+              v.x + spread * (1 + t * 1.8) + v.dx * t + wave,
+              v.y + v.dy * Math.sin(t * Math.PI) + (s - 1) * 0.025 * t,
+              v.z + 0.92 * t
+            ));
+          }
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const radius = isDefrost ? 0.014 : 0.016;
+        const geo = new THREE.TubeGeometry(curve, 24, radius, 6, false);
+        const mesh = new THREE.Mesh(geo, ribbonMat);
+        mesh.userData.phase = vi * 0.7 + s * 1.3;
+        parent.add(mesh);
+      }
+    });
+  };
+  buildStreams(dashGroup, dashVents, false);
+  buildStreams(defrostGroup, defrostVents, true);
+
+  // 120 3D drifting mist particles emerging from the active vents
+  const PCOUNT = 120;
+  const pPos = new Float32Array(PCOUNT * 3);
+  const pLife = new Float32Array(PCOUNT);
+  const pVent = new Uint8Array(PCOUNT);
+  const pSpreadX = new Float32Array(PCOUNT);
+  const pSpreadY = new Float32Array(PCOUNT);
+  for (let i = 0; i < PCOUNT; i++) {
+    pLife[i] = Math.random();
+    pVent[i] = i % 4;
+    pSpreadX[i] = (Math.random() - 0.5) * 0.16;
+    pSpreadY[i] = (Math.random() - 0.5) * 0.12;
+  }
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+  const pMat = new THREE.PointsMaterial({
+    color: 0x7dd3fc,
+    map: particleTex,
+    size: 0.075,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const points = new THREE.Points(pGeo, pMat);
+  group.add(points);
+
+  let active = false;
+  let fanLevel = 3;
+  let defrostMode = false;
+  let elapsed = 0;
+
+  return {
+    setState({ visible, temperature = 24, fan = 3, mode = 'manual' }) {
+      active = Boolean(visible);
+      group.visible = active;
+      if (!active) return;
+      defrostMode = mode === 'defrost';
+      fanLevel = mode === 'auto' ? 3 : defrostMode ? 3 : Math.max(1, Math.min(6, Number(fan) || 3));
+      const hex = temperature < 24 ? 0x38bdf8 : temperature > 24 ? 0xfb923c : 0x93c5fd;
+      ribbonMat.color.setHex(hex);
+      pMat.color.setHex(temperature < 24 ? 0x7dd3fc : temperature > 24 ? 0xfdba74 : 0xbfdbfe);
+      ribbonMat.opacity = 0.18 + fanLevel * 0.065;
+      pMat.opacity = 0.25 + fanLevel * 0.085;
+      pMat.size = 0.052 + fanLevel * 0.008;
+      dashGroup.visible = !defrostMode;
+      defrostGroup.visible = defrostMode;
+    },
+    update(dt) {
+      if (!active) return;
+      const safeDt = Math.min(0.05, Math.max(0.001, dt || 0.016));
+      const speed = 0.55 + fanLevel * 0.38;
+      elapsed += safeDt * speed;
+      ribbonTex.offset.x = -(elapsed * 1.35) % 1;
+      const vents = defrostMode ? defrostVents : dashVents;
+      const posAttr = pGeo.attributes.position;
+      for (let i = 0; i < PCOUNT; i++) {
+        let t = pLife[i] + safeDt * speed * (0.65 + (i % 5) * 0.1);
+        if (t > 1) t -= 1;
+        pLife[i] = t;
+        const v = vents[pVent[i]];
+        const sway = Math.sin(elapsed * 2.4 + i) * 0.025 * t;
+        if (defrostMode) {
+          posAttr.setXYZ(
+            i,
+            v.x + pSpreadX[i] * (0.4 + t) + v.dx * t + sway,
+            v.y + v.dy * t,
+            v.z + 0.35 * t
+          );
+        } else {
+          posAttr.setXYZ(
+            i,
+            v.x + pSpreadX[i] * (0.35 + t * 1.5) + v.dx * t + sway,
+            v.y + pSpreadY[i] * (0.35 + t * 1.3) + v.dy * Math.sin(t * Math.PI),
+            v.z + 0.95 * t
+          );
+        }
+      }
+      posAttr.needsUpdate = true;
+    },
+  };
+})();
+
 const frontDRLGroup = new THREE.Group();
 frontDRLGroup.visible = false;
 root.add(frontDRLGroup);
@@ -8668,15 +8858,14 @@ cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
     panel.style.setProperty('--climate-tint', currentTint);
     temperature.style.setProperty('--climate-tint', currentTint);
 
-    // 3D cabin airflow animation: live preview whenever panel is open & A/C is enabled
-    airflow.hidden = panel.hidden || !state.ready || !draft.enabled;
-    if (draft.enabled) {
-      airflow.style.setProperty('--climate-tint', tint(draft.temperature));
-      const effectiveFan = draft.mode === 'auto' ? 3 : draft.mode === 'defrost' ? 2 : draft.fan;
-      airflow.style.setProperty('--climate-speed', `${Math.max(0.45, 1.65 - effectiveFan * 0.2)}s`);
-      airflow.style.setProperty('--climate-scale', String((0.68 + effectiveFan * 0.14).toFixed(2)));
-      airflow.style.setProperty('--climate-opacity', String((0.36 + effectiveFan * 0.09).toFixed(2)));
-    }
+    // Real 3D dashboard vent airflow animation (Three.js ribbons + mist particles)
+    airflow.hidden = true;
+    cabinAirflow3D.setState({
+      visible: !panel.hidden && state.ready && draft.enabled,
+      temperature: draft.temperature,
+      fan: draft.fan,
+      mode: draft.mode,
+    });
 
     const dis = !draft.enabled;
     mode.disabled = temperature.disabled = dis;
@@ -9201,6 +9390,7 @@ function saveBackStageFrame(tabName) {
   frame.width = Math.min(renderer.domElement.width, 640);
   frame.height = Math.max(1, Math.round(frame.width * renderer.domElement.height / renderer.domElement.width));
   // Read the frame before the WebGL drawing buffer is cleared.
+  cabinAirflow3D.update(dt);
   renderer.render(scene, camera);
   frame.getContext('2d')?.drawImage(renderer.domElement, 0, 0, frame.width, frame.height);
   backStageFrames.set(tabName, frame);

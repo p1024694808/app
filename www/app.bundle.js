@@ -764,8 +764,8 @@
   function lerp(x, y, t) {
     return (1 - t) * x + t * y;
   }
-  function damp(x, y, lambda, dt) {
-    return lerp(x, y, 1 - Math.exp(-lambda * dt));
+  function damp(x, y, lambda, dt2) {
+    return lerp(x, y, 1 - Math.exp(-lambda * dt2));
   }
   function pingpong(x, length = 1) {
     return length - Math.abs(euclideanModulo(x, length * 2) - length);
@@ -36377,7 +36377,7 @@ void main() {
     }
     buildRibbons();
     const tmpPt = new THREE.Vector3();
-    function update(dt, { active = false, full = false, tier = "ac", soc = 80, isLight = false, driving = false } = {}) {
+    function update(dt2, { active = false, full = false, tier = "ac", soc = 80, isLight = false, driving = false } = {}) {
       applyThemeBlending(Boolean(isLight));
       const effectiveTier = tier === "dc" ? "dc" : "ac";
       if (effectiveTier !== state3d.lastTier) {
@@ -36385,7 +36385,7 @@ void main() {
       }
       const showAny = (active || full) && !driving;
       const targetIntensity = showAny ? 1 : 0;
-      state3d.intensity += (targetIntensity - state3d.intensity) * Math.min(1, dt * 4.5);
+      state3d.intensity += (targetIntensity - state3d.intensity) * Math.min(1, dt2 * 4.5);
       if (state3d.intensity < 0.01 && !showAny) {
         group.visible = false;
         return;
@@ -36393,11 +36393,11 @@ void main() {
       group.visible = true;
       const isDc = effectiveTier === "dc" && active;
       const speedMul = active ? isDc ? 1.85 : 1 : 0.35;
-      state3d.time += dt * speedMul;
+      state3d.time += dt2 * speedMul;
       const targetMain = isDc ? colorDcMain : colorAcMain;
       const targetBright = isDc ? colorDcBright : colorAcBright;
-      activeMain.lerp(targetMain, Math.min(1, dt * 6));
-      activeBright.lerp(targetBright, Math.min(1, dt * 6));
+      activeMain.lerp(targetMain, Math.min(1, dt2 * 6));
+      activeBright.lerp(targetBright, Math.min(1, dt2 * 6));
       const k = state3d.intensity;
       const themeGain = isLight ? 0.78 : 1;
       const showStream = active && !driving;
@@ -36428,7 +36428,7 @@ void main() {
         const posAttr = streamGeom.attributes.position;
         for (let i = 0; i < STREAM_COUNT; i++) {
           const meta = streamMeta[i];
-          meta.t = (meta.t + dt * meta.speed * speedMul * 0.78) % 1;
+          meta.t = (meta.t + dt2 * meta.speed * speedMul * 0.78) % 1;
           const curve = curves[meta.curveIdx];
           if (curve) {
             curve.getPoint(meta.t, tmpPt);
@@ -36466,7 +36466,7 @@ void main() {
       const halfL = state3d.carLength * 0.5;
       for (let i = 0; i < SPARK_COUNT; i++) {
         const sp = sparkMeta[i];
-        sp.y += dt * sp.vy * speedMul;
+        sp.y += dt2 * sp.vy * speedMul;
         if (sp.y > 1.15) sp.y = 0.02;
         sAttr.setXYZ(
           i,
@@ -40517,7 +40517,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.3.1";
+  var APP_BASE_VERSION = "6.3.2";
   var APP_BUILD = "249";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
@@ -47997,6 +47997,182 @@ void main() {
     envMapIntensity: 2.35,
     side: DoubleSide
   });
+  var cabinAirflow3D = (() => {
+    const group = new Group();
+    group.visible = false;
+    group.renderOrder = 20;
+    scene.add(group);
+    const ribCanvas = document.createElement("canvas");
+    ribCanvas.width = 256;
+    ribCanvas.height = 64;
+    const rctx = ribCanvas.getContext("2d");
+    const grad = rctx.createLinearGradient(0, 0, 256, 0);
+    grad.addColorStop(0, "rgba(255,255,255,0)");
+    grad.addColorStop(0.18, "rgba(255,255,255,0.65)");
+    grad.addColorStop(0.5, "rgba(255,255,255,0.95)");
+    grad.addColorStop(0.82, "rgba(255,255,255,0.45)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    rctx.fillStyle = grad;
+    rctx.fillRect(0, 0, 256, 64);
+    const vGrad = rctx.createLinearGradient(0, 0, 0, 64);
+    vGrad.addColorStop(0, "rgba(0,0,0,1)");
+    vGrad.addColorStop(0.35, "rgba(0,0,0,0)");
+    vGrad.addColorStop(0.65, "rgba(0,0,0,0)");
+    vGrad.addColorStop(1, "rgba(0,0,0,1)");
+    rctx.globalCompositeOperation = "destination-out";
+    rctx.fillStyle = vGrad;
+    rctx.fillRect(0, 0, 256, 64);
+    const ribbonTex = new CanvasTexture(ribCanvas);
+    ribbonTex.wrapS = RepeatWrapping;
+    ribbonTex.wrapT = ClampToEdgeWrapping;
+    ribbonTex.repeat.set(1.6, 1);
+    const ptCanvas = document.createElement("canvas");
+    ptCanvas.width = 64;
+    ptCanvas.height = 64;
+    const pctx = ptCanvas.getContext("2d");
+    const pGrad = pctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    pGrad.addColorStop(0, "rgba(255,255,255,0.95)");
+    pGrad.addColorStop(0.45, "rgba(255,255,255,0.4)");
+    pGrad.addColorStop(1, "rgba(255,255,255,0)");
+    pctx.fillStyle = pGrad;
+    pctx.fillRect(0, 0, 64, 64);
+    const particleTex = new CanvasTexture(ptCanvas);
+    const ribbonMat = new MeshBasicMaterial({
+      color: 3718648,
+      map: ribbonTex,
+      transparent: true,
+      opacity: 0.42,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide
+    });
+    const dashVents = [
+      { x: -0.52, y: 0.85, z: -0.62, dx: -0.1, dy: 0.05 },
+      { x: -0.15, y: 0.86, z: -0.66, dx: -0.04, dy: 0.04 },
+      { x: 0.15, y: 0.86, z: -0.66, dx: 0.04, dy: 0.04 },
+      { x: 0.52, y: 0.85, z: -0.62, dx: 0.1, dy: 0.05 }
+    ];
+    const defrostVents = [
+      { x: -0.4, y: 0.94, z: -0.78, dx: -0.04, dy: 0.34 },
+      { x: -0.14, y: 0.95, z: -0.8, dx: -0.01, dy: 0.36 },
+      { x: 0.14, y: 0.95, z: -0.8, dx: 0.01, dy: 0.36 },
+      { x: 0.4, y: 0.94, z: -0.78, dx: 0.04, dy: 0.34 }
+    ];
+    const dashGroup = new Group();
+    const defrostGroup = new Group();
+    group.add(dashGroup, defrostGroup);
+    const buildStreams = (parent, vents, isDefrost) => {
+      vents.forEach((v, vi) => {
+        for (let s = 0; s < 3; s++) {
+          const spread = (s - 1) * 0.045;
+          const pts = [];
+          for (let i = 0; i <= 10; i++) {
+            const t = i / 10;
+            const wave = Math.sin(t * Math.PI * 2.2 + vi * 1.1 + s * 1.7) * 0.022 * t;
+            if (isDefrost) {
+              pts.push(new Vector3(
+                v.x + spread * (1 + t * 1.4) + v.dx * t + wave,
+                v.y + v.dy * t,
+                v.z + 0.34 * t
+              ));
+            } else {
+              pts.push(new Vector3(
+                v.x + spread * (1 + t * 1.8) + v.dx * t + wave,
+                v.y + v.dy * Math.sin(t * Math.PI) + (s - 1) * 0.025 * t,
+                v.z + 0.92 * t
+              ));
+            }
+          }
+          const curve = new CatmullRomCurve3(pts);
+          const radius = isDefrost ? 0.014 : 0.016;
+          const geo = new TubeGeometry(curve, 24, radius, 6, false);
+          const mesh = new Mesh(geo, ribbonMat);
+          mesh.userData.phase = vi * 0.7 + s * 1.3;
+          parent.add(mesh);
+        }
+      });
+    };
+    buildStreams(dashGroup, dashVents, false);
+    buildStreams(defrostGroup, defrostVents, true);
+    const PCOUNT = 120;
+    const pPos = new Float32Array(PCOUNT * 3);
+    const pLife = new Float32Array(PCOUNT);
+    const pVent = new Uint8Array(PCOUNT);
+    const pSpreadX = new Float32Array(PCOUNT);
+    const pSpreadY = new Float32Array(PCOUNT);
+    for (let i = 0; i < PCOUNT; i++) {
+      pLife[i] = Math.random();
+      pVent[i] = i % 4;
+      pSpreadX[i] = (Math.random() - 0.5) * 0.16;
+      pSpreadY[i] = (Math.random() - 0.5) * 0.12;
+    }
+    const pGeo = new BufferGeometry();
+    pGeo.setAttribute("position", new BufferAttribute(pPos, 3));
+    const pMat = new PointsMaterial({
+      color: 8246268,
+      map: particleTex,
+      size: 0.075,
+      transparent: true,
+      opacity: 0.55,
+      blending: AdditiveBlending,
+      depthWrite: false
+    });
+    const points = new Points(pGeo, pMat);
+    group.add(points);
+    let active = false;
+    let fanLevel = 3;
+    let defrostMode = false;
+    let elapsed = 0;
+    return {
+      setState({ visible, temperature = 24, fan = 3, mode = "manual" }) {
+        active = Boolean(visible);
+        group.visible = active;
+        if (!active) return;
+        defrostMode = mode === "defrost";
+        fanLevel = mode === "auto" ? 3 : defrostMode ? 3 : Math.max(1, Math.min(6, Number(fan) || 3));
+        const hex = temperature < 24 ? 3718648 : temperature > 24 ? 16486972 : 9684477;
+        ribbonMat.color.setHex(hex);
+        pMat.color.setHex(temperature < 24 ? 8246268 : temperature > 24 ? 16628340 : 12573694);
+        ribbonMat.opacity = 0.18 + fanLevel * 0.065;
+        pMat.opacity = 0.25 + fanLevel * 0.085;
+        pMat.size = 0.052 + fanLevel * 8e-3;
+        dashGroup.visible = !defrostMode;
+        defrostGroup.visible = defrostMode;
+      },
+      update(dt2) {
+        if (!active) return;
+        const safeDt = Math.min(0.05, Math.max(1e-3, dt2 || 0.016));
+        const speed = 0.55 + fanLevel * 0.38;
+        elapsed += safeDt * speed;
+        ribbonTex.offset.x = -(elapsed * 1.35) % 1;
+        const vents = defrostMode ? defrostVents : dashVents;
+        const posAttr = pGeo.attributes.position;
+        for (let i = 0; i < PCOUNT; i++) {
+          let t = pLife[i] + safeDt * speed * (0.65 + i % 5 * 0.1);
+          if (t > 1) t -= 1;
+          pLife[i] = t;
+          const v = vents[pVent[i]];
+          const sway = Math.sin(elapsed * 2.4 + i) * 0.025 * t;
+          if (defrostMode) {
+            posAttr.setXYZ(
+              i,
+              v.x + pSpreadX[i] * (0.4 + t) + v.dx * t + sway,
+              v.y + v.dy * t,
+              v.z + 0.35 * t
+            );
+          } else {
+            posAttr.setXYZ(
+              i,
+              v.x + pSpreadX[i] * (0.35 + t * 1.5) + v.dx * t + sway,
+              v.y + pSpreadY[i] * (0.35 + t * 1.3) + v.dy * Math.sin(t * Math.PI),
+              v.z + 0.95 * t
+            );
+          }
+        }
+        posAttr.needsUpdate = true;
+      }
+    };
+  })();
   var frontDRLGroup = new Group();
   frontDRLGroup.visible = false;
   root.add(frontDRLGroup);
@@ -51283,10 +51459,10 @@ void main() {
       }
     }
     if (data.dataTime || data.updatedAt) {
-      const dt = formatIsoTime(data.dataTime || data.updatedAt);
+      const dt2 = formatIsoTime(data.dataTime || data.updatedAt);
       const ddt = document.querySelector("#diagDataTime");
-      if (ddt && dt) ddt.textContent = dt;
-      if (syncTime && dt) syncTime.textContent = dt;
+      if (ddt && dt2) ddt.textContent = dt2;
+      if (syncTime && dt2) syncTime.textContent = dt2;
     }
     if (data.lastResult && data.lastResult.cmd) {
       const dlc = document.querySelector("#diagLastCmd");
@@ -54748,9 +54924,9 @@ void main() {
   renderer.domElement.addEventListener("pointerup", (e) => {
     if (e.pointerType === "touch" || !mouseDownTap) return;
     const dist = Math.hypot(e.clientX - mouseDownTap.x, e.clientY - mouseDownTap.y);
-    const dt = performance.now() - mouseDownTap.t;
+    const dt2 = performance.now() - mouseDownTap.t;
     mouseDownTap = null;
-    if (dist <= 7 && dt <= 340) {
+    if (dist <= 7 && dt2 <= 340) {
       handleStageBodyTap(e.clientX, e.clientY);
     }
   });
@@ -54784,14 +54960,13 @@ void main() {
       const currentTint = draft.enabled ? tint(draft.temperature) : "#94a3b8";
       panel.style.setProperty("--climate-tint", currentTint);
       temperature.style.setProperty("--climate-tint", currentTint);
-      airflow.hidden = panel.hidden || !state.ready || !draft.enabled;
-      if (draft.enabled) {
-        airflow.style.setProperty("--climate-tint", tint(draft.temperature));
-        const effectiveFan = draft.mode === "auto" ? 3 : draft.mode === "defrost" ? 2 : draft.fan;
-        airflow.style.setProperty("--climate-speed", `${Math.max(0.45, 1.65 - effectiveFan * 0.2)}s`);
-        airflow.style.setProperty("--climate-scale", String((0.68 + effectiveFan * 0.14).toFixed(2)));
-        airflow.style.setProperty("--climate-opacity", String((0.36 + effectiveFan * 0.09).toFixed(2)));
-      }
+      airflow.hidden = true;
+      cabinAirflow3D.setState({
+        visible: !panel.hidden && state.ready && draft.enabled,
+        temperature: draft.temperature,
+        fan: draft.fan,
+        mode: draft.mode
+      });
       const dis = !draft.enabled;
       mode.disabled = temperature.disabled = dis;
       if (tempDown) tempDown.disabled = dis || draft.temperature <= 16;
@@ -55319,6 +55494,7 @@ void main() {
     const frame2 = document.createElement("canvas");
     frame2.width = Math.min(renderer.domElement.width, 640);
     frame2.height = Math.max(1, Math.round(frame2.width * renderer.domElement.height / renderer.domElement.width));
+    cabinAirflow3D.update(dt);
     renderer.render(scene, camera);
     frame2.getContext("2d")?.drawImage(renderer.domElement, 0, 0, frame2.width, frame2.height);
     backStageFrames.set(tabName, frame2);
@@ -55879,7 +56055,7 @@ void main() {
       return;
     }
     const time = performance.now();
-    const dt = prevAnimTime ? Math.min(0.05, Math.max(1e-3, (time - prevAnimTime) / 1e3)) : 0.016;
+    const dt2 = prevAnimTime ? Math.min(0.05, Math.max(1e-3, (time - prevAnimTime) / 1e3)) : 0.016;
     prevAnimTime = time;
     let introLightsOn = false;
     let introLampScale = 1;
@@ -55887,7 +56063,7 @@ void main() {
     if (arrivalVisible && !introAnim.played && startupMotion.vehicleMs > 0) startVehicleArrival();
     if (introAnim.active && !arrivalVisible) finishVehicleArrival();
     if (introAnim.active) {
-      introAnim.elapsedMs += dt * 1e3;
+      introAnim.elapsedMs += dt2 * 1e3;
       const progress = Math.min(1, introAnim.elapsedMs / startupMotion.vehicleMs);
       const approach = MathUtils.smoothstep(progress, 0.03, 0.98);
       const nextZ = introAnim.startZ * (1 - approach);
@@ -56057,7 +56233,7 @@ void main() {
     }
     floorReflector.visible = state.sceneMode === "studio" && !driving && !introAnim.active && touchMode === "none";
     const speedMs = state.currentSpeedKmh / 3.6;
-    const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
+    const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt2 : 0;
     worldEnvGroup.visible = (introAnim.done || introAnim.active) && state.sceneMode !== "studio" && state.activeView !== "top";
     if (worldEnvGroup.visible && state.sceneMode === "city") {
       if (worldScrollStep > 0) {
@@ -56070,9 +56246,9 @@ void main() {
         snowRoadTex.offset.y += worldScrollStep * 0.26;
       }
       const pos = snowGeo.attributes.position.array;
-      const zPush = driving ? (1.4 + Math.min(speedMs * 0.55, 20)) * dt : 0.12 * dt;
-      const yFallBase = (driving ? 1.05 : 0.58) * dt;
-      const swayX = Math.sin(time * 13e-4) * 0.22 * dt;
+      const zPush = driving ? (1.4 + Math.min(speedMs * 0.55, 20)) * dt2 : 0.12 * dt2;
+      const yFallBase = (driving ? 1.05 : 0.58) * dt2;
+      const swayX = Math.sin(time * 13e-4) * 0.22 * dt2;
       for (let i = 0; i < SNOW_COUNT; i++) {
         const i3 = i * 3;
         const spd = snowSpeedArr[i];
@@ -56095,13 +56271,13 @@ void main() {
         desertRoadTex.offset.y += worldScrollStep * 0.26;
       }
       const pos = sandGeo.attributes.position.array;
-      const zWind = (driving ? 2.2 + Math.min(speedMs * 0.65, 24) : 0.65) * dt;
-      const xWind = (driving ? 0.55 : 0.28) * dt;
+      const zWind = (driving ? 2.2 + Math.min(speedMs * 0.65, 24) : 0.65) * dt2;
+      const xWind = (driving ? 0.55 : 0.28) * dt2;
       for (let i = 0; i < SAND_COUNT; i++) {
         const i3 = i * 3;
         const spd = sandSpeedArr[i];
         pos[i3] += xWind * spd;
-        pos[i3 + 1] += Math.sin(time * 2e-3 + i) * 0.1 * dt;
+        pos[i3 + 1] += Math.sin(time * 2e-3 + i) * 0.1 * dt2;
         pos[i3 + 2] += zWind * spd;
         if (pos[i3] > 4.1) pos[i3] = -4.1;
         if (pos[i3 + 2] > 4.75) {
@@ -56114,7 +56290,7 @@ void main() {
     const aeroNorm = MathUtils.clamp((state.currentSpeedKmh - 4) / 175, 0, 1);
     const aeroFactor = state.currentSpeedKmh >= 4 ? 0.16 + Math.pow(aeroNorm, 0.72) * 0.96 : 0;
     if (state.currentSpeedKmh > 0.2) {
-      const wheelDelta = speedMs / (activeRig.wheelRadiusM || WHEEL_RADIUS_M) * dt;
+      const wheelDelta = speedMs / (activeRig.wheelRadiusM || WHEEL_RADIUS_M) * dt2;
       for (const wp of Object.values(wheelPivots)) {
         wp.rotation.x -= wheelDelta;
       }
@@ -56124,8 +56300,8 @@ void main() {
     aeroGroup.visible = showAero;
     roadStreakGroup.visible = showAero;
     if (showAero) {
-      aeroUniforms.uTime.value += dt * (0.45 + state.currentSpeedKmh / 28);
-      const roadSpeed = (0.9 + speedMs * 0.48) * dt;
+      aeroUniforms.uTime.value += dt2 * (0.45 + state.currentSpeedKmh / 28);
+      const roadSpeed = (0.9 + speedMs * 0.48) * dt2;
       const streakStretch = 0.65 + MathUtils.clamp(state.currentSpeedKmh / 140, 0, 1.45);
       const isLight = state.theme === "light";
       for (const st of roadStreaks) {
@@ -56138,7 +56314,7 @@ void main() {
     }
     if (chargingRig) {
       const effCharge = getEffectiveChargingState();
-      chargingRig.update(dt, {
+      chargingRig.update(dt2, {
         active: effCharge.charging,
         full: effCharge.full,
         tier: effCharge.tier,
