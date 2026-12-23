@@ -221,6 +221,7 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
       maxSpeedKmh,
       citiesCount,
       drivingScore,
+      periods: payload.periods && typeof payload.periods === 'object' ? payload.periods : (prev.periods || null),
       updatedAt: Date.now(),
     };
     entries.set(key, record);
@@ -244,7 +245,7 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
     return { removed };
   }
 
-  function filterAndSort(metricKey, order, { scope = 'all', series = '', city = '', powerType = 'all' } = {}) {
+  function filterAndSort(metricKey, order, { scope = 'all', series = '', city = '', powerType = 'all', period = 'all' } = {}) {
     const spec = METRIC_SPECS[metricKey] || METRIC_SPECS.fuel;
     const dir = (order === 'asc' || order === 'desc') ? order : spec.defaultOrder;
     const wantSeries = String(series || '').trim();
@@ -256,7 +257,9 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
     const list = [];
     for (const rec of entries.values()) {
       if (spec.excludeEv && rec.powerType === 'ev') continue;
-      const val = rec[spec.field];
+      const usePeriod = ['day', 'week', 'month'].includes(period) ? period : 'all';
+      const periodBucket = usePeriod !== 'all' ? rec.periods?.[usePeriod] : null;
+      const val = (periodBucket && typeof periodBucket[spec.field] === 'number') ? periodBucket[spec.field] : (usePeriod === 'all' ? rec[spec.field] : null);
       if (typeof val !== 'number' || !Number.isFinite(val)) continue;
       if (wantPower !== 'all' && rec.powerType !== wantPower) continue;
       if (scope === 'series' && wantSeries && rec.series !== wantSeries) continue;
@@ -316,6 +319,7 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
     series = '',
     city = '',
     powerType = 'all',
+    period = 'all',
     limit = 50,
   } = {}) {
     const metricKey = METRIC_SPECS[metric] ? metric : 'fuel';
@@ -330,6 +334,7 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
       series: useSeries,
       city: useCity,
       powerType,
+      period,
     });
 
     const items = list.slice(0, safeLimit).map((x, i) => formatPublicItem(x.rec, x.value, i + 1, myKey));

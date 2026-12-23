@@ -45954,7 +45954,8 @@ void main() {
       maxSpeedKmh: finite(ctx.maxSpeedKmh, 10, 260, 0),
       citiesCount: finite(ctx.citiesCount, 1, 400, 0),
       drivingScore: finite(ctx.drivingScore, 10, 100, 1),
-      avatar: ctx.avatar !== void 0 ? String(ctx.avatar || "") : getOwnerAvatar()
+      avatar: ctx.avatar !== void 0 ? String(ctx.avatar || "") : getOwnerAvatar(),
+      periods: ctx.periods && typeof ctx.periods === "object" ? ctx.periods : null
     };
     return payload;
   }
@@ -54855,7 +54856,32 @@ void main() {
       mode: mode.value,
       rearDefog: rearDefogOn
     });
+    let demoMode = false;
+    const openClimatePanel = (isDemo = false) => {
+      demoMode = Boolean(isDemo);
+      const key = vehicleKey();
+      openVehicle = key;
+      previousView = state.activeView || "home";
+      const current = confirmedByVehicle.get(key);
+      const saved = current || { enabled: true, temperature: 24, fan: 3, mode: "manual", rearDefog: false };
+      enabled.checked = saved.enabled;
+      temperature.value = saved.temperature;
+      fan.value = saved.fan;
+      mode.value = saved.mode;
+      rearDefogOn = Boolean(saved.rearDefog);
+      status.textContent = demoMode ? "3D \u5C55\u5385\u6F14\u793A \xB7 \u5B9E\u65F6\u5439\u98CE\u6A21\u62DF" : current ? current.enabled ? `\u5DF2\u786E\u8BA4 \xB7 ${current.temperature}\xB0C \xB7 ${{ manual: "\u624B\u52A8", auto: "AUTO", defrost: "\u524D\u9664\u96FE" }[current.mode]}` : "\u5DF2\u786E\u8BA4 \xB7 \u7A7A\u8C03\u5173\u95ED" : "\u5F85\u53D1\u9001\u5230\u8F66";
+      draftControls.disabled = pending;
+      panel.hidden = false;
+      if (state.ready && !state.inCabin) flyCameraTo("cabin");
+      refreshPreview();
+      document.querySelector("#closeClimateCockpit").focus();
+    };
+    document.querySelector("#demoClimateCockpitBtn")?.addEventListener("click", () => openClimatePanel(true));
     entry.addEventListener("click", () => {
+      if (!climateSupported()) return;
+      openClimatePanel(false);
+    });
+    if (false) entry.addEventListener("click", () => {
       if (!climateSupported()) return;
       const key = vehicleKey();
       openVehicle = key;
@@ -54876,7 +54902,7 @@ void main() {
     });
     document.querySelector("#closeClimateCockpit").addEventListener("click", closePanel);
     new MutationObserver(() => {
-      if (entry.hidden || openVehicle && openVehicle !== vehicleKey()) closePanel();
+      if (!demoMode && entry.hidden || openVehicle && openVehicle !== vehicleKey()) closePanel();
     }).observe(entry, { attributes: true, attributeFilter: ["hidden"] });
     panel.addEventListener("input", refreshPreview);
     tempDown?.addEventListener("click", () => {
@@ -54921,6 +54947,12 @@ void main() {
     });
     preview?.addEventListener("click", refreshPreview);
     apply.addEventListener("click", async () => {
+      if (demoMode && !climateSupported()) {
+        const d = readDraft();
+        status.textContent = d.enabled ? `\u6F14\u793A\u6A21\u62DF \xB7 ${d.temperature}\xB0C \xB7 ${d.mode === "auto" ? "AUTO" : d.fan + "\u6863"}` : "\u6F14\u793A\u6A21\u62DF \xB7 \u7A7A\u8C03\u5DF2\u5173\u95ED";
+        showToast(d.enabled ? `\u6F14\u793A\u6A21\u5F0F\uFF1A${d.temperature}\xB0C \u7A7A\u8C03\u98CE\u6548\u5DF2\u751F\u6548` : "\u6F14\u793A\u6A21\u5F0F\uFF1A\u7A7A\u8C03\u5DF2\u5173\u95ED");
+        return;
+      }
       if (pending || commandBusy || vehicleSwitching || passwordLoginBusy || !climateSupported()) return;
       const key = vehicleKey();
       const draft = readDraft();
@@ -55057,19 +55089,64 @@ void main() {
     const fuelL100 = periodEconomy ?? fuelVehicleAverage ?? null;
     const monthMileageKm = period30?.distance ?? null;
     const monthFuelCost = period30?.cost ?? (sumLiters > 0 && Number.isFinite(fuelUnitPrice) ? sumLiters * fuelUnitPrice : null);
-    let maxSpeedKmh = null;
-    const groups = cloudReportState.tripsData && cloudReportState.tripsData.trips || [];
-    for (const g of groups) {
-      for (const item of g && g.list || []) {
-        const s = Number(item?.speedMaximum);
-        if (Number.isFinite(s) && s >= 10 && s <= 260 && (maxSpeedKmh == null || s > maxSpeedKmh)) {
-          maxSpeedKmh = s;
+    const isPlausibleSpeed = (s, avg, distKm) => {
+      if (!Number.isFinite(s) || s < 10 || s > 220) return false;
+      if (Number.isFinite(distKm) && distKm > 0 && distKm < 1 && s > 130) return false;
+      if (Number.isFinite(avg) && avg > 0 && avg < 25 && s > 180) return false;
+      return true;
+    };
+    const todayStr = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    const weekCutoff = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+    const monthCutoff = cutoff;
+    const allTripsList = [...view?.trips?.values() || []];
+    const calcPeriodStats = (cutStr) => {
+      const p = view && typeof summarizeFuelPeriod === "function" ? summarizeFuelPeriod(view.fuelDays || [], allTripsList, cutStr) : null;
+      const rows = p?.rows || [];
+      let liters = 0, distL = 0, econSum = 0, econCnt = 0;
+      for (const r of rows) {
+        if (r.liters > 0 && (r.distance ?? r.mileage) > 0) {
+          liters += r.liters;
+          distL += r.distance ?? r.mileage;
+        }
+        if (r.economy > 1 && r.economy < 40) {
+          econSum += r.economy;
+          econCnt++;
         }
       }
-    }
+      const fuelL100P = liters > 0 && distL >= 5 ? liters / distL * 100 : econCnt > 0 ? econSum / econCnt : null;
+      const distP = p?.distance ?? null;
+      const costP = p?.cost ?? (liters > 0 && Number.isFinite(fuelUnitPrice) ? liters * fuelUnitPrice : null);
+      let maxSpd = null;
+      const groups = cloudReportState.tripsData && cloudReportState.tripsData.trips || [];
+      for (const g of groups) {
+        const gDate = String(g?.date || g?.day || "").slice(0, 10);
+        for (const item of g && g.list || []) {
+          const iDate = String(item?.startTime || item?.date || gDate || "").slice(0, 10);
+          if (cutStr && iDate && iDate < cutStr) continue;
+          const s = Number(item?.speedMaximum);
+          const avg = Number(item?.speedAverage);
+          const dKm = Number(item?.distance ?? item?.mileage);
+          if (isPlausibleSpeed(s, avg, dKm) && (maxSpd == null || s > maxSpd)) maxSpd = s;
+        }
+      }
+      return {
+        fuelL100: fuelL100P != null ? Math.round(fuelL100P * 100) / 100 : null,
+        monthFuelCost: costP != null ? Math.round(costP) : null,
+        monthMileageKm: distP != null ? Math.round(distP) : null,
+        maxSpeedKmh: maxSpd != null ? Math.round(maxSpd) : null
+      };
+    };
+    const periods = {
+      day: calcPeriodStats(todayStr),
+      week: calcPeriodStats(weekCutoff),
+      month: calcPeriodStats(monthCutoff),
+      all: calcPeriodStats("")
+    };
+    let maxSpeedKmh = periods.all.maxSpeedKmh;
     const behMax = Number(cloudReportState.behavior?.daily?.DailyBehaviorStatistic?.speed_max);
-    if (Number.isFinite(behMax) && behMax >= 10 && behMax <= 260 && (maxSpeedKmh == null || behMax > maxSpeedKmh)) {
-      maxSpeedKmh = behMax;
+    if (isPlausibleSpeed(behMax, NaN, NaN) && (maxSpeedKmh == null || behMax > maxSpeedKmh)) {
+      maxSpeedKmh = Math.round(behMax);
+      if (periods.all.maxSpeedKmh == null || maxSpeedKmh > periods.all.maxSpeedKmh) periods.all.maxSpeedKmh = maxSpeedKmh;
     }
     const cityNames = extractUniqueCityNames(
       cloudReportState.cities && cloudReportState.cities.length ? cloudReportState.cities : latestNativeProfile?.cities || []

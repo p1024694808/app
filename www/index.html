@@ -4546,6 +4546,24 @@
     .lb-my-right { text-align: right; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
     .lb-my-right strong { display: block; font-size: 16px; font-weight: 800; color: var(--accent); }
     .lb-my-right span { font-size: 10px; color: var(--text-muted); }
+    .lb-period-tabs {
+      display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+      border-radius: 999px; background: rgba(148, 163, 184, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.1); backdrop-filter: blur(10px);
+      justify-self: end;
+    }
+    html[data-theme="light"] .lb-period-tabs { background: rgba(15, 23, 42, 0.06); border-color: rgba(15, 23, 42, 0.08); }
+    .lb-period-btn {
+      border: 0; background: transparent; color: var(--text-secondary);
+      font-size: 11px; font-weight: 650; padding: 4px 8px; border-radius: 999px; cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .lb-period-btn.active {
+      background: rgba(255, 255, 255, 0.16); color: var(--text-primary);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    }
+    html[data-theme="light"] .lb-period-btn.active { background: #ffffff; color: #1d4ed8; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12); }
+
     .lb-my-join-btn {
       -webkit-appearance: none; appearance: none; cursor: pointer; flex: 0 0 auto;
       height: 32px; padding: 0 13px; border-radius: 999px; border: 0;
@@ -4670,7 +4688,13 @@
 
       <div class="hdr-mode hdr-leaderboard">
         <button class="mini-pill-btn" id="leaderboardBackBtn" type="button">‹ 车况</button>
-        <span class="lb-hdr-title">车友排行榜</span>
+        <span class="lb-hdr-title">车主荣耀榜</span>
+        <div class="lb-period-tabs" id="lbPeriodTabs" role="tablist" aria-label="统计周期">
+          <button type="button" class="lb-period-btn" data-period="day">日</button>
+          <button type="button" class="lb-period-btn" data-period="week">周</button>
+          <button type="button" class="lb-period-btn active" data-period="month">月</button>
+          <button type="button" class="lb-period-btn" data-period="all">总</button>
+        </div>
         <div class="lb-hdr-actions">
           <button class="lb-privacy-pill is-on" id="lbPrivacyBtn" type="button" aria-pressed="true" title="切换是否参与全国排名">已上榜</button>
           <button class="lb-refresh-btn" id="lbRefreshBtn" type="button" aria-label="刷新榜单" title="刷新榜单">
@@ -5031,6 +5055,7 @@
           <div class="demo-fold-body">
             <div class="demo-pill-row">
               <button class="demo-pill-btn" data-act="demoHood">发动机盖</button>
+              <button class="demo-pill-btn" id="demoClimateCockpitBtn" type="button">空调座舱</button>
               <button class="demo-pill-btn" data-act="demoSunroof">全景天窗</button>
               <button class="demo-pill-btn" data-act="demoMirrors">后视镜</button>
               <button class="demo-pill-btn" data-act="demoAllOpen">全车展开</button>

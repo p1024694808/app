@@ -8708,7 +8708,35 @@ cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
     if (state.inCabin && previousView !== 'cabin') flyCameraTo(previousView);
   }
 
+  let demoMode = false;
+  const openClimatePanel = (isDemo = false) => {
+    demoMode = Boolean(isDemo);
+    const key = vehicleKey();
+    openVehicle = key;
+    previousView = state.activeView || 'home';
+    const current = confirmedByVehicle.get(key);
+    const saved = current || { enabled: true, temperature: 24, fan: 3, mode: 'manual', rearDefog: false };
+    enabled.checked = saved.enabled;
+    temperature.value = saved.temperature;
+    fan.value = saved.fan;
+    mode.value = saved.mode;
+    rearDefogOn = Boolean(saved.rearDefog);
+    status.textContent = demoMode
+      ? '3D 展厅演示 · 实时吹风模拟'
+      : (current ? current.enabled ? `已确认 · ${current.temperature}°C · ${({ manual: '手动', auto: 'AUTO', defrost: '前除雾' })[current.mode]}` : '已确认 · 空调关闭' : '待发送到车');
+    draftControls.disabled = pending;
+    panel.hidden = false;
+    if (state.ready && !state.inCabin) flyCameraTo('cabin');
+    refreshPreview();
+    document.querySelector('#closeClimateCockpit').focus();
+  };
+  document.querySelector('#demoClimateCockpitBtn')?.addEventListener('click', () => openClimatePanel(true));
+
   entry.addEventListener('click', () => {
+    if (!climateSupported()) return;
+    openClimatePanel(false);
+  });
+  if (false) entry.addEventListener('click', () => {
     if (!climateSupported()) return;
     const key = vehicleKey();
     openVehicle = key;
@@ -8729,7 +8757,7 @@ cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
   });
   document.querySelector('#closeClimateCockpit').addEventListener('click', closePanel);
   new MutationObserver(() => {
-    if (entry.hidden || (openVehicle && openVehicle !== vehicleKey())) closePanel();
+    if ((!demoMode && entry.hidden) || (openVehicle && openVehicle !== vehicleKey())) closePanel();
   }).observe(entry, { attributes: true, attributeFilter: ['hidden'] });
   panel.addEventListener('input', refreshPreview);
   tempDown?.addEventListener('click', () => {
@@ -8774,6 +8802,12 @@ cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
   });
   preview?.addEventListener('click', refreshPreview);
   apply.addEventListener('click', async () => {
+    if (demoMode && !climateSupported()) {
+      const d = readDraft();
+      status.textContent = d.enabled ? `演示模拟 · ${d.temperature}°C · ${d.mode === 'auto' ? 'AUTO' : d.fan + '档'}` : '演示模拟 · 空调已关闭';
+      showToast(d.enabled ? `演示模式：${d.temperature}°C 空调风效已生效` : '演示模式：空调已关闭');
+      return;
+    }
     if (pending || commandBusy || vehicleSwitching || passwordLoginBusy || !climateSupported()) return;
     const key = vehicleKey();
     const draft = readDraft();
@@ -8915,20 +8949,61 @@ function getLeaderboardContext() {
   const monthMileageKm = period30?.distance ?? null;
   const monthFuelCost = period30?.cost ?? (sumLiters > 0 && Number.isFinite(fuelUnitPrice) ? sumLiters * fuelUnitPrice : null);
 
-  // 仅从安吉星实车云端行程与行车日报提取单程极速，绝不采信 gps_sim 模拟器车速
-  let maxSpeedKmh = null;
-  const groups = (cloudReportState.tripsData && cloudReportState.tripsData.trips) || [];
-  for (const g of groups) {
-    for (const item of (g && g.list) || []) {
-      const s = Number(item?.speedMaximum);
-      if (Number.isFinite(s) && s >= 10 && s <= 260 && (maxSpeedKmh == null || s > maxSpeedKmh)) {
-        maxSpeedKmh = s;
+  // 仅从安吉星实车云端行程与行车日报提取单程极速（过滤明显 GPS 漂移尖峰，绝不采信模拟器车速）
+  const isPlausibleSpeed = (s, avg, distKm) => {
+    if (!Number.isFinite(s) || s < 10 || s > 220) return false;
+    if (Number.isFinite(distKm) && distKm > 0 && distKm < 1.0 && s > 130) return false;
+    if (Number.isFinite(avg) && avg > 0 && avg < 25 && s > 180) return false;
+    return true;
+  };
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const weekCutoff = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+  const monthCutoff = cutoff;
+  const allTripsList = [...(view?.trips?.values() || [])];
+  const calcPeriodStats = (cutStr) => {
+    const p = view && typeof summarizeFuelPeriod === 'function'
+      ? summarizeFuelPeriod(view.fuelDays || [], allTripsList, cutStr)
+      : null;
+    const rows = p?.rows || [];
+    let liters = 0, distL = 0, econSum = 0, econCnt = 0;
+    for (const r of rows) {
+      if (r.liters > 0 && (r.distance ?? r.mileage) > 0) { liters += r.liters; distL += (r.distance ?? r.mileage); }
+      if (r.economy > 1 && r.economy < 40) { econSum += r.economy; econCnt++; }
+    }
+    const fuelL100P = liters > 0 && distL >= 5 ? (liters / distL) * 100 : (econCnt > 0 ? econSum / econCnt : null);
+    const distP = p?.distance ?? null;
+    const costP = p?.cost ?? (liters > 0 && Number.isFinite(fuelUnitPrice) ? liters * fuelUnitPrice : null);
+    let maxSpd = null;
+    const groups = (cloudReportState.tripsData && cloudReportState.tripsData.trips) || [];
+    for (const g of groups) {
+      const gDate = String(g?.date || g?.day || '').slice(0, 10);
+      for (const item of (g && g.list) || []) {
+        const iDate = String(item?.startTime || item?.date || gDate || '').slice(0, 10);
+        if (cutStr && iDate && iDate < cutStr) continue;
+        const s = Number(item?.speedMaximum);
+        const avg = Number(item?.speedAverage);
+        const dKm = Number(item?.distance ?? item?.mileage);
+        if (isPlausibleSpeed(s, avg, dKm) && (maxSpd == null || s > maxSpd)) maxSpd = s;
       }
     }
-  }
+    return {
+      fuelL100: fuelL100P != null ? Math.round(fuelL100P * 100) / 100 : null,
+      monthFuelCost: costP != null ? Math.round(costP) : null,
+      monthMileageKm: distP != null ? Math.round(distP) : null,
+      maxSpeedKmh: maxSpd != null ? Math.round(maxSpd) : null,
+    };
+  };
+  const periods = {
+    day: calcPeriodStats(todayStr),
+    week: calcPeriodStats(weekCutoff),
+    month: calcPeriodStats(monthCutoff),
+    all: calcPeriodStats(''),
+  };
+  let maxSpeedKmh = periods.all.maxSpeedKmh;
   const behMax = Number(cloudReportState.behavior?.daily?.DailyBehaviorStatistic?.speed_max);
-  if (Number.isFinite(behMax) && behMax >= 10 && behMax <= 260 && (maxSpeedKmh == null || behMax > maxSpeedKmh)) {
-    maxSpeedKmh = behMax;
+  if (isPlausibleSpeed(behMax, NaN, NaN) && (maxSpeedKmh == null || behMax > maxSpeedKmh)) {
+    maxSpeedKmh = Math.round(behMax);
+    if (periods.all.maxSpeedKmh == null || maxSpeedKmh > periods.all.maxSpeedKmh) periods.all.maxSpeedKmh = maxSpeedKmh;
   }
 
   const cityNames = extractUniqueCityNames(

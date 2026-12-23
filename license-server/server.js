@@ -554,6 +554,7 @@ const server = http.createServer(async (req, res) => {
         series: url.searchParams.get('series') || '',
         city: url.searchParams.get('city') || '',
         powerType: url.searchParams.get('powerType') || 'all',
+        period: url.searchParams.get('period') || 'all',
         limit: url.searchParams.get('limit') || 50,
       });
       return sendJson(res, 200, { ok: true, ...result });

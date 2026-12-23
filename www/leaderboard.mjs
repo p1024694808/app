@@ -271,6 +271,7 @@ export function buildLeaderboardPayload(ctx = {}) {
     citiesCount: finite(ctx.citiesCount, 1, 400, 0),
     drivingScore: finite(ctx.drivingScore, 10, 100, 1),
     avatar: ctx.avatar !== undefined ? String(ctx.avatar || '') : getOwnerAvatar(),
+    periods: ctx.periods && typeof ctx.periods === 'object' ? ctx.periods : null,
   };
   return payload;
 }
