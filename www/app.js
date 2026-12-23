@@ -9390,7 +9390,6 @@ function saveBackStageFrame(tabName) {
   frame.width = Math.min(renderer.domElement.width, 640);
   frame.height = Math.max(1, Math.round(frame.width * renderer.domElement.height / renderer.domElement.width));
   // Read the frame before the WebGL drawing buffer is cleared.
-  cabinAirflow3D.update(dt);
   renderer.render(scene, camera);
   frame.getContext('2d')?.drawImage(renderer.domElement, 0, 0, frame.width, frame.height);
   backStageFrames.set(tabName, frame);
@@ -10320,6 +10319,7 @@ renderer.setAnimationLoop(() => {
     camera.fov = fittedFov;
     camera.updateProjectionMatrix();
   }
+  cabinAirflow3D.update(dt);
   renderer.render(scene, camera);
 
   // 8. Project Unified 3D Interactive Lock/Window/Plate Hotspots & Non-Overlapping 4-Wheel TPMS Cards

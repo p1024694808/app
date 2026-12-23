@@ -764,8 +764,8 @@
   function lerp(x, y, t) {
     return (1 - t) * x + t * y;
   }
-  function damp(x, y, lambda, dt2) {
-    return lerp(x, y, 1 - Math.exp(-lambda * dt2));
+  function damp(x, y, lambda, dt) {
+    return lerp(x, y, 1 - Math.exp(-lambda * dt));
   }
   function pingpong(x, length = 1) {
     return length - Math.abs(euclideanModulo(x, length * 2) - length);
@@ -36377,7 +36377,7 @@ void main() {
     }
     buildRibbons();
     const tmpPt = new THREE.Vector3();
-    function update(dt2, { active = false, full = false, tier = "ac", soc = 80, isLight = false, driving = false } = {}) {
+    function update(dt, { active = false, full = false, tier = "ac", soc = 80, isLight = false, driving = false } = {}) {
       applyThemeBlending(Boolean(isLight));
       const effectiveTier = tier === "dc" ? "dc" : "ac";
       if (effectiveTier !== state3d.lastTier) {
@@ -36385,7 +36385,7 @@ void main() {
       }
       const showAny = (active || full) && !driving;
       const targetIntensity = showAny ? 1 : 0;
-      state3d.intensity += (targetIntensity - state3d.intensity) * Math.min(1, dt2 * 4.5);
+      state3d.intensity += (targetIntensity - state3d.intensity) * Math.min(1, dt * 4.5);
       if (state3d.intensity < 0.01 && !showAny) {
         group.visible = false;
         return;
@@ -36393,11 +36393,11 @@ void main() {
       group.visible = true;
       const isDc = effectiveTier === "dc" && active;
       const speedMul = active ? isDc ? 1.85 : 1 : 0.35;
-      state3d.time += dt2 * speedMul;
+      state3d.time += dt * speedMul;
       const targetMain = isDc ? colorDcMain : colorAcMain;
       const targetBright = isDc ? colorDcBright : colorAcBright;
-      activeMain.lerp(targetMain, Math.min(1, dt2 * 6));
-      activeBright.lerp(targetBright, Math.min(1, dt2 * 6));
+      activeMain.lerp(targetMain, Math.min(1, dt * 6));
+      activeBright.lerp(targetBright, Math.min(1, dt * 6));
       const k = state3d.intensity;
       const themeGain = isLight ? 0.78 : 1;
       const showStream = active && !driving;
@@ -36428,7 +36428,7 @@ void main() {
         const posAttr = streamGeom.attributes.position;
         for (let i = 0; i < STREAM_COUNT; i++) {
           const meta = streamMeta[i];
-          meta.t = (meta.t + dt2 * meta.speed * speedMul * 0.78) % 1;
+          meta.t = (meta.t + dt * meta.speed * speedMul * 0.78) % 1;
           const curve = curves[meta.curveIdx];
           if (curve) {
             curve.getPoint(meta.t, tmpPt);
@@ -36466,7 +36466,7 @@ void main() {
       const halfL = state3d.carLength * 0.5;
       for (let i = 0; i < SPARK_COUNT; i++) {
         const sp = sparkMeta[i];
-        sp.y += dt2 * sp.vy * speedMul;
+        sp.y += dt * sp.vy * speedMul;
         if (sp.y > 1.15) sp.y = 0.02;
         sAttr.setXYZ(
           i,
@@ -48139,9 +48139,9 @@ void main() {
         dashGroup.visible = !defrostMode;
         defrostGroup.visible = defrostMode;
       },
-      update(dt2) {
+      update(dt) {
         if (!active) return;
-        const safeDt = Math.min(0.05, Math.max(1e-3, dt2 || 0.016));
+        const safeDt = Math.min(0.05, Math.max(1e-3, dt || 0.016));
         const speed = 0.55 + fanLevel * 0.38;
         elapsed += safeDt * speed;
         ribbonTex.offset.x = -(elapsed * 1.35) % 1;
@@ -51459,10 +51459,10 @@ void main() {
       }
     }
     if (data.dataTime || data.updatedAt) {
-      const dt2 = formatIsoTime(data.dataTime || data.updatedAt);
+      const dt = formatIsoTime(data.dataTime || data.updatedAt);
       const ddt = document.querySelector("#diagDataTime");
-      if (ddt && dt2) ddt.textContent = dt2;
-      if (syncTime && dt2) syncTime.textContent = dt2;
+      if (ddt && dt) ddt.textContent = dt;
+      if (syncTime && dt) syncTime.textContent = dt;
     }
     if (data.lastResult && data.lastResult.cmd) {
       const dlc = document.querySelector("#diagLastCmd");
@@ -54924,9 +54924,9 @@ void main() {
   renderer.domElement.addEventListener("pointerup", (e) => {
     if (e.pointerType === "touch" || !mouseDownTap) return;
     const dist = Math.hypot(e.clientX - mouseDownTap.x, e.clientY - mouseDownTap.y);
-    const dt2 = performance.now() - mouseDownTap.t;
+    const dt = performance.now() - mouseDownTap.t;
     mouseDownTap = null;
-    if (dist <= 7 && dt2 <= 340) {
+    if (dist <= 7 && dt <= 340) {
       handleStageBodyTap(e.clientX, e.clientY);
     }
   });
@@ -55494,7 +55494,6 @@ void main() {
     const frame2 = document.createElement("canvas");
     frame2.width = Math.min(renderer.domElement.width, 640);
     frame2.height = Math.max(1, Math.round(frame2.width * renderer.domElement.height / renderer.domElement.width));
-    cabinAirflow3D.update(dt);
     renderer.render(scene, camera);
     frame2.getContext("2d")?.drawImage(renderer.domElement, 0, 0, frame2.width, frame2.height);
     backStageFrames.set(tabName, frame2);
@@ -56055,7 +56054,7 @@ void main() {
       return;
     }
     const time = performance.now();
-    const dt2 = prevAnimTime ? Math.min(0.05, Math.max(1e-3, (time - prevAnimTime) / 1e3)) : 0.016;
+    const dt = prevAnimTime ? Math.min(0.05, Math.max(1e-3, (time - prevAnimTime) / 1e3)) : 0.016;
     prevAnimTime = time;
     let introLightsOn = false;
     let introLampScale = 1;
@@ -56063,7 +56062,7 @@ void main() {
     if (arrivalVisible && !introAnim.played && startupMotion.vehicleMs > 0) startVehicleArrival();
     if (introAnim.active && !arrivalVisible) finishVehicleArrival();
     if (introAnim.active) {
-      introAnim.elapsedMs += dt2 * 1e3;
+      introAnim.elapsedMs += dt * 1e3;
       const progress = Math.min(1, introAnim.elapsedMs / startupMotion.vehicleMs);
       const approach = MathUtils.smoothstep(progress, 0.03, 0.98);
       const nextZ = introAnim.startZ * (1 - approach);
@@ -56233,7 +56232,7 @@ void main() {
     }
     floorReflector.visible = state.sceneMode === "studio" && !driving && !introAnim.active && touchMode === "none";
     const speedMs = state.currentSpeedKmh / 3.6;
-    const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt2 : 0;
+    const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
     worldEnvGroup.visible = (introAnim.done || introAnim.active) && state.sceneMode !== "studio" && state.activeView !== "top";
     if (worldEnvGroup.visible && state.sceneMode === "city") {
       if (worldScrollStep > 0) {
@@ -56246,9 +56245,9 @@ void main() {
         snowRoadTex.offset.y += worldScrollStep * 0.26;
       }
       const pos = snowGeo.attributes.position.array;
-      const zPush = driving ? (1.4 + Math.min(speedMs * 0.55, 20)) * dt2 : 0.12 * dt2;
-      const yFallBase = (driving ? 1.05 : 0.58) * dt2;
-      const swayX = Math.sin(time * 13e-4) * 0.22 * dt2;
+      const zPush = driving ? (1.4 + Math.min(speedMs * 0.55, 20)) * dt : 0.12 * dt;
+      const yFallBase = (driving ? 1.05 : 0.58) * dt;
+      const swayX = Math.sin(time * 13e-4) * 0.22 * dt;
       for (let i = 0; i < SNOW_COUNT; i++) {
         const i3 = i * 3;
         const spd = snowSpeedArr[i];
@@ -56271,13 +56270,13 @@ void main() {
         desertRoadTex.offset.y += worldScrollStep * 0.26;
       }
       const pos = sandGeo.attributes.position.array;
-      const zWind = (driving ? 2.2 + Math.min(speedMs * 0.65, 24) : 0.65) * dt2;
-      const xWind = (driving ? 0.55 : 0.28) * dt2;
+      const zWind = (driving ? 2.2 + Math.min(speedMs * 0.65, 24) : 0.65) * dt;
+      const xWind = (driving ? 0.55 : 0.28) * dt;
       for (let i = 0; i < SAND_COUNT; i++) {
         const i3 = i * 3;
         const spd = sandSpeedArr[i];
         pos[i3] += xWind * spd;
-        pos[i3 + 1] += Math.sin(time * 2e-3 + i) * 0.1 * dt2;
+        pos[i3 + 1] += Math.sin(time * 2e-3 + i) * 0.1 * dt;
         pos[i3 + 2] += zWind * spd;
         if (pos[i3] > 4.1) pos[i3] = -4.1;
         if (pos[i3 + 2] > 4.75) {
@@ -56290,7 +56289,7 @@ void main() {
     const aeroNorm = MathUtils.clamp((state.currentSpeedKmh - 4) / 175, 0, 1);
     const aeroFactor = state.currentSpeedKmh >= 4 ? 0.16 + Math.pow(aeroNorm, 0.72) * 0.96 : 0;
     if (state.currentSpeedKmh > 0.2) {
-      const wheelDelta = speedMs / (activeRig.wheelRadiusM || WHEEL_RADIUS_M) * dt2;
+      const wheelDelta = speedMs / (activeRig.wheelRadiusM || WHEEL_RADIUS_M) * dt;
       for (const wp of Object.values(wheelPivots)) {
         wp.rotation.x -= wheelDelta;
       }
@@ -56300,8 +56299,8 @@ void main() {
     aeroGroup.visible = showAero;
     roadStreakGroup.visible = showAero;
     if (showAero) {
-      aeroUniforms.uTime.value += dt2 * (0.45 + state.currentSpeedKmh / 28);
-      const roadSpeed = (0.9 + speedMs * 0.48) * dt2;
+      aeroUniforms.uTime.value += dt * (0.45 + state.currentSpeedKmh / 28);
+      const roadSpeed = (0.9 + speedMs * 0.48) * dt;
       const streakStretch = 0.65 + MathUtils.clamp(state.currentSpeedKmh / 140, 0, 1.45);
       const isLight = state.theme === "light";
       for (const st of roadStreaks) {
@@ -56314,7 +56313,7 @@ void main() {
     }
     if (chargingRig) {
       const effCharge = getEffectiveChargingState();
-      chargingRig.update(dt2, {
+      chargingRig.update(dt, {
         active: effCharge.charging,
         full: effCharge.full,
         tier: effCharge.tier,
@@ -56348,6 +56347,7 @@ void main() {
       camera.fov = fittedFov;
       camera.updateProjectionMatrix();
     }
+    cabinAirflow3D.update(dt);
     renderer.render(scene, camera);
     if (state.ready && introAnim.done && hotspotLayer) {
       const sw = stage.clientWidth;
