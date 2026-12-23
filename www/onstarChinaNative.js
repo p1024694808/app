@@ -446,6 +446,76 @@ function formatVehicleModel(vehicle) {
   return '';
 }
 
+const IBUICK_TICKET_RSA_N = BigInt(
+  '0xc6e1470e4cb8ffb61851aab7c1ab6eff10c677697cae99ece3dddf2ba810326e' +
+  '86463eb982f076b9bd81dd2d2c9ae177c1e68e890ef85dcb2c54d5e17ae3ea0a' +
+  'bc91c30bd1f9d4efac588cc43f12fd84ecef3ac6cd51b97a7317967d0a9665fa' +
+  '7d7a431232c355e64936a1720ce655c7df4fbdd76390d524716d8ff2d649f77b' +
+  '06cee995fc5d38e1d6be0993495fd1ce4ce409599d7c052ae2a8addbcc956b6c' +
+  'ceb9e310d26742b2edc1c56285d05ee424a56ee13ae1108be197ed7bf957dd38' +
+  'f2f1f7c5afd12c49e06126f6f13d309054d5f051a3066b5b089ac26734bf2b10' +
+  '3c10af74a1f01054baa9cf9b85a624ca5891680500ec8c16c936cedbe1f7631b'
+);
+const IBUICK_TICKET_CLIENT_ID = 'AqI2q9elt9p5aATgE33ucUAao0c5D7wgH07a1vNUd7VTH1xj7d06YNEP414';
+const VCVV_CLIENT_ID = 'VCVV0dy35IFELg9kfsT5885FCi3c5wWALR0oshem4r6A9PZ001BBO0vNVIh';
+
+function modPowBigInt(base, exp, mod) {
+  let result = 1n;
+  let b = base % mod;
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % mod;
+    e >>= 1n;
+    b = (b * b) % mod;
+  }
+  return result;
+}
+
+function rsaPkcs1EncryptBase64(plainBytes) {
+  const kLen = 256;
+  const psLen = kLen - plainBytes.length - 3;
+  const block = new Uint8Array(kLen);
+  block[0] = 0x00;
+  block[1] = 0x02;
+  const rnd = new Uint8Array(psLen);
+  crypto.getRandomValues(rnd);
+  for (let i = 0; i < psLen; i++) {
+    block[2 + i] = rnd[i] === 0 ? 0x01 : rnd[i];
+  }
+  block[2 + psLen] = 0x00;
+  block.set(plainBytes, 3 + psLen);
+  let m = 0n;
+  for (let i = 0; i < kLen; i++) m = (m << 8n) | BigInt(block[i]);
+  let c = modPowBigInt(m, 65537n, IBUICK_TICKET_RSA_N);
+  const out = new Uint8Array(kLen);
+  for (let i = kLen - 1; i >= 0; i--) {
+    out[i] = Number(c & 0xffn);
+    c >>= 8n;
+  }
+  let bin = '';
+  for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
+  return btoa(bin);
+}
+
+function randomAsciiKey16() {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const rnd = new Uint8Array(16);
+  crypto.getRandomValues(rnd);
+  let out = '';
+  for (let i = 0; i < 16; i++) out += chars[rnd[i] % chars.length];
+  return out;
+}
+
+async function decryptAes128CbcBase64(cipherB64, keyStr) {
+  const rawBin = atob(cipherB64);
+  const cipherBytes = new Uint8Array(rawBin.length);
+  for (let i = 0; i < rawBin.length; i++) cipherBytes[i] = rawBin.charCodeAt(i);
+  const keyBytes = new TextEncoder().encode(keyStr);
+  const cryptoKey = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['decrypt']);
+  const plainBuf = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: keyBytes }, cryptoKey, cipherBytes);
+  return new TextDecoder().decode(plainBuf);
+}
+
 export class NativeOnStarChinaClient {
   constructor() {
     this.username = '';
@@ -982,21 +1052,226 @@ export class NativeOnStarChinaClient {
     }
   }
 
+  async _obtainVcvvAccessToken() {
+    const now = Date.now();
+    if (this._vcvvToken && this._vcvvTokenUser === this.username && now < (this._vcvvTokenExp || 0)) {
+      return this._vcvvToken;
+    }
+    const httpPlugin = getNativeHttpPlugin();
+    if (!httpPlugin || !this.accessToken || !this.username || typeof crypto === 'undefined' || !crypto.subtle) {
+      return '';
+    }
+    try {
+      const kStr = randomAsciiKey16();
+      const cipher = rsaPkcs1EncryptBase64(new TextEncoder().encode(kStr));
+      const devId = this._vcvvDevId || (this._vcvvDevId = (crypto.randomUUID ? crypto.randomUUID() : 'bc2203fa-de65-4812-9c90-55434a427921'));
+      const tRes = await httpPlugin.request({
+        method: 'GET',
+        url: 'https://ibuick.apps.sgmsonline.com/service/ibuick/rest/api/private/userInfo/getTicket',
+        headers: {
+          access_token: this.accessToken,
+          cipher,
+          client_id: IBUICK_TICKET_CLIENT_ID,
+          appId: 'iBuick',
+          idpUserId: this.username,
+          buId: this.username,
+          uuId: devId,
+          deviceId: devId,
+          app_version: '12.12.1',
+          'Content-Type': 'application/json;charset=utf-8',
+        },
+        connectTimeout: 5000,
+        readTimeout: 6000,
+      });
+      if (Number(tRes?.status || 0) !== 200) return '';
+      let tBody = tRes?.data;
+      if (typeof tBody === 'string') {
+        try { tBody = JSON.parse(tBody); } catch { return ''; }
+      }
+      if (!tBody?.data || typeof tBody.data !== 'string') return '';
+      const decrypted = await decryptAes128CbcBase64(tBody.data, kStr);
+      const parsedTicket = JSON.parse(decrypted);
+      const ticket = String(parsedTicket?.ticket || '').trim();
+      if (!ticket) return '';
+
+      const exRes = await httpPlugin.request({
+        method: 'POST',
+        url: 'https://vcvv.apps.sgmlink.com/vcvv/am/auth/token/exchangeTokenByTicket',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          client_Id: VCVV_CLIENT_ID,
+          idpUserId: this.username,
+        },
+        data: { ticket },
+        connectTimeout: 5000,
+        readTimeout: 6000,
+      });
+      if (Number(exRes?.status || 0) !== 200) return '';
+      let exBody = exRes?.data;
+      if (typeof exBody === 'string') {
+        try { exBody = JSON.parse(exBody); } catch { return ''; }
+      }
+      const vcvvToken = String(exBody?.data?.accessToken || '').trim();
+      if (!vcvvToken) return '';
+      this._vcvvToken = vcvvToken;
+      this._vcvvTokenUser = this.username;
+      this._vcvvTokenExp = now + 25 * 60 * 1000;
+      return vcvvToken;
+    } catch {
+      return '';
+    }
+  }
+
+  async _fetchVcvvUserVehicles() {
+    const httpPlugin = getNativeHttpPlugin();
+    if (!httpPlugin || !this.accessToken || !this.username) return [];
+    const vcvvToken = await this._obtainVcvvAccessToken();
+    if (!vcvvToken) return [];
+    const mobileOs = /iPhone|iPad|iOS/i.test(globalThis.navigator?.userAgent || '') ? 'IOS' : 'ANDROID';
+    const commonHeaders = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      client_Id: VCVV_CLIENT_ID,
+      idpUserId: this.username,
+      channel: 'BUICK',
+      mobileOs,
+      access_token: vcvvToken,
+      funVersion: '3.3.0',
+    };
+    const results = [];
+    try {
+      const res = await httpPlugin.request({
+        method: 'POST',
+        url: 'https://vcvv.apps.sgmlink.com/vcvv/private/css/vehicle/queryUserVehicle',
+        headers: commonHeaders,
+        data: {},
+        connectTimeout: 5000,
+        readTimeout: 6000,
+      });
+      if (Number(res?.status || 0) === 200) {
+        let body = res?.data;
+        if (typeof body === 'string') {
+          try { body = JSON.parse(body); } catch { body = null; }
+        }
+        if (Array.isArray(body?.data?.bindVehicleList)) results.push(...body.data.bindVehicleList);
+      }
+    } catch {
+      // ignore
+    }
+    if (results.length <= 1) {
+      try {
+        const res = await httpPlugin.request({
+          method: 'GET',
+          url: 'https://vcvv.apps.sgmlink.com/vcvv/private/vcvc/vehicle/searchList',
+          headers: commonHeaders,
+          connectTimeout: 5000,
+          readTimeout: 6000,
+        });
+        if (Number(res?.status || 0) === 200) {
+          let body = res?.data;
+          if (typeof body === 'string') {
+            try { body = JSON.parse(body); } catch { body = null; }
+          }
+          if (Array.isArray(body?.data?.vehicleList)) results.push(...body.data.vehicleList);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return results;
+  }
+
+  async _fetchMobileBizVehicleList() {
+    const collected = [];
+    const extract = (root) => {
+      if (!root || typeof root !== 'object') return;
+      const stack = [root];
+      while (stack.length) {
+        const node = stack.pop();
+        if (!node || typeof node !== 'object') continue;
+        if (Array.isArray(node)) {
+          for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+          continue;
+        }
+        if (node.vehicle && typeof node.vehicle === 'object') collected.push(node);
+        else if (typeof node.vin === 'string' && /^[A-HJ-NPR-Z0-9]{17}$/i.test(node.vin.trim())) collected.push(node);
+        for (const val of Object.values(node).reverse()) {
+          if (val && typeof val === 'object') stack.push(val);
+        }
+      }
+    };
+    try {
+      const d = await this._postWithAuthRetry('/sos/mobileBizAggr/v2/user/vehicle/list', {});
+      extract(d);
+    } catch {
+      try {
+        const d = await this._requestWithAuthRetry('GET', '/sos/mobileBizAggr/v2/user/vehicle/list');
+        extract(d);
+      } catch {
+        // ignore
+      }
+    }
+    if (collected.length <= 1) {
+      try {
+        const acc = await this._requestWithAuthRetry('GET', '/sos/mobileuser/v1/user/subscriber/account');
+        extract(acc);
+      } catch {
+        // ignore
+      }
+    }
+    return collected;
+  }
+
   async getVehicleList() {
     const username = this.username;
     const d = await this._requestWithAuthRetry('GET', `/sos/mobileaggr/v1/user/${encodeURIComponent(this.username)}/suite`);
     if (username !== this.username) throw new Error('安吉星账号已变更，请重新获取车辆列表');
     const suites = new Map();
-    const add = (vehicle, suite) => {
+    const add = (vehicle, suite = {}) => {
+      if (!vehicle || typeof vehicle !== 'object') return;
       const vin = String(vehicle?.vin || '').trim().toUpperCase();
       if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return;
       const previous = suites.get(vin);
+      const rawBrandName = String(
+        vehicle?.brand?.brandNameCH || vehicle?.brandNameCH || vehicle?.make || previous?.brandName || ''
+      ).trim();
+      const brandCode = String(
+        vehicle?.brand?.brandNameEN || vehicle?.brandNameEN || previous?.brandCode || ''
+      ).trim().toUpperCase();
+      const series = String(
+        vehicle?.vehicleSeries || vehicle?.modelDesc || vehicle?.model || previous?.series || ''
+      ).trim();
+      const brandName = rawBrandName.length >= 2
+        ? rawBrandName
+        : (/CADILLAC|凯迪拉克|GT4|CT[456]|XT[456]|LYRIQ|OPTIQ|VISTIQ/i.test(`${brandCode} ${series}`)
+          ? '凯迪拉克'
+          : (/BUICK|别克|君越|君威|昂科|威朗|微蓝|世纪|GL8|E[457]|L7/i.test(`${brandCode} ${series}`) ? '别克' : ''));
+      const modelYear = vehicle?.modelYear || vehicle?.year || previous?.modelYear || '';
+      const plateNumber = String(
+        vehicle?.vehicleInfo?.plateNumber || vehicle?.plateNumber || vehicle?.licensePlate || previous?.plateNumber || ''
+      ).trim();
+      const imageUrl = String(
+        vehicle?.vehicleInfo?.vehicleImageUrl || vehicle?.vehicleImageUrl || previous?.imageUrl || ''
+      ).trim();
+      const source = String(vehicle?.source || previous?.source || '').trim();
+      const vehicleFeatureList = Array.isArray(vehicle?.vehicleFeatureList)
+        ? vehicle.vehicleFeatureList
+        : (previous?.vehicleFeatureList || null);
       suites.set(vin, {
         vehicle: previous?.vehicle || vehicle,
-        subscriberId: previous?.subscriberId || suite.subscriber?.subscriberId || suite.subscriberId || d?.subscriber?.subscriberId || '',
-        accountId: previous?.accountId || suite.account?.accountId || suite.accountId || vehicle.accountId || '',
-        supportedRemote: previous?.supportedRemote || suite.supportedRemote || vehicle.supportedRemote || null,
-        showDataSet: previous?.showDataSet || suite.showDataSet || vehicle.showDataSet || null,
+        subscriberId: previous?.subscriberId || suite?.subscriber?.subscriberId || suite?.subscriberId || d?.subscriber?.subscriberId || '',
+        accountId: previous?.accountId || suite?.account?.accountId || suite?.accountId || vehicle?.accountId || '',
+        supportedRemote: previous?.supportedRemote || suite?.supportedRemote || vehicle?.supportedRemote || null,
+        showDataSet: previous?.showDataSet || suite?.showDataSet || vehicle?.showDataSet || null,
+        brandName,
+        brandCode,
+        series,
+        modelYear,
+        plateNumber,
+        imageUrl,
+        source,
+        vehicleFeatureList,
       });
     };
     // Suite responses can contain the primary suite and nested additional suites.
@@ -1006,15 +1281,40 @@ export class NativeOnStarChinaClient {
       const node = pending.pop();
       if (!node || typeof node !== 'object') continue;
       if (node.vehicle) add(node.vehicle, node);
-      for (const key of ['vehicles', 'vehicleList']) {
-        if (Array.isArray(node[key])) node[key].forEach(vehicle => add(vehicle, node));
+      for (const key of ['vehicles', 'vehicleList', 'bindVehicleList']) {
+        if (Array.isArray(node[key])) node[key].forEach(vehicle => add(vehicle?.vehicle || vehicle, node));
       }
       for (const value of Object.values(node).reverse()) {
         if (value && typeof value === 'object') pending.push(value);
       }
     }
+    // 合并 VCvv queryUserVehicle (data.bindVehicleList[]) 与安吉星多车列表接口，兼容多车账号
+    const [vcvvList, bizList] = await Promise.all([
+      this._fetchVcvvUserVehicles(),
+      suites.size <= 1 ? this._fetchMobileBizVehicleList() : Promise.resolve([]),
+    ]);
+    if (username !== this.username) throw new Error('安吉星账号已变更，请重新获取车辆列表');
+    for (const item of [...vcvvList, ...bizList]) {
+      if (item && typeof item === 'object') {
+        add(item.vehicle || item, item);
+      }
+    }
     this.vehicleSuites = suites;
-    return Array.from(suites, ([vin, suite]) => ({ vin, modelName: formatVehicleModel(suite.vehicle) }));
+    return Array.from(suites, ([vin, suite]) => {
+      const fallbackName = [suite.brandName, suite.series, suite.modelYear].filter(Boolean).join(' ').trim();
+      return {
+        vin,
+        modelName: formatVehicleModel(suite.vehicle) || fallbackName,
+        brandName: suite.brandName || '',
+        brandCode: suite.brandCode || '',
+        series: suite.series || '',
+        modelYear: suite.modelYear || '',
+        plateNumber: suite.plateNumber || '',
+        imageUrl: suite.imageUrl || '',
+        source: suite.source || '',
+        vehicleFeatureList: suite.vehicleFeatureList || null,
+      };
+    });
   }
 
   selectVehicle(vin) {
@@ -1521,7 +1821,7 @@ export class NativeOnStarChinaClient {
     this.pinVerifiedAt = Date.now() / 1000;
   }
 
-  async control(cmd) {
+  async control(cmd, hvacSettings) {
     const spec = this._resolveCmdSpec(cmd);
     const primaryCmd = spec.cmd;
     const fallbackCmd = CMD_FALLBACK_ALIASES[primaryCmd] || '';
@@ -1536,7 +1836,7 @@ export class NativeOnStarChinaClient {
         }
         const d = await this._postWithAuthRetry(
           '/sos/vehoa/v2/remote/control',
-          { type: targetCmd, vin: this.vin, requestChannel: reqChannel },
+          { type: targetCmd, vin: this.vin, requestChannel: reqChannel, ...(targetCmd === CMD_SET_HVAC && hvacSettings ? { hvacSettings } : {}) },
           { 'client-user-id': this.username, channel: 'SOSWMP' }
         );
         const code = d.bizCode;
@@ -1589,11 +1889,11 @@ export class NativeOnStarChinaClient {
     };
   }
 
-  async runCommand(cmd, timeoutSec = 120, intervalMs = 3000, onProgress = null) {
+  async runCommand(cmd, timeoutSec = 120, intervalMs = 3000, onProgress = null, hvacSettings) {
     let requestId;
     let activeChannel = CMD_REQUEST_CHANNELS[cmd] || 'legacy';
     try {
-      const ctrl = await this.control(cmd);
+      const ctrl = hvacSettings ? await this.control(cmd, hvacSettings) : await this.control(cmd);
       requestId = typeof ctrl === 'string' ? ctrl : ctrl.requestId;
       if (ctrl && typeof ctrl === 'object' && ctrl.requestChannel) {
         activeChannel = ctrl.requestChannel;
@@ -2538,6 +2838,15 @@ export class NativeOnStarChinaClient {
       }
     }
     return telemetry;
+  }
+
+  async setClimateSettings(hvacSettings) {
+    const result = await this.runCommand(CMD_SET_HVAC, 120, 3000, null, hvacSettings);
+    const response = result.commandResponse || {};
+    if (!result.completed) throw new Error('等待空调设置确认超时');
+    if (!SUCCESS_STATUSES.has(String(response.status || '').trim().toLowerCase())) {
+      throw new Error(response.errorMessage || response.message || result.bizCode || '车辆未确认空调设置');
+    }
   }
 
   async sendCommand(action, onProgress = null) {

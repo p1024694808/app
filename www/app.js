@@ -1,3 +1,4 @@
+import { buildClimateSettings } from './climate-cockpit.mjs';
 import vehicleDefaults from './vehicle-defaults.json';
 import { selectCatalogModel, preferredModelId } from './vehicle-catalog.mjs';
 import { bakeWorldGeometry, inferModelRig, matchesModelMaterial, collectPlateAnchors, mountPlate } from './vehicle-rig.mjs';
@@ -2803,23 +2804,6 @@ function syncUIState() {
     qst.classList.toggle('active', bound && realEngineOn === true);
     qstl.textContent = bound && realEngineOn === true ? '运行中' : '远程启动';
   }
-  const qac = document.querySelector('#quickAcBtn');
-  const qacl = document.querySelector('#quickAcLabel');
-  if (qac && qacl) {
-    qac.classList.toggle('active', bound && realEngineOn === true);
-    qacl.textContent = bound && realEngineOn === true ? '空调开' : '空调';
-  }
-  const racBtn = document.querySelector('#remoteAcToggleBtn');
-  const racSub = document.querySelector('#remoteAcSub');
-  if (racBtn) {
-    racBtn.classList.toggle('active', bound && realEngineOn === true);
-    racBtn.textContent = bound && realEngineOn === true ? '关闭空调' : '开启空调';
-  }
-  if (racSub) {
-    racSub.textContent = bound && realEngineOn === true
-      ? '远程空调 / 引擎预热运行中'
-      : '按车型能力启用 · 支持远程预热与制冷';
-  }
   applyFeatureVisibility();
 
   // Flagship 2x5 OnStar tiles + 3D Showcase Pills active state
@@ -3364,8 +3348,6 @@ const FEATURE_BUTTON_RULES = [
   ['#quickWinBtn', ['VK_All_Win_Ctrl']],
   ['#quickTrunkBtn', ['VK_Power_Rear_Closure_Ctrl']],
   ['#quickStartBtn', ['VK_Engine_Ctrl']],
-  ['#quickAcBtn', ['VK_Air_Condition_Ctrl']],
-  ['#remoteAcBar', ['VK_Air_Condition_Ctrl']],
   ['#quickHornBtn', ['VK_Locate_Alarm_Ctrl_Low', 'VK_Locate_Alarm_Ctrl_High']],
 ];
 const FEATURE_ACT_RULES = {
@@ -3375,7 +3357,6 @@ const FEATURE_ACT_RULES = {
   start: ['VK_Engine_Ctrl'],
   cancelStart: ['VK_Engine_Ctrl'],
   toggleStart: ['VK_Engine_Ctrl'],
-  toggleAc: ['VK_Air_Condition_Ctrl'],
   openWindows: ['VK_All_Win_Ctrl'],
   closeWindows: ['VK_All_Win_Ctrl'],
   toggleWindows: ['VK_All_Win_Ctrl'],
@@ -3395,7 +3376,14 @@ const CONTROL_FEATURE_CODES = [
   'VK_Locate_Alarm_Ctrl_Low',
   'VK_Locate_Alarm_Ctrl_High',
 ];
+function climateSupported() {
+  return isBound() && hasNativeOnStarHttp() &&
+    hasAnyFeature(currentVehicleFeatures()?.features || [], ['VK_Air_Condition_Ctrl']) === true;
+}
+
 function applyFeatureVisibility() {
+  const climateEntry = document.querySelector('#openClimateCockpit');
+  if (climateEntry) climateEntry.hidden = !climateSupported();
   // 没登录或能力表里没有任何车控项时一律 fail-open 全部显示，避免老款车型整排按钮消失
   const rec = isBound() ? currentVehicleFeatures() : null;
   const hasControlRules = Boolean(rec && hasAnyFeature(rec.features, CONTROL_FEATURE_CODES) === true);
@@ -5307,9 +5295,24 @@ async function loadFreshCaptcha() {
 
 let finishVehicleSelection = null;
 
-function pickBoundVehicle(vehicles, currentVin = '') {
+function openHomeNameModal() {
+  if (!homeNameModal || !homeNameInput) return;
+  homeNameInput.value = customHomeName;
+  homeNameModal.hidden = false;
+  homeNameInput.focus();
+}
+
+function maskVehicleVin(vin = '') {
+  const clean = String(vin || '').trim().toUpperCase();
+  if (clean.length >= 10) return `VIN:${clean.slice(0, 3)}******${clean.slice(-4)}`;
+  return clean ? `VIN:${clean}` : '';
+}
+
+function pickBoundVehicle(vehicles, currentVin = '', { allowRename = false } = {}) {
   return new Promise(resolve => {
     const trigger = document.activeElement;
+    const renameBtn = document.querySelector('#boundVehicleRenameBtn');
+    if (renameBtn) renameBtn.hidden = !allowRename;
     finishVehicleSelection = vin => {
       finishVehicleSelection = null;
       boundVehicleModal.hidden = true;
@@ -5319,13 +5322,57 @@ function pickBoundVehicle(vehicles, currentVin = '') {
     boundVehicleList.replaceChildren(...vehicles.map(vehicle => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'diag-row';
+      button.className = 'bound-vehicle-card';
+      const isCurrent = vehicle.vin === currentVin;
+      if (isCurrent) {
+        button.setAttribute('aria-current', 'true');
+        const badge = document.createElement('span');
+        badge.className = 'bound-vehicle-badge';
+        badge.textContent = '当前车辆';
+        button.append(badge);
+      }
+
+      const info = document.createElement('div');
+      info.className = 'bound-vehicle-info';
+
+      const top = document.createElement('div');
+      top.className = 'bound-vehicle-card-top';
+      if (vehicle.brandName) {
+        const brand = document.createElement('span');
+        brand.className = 'bound-vehicle-brand-pill';
+        brand.textContent = vehicle.brandName;
+        top.append(brand);
+      }
       const title = document.createElement('strong');
-      title.textContent = vehicle.modelName || '安吉星车辆';
-      const detail = document.createElement('small');
-      detail.textContent = `${vehicle.vin === currentVin ? '当前 · ' : ''}VIN 尾号 ${vehicle.vin.slice(-6)}`;
-      if (vehicle.vin === currentVin) button.setAttribute('aria-current', 'true');
-      button.append(title, detail);
+      title.className = 'bound-vehicle-card-title';
+      title.textContent = vehicle.series || vehicle.modelName || '安吉星车辆';
+      top.append(title);
+      info.append(top);
+
+      const vinLine = document.createElement('div');
+      vinLine.className = 'bound-vehicle-card-vin';
+      vinLine.textContent = maskVehicleVin(vehicle.vin);
+      info.append(vinLine);
+
+      if (vehicle.plateNumber) {
+        const plateLine = document.createElement('div');
+        plateLine.className = 'bound-vehicle-card-plate';
+        plateLine.textContent = vehicle.plateNumber;
+        info.append(plateLine);
+      }
+
+      button.append(info);
+
+      if (vehicle.imageUrl) {
+        const img = document.createElement('img');
+        img.className = 'bound-vehicle-thumb';
+        img.src = vehicle.imageUrl;
+        img.alt = title.textContent;
+        img.loading = 'lazy';
+        img.addEventListener('error', () => img.remove());
+        button.append(img);
+      }
+
       button.addEventListener('click', () => finishVehicleSelection?.(vehicle.vin));
       return button;
     }));
@@ -5333,6 +5380,11 @@ function pickBoundVehicle(vehicles, currentVin = '') {
     boundVehicleList.querySelector('button')?.focus();
   });
 }
+
+document.querySelector('#boundVehicleRenameBtn')?.addEventListener('click', () => {
+  finishVehicleSelection?.('');
+  openHomeNameModal();
+});
 
 document.querySelector('#cancelBoundVehicleBtn')?.addEventListener('click', () => finishVehicleSelection?.(''));
 boundVehicleModal?.addEventListener('click', event => {
@@ -5388,7 +5440,7 @@ function resetPreviousVehicleData(previousVin, nextVin) {
   latestNativeProfile = null;
 }
 
-boundVehicleBtn?.addEventListener('click', async () => {
+async function openBoundVehicleSwitcher() {
   if (!isBound() || !useNativeChinaDirect() || vehicleSwitching || passwordLoginBusy) return;
   if (commandBusy || nativeTelemetryRequests || cloudReportState.loading) {
     showToast('车辆请求正在处理，请稍后再切换');
@@ -5396,13 +5448,13 @@ boundVehicleBtn?.addEventListener('click', async () => {
   }
   const binding = accountBinding;
   vehicleSwitching = true;
-  boundVehicleBtn.disabled = true;
+  if (boundVehicleBtn) boundVehicleBtn.disabled = true;
   try {
     nativeOnStarClient.configure(binding);
     const vehicles = await nativeOnStarClient.getVehicleList();
     if (binding !== accountBinding) return;
     if (!vehicles.length) throw new Error('安吉星暂未返回绑定车辆，请稍后重试');
-    const vin = await pickBoundVehicle(vehicles, binding.vin);
+    const vin = await pickBoundVehicle(vehicles, binding.vin, { allowRename: true });
     if (!vin || vin === binding.vin || binding !== accountBinding) return;
     await appLicense.verify(true, vin);
     if (binding !== accountBinding) return;
@@ -5413,19 +5465,23 @@ boundVehicleBtn?.addEventListener('click', async () => {
     resetPreviousVehicleData(previousVin, vin);
     localStorage.setItem(ACCOUNT_BINDING_STORAGE_KEY, JSON.stringify(accountBinding));
     syncAccountUI();
+    syncModelHeaderLabels();
     applyRemoteTelemetry({ vin, vehicle, modelName: selected.modelName || `VIN 尾号 ${vin.slice(-6)}` });
     showToast('已切换绑定车辆');
   } catch (err) {
     showToast(err.message || '切换车辆失败');
   } finally {
     vehicleSwitching = false;
-    boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
+    if (boundVehicleBtn) boundVehicleBtn.disabled = !isBound() || !useNativeChinaDirect();
   }
   if (accountBinding !== binding && isBound()) {
+    void refreshVehicleCapabilities('切换车辆后');
     void syncVehicleTelemetry(false).catch(() => showToast('已切换车辆，暂未同步到车况'));
     void refreshNativeVehicleProfile(false);
   }
-});
+}
+
+boundVehicleBtn?.addEventListener('click', () => { void openBoundVehicleSwitcher(); });
 
 async function finishPasswordLoginSuccess(data, pin, { phone, password }) {
   const previousVin = accountBinding.vin;
@@ -6973,7 +7029,7 @@ tripRefreshBtn?.addEventListener('click', () => {
 });
 
 // Shared strict receipt-only remote vehicle control dispatcher (used by Home, Control & 3D Lock Pins!)
-const REMOTE_VEHICLE_ACTIONS = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'toggleAc', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
+const REMOTE_VEHICLE_ACTIONS = ['lock', 'unlock', 'toggleLock', 'start', 'cancelStart', 'toggleStart', 'openWindows', 'closeWindows', 'toggleWindows', 'sunroof', 'openTrunk', 'closeTrunk', 'toggleTrunk', 'horn', 'stopHorn', 'toggleHorn'];
 const CHINA_SUPPORTED_REMOTE_ACTIONS = [
   'lock',
   'unlock',
@@ -7027,7 +7083,6 @@ async function dispatchRealVehicleAction(rawAct, confirm = false) {
   const realTrunkOpen = realVehicleStatus.trunkOpen;
   if (rawAct === 'toggleLock') resolvedAct = realLocked === true ? 'unlock' : 'lock';
   if (rawAct === 'toggleStart') resolvedAct = realEngineOn === true ? 'cancelStart' : 'start';
-  if (rawAct === 'toggleAc') resolvedAct = realEngineOn === true ? 'cancelStart' : 'start';
   if (rawAct === 'toggleHorn') resolvedAct = realHornActive === true ? 'stopHorn' : 'horn';
   if (rawAct === 'toggleWindows') resolvedAct = realWindowsOpen === true ? 'closeWindows' : 'openWindows';
   if (rawAct === 'toggleTrunk') resolvedAct = realTrunkOpen === true ? 'closeTrunk' : 'openTrunk';
@@ -7041,7 +7096,6 @@ async function dispatchRealVehicleAction(rawAct, confirm = false) {
   }
 
   let actionLabel = ACTION_NAME_CN[resolvedAct] || resolvedAct;
-  if (rawAct === 'toggleAc') actionLabel = realEngineOn === true ? '空调关闭' : '空调开启';
   if (resolvedAct === 'horn' && realHornActive !== true) {
     const hornLevel = await pickHornLevel();
     if (!hornLevel) return false;
@@ -7274,10 +7328,11 @@ function closeHomeNameModal() {
 }
 
 carTitleEl?.addEventListener('click', () => {
-  if (!homeNameModal || !homeNameInput) return;
-  homeNameInput.value = customHomeName;
-  homeNameModal.hidden = false;
-  homeNameInput.focus();
+  if (isBound() && useNativeChinaDirect()) {
+    void openBoundVehicleSwitcher();
+    return;
+  }
+  openHomeNameModal();
 });
 document.querySelector('#cancelHomeNameBtn')?.addEventListener('click', closeHomeNameModal);
 homeNameModal?.addEventListener('click', event => {
@@ -8548,6 +8603,144 @@ function toggleCabinView() {
 cabinTopBtn?.addEventListener('click', toggleCabinView);
 cabinExitBtn?.addEventListener('click', toggleCabinView);
 cabinSunroofBtn?.addEventListener('click', () => executeAction('demoSunroof'));
+
+// Climate drafts and the last confirmed settings are independent of showroom simulation.
+{
+  const entry = document.querySelector('#openClimateCockpit');
+  const panel = document.querySelector('#climatePanel');
+  const status = document.querySelector('#climateStatus');
+  const draftControls = document.querySelector('#climateDraft');
+  const enabled = document.querySelector('#climateEnabled');
+  const temperature = document.querySelector('#climateTemperature');
+  const fan = document.querySelector('#climateFan');
+  const mode = document.querySelector('#climateMode');
+  const preview = document.querySelector('#climatePreview');
+  const apply = document.querySelector('#applyClimateCockpit');
+  const airflow = document.createElement('div');
+  airflow.id = 'climateAirflow';
+  airflow.hidden = true;
+  airflow.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 3; i++) airflow.append(document.createElement('i'));
+  document.querySelector('#stageWrap').append(airflow);
+
+  const confirmedByVehicle = new Map();
+  let previousView = 'home';
+  let openVehicle = '';
+  let pending = false;
+  const vehicleKey = () => JSON.stringify([accountBinding.username, accountBinding.vin]);
+  const readDraft = () => ({
+    enabled: enabled.checked, temperature: Number(temperature.value), fan: Number(fan.value), mode: mode.value,
+  });
+
+  function refreshPreview() {
+    const draft = readDraft();
+    const confirmed = confirmedByVehicle.get(openVehicle);
+    const previewing = preview.getAttribute('aria-pressed') === 'true';
+    const visible = previewing ? draft : confirmed;
+    document.querySelector('#climateTemperatureText').textContent = draft.temperature + '°C';
+    document.querySelector('#climateFanText').textContent = draft.mode === 'auto' ? '自动' : draft.mode === 'defrost' ? '1 档' : draft.fan + ' 档';
+    const tint = value => value < 24 ? '#3899ff' : value > 24 ? '#f16c7a' : '#8b99b0';
+    temperature.style.setProperty('--climate-tint', tint(draft.temperature));
+    airflow.hidden = panel.hidden || !state.ready || !state.inCabin || !visible?.enabled;
+    if (visible) {
+      airflow.style.setProperty('--climate-tint', tint(visible.temperature));
+      const speed = visible.mode === 'defrost' ? 1 : visible.fan;
+      airflow.style.setProperty('--climate-speed', (1.7 - speed * 0.2) + 's');
+    }
+    mode.disabled = temperature.disabled = !draft.enabled;
+    fan.disabled = !draft.enabled || draft.mode !== 'manual';
+  }
+
+  function closePanel() {
+    if (panel.hidden) return;
+    panel.hidden = true;
+    openVehicle = '';
+    preview.setAttribute('aria-pressed', 'false');
+    refreshPreview();
+    if (state.inCabin && previousView !== 'cabin') flyCameraTo(previousView);
+  }
+
+  entry.addEventListener('click', () => {
+    if (!climateSupported()) return;
+    const key = vehicleKey();
+    openVehicle = key;
+    previousView = state.activeView || 'home';
+    const current = confirmedByVehicle.get(key);
+    const saved = current || { enabled: true, temperature: 24, fan: 3, mode: 'manual' };
+    enabled.checked = saved.enabled;
+    temperature.value = saved.temperature;
+    fan.value = saved.fan;
+    mode.value = saved.mode;
+    status.textContent = current ? current.enabled ? '上次已确认 · ' + current.temperature + '°C · ' + ({ manual: '手动', auto: 'AUTO', defrost: '前挡除雾' })[current.mode] : '上次已确认 · 空调已关闭' : '实车空调状态未知';
+    draftControls.disabled = pending;
+    panel.hidden = false;
+    if (state.ready && !state.inCabin) flyCameraTo('cabin');
+    refreshPreview();
+    document.querySelector('#closeClimateCockpit').focus();
+  });
+  document.querySelector('#closeClimateCockpit').addEventListener('click', closePanel);
+  new MutationObserver(() => {
+    if (entry.hidden || (openVehicle && openVehicle !== vehicleKey())) closePanel();
+  }).observe(entry, { attributes: true, attributeFilter: ['hidden'] });
+  panel.addEventListener('input', refreshPreview);
+  preview.addEventListener('click', () => {
+    preview.setAttribute('aria-pressed', String(preview.getAttribute('aria-pressed') !== 'true'));
+    refreshPreview();
+  });
+  apply.addEventListener('click', async () => {
+    if (pending || commandBusy || vehicleSwitching || passwordLoginBusy || !climateSupported()) return;
+    const key = vehicleKey();
+    const draft = readDraft();
+    const label = draft.mode === 'defrost' ? '前挡除雾' : '空调设置';
+    pending = true;
+    draftControls.disabled = true;
+    let ownsCommand = false;
+    let started = false;
+    try {
+      const accepted = await showConfirmCommandModal({
+        title: draft.enabled ? '执行' + label : '关闭空调',
+        desc: draft.enabled ? '将向当前绑定车辆发送指令，必要时先远程启动车辆。' : '关闭空调将同时取消远程启动。',
+      });
+      if (!accepted || key !== vehicleKey() || panel.hidden || !climateSupported()) return;
+      await appLicense.verify(false);
+      if (key !== vehicleKey() || commandBusy || vehicleSwitching || passwordLoginBusy || !climateSupported()) return;
+      commandBusy = true;
+      ownsCommand = true;
+      nativeOnStarClient.configure(accountBinding);
+      status.textContent = '等待车辆确认…';
+      let hvac;
+      if (draft.enabled) hvac = buildClimateSettings(draft);
+      if (!draft.enabled || realVehicleStatus.engineOn !== true) {
+        const action = draft.enabled ? 'start' : 'cancelStart';
+        const result = await nativeOnStarClient.sendCommand(action);
+        if (key !== vehicleKey()) return;
+        if (result.status !== 'succeeded') throw new Error(result.message || '车辆尚未确认远程启动状态');
+        started = draft.enabled;
+        if (result.telemetry) applyRemoteTelemetry(result.telemetry);
+      }
+      if (draft.enabled) await nativeOnStarClient.setClimateSettings(hvac);
+      if (key !== vehicleKey()) return;
+      confirmedByVehicle.set(key, draft);
+      if (openVehicle === key) {
+        preview.setAttribute('aria-pressed', 'false');
+        status.textContent = draft.enabled ? '车辆已确认 · ' + label : '车辆已确认 · 空调已关闭';
+        refreshPreview();
+      }
+      showToast(draft.enabled ? label + '已确认' : '空调已关闭');
+    } catch (err) {
+      if (key === vehicleKey()) {
+        const message = (started ? '车辆已启动，' + label + '未确认：' : '') + (err.message || label + '执行失败');
+        if (openVehicle === key) status.textContent = message;
+        showToast(message);
+      }
+    } finally {
+      if (ownsCommand) commandBusy = false;
+      pending = false;
+      draftControls.disabled = false;
+    }
+  });
+}
+
 
 // Tab Navigation (Per-Tab Flagship Layout Matching ui_redesign_preview.md 1:1)
 // ANDROID_INTERCONNECT_CARPLAY: 无线 CarPlay 桥接（BLE EIR -> L2CAP/iAP2 -> Wi-Fi P2P -> CarPlay RTSP/H.264/Audio -> MediaProjection/CarLife Hook）

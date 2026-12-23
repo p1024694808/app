@@ -1438,32 +1438,57 @@ export function mountDigitalKey({ showToast = () => {}, addActionLog = () => {},
     const def = RKE_COMMANDS[action];
     if (!def) throw new Error(`未知蓝牙车控动作：${action}`);
     const { cmd, ack, check } = def;
-    const isMultiStep = action === 'trunk' || action === 'winOpen' || action === 'winClose';
-    const resultTimeoutMs = isMultiStep ? 12000 : 8000;
+    const isWindow = action === 'winOpen' || action === 'winClose';
+    const isMultiStep = action === 'trunk' || isWindow;
+    const minResultLen = (action === 'lock' || action === 'unlock' || isWindow) ? 18 : 15;
+    const resultTimeoutMs = isMultiStep ? 16000 : 8000;
+    const nonZeroBytes = (arr) => Array.isArray(arr) && arr.length === 4 && arr.some((b) => b !== 0);
+    const sameToken = (a, b) => a.length === 4 && b.length === 4 && a.every((v, idx) => v === b[idx]);
     rkeBusy = true;
     try {
+      // 先清空本次指令之前已入队的残留帧序号基准，避免抢到旧指令遗留的 0204 挑战或 0303 结果
+      const challengeMinOrder = frameOrder;
       await writeFrame(0x10, [0x02, 0x04, 0x01, 0x01, cmd], true);
-      const ch = await waitFrame((f) => f.encrypted && f.plain[0] === 0x02 && f.plain[1] === 0x04 && f.plain[2] === 0x00, 6000, 'RKE 挑战');
-      const token = ch.plain.slice(7, 11);
+      const ch = await waitFrame(
+        (f) => f.order > challengeMinOrder && f.encrypted && f.plain[0] === 0x02 && f.plain[1] === 0x04 && f.plain[2] === 0x00 && f.plain.length >= 11,
+        6000,
+        'RKE 挑战',
+      );
+      const token = Array.from(ch.plain.slice(7, 11));
       await writeFrame(0x14, [0x02, 0x03, 0x02, 0x05, cmd, ...token], true);
-      // 车窗/尾门会先发中间进度帧（如尾门 0x02、车窗 0x04/0x06），需逐帧回执直到终态或超时
+      // 车窗/尾门会先发中间进度帧（如尾门 0x02、升窗 7→6→4→1、降窗 1→4→6→7），需逐帧回执直到终态或超时；
+      // 同时只消费完整长度的 0303 执行结果帧（短帧 0303 留给 waitFrame 内的 acknowledgeAuxFrame 处理）。
       const deadline = Date.now() + resultTimeoutMs;
       let done = null;
       let ok = false;
       while (Date.now() < deadline) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) break;
-        const frame = await waitFrame((f) => f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x03, remaining, '执行结果');
-        done = frame;
+        const frame = await waitFrame(
+          (f) => f.order > challengeMinOrder && f.encrypted && f.plain[0] === 0x03 && f.plain[1] === 0x03 && f.plain.length >= minResultLen,
+          remaining,
+          '执行结果',
+        );
         await writeFrame(0x00, [0x03, 0x03, 0x00, 0x01, 0x00, 0x01, 0x03, ack, 0x01, 0x00], true).catch(() => {});
+        const frameToken = Array.from(frame.plain.slice(6, 10));
+        if (nonZeroBytes(token) && nonZeroBytes(frameToken) && !sameToken(token, frameToken)) {
+          note(`忽略旧令牌 RKE 结果 ${action}`);
+          continue;
+        }
+        done = frame;
+        note(`RKE ${action} 结果 ${toHex(frame.plain.slice(12, Math.min(frame.plain.length, 18)))}`);
         if (check(frame.plain)) {
           ok = true;
           break;
         }
-        // 非多阶段动作（锁/解/启停）只等一帧；多阶段动作在中间进度帧时继续等待终态
-        const isProgress = (action === 'trunk' && frame.plain[14] === 0x02)
-          || ((action === 'winOpen' || action === 'winClose') && [0x02, 0x03, 0x04, 0x05, 0x06].includes(frame.plain[14]));
+        // 尾门运动中(0x00/0x02)、车窗升降全过程(0x01..0x07，含升窗起态 7→6→4→1 与降窗起态 1→4→6→7 及四窗不同步)均属中间进度帧
+        const winBytes = isWindow ? frame.plain.slice(14, 18) : null;
+        const isProgress = (action === 'trunk' && (frame.plain[14] === 0x00 || frame.plain[14] === 0x02))
+          || (isWindow && winBytes.length === 4 && winBytes.every((b) => b >= 0x01 && b <= 0x07));
         if (!isProgress) break;
+      }
+      if (!ok) {
+        note(`RKE ${action} 未确认终态`);
       }
       if (ok && done) {
         m.atc = atc;

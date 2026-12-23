@@ -33,6 +33,10 @@ export function mountAndroidInterconnect(showToast) {
         card.classList.add('is-connected');
         badge.textContent = '别克Car · 已连接';
         badge.style.color = '#1f9d6b';
+      } else if (s?.connecting) {
+        card.classList.remove('is-connected');
+        badge.textContent = '别克Car · 连接中…';
+        badge.style.color = '#9cc8ff';
       } else {
         card.classList.remove('is-connected');
         badge.textContent = '别克Car · 未连接';

@@ -205,6 +205,7 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
   const triggerRuntime = new Map(); // sceneId -> { armed, awayStreak, lastFiredAt }
   let lastGlobalAutoFiredAt = 0;
   let lastGlobalAutoMode = '';
+  let pendingAutoCheck = false;
 
   function loadScenes() {
     try {
@@ -404,7 +405,7 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
           }
           if (!ok) {
             finalResult = `failed@${i + 1}`;
-            const hint = errMsg ? `：${errMsg}` : '';
+            const hint = errMsg ? `：${errMsg}` : '：车辆未确认执行结果';
             showToast(`第 ${i + 1} 步失败${hint}`);
             addActionLog(`蓝牙创想室「${scene.name}」第 ${i + 1} 步失败${hint}`, 'error');
             break;
@@ -462,15 +463,27 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
       if (tr.mode === 'near') {
         if (rssi <= threshold - HYSTERESIS_DBM) {
           rt.armed = true;
-        } else if (rssi >= threshold && rt.armed && !runCtx && !crossBlocked && now - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
-          rt.armed = false;
-          rt.lastFiredAt = now;
-          lastGlobalAutoFiredAt = now;
-          lastGlobalAutoMode = 'near';
+        } else if (rssi >= threshold && rt.armed && !runCtx && !pendingAutoCheck && !crossBlocked && now - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
+          pendingAutoCheck = true;
           Promise.resolve(dk?.isDrivingBlocked?.()).then((blocked) => {
-            if (blocked) return;
+            if (blocked || runCtx || !rt.armed) return;
+            const fireAt = Date.now();
+            rt.armed = false;
+            rt.lastFiredAt = fireAt;
+            lastGlobalAutoFiredAt = fireAt;
+            lastGlobalAutoMode = 'near';
             void run(scene.id, { auto: true });
-          }).catch(() => { void run(scene.id, { auto: true }); });
+          }).catch(() => {
+            if (runCtx || !rt.armed) return;
+            const fireAt = Date.now();
+            rt.armed = false;
+            rt.lastFiredAt = fireAt;
+            lastGlobalAutoFiredAt = fireAt;
+            lastGlobalAutoMode = 'near';
+            void run(scene.id, { auto: true });
+          }).finally(() => {
+            pendingAutoCheck = false;
+          });
           break;
         }
       } else if (tr.mode === 'away') {
@@ -479,16 +492,29 @@ export function mountBleScenes({ showToast = () => {}, addActionLog = () => {} }
           rt.awayStreak = 0;
         } else if (rssi <= threshold) {
           rt.awayStreak += 1;
-          if (rt.awayStreak >= AWAY_TICKS_REQUIRED && rt.armed && !runCtx && !crossBlocked && now - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
-            rt.armed = false;
-            rt.awayStreak = 0;
-            rt.lastFiredAt = now;
-            lastGlobalAutoFiredAt = now;
-            lastGlobalAutoMode = 'away';
+          if (rt.awayStreak >= AWAY_TICKS_REQUIRED && rt.armed && !runCtx && !pendingAutoCheck && !crossBlocked && now - rt.lastFiredAt >= AUTO_COOLDOWN_MS) {
+            pendingAutoCheck = true;
             Promise.resolve(dk?.isDrivingBlocked?.()).then((blocked) => {
-              if (blocked) return;
+              if (blocked || runCtx || !rt.armed) return;
+              const fireAt = Date.now();
+              rt.armed = false;
+              rt.awayStreak = 0;
+              rt.lastFiredAt = fireAt;
+              lastGlobalAutoFiredAt = fireAt;
+              lastGlobalAutoMode = 'away';
               void run(scene.id, { auto: true });
-            }).catch(() => { void run(scene.id, { auto: true }); });
+            }).catch(() => {
+              if (runCtx || !rt.armed) return;
+              const fireAt = Date.now();
+              rt.armed = false;
+              rt.awayStreak = 0;
+              rt.lastFiredAt = fireAt;
+              lastGlobalAutoFiredAt = fireAt;
+              lastGlobalAutoMode = 'away';
+              void run(scene.id, { auto: true });
+            }).finally(() => {
+              pendingAutoCheck = false;
+            });
             break;
           }
         } else {

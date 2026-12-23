@@ -1650,6 +1650,24 @@
     .onstar-tile span { font-size: 13.5px; font-weight: 650; line-height: 1.2; color: var(--text-primary); }
     .onstar-tile small { font-size: 10.5px; font-weight: 500; color: var(--text-muted); line-height: 1.2; }
 
+    #openClimateCockpit { width: 100%; text-align: left; margin-bottom: 12px; color: var(--text-primary); }
+    #openClimateCockpit[hidden], #climatePanel[hidden], #climateAirflow[hidden] { display: none; }
+    #climatePanel {
+      position: fixed; inset: auto 0 0; z-index: 70; max-height: 60dvh; overflow: auto;
+      padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+      border: 1px solid var(--border-strong); border-radius: 22px 22px 0 0;
+      background: var(--surface-solid); color: var(--text-primary);
+    }
+    #climatePanel header, .climate-controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    #climatePanel label { display: block; margin: 12px 0; }
+    #climatePanel input[type="range"] { width: 100%; }
+    #climateTemperature { accent-color: var(--climate-tint, #8b99b0); }
+    #climateTemperatureScale { height: 4px; border-radius: 4px; background: linear-gradient(90deg,#3899ff,#8b99b0,#f16c7a); }
+    #climateAirflow { position: absolute; inset: 43% 16% auto; display: flex; justify-content: space-around; pointer-events: none; z-index: 4; }
+    #climateAirflow i { width: 12%; height: 32px; border-radius: 50%; background: linear-gradient(180deg,transparent,var(--climate-tint),transparent); animation: cabin-airflow var(--climate-speed,1s) infinite linear; }
+    @keyframes cabin-airflow { from { transform: translateY(0) scale(.5); opacity: .6; } to { transform: translateY(28px) scale(1.5); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { #climateAirflow i { animation: none; opacity: .35; } }
+
     /* Control Tab Enterprise Climate Cockpit Bar */
     .climate-cockpit-bar {
       display: flex;
@@ -1845,13 +1863,57 @@
       border: 1px solid var(--border);
       font-size: 12.5px;
     }
-    .bound-vehicle-button { width: 100%; gap: 10px; color: var(--text-primary); text-align: left; }
-    .bound-vehicle-button strong { margin-left: auto; text-align: right; overflow-wrap: anywhere; }
-    .bound-vehicle-button:not(:disabled) { cursor: pointer; }
-    .bound-vehicle-button:not(:disabled)::after { content: '›'; color: var(--text-secondary); }
-    .bound-vehicle-list { display: grid; gap: 8px; max-height: 55vh; overflow: auto; }
-    .bound-vehicle-list button { gap: 12px; color: var(--text-primary); text-align: left; }
-    .bound-vehicle-list small { color: var(--text-secondary); white-space: nowrap; }
+    .bound-vehicle-list { display: grid; gap: 12px; max-height: 60vh; overflow: auto; padding: 2px 0; }
+    .bound-vehicle-header-actions { display: flex; align-items: center; gap: 8px; }
+    .bound-vehicle-card {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      padding: 16px 14px 14px;
+      border-radius: 16px;
+      border: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
+      background: var(--surface-card, rgba(255,255,255,0.06));
+      color: var(--text-primary);
+      text-align: left;
+      cursor: pointer;
+      overflow: hidden;
+      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+    .bound-vehicle-card:active { transform: scale(0.985); }
+    .bound-vehicle-card[aria-current="true"] {
+      border-color: rgba(59, 130, 246, 0.65);
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.14), rgba(59, 130, 246, 0.04));
+    }
+    .bound-vehicle-badge {
+      position: absolute;
+      top: 0;
+      right: 0;
+      padding: 3px 10px;
+      border-bottom-left-radius: 10px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .bound-vehicle-info { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
+    .bound-vehicle-card-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .bound-vehicle-brand-pill {
+      flex-shrink: 0;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(59, 130, 246, 0.14);
+      color: #60a5fa;
+    }
+    .bound-vehicle-card-title { font-size: 16px; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bound-vehicle-card-vin { font-size: 12px; color: var(--text-secondary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .bound-vehicle-card-plate { font-size: 13px; font-weight: 600; color: var(--text-primary); opacity: 0.9; }
+    .bound-vehicle-thumb { width: 96px; height: 54px; object-fit: contain; flex-shrink: 0; border-radius: 8px; }
     .badge-ok {
       padding: 2px 8px;
       border-radius: 999px;
@@ -4338,7 +4400,7 @@
       <div class="hdr-mode hdr-home">
         <div class="car-title-wrap">
           <div class="car-title-row">
-            <button class="car-title" id="carTitle" type="button" aria-haspopup="dialog" aria-controls="homeNameModal" title="点击修改名称">君越艾维亚</button>
+            <button class="car-title" id="carTitle" type="button" aria-haspopup="dialog" aria-controls="boundVehicleModal" title="点击切换车辆或修改名称">君越艾维亚</button>
             <span class="bt-dot" id="connPillDot" style="background:var(--warning);box-shadow:0 0 6px var(--warning)"></span>
             <span id="connPill" hidden><span id="connPillText">未绑定</span></span>
           </div>
@@ -4647,15 +4709,6 @@
             </span>
             <span class="round-label" id="quickStartLabel">远程启动</span>
           </button>
-          <button class="round-ctl" data-act="toggleAc" id="quickAcBtn">
-            <span class="round-circle">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 3.2v17.6M4.4 7.6l15.2 8.8M19.6 7.6L4.4 16.4"/>
-                <path d="M12 3.2l-2.1 2.1M12 3.2l2.1 2.1M12 20.8l-2.1-2.1M12 20.8l2.1-2.1"/>
-              </svg>
-            </span>
-            <span class="round-label" id="quickAcLabel">空调</span>
-          </button>
           <button class="round-ctl" data-act="toggleHorn" id="quickHornBtn">
             <span class="round-circle">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -4669,6 +4722,11 @@
         </div>
 
         <!-- 2-Column Flagship Bento Cards: 车辆位置 + 全车体检 -->
+        <button class="climate-cockpit-bar" id="openClimateCockpit" type="button" hidden>
+          <span class="climate-cockpit-left"><span class="climate-cockpit-ico" aria-hidden="true">❄</span>
+          <span><span class="climate-cockpit-title">空调座舱</span><br><span class="climate-cockpit-sub">温度、风速与前挡除雾</span></span></span>
+          <span aria-hidden="true">›</span>
+        </button>
         <div class="home-bento-row">
           <div class="bento-card" data-jump="location">
             <svg class="loc-map-art" viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice">
@@ -4722,23 +4780,6 @@
             <button type="button" class="bs-rail-manage" id="bleSceneManageBtn">管理 ›</button>
           </div>
           <div class="bs-rail-scroll" id="bleSceneRail"></div>
-        </div>
-
-        <!-- 远程空调快捷控制条（按车型能力 VK_Air_Condition_Ctrl 动态显隐） -->
-        <div class="climate-cockpit-bar" id="remoteAcBar">
-          <div class="climate-cockpit-left">
-            <span class="climate-cockpit-ico" aria-hidden="true">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 3.2v17.6M4.4 7.6l15.2 8.8M19.6 7.6L4.4 16.4"/>
-                <path d="M12 3.2l-2.1 2.1M12 3.2l2.1 2.1M12 20.8l-2.1-2.1M12 20.8l2.1-2.1"/>
-              </svg>
-            </span>
-            <div>
-              <div class="climate-cockpit-title">远程空调</div>
-              <div class="climate-cockpit-sub" id="remoteAcSub">一键极速制冷 / 制暖 · 随远程启动联动</div>
-            </div>
-          </div>
-          <button class="climate-cockpit-btn" id="remoteAcToggleBtn" data-act="toggleAc" type="button">开启空调</button>
         </div>
 
         <div class="group-label">实车远控 · 按车型能力动态适配</div>
@@ -5524,7 +5565,6 @@
                   <span>鸣笛模拟音效</span>
                   <button class="mini-pill-btn active" id="soundToggle">已开启</button>
                 </div>
-                <button type="button" class="diag-row bound-vehicle-button" id="boundVehicleBtn" aria-haspopup="dialog" disabled><span>绑定车型</span><strong id="meVehicleModel">未绑定</strong></button>
               </div>
             </details>
 
@@ -5644,6 +5684,25 @@
   </div>
 
   <!-- Real Vehicle Control Confirmation Modal for 3D Lock Pins -->
+  <section id="climatePanel" aria-labelledby="climateTitle" hidden>
+    <header><strong id="climateTitle">空调座舱</strong><button class="chip-btn" id="closeClimateCockpit" type="button">关闭面板</button></header>
+    <p id="climateStatus" role="status">实车空调状态未知</p>
+    <fieldset id="climateDraft">
+      <label><input id="climateEnabled" type="checkbox" checked> 开启空调</label>
+      <label>设定温度 <output id="climateTemperatureText">24°C</output>
+        <input id="climateTemperature" type="range" min="22" max="26" step="1" value="24">
+        <div id="climateTemperatureScale"></div><span class="climate-cockpit-sub">24°C 冷暖分界</span>
+      </label>
+      <label>风速 <output id="climateFanText">3 档</output>
+        <input id="climateFan" type="range" min="1" max="6" step="1" value="3">
+      </label>
+      <div class="climate-controls">
+        <label>模式 <select id="climateMode"><option value="manual">手动</option><option value="auto">AUTO</option><option value="defrost">前挡除雾</option></select></label>
+        <button class="chip-btn" id="climatePreview" type="button" aria-pressed="false">预览风效</button>
+      </div>
+      <button class="chip-btn" id="applyClimateCockpit" type="button">立即执行</button>
+    </fieldset>
+  </section>
   <div class="wizard-backdrop" id="confirmCmdModal" hidden>
     <div class="wizard-sheet" style="gap:10px">
       <div class="section-head" style="margin-bottom:0">
@@ -5734,8 +5793,11 @@
   <div class="wizard-backdrop" id="boundVehicleModal" hidden>
     <div class="wizard-sheet" role="dialog" aria-modal="true" aria-labelledby="boundVehicleTitle">
       <header class="garage-preview-toolbar">
-        <h3 id="boundVehicleTitle">选择绑定车辆</h3>
-        <button class="mini-pill-btn" id="cancelBoundVehicleBtn" type="button">取消</button>
+        <h3 id="boundVehicleTitle">我的车辆</h3>
+        <div class="bound-vehicle-header-actions">
+          <button class="mini-pill-btn" id="boundVehicleRenameBtn" type="button">✎ 修改名称</button>
+          <button class="mini-pill-btn" id="cancelBoundVehicleBtn" type="button">关闭</button>
+        </div>
       </header>
       <div class="bound-vehicle-list" id="boundVehicleList"></div>
     </div>
@@ -6004,7 +6066,7 @@
 
     // Anti-Brick Signed OTA Hot-Update Bootloader (Zero Native Plugins, Auto-Rollback Watchdog)
     (function () {
-      var BASE_VER = '6.1.32';
+      var BASE_VER = '6.3.0';
       // 允许加载版本严格高于当前内置包的已签名 OTA 缓存；低版本缓存会被忽略。
       var FORCE_BUILTIN = false;
       var DB_NAME = 'buick_ota_db_v1';

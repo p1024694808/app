@@ -29,7 +29,7 @@ try {
     filter: isRuntimeAsset,
   });
   // 关于页的微信讨论群二维码（assets 根下的单张图）
-  for (const name of ['about-wx-group-qr.png', 'donation-qr-wechat.jpg', 'donation-qr-alipay.jpg']) {
+  for (const name of ['about-wx-group-qr.png']) {
     fs.copyFileSync(path.join(source, 'assets', name), path.join(staged, 'assets', name));
   }
 
