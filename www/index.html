@@ -4546,6 +4546,43 @@
     .lb-my-right { text-align: right; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
     .lb-my-right strong { display: block; font-size: 16px; font-weight: 800; color: var(--accent); }
     .lb-my-right span { font-size: 10px; color: var(--text-muted); }
+    .lb-power-tabs {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+      margin: 2px 0 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    html[data-theme="light"] .lb-power-tabs { border-bottom-color: rgba(15, 23, 42, 0.08); }
+    .lb-power-btn {
+      position: relative; border: 0; background: transparent; color: var(--text-secondary);
+      font-size: 13px; font-weight: 600; padding: 8px 4px 10px; cursor: pointer;
+      transition: color 0.16s ease;
+    }
+    .lb-power-btn.active { color: var(--text-primary); font-weight: 750; }
+    .lb-power-btn.active::after {
+      content: ''; position: absolute; left: 22%; right: 22%; bottom: 0; height: 2.5px;
+      border-radius: 999px; background: linear-gradient(90deg, #60a5fa, #93c5fd);
+      box-shadow: 0 0 8px rgba(96, 165, 250, 0.65);
+    }
+    .lb-podium { align-items: flex-end !important; }
+    .lb-podium-card { padding-bottom: 0 !important; overflow: hidden; }
+    .lb-podium-pedestal {
+      width: calc(100% + 20px); margin: 10px -10px 0; display: grid; place-items: center;
+      font-size: 18px; font-weight: 900; letter-spacing: 0.06em; opacity: 0.92;
+      border-top: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .lb-podium-card.r1 { transform: none !important; }
+    .lb-podium-card.r1 .lb-podium-pedestal {
+      height: 44px; background: linear-gradient(180deg, rgba(250, 204, 21, 0.34) 0%, rgba(161, 98, 7, 0.22) 100%);
+      color: #fde047; border-top-color: rgba(250, 204, 21, 0.55);
+    }
+    .lb-podium-card.r2 .lb-podium-pedestal {
+      height: 30px; background: linear-gradient(180deg, rgba(203, 213, 225, 0.28) 0%, rgba(71, 85, 105, 0.2) 100%);
+      color: #e2e8f0; border-top-color: rgba(203, 213, 225, 0.45);
+    }
+    .lb-podium-card.r3 .lb-podium-pedestal {
+      height: 22px; background: linear-gradient(180deg, rgba(245, 158, 11, 0.26) 0%, rgba(124, 45, 18, 0.2) 100%);
+      color: #fdba74; border-top-color: rgba(245, 158, 11, 0.42);
+    }
+
     .lb-period-tabs {
       display: inline-flex; align-items: center; gap: 2px; padding: 2px;
       border-radius: 999px; background: rgba(148, 163, 184, 0.14);
@@ -4692,8 +4729,8 @@
         <div class="lb-period-tabs" id="lbPeriodTabs" role="tablist" aria-label="统计周期">
           <button type="button" class="lb-period-btn" data-period="day">日</button>
           <button type="button" class="lb-period-btn" data-period="week">周</button>
-          <button type="button" class="lb-period-btn active" data-period="month">月</button>
-          <button type="button" class="lb-period-btn" data-period="all">总</button>
+          <button type="button" class="lb-period-btn" data-period="month">月</button>
+          <button type="button" class="lb-period-btn active" data-period="all">总</button>
         </div>
         <div class="lb-hdr-actions">
           <button class="lb-privacy-pill is-on" id="lbPrivacyBtn" type="button" aria-pressed="true" title="切换是否参与全国排名">已上榜</button>

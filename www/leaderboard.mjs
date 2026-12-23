@@ -366,6 +366,8 @@ export function mountLeaderboard({
     metric: 'fuel',
     order: 'asc',
     scope: 'all',
+    powerType: 'all',
+    period: 'all',
     optedIn: readOptIn(),
     loading: false,
     error: '',
@@ -389,6 +391,8 @@ export function mountLeaderboard({
     privacyBtn: document.querySelector('#lbPrivacyBtn'),
     refreshBtn: document.querySelector('#lbRefreshBtn'),
     tabsWrap: document.querySelector('#lbMetricTabs'),
+    powerTabs: document.querySelector('#lbPowerTabs'),
+    periodTabs: document.querySelector('#lbPeriodTabs'),
     orderAscBtn: document.querySelector('#lbOrderAsc'),
     orderDescBtn: document.querySelector('#lbOrderDesc'),
     scopeBtns: [...document.querySelectorAll('[data-lb-scope]')],
@@ -576,6 +580,7 @@ export function mountLeaderboard({
             <div class="lb-podium-model" title="${escHtml(item.modelName)}">${escHtml(item.modelName)}</div>
             <div class="lb-podium-meta">${escHtml(item.city || '全国车友')}${powerTagHtml(item.powerType)}</div>
             <div class="lb-podium-val">${escHtml(valText)}<small>${escHtml(spec.unit)}</small></div>
+            <div class="lb-podium-pedestal" aria-hidden="true">${item.rank}</div>
           </div>`;
       }).join('');
     }
@@ -812,6 +817,26 @@ export function mountLeaderboard({
   });
   el.privacyBtn?.addEventListener('click', () => toggleOptIn());
   el.refreshBtn?.addEventListener('click', () => fetchRanks({ reportFirst: true }));
+
+  el.powerTabs?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-power]');
+    if (!btn) return;
+    const next = btn.dataset.power || 'all';
+    if (next === uiState.powerType) return;
+    uiState.powerType = next;
+    el.powerTabs.querySelectorAll('[data-power]').forEach(b => b.classList.toggle('active', b.dataset.power === next));
+    fetchRanks({ reportFirst: false });
+  });
+
+  el.periodTabs?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-period]');
+    if (!btn) return;
+    const next = btn.dataset.period || 'all';
+    if (next === uiState.period) return;
+    uiState.period = next;
+    el.periodTabs.querySelectorAll('[data-period]').forEach(b => b.classList.toggle('active', b.dataset.period === next));
+    fetchRanks({ reportFirst: false });
+  });
 
   el.tabsWrap?.addEventListener('click', e => {
     const btn = e.target.closest('[data-lb-metric]');

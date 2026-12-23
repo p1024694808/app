@@ -17,7 +17,7 @@ import {
 } from './ed25519Verify.js';
 import { getNativeHttpPlugin } from './shared-utils.mjs';
 
-export const APP_BASE_VERSION = '6.3.3';
+export const APP_BASE_VERSION = '6.3.4';
 export const APP_BUILD = '249';
 const OTA_DB_NAME = 'buick_ota_db_v1';
 const OTA_STORE_NAME = 'bundles';

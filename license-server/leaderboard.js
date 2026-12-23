@@ -261,7 +261,9 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
       const periodBucket = usePeriod !== 'all' ? rec.periods?.[usePeriod] : null;
       const val = (periodBucket && typeof periodBucket[spec.field] === 'number') ? periodBucket[spec.field] : (usePeriod === 'all' ? rec[spec.field] : null);
       if (typeof val !== 'number' || !Number.isFinite(val)) continue;
-      if (wantPower !== 'all' && rec.powerType !== wantPower) continue;
+      const effPower = normalizeLegacyPowerType(rec.powerType, rec.modelName);
+      if (spec.excludeEv && effPower === 'ev') continue;
+      if (wantPower !== 'all' && effPower !== wantPower) continue;
       if (scope === 'series' && wantSeries && rec.series !== wantSeries) continue;
       if (scope === 'city' && wantCity && rec.city !== wantCity) continue;
       list.push({ rec, value: val });
@@ -273,14 +275,22 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
     return { spec, dir, list };
   }
 
+  function normalizeLegacyPowerType(powerType, modelName = '') {
+    const m = String(modelName || '');
+    if (/PHEV|插混|插电|混动|增程/i.test(m)) return 'phev';
+    if (/微蓝\s*6|VELITE|ELECTRA\s*E[457]|\bE[457]\b|锐歌|LYRIQ|傲歌|OPTIQ|VISTIQ|纯电/i.test(m)) return 'ev';
+    if (powerType === 'phev' && /君越|君威|威朗|英朗|昂科威|昂科旗|昂扬|世纪|CT[456]|XT[456]|GT4/i.test(m)) return 'ice';
+    return powerType || 'ice';
+  }
+
   function formatPublicItem(rec, value, rank, myKey) {
     return {
       rank,
       maskedPlate: rec.maskedPlate || '别克车友',
-      isEvPlate: Boolean(rec.isEvPlate || rec.powerType === 'ev' || rec.powerType === 'phev'),
+      isEvPlate: Boolean((normalizeLegacyPowerType(rec.powerType, rec.modelName) !== 'ice') && (rec.isEvPlate || rec.powerType === 'ev' || rec.powerType === 'phev')),
       modelName: rec.modelName || '别克车主',
       series: rec.series || '其他车型',
-      powerType: rec.powerType || 'ice',
+      powerType: normalizeLegacyPowerType(rec.powerType, rec.modelName),
       city: rec.city || '未知城市',
       avatar: rec.avatar || '',
       value,
