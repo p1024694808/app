@@ -40517,7 +40517,7 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.3.0";
+  var APP_BASE_VERSION = "6.3.1";
   var APP_BUILD = "249";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
