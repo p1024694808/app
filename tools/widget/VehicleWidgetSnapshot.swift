@@ -124,6 +124,7 @@ enum VehicleWidgetStorage {
     private static var pendingURL: URL? { local?.appendingPathComponent("buick-widget-pending") }
     private static var proofURL: URL? { container?.appendingPathComponent("buick-control-v2-proof.bin") }
     static var receiptURL: URL? { location("buick-group-receipt.json", "receipt") }
+    static var refreshURL: URL? { location("buick-group-refresh.json", "refresh") }
     static var fileURL: URL? { location("buick-group-status.json", "status") }
     static var artworkURL: URL? { location("buick-group-car.png", "car") }
     static var appearanceURL: URL? { location("buick-group-style.json", "style") }
