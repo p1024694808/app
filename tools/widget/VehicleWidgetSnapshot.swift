@@ -413,6 +413,11 @@ struct BuickDesktopCommand: AppIntent {
     }
 }
 
+struct VehicleWidgetRefreshCreds: Codable {
+    let vin: String
+    let headers: [String: String]
+}
+
 @available(iOS 17.0, *)
 struct RefreshBuickWidget: AppIntent {
     static var title: LocalizedStringResource = "刷新别克车况"
@@ -421,7 +426,18 @@ struct RefreshBuickWidget: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         #if !BUICK_WIDGET_EXTENSION
-        guard let s = BuickDesktopSession.current, s.valid else {
+        let vin: String
+        let headers: [String: String]
+        if let s = BuickDesktopSession.current, s.valid {
+            vin = s.vin
+            headers = s.headers
+        } else if let url = VehicleWidgetStorage.refreshURL,
+                  let data = VehicleWidgetStorage.read(url),
+                  let creds = try? JSONDecoder().decode(VehicleWidgetRefreshCreds.self, from: data),
+                  !creds.vin.isEmpty, !creds.headers.isEmpty {
+            vin = creds.vin
+            headers = creds.headers
+        } else {
             VehicleReceipt(action: "车况", confirmed: false, date: Date(), status: "请点卡片打开同步").publish()
             return .result()
         }
@@ -434,10 +450,15 @@ struct RefreshBuickWidget: AppIntent {
             var req = URLRequest(url: endpoint)
             req.httpMethod = "POST"
             req.timeoutInterval = 8
-            for (k, v) in s.headers { req.setValue(v, forHTTPHeaderField: k) }
-            req.httpBody = try JSONSerialization.data(withJSONObject: ["vin": s.vin])
+            for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+            req.httpBody = try JSONSerialization.data(withJSONObject: ["vin": vin])
             let (raw, resp) = try await URLSession.shared.data(for: req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200,
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 401 || code == 403 {
+                VehicleReceipt(action: "车况", confirmed: false, date: Date(), status: "会话过期·点卡片刷新").publish()
+                return .result()
+            }
+            guard code == 200,
                   let root = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
                   (root["bizCode"] as? String) == "E0000",
                   let data = root["data"] as? [String: Any],

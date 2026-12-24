@@ -245,6 +245,8 @@ public final class VehicleWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 
 @available(iOS 17.0, *)
 extension BuickDesktopCommand: ForegroundContinuableIntent {}
+@available(iOS 17.0, *)
+extension RefreshBuickWidget: ForegroundContinuableIntent {}
 
 private final class BuickNoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

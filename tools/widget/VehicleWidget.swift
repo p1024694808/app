@@ -348,7 +348,7 @@ private struct VehicleWidgetView: View {
                 if medium, let result = entry.receipt, result.confirmationID != nil,
                    result.path == "start", entry.date < result.expiry {
                     Text("仅限室外安全启动").font(.system(size: 9)).foregroundStyle(.orange)
-                } else if medium, let result = entry.receipt, !result.pending, entry.date < result.expiry {
+                } else if let result = entry.receipt, entry.date < result.expiry {
                     Text(result.action + " · " + (result.status ?? (result.confirmed ? "已确认" : "未确认")))
                         .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(result.pending ? accent : (result.confirmed ? .green : .orange))
