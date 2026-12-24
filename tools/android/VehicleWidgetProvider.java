@@ -148,6 +148,7 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
         }
         SharedPreferences.Editor ed = prefs(app).edit();
         Double totalRange = null, fuelRange = null, battRange = null;
+        boolean foundEvBatt = false;
         if (list != null) {
             for (int i = 0; i < list.length(); i++) {
                 JSONObject item = list.optJSONObject(i);
@@ -166,7 +167,7 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
                         else if ((name.contains("EV") || name.contains("BATTERY")) && name.contains("RANGE")) battRange = Double.parseDouble(val);
                         else if (name.contains("ODOMETER")) ed.putString("odometer", String.valueOf(Math.round(Double.parseDouble(val))));
                         else if (name.contains("FUEL") && name.contains("LEVEL") && !name.contains("AMOUNT") && !name.contains("VOLUME") && !el.optString("unit", "").toUpperCase(Locale.US).matches(".*(LITER|LITRE|GAL|^L$).*")) ed.putString("fuel", String.valueOf(Math.round(Double.parseDouble(val))));
-                        else if ((name.contains("EV") || name.contains("HIGH VOLTAGE") || name.contains("HV ")) && !name.contains("12V") && !name.contains("AUX") && !name.contains("FOB") && !name.contains("KEY") && (name.contains("LEVEL") || name.contains("SOC"))) ed.putString("battery", String.valueOf(Math.round(Double.parseDouble(val))));
+                        else if ((name.contains("EV") || name.contains("HIGH VOLTAGE") || name.contains("HV ")) && !name.contains("12V") && !name.contains("AUX") && !name.contains("FOB") && !name.contains("KEY") && (name.contains("LEVEL") || name.contains("SOC"))) { ed.putString("battery", String.valueOf(Math.round(Double.parseDouble(val)))); foundEvBatt = true; }
                     } catch (NumberFormatException ignored) {}
                 }
             }
@@ -178,7 +179,8 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
             ed.putString("range", String.valueOf(Math.round(sum)));
         }
         if (fuelRange != null && fuelRange >= 0) ed.putString("fuelRange", String.valueOf(Math.round(fuelRange)));
-        if (battRange != null && battRange >= 0) ed.putString("batteryRange", String.valueOf(Math.round(battRange)));
+        if (battRange != null && battRange >= 0) { ed.putString("batteryRange", String.valueOf(Math.round(battRange))); foundEvBatt = true; }
+        if (!foundEvBatt) { ed.remove("battery"); ed.remove("batteryRange"); }
         ed.putLong("updated", System.currentTimeMillis());
         ed.apply();
     }
