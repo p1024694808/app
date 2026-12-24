@@ -40542,8 +40542,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.3.49";
-  var APP_BUILD = "260";
+  var APP_BASE_VERSION = "6.3.50";
+  var APP_BUILD = "261";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -51416,26 +51416,24 @@ void main() {
       fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
     }
     const hasRealFuel = heroEnergy.fuelPct != null && heroEnergy.fuelPct >= 5 || heroEnergy.fuelAmountL != null && heroEnergy.fuelAmountL >= 2;
-    const isBogusZeroFuelRange = data.fuelRangeKm === 0 && hasRealFuel;
-    const officialRangeKm = data.fuelRangeKm != null && !isBogusZeroFuelRange ? data.fuelRangeKm : heroEnergy.batteryRangeKm == null && data.totalRangeKm != null && data.totalRangeKm > 0 ? data.totalRangeKm : heroEnergy.batteryRangeKm == null && data.rangeKm != null && data.rangeKm > 0 ? data.rangeKm : null;
-    if (officialRangeKm != null && data.fuelRangeEstimated !== true) {
+    const reportedFuelRange = energyRange(data.fuelRangeKm);
+    const reportedTotalRange = energyRange(data.totalRangeKm) || energyRange(data.rangeKm);
+    const officialFuelRange = data.fuelRangeEstimated === true || reportedFuelRange === 0 && hasRealFuel ? null : reportedFuelRange;
+    const officialRangeKm = officialFuelRange ?? (heroEnergy.batteryRangeKm == null && reportedTotalRange > 0 ? reportedTotalRange : null);
+    if (officialRangeKm != null) {
       heroEnergy.fuelRangeKm = officialRangeKm;
       heroEnergy.fuelRangeOfficial = true;
-    } else if (data.fuelPct != null || data.fuelAmountL != null) {
-      if (isBogusZeroFuelRange) heroEnergy.fuelRangeOfficial = false;
-      if (!heroEnergy.fuelRangeOfficial) {
-        const est = estimateFallbackFuelRange({
-          officialRangeKm: null,
-          fuelAmountL: heroEnergy.fuelAmountL,
-          fuelPct: heroEnergy.fuelPct,
-          fuelCapacityL: heroEnergy.fuelCapacityL,
-          dailyRows: typeof fuelViewState === "function" ? fuelViewState()?.fuelDays || [] : [],
-          lastTripEcon: heroEnergy.lastTripEcon,
-          avgConsumption: fuelVehicleAverage
-        });
-        if (est && est.rangeKm != null) heroEnergy.fuelRangeKm = est.rangeKm;
-        else if (data.fuelRangeKm != null && !isBogusZeroFuelRange) heroEnergy.fuelRangeKm = data.fuelRangeKm;
-      }
+    } else if (data.fuelPct != null || data.fuelAmountL != null || data.fuelRangeKm != null || data.fuelRangeEstimated === true) {
+      heroEnergy.fuelRangeOfficial = false;
+      const est = estimateFallbackFuelRange({
+        fuelAmountL: heroEnergy.fuelAmountL,
+        fuelPct: heroEnergy.fuelPct,
+        fuelCapacityL: heroEnergy.fuelCapacityL,
+        dailyRows: typeof fuelViewState === "function" ? fuelViewState()?.fuelDays || [] : [],
+        lastTripEcon: heroEnergy.lastTripEcon,
+        avgConsumption: fuelVehicleAverage
+      });
+      heroEnergy.fuelRangeKm = est?.rangeKm ?? (data.fuelRangeEstimated === true && reportedFuelRange > 0 ? reportedFuelRange : null);
     }
     renderHeroEnergy();
     if (isBound() && (!data.vin || !accountBinding.vin || String(data.vin).toUpperCase() === String(accountBinding.vin).toUpperCase())) {
