@@ -43,9 +43,9 @@ export function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
 
   const mergedFuelRangeKm = fuelRangeKm ?? previous?.fuelRangeKm ?? (previous?.batteryRangeKm == null && previous?.batteryPercent == null ? previous?.rangeKm ?? null : null);
   const mergedFuelPercent = fuelPercent ?? previous?.fuelPercent ?? null;
-  const looksElectrified = /phev|插混|插电|增程|混动|新能源|纯电|velite|electra|lyriq|optiq|vistiq|微蓝|至境|世家|陆尊|陆尚|锐歌|傲歌|凯威德|(?:^|[\s\-_/(])(?:ev|iq|e4|e5|e7|l7)(?:$|[\s\-_/)\d])/i.test(String(name || ''));
-  const mergedBatteryRangeKm = (looksElectrified || batteryRangeKm != null) ? (batteryRangeKm ?? previous?.batteryRangeKm ?? null) : null;
-  const mergedBatteryPercent = (looksElectrified || (batteryPercent != null && (looksElectrified || fuelPercent == null))) ? (batteryPercent ?? previous?.batteryPercent ?? null) : null;
+  const isFreshFuelOnly = (fuelPercent != null || fuelRangeKm != null) && batteryPercent == null && batteryRangeKm == null;
+  const mergedBatteryRangeKm = isFreshFuelOnly ? null : (batteryRangeKm ?? previous?.batteryRangeKm ?? null);
+  const mergedBatteryPercent = isFreshFuelOnly ? null : (batteryPercent ?? previous?.batteryPercent ?? null);
   const hasEv = mergedBatteryPercent != null || mergedBatteryRangeKm != null;
   const rangeKm = explicitTotalRangeKm ?? ((mergedFuelRangeKm != null && mergedBatteryRangeKm != null)
     ? (mergedFuelRangeKm + mergedBatteryRangeKm)
