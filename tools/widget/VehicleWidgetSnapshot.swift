@@ -487,7 +487,7 @@ struct RefreshBuickWidget: AppIntent {
                     else if name.contains("FUEL") && name.contains("RANGE") { fuelRange = num }
                     else if (name.contains("EV") || name.contains("BATTERY")) && name.contains("RANGE") { battRange = num }
                     else if name.contains("ODOMETER") { odo = num }
-                    else if name.contains("FUEL") && name.contains("LEVEL") { fuelPct = num }
+                    else if name.contains("FUEL") && name.contains("LEVEL") && !name.contains("AMOUNT") && !name.contains("VOLUME") { let u = String(describing: el["unit"] ?? "").uppercased(); if u.isEmpty || u.contains("%") || u.contains("PCT") || u.contains("PERCENT") { fuelPct = num } }
                     else if (name.contains("EV") || name.contains("BATTERY")) && (name.contains("LEVEL") || name.contains("SOC")) { battPct = num }
                 }
             }
