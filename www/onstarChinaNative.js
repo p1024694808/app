@@ -2498,6 +2498,27 @@ export class NativeOnStarChinaClient {
           : undefined;
 
     const chargeInfo = parseChargingTelemetry(normMap);
+    // 12V starter/auxiliary battery telemetry (strictly excludes HV/EV traction battery)
+    let battery12vVoltage = null;
+    let battery12vPct = null;
+    let battery12vStatus = null;
+    for (const [k, item] of normMap.entries()) {
+      if (/(?:^|)(?:HV|HIGHs*VOLTAGE|EVs*BATTERY|TRACTION|KEY|FOB)(?:|$)/i.test(k)) continue;
+      const is12vKey = /(?:12V|AUX(?:ILIARY)?|STARTER)s*BATTERY/i.test(k) || /^BATTERYs*(?:VOLTAGE|LEVEL|HEALTH|LIFE|STATUS|STATE|CHARGE)$/i.test(k);
+      if (!is12vKey) continue;
+      const rawVal = item?.value ?? item?.message;
+      const num = numFromText(rawVal);
+      const unitUp = String(item?.unit || '').toUpperCase();
+      if (/VOLT/i.test(k) || unitUp === 'V' || unitUp === 'VOLT' || unitUp === 'VOLTS') {
+        if (num != null && num >= 6 && num <= 18) battery12vVoltage = Number(num.toFixed(2));
+      } else if (/LEVEL|HEALTH|LIFE|CHARGE|SOC/i.test(k) || unitUp === '%' || unitUp === 'PERCENT') {
+        if (num != null && num >= 0 && num <= 100) battery12vPct = Math.round(num);
+      }
+      if (/STATUS|STATE/i.test(k) && rawVal != null) {
+        const s = String(rawVal).trim();
+        if (s && !/^na|unknown|null$/i.test(s)) battery12vStatus = s;
+      }
+    }
 
     return {
       vin: this.vin,
@@ -2524,6 +2545,9 @@ export class NativeOnStarChinaClient {
       fuelRangeKm: fuelRangeKm != null ? Math.round(fuelRangeKm) : undefined,
       fuelRangeEstimated: fuelRangeEstimated || undefined,
       batteryPct: batteryPct != null ? Math.round(batteryPct) : undefined,
+      battery12vVoltage: battery12vVoltage != null ? battery12vVoltage : undefined,
+      battery12vPct: battery12vPct != null ? battery12vPct : undefined,
+      battery12vStatus: battery12vStatus || undefined,
       batteryRangeKm: batteryRangeKm != null ? Math.round(batteryRangeKm) : undefined,
       charging: chargeInfo?.chargingKnown ? chargeInfo.charging : undefined,
       chargePluggedIn: chargeInfo ? chargeInfo.pluggedIn : undefined,

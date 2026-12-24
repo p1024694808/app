@@ -1650,8 +1650,13 @@
     .onstar-tile span { font-size: 13.5px; font-weight: 650; line-height: 1.2; color: var(--text-primary); }
     .onstar-tile small { font-size: 10.5px; font-weight: 500; color: var(--text-muted); line-height: 1.2; }
 
-    #openClimateCockpit { width: 100%; text-align: left; margin-bottom: 12px; color: var(--text-primary); }
-    #openClimateCockpit[hidden], #climatePanel[hidden], #climateAirflow[hidden] { display: none; }
+    .home-feature-row { display: flex; gap: 10px; margin-bottom: 12px; width: 100%; }
+    .home-feature-row:has(> [hidden]:first-child):has(> [hidden]:last-child) { display: none; }
+    #openClimateCockpit, #openBattery12vCard { flex: 1 1 0; min-width: 0; width: 100%; text-align: left; margin-bottom: 0; color: var(--text-primary); }
+    #openClimateCockpit[hidden], #openBattery12vCard[hidden], #climatePanel[hidden], #climateAirflow[hidden], #battery12vModal[hidden] { display: none; }
+    .battery12v-ico { background: rgba(52, 211, 153, 0.16) !important; color: #34d399 !important; }
+    .battery12v-ico.is-warn { background: rgba(251, 191, 36, 0.18) !important; color: #fbbf24 !important; }
+    .battery12v-ico.is-low { background: rgba(248, 113, 113, 0.18) !important; color: #f87171 !important; }
     #climatePanel {
       position: fixed; inset: auto 0 0; z-index: 70; max-height: 64dvh; overflow: auto;
       padding: 16px 18px calc(18px + env(safe-area-inset-bottom));
@@ -5294,11 +5299,18 @@
         </div>
 
         <!-- 2-Column Flagship Bento Cards: 车辆位置 + 全车体检 -->
-        <button class="climate-cockpit-bar" id="openClimateCockpit" type="button" hidden>
-          <span class="climate-cockpit-left"><span class="climate-cockpit-ico" aria-hidden="true">❄</span>
-          <span><span class="climate-cockpit-title">空调座舱</span><br><span class="climate-cockpit-sub">温度、风速与前挡除雾</span></span></span>
-          <span aria-hidden="true">›</span>
-        </button>
+        <div class="home-feature-row" id="homeFeatureRow">
+          <button class="climate-cockpit-bar" id="openClimateCockpit" type="button" hidden>
+            <span class="climate-cockpit-left"><span class="climate-cockpit-ico" aria-hidden="true">❄</span>
+            <span><span class="climate-cockpit-title">空调座舱</span><br><span class="climate-cockpit-sub">温度、风速与前挡除雾</span></span></span>
+            <span aria-hidden="true">›</span>
+          </button>
+          <button class="climate-cockpit-bar" id="openBattery12vCard" type="button">
+            <span class="climate-cockpit-left"><span class="climate-cockpit-ico battery12v-ico" id="battery12vIco" aria-hidden="true">🔋</span>
+            <span><span class="climate-cockpit-title">蓄电池</span><br><span class="climate-cockpit-sub" id="battery12vSub">点击查看电瓶状态</span></span></span>
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>
         <div class="home-bento-row">
           <div class="bento-card" data-jump="location">
             <svg class="loc-map-art" viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice">
@@ -6341,6 +6353,25 @@
       <div class="climate-send-note">使用空调功能将启动车辆，关闭空调将取消远程启动</div>
     </fieldset>
   </section>
+  <div class="wizard-backdrop" id="battery12vModal" hidden>
+    <div class="wizard-sheet" style="gap:12px">
+      <div class="section-head" style="margin-bottom:0">
+        <h3>12V 蓄电池状态</h3>
+        <button class="mini-pill-btn" id="closeBattery12vModal" type="button">关闭</button>
+      </div>
+      <div style="display:flex;gap:10px">
+        <div style="flex:1;padding:12px;border-radius:14px;background:var(--surface-soft,rgba(255,255,255,0.06));border:1px solid var(--border-subtle,rgba(255,255,255,0.08))">
+          <div style="font-size:11px;color:var(--text-muted)">蓄电池电压</div>
+          <div id="battery12vVoltVal" style="font-size:22px;font-weight:700;margin-top:4px">-- V</div>
+        </div>
+        <div style="flex:1;padding:12px;border-radius:14px;background:var(--surface-soft,rgba(255,255,255,0.06));border:1px solid var(--border-subtle,rgba(255,255,255,0.08))">
+          <div style="font-size:11px;color:var(--text-muted)">电瓶电量 / 健康</div>
+          <div id="battery12vPctVal" style="font-size:22px;font-weight:700;margin-top:4px">--</div>
+        </div>
+      </div>
+      <div id="battery12vHealthTip" style="font-size:13px;line-height:1.5;color:var(--text-secondary);padding:10px 12px;border-radius:12px;background:var(--surface-soft,rgba(255,255,255,0.05))">同步实车车况后自动读取 12V 蓄电池数据。</div>
+    </div>
+  </div>
   <div class="wizard-backdrop" id="confirmCmdModal" hidden>
     <div class="wizard-sheet" style="gap:10px">
       <div class="section-head" style="margin-bottom:0">

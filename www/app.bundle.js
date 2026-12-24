@@ -39038,6 +39038,26 @@ void main() {
       const vehicleSpeedKmh = rawSpeed != null && Number.isFinite(rawSpeed) ? Math.max(0, Math.round(rawSpeed)) : void 0;
       const isDriving = vehicleSpeedKmh != null ? vehicleSpeedKmh >= 2.5 : drivingHint !== null ? drivingHint : void 0;
       const chargeInfo = parseChargingTelemetry(normMap);
+      let battery12vVoltage = null;
+      let battery12vPct = null;
+      let battery12vStatus = null;
+      for (const [k, item] of normMap.entries()) {
+        if (/(?:^|)(?:HV|HIGHs*VOLTAGE|EVs*BATTERY|TRACTION|KEY|FOB)(?:|$)/i.test(k)) continue;
+        const is12vKey = /(?:12V|AUX(?:ILIARY)?|STARTER)s*BATTERY/i.test(k) || /^BATTERYs*(?:VOLTAGE|LEVEL|HEALTH|LIFE|STATUS|STATE|CHARGE)$/i.test(k);
+        if (!is12vKey) continue;
+        const rawVal = item?.value ?? item?.message;
+        const num = numFromText(rawVal);
+        const unitUp = String(item?.unit || "").toUpperCase();
+        if (/VOLT/i.test(k) || unitUp === "V" || unitUp === "VOLT" || unitUp === "VOLTS") {
+          if (num != null && num >= 6 && num <= 18) battery12vVoltage = Number(num.toFixed(2));
+        } else if (/LEVEL|HEALTH|LIFE|CHARGE|SOC/i.test(k) || unitUp === "%" || unitUp === "PERCENT") {
+          if (num != null && num >= 0 && num <= 100) battery12vPct = Math.round(num);
+        }
+        if (/STATUS|STATE/i.test(k) && rawVal != null) {
+          const s = String(rawVal).trim();
+          if (s && !/^na|unknown|null$/i.test(s)) battery12vStatus = s;
+        }
+      }
       return {
         vin: this.vin,
         driver: "onstar_china",
@@ -39063,6 +39083,9 @@ void main() {
         fuelRangeKm: fuelRangeKm != null ? Math.round(fuelRangeKm) : void 0,
         fuelRangeEstimated: fuelRangeEstimated || void 0,
         batteryPct: batteryPct != null ? Math.round(batteryPct) : void 0,
+        battery12vVoltage: battery12vVoltage != null ? battery12vVoltage : void 0,
+        battery12vPct: battery12vPct != null ? battery12vPct : void 0,
+        battery12vStatus: battery12vStatus || void 0,
         batteryRangeKm: batteryRangeKm != null ? Math.round(batteryRangeKm) : void 0,
         charging: chargeInfo?.chargingKnown ? chargeInfo.charging : void 0,
         chargePluggedIn: chargeInfo ? chargeInfo.pluggedIn : void 0,
@@ -51398,6 +51421,14 @@ void main() {
     if (data.chargeVoltageV != null) heroEnergy.chargeVoltageV = data.chargeVoltageV;
     if (data.chargeCurrentA != null && heroEnergy.charging) heroEnergy.chargeCurrentA = data.chargeCurrentA;
     if (data.chargePowerKw != null && heroEnergy.charging) heroEnergy.chargePowerKw = data.chargePowerKw;
+    if (data.battery12vVoltage != null || data.battery12vPct != null || data.battery12vStatus) {
+      window.__buickBattery12v = {
+        voltage: data.battery12vVoltage ?? window.__buickBattery12v?.voltage ?? null,
+        pct: data.battery12vPct ?? window.__buickBattery12v?.pct ?? null,
+        status: data.battery12vStatus || window.__buickBattery12v?.status || null
+      };
+      renderBattery12vUi();
+    }
     if (data.avgConsumption != null) {
       fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
     }
@@ -55959,6 +55990,74 @@ void main() {
       return false;
     }
   }
+  function renderBattery12vUi() {
+    const info = window.__buickBattery12v || {};
+    const sub = document.querySelector("#battery12vSub");
+    const ico = document.querySelector("#battery12vIco");
+    const voltEl = document.querySelector("#battery12vVoltVal");
+    const pctEl = document.querySelector("#battery12vPctVal");
+    const tipEl = document.querySelector("#battery12vHealthTip");
+    const v = info.voltage;
+    const pct = info.pct;
+    let stateText = "\u72B6\u6001\u6B63\u5E38";
+    let level = "ok";
+    if (v != null) {
+      if (v < 11.8) {
+        stateText = "\u7535\u538B\u8FC7\u4F4E \xB7 \u5EFA\u8BAE\u5C3D\u5FEB\u8865\u7535";
+        level = "low";
+      } else if (v < 12.2) {
+        stateText = "\u7535\u538B\u504F\u4F4E \xB7 \u6CE8\u610F\u51CF\u5C11\u9759\u7F6E\u8017\u7535";
+        level = "warn";
+      } else if (v > 13.4) {
+        stateText = "\u53D1\u7535\u673A\u5145\u7535\u4E2D \xB7 \u4F9B\u7535\u6B63\u5E38";
+        level = "ok";
+      } else {
+        stateText = "\u7535\u538B\u5065\u5EB7 \xB7 \u542F\u52A8\u4F9B\u7535\u826F\u597D";
+        level = "ok";
+      }
+    } else if (pct != null) {
+      if (pct < 20) {
+        stateText = "\u7535\u74F6\u7535\u91CF\u504F\u4F4E \xB7 \u5EFA\u8BAE\u542F\u52A8\u8865\u7535";
+        level = "low";
+      } else if (pct < 50) {
+        stateText = "\u7535\u74F6\u7535\u91CF\u4E2D\u7B49";
+        level = "warn";
+      } else {
+        stateText = "\u7535\u74F6\u72B6\u6001\u826F\u597D";
+        level = "ok";
+      }
+    } else if (info.status) {
+      stateText = info.status;
+    }
+    if (sub) {
+      if (v != null && pct != null) sub.textContent = v.toFixed(1) + "V \xB7 " + pct + "%";
+      else if (v != null) sub.textContent = v.toFixed(1) + "V \xB7 " + (level === "ok" ? "\u826F\u597D" : level === "warn" ? "\u504F\u4F4E" : "\u4E8F\u7535");
+      else if (pct != null) sub.textContent = pct + "% \xB7 " + (level === "ok" ? "\u826F\u597D" : level === "warn" ? "\u4E2D\u7B49" : "\u504F\u4F4E");
+      else if (info.status) sub.textContent = info.status;
+      else sub.textContent = "\u70B9\u51FB\u67E5\u770B\u7535\u74F6\u72B6\u6001";
+    }
+    if (ico) {
+      ico.classList.toggle("is-warn", level === "warn");
+      ico.classList.toggle("is-low", level === "low");
+    }
+    if (voltEl) voltEl.textContent = v != null ? v.toFixed(2) + " V" : "-- V";
+    if (pctEl) pctEl.textContent = pct != null ? pct + "%" : info.status || "--";
+    if (tipEl) {
+      tipEl.textContent = v != null || pct != null || info.status ? stateText + "\u3002\u6B63\u5E38\u7184\u706B\u9759\u7F6E\u7535\u538B\u7EA6 12.2V\u201312.8V\uFF0C\u53D1\u52A8\u540E\u7EA6 13.5V\u201314.8V\u3002" : "\u5F53\u524D\u5B89\u5409\u661F\u8F66\u51B5\u5305\u672A\u8FD4\u56DE 12V \u84C4\u7535\u6C60\u7535\u538B/\u7535\u91CF\u5B57\u6BB5\uFF0C\u53EF\u70B9\u51FB\u53F3\u4E0A\u89D2\u5237\u65B0\u540C\u6B65\u6700\u65B0\u8F66\u51B5\u540E\u518D\u67E5\u770B\u3002";
+    }
+  }
+  document.querySelector("#openBattery12vCard")?.addEventListener("click", () => {
+    renderBattery12vUi();
+    const modal = document.querySelector("#battery12vModal");
+    if (modal) modal.hidden = false;
+  });
+  document.querySelector("#closeBattery12vModal")?.addEventListener("click", () => {
+    const modal = document.querySelector("#battery12vModal");
+    if (modal) modal.hidden = true;
+  });
+  document.querySelector("#battery12vModal")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) e.currentTarget.hidden = true;
+  });
   var lastForegroundSyncAt = 0;
   function triggerForegroundAutoSync(minGapMs = 25e3) {
     const now2 = Date.now();
