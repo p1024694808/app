@@ -166,7 +166,7 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
                         else if ((name.contains("EV") || name.contains("BATTERY")) && name.contains("RANGE")) battRange = Double.parseDouble(val);
                         else if (name.contains("ODOMETER")) ed.putString("odometer", String.valueOf(Math.round(Double.parseDouble(val))));
                         else if (name.contains("FUEL") && name.contains("LEVEL") && !name.contains("AMOUNT") && !name.contains("VOLUME") && !el.optString("unit", "").toUpperCase(Locale.US).matches(".*(LITER|LITRE|GAL|^L$).*")) ed.putString("fuel", String.valueOf(Math.round(Double.parseDouble(val))));
-                        else if ((name.contains("EV") || name.contains("BATTERY")) && (name.contains("LEVEL") || name.contains("SOC"))) ed.putString("battery", String.valueOf(Math.round(Double.parseDouble(val))));
+                        else if ((name.contains("EV") || name.contains("HIGH VOLTAGE") || name.contains("HV ")) && !name.contains("12V") && !name.contains("AUX") && !name.contains("FOB") && !name.contains("KEY") && (name.contains("LEVEL") || name.contains("SOC"))) ed.putString("battery", String.valueOf(Math.round(Double.parseDouble(val))));
                     } catch (NumberFormatException ignored) {}
                 }
             }
