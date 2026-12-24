@@ -4881,14 +4881,6 @@ function applyRemoteTelemetry(data, persist = true) {
   if (data.chargeVoltageV != null) heroEnergy.chargeVoltageV = data.chargeVoltageV;
   if (data.chargeCurrentA != null && heroEnergy.charging) heroEnergy.chargeCurrentA = data.chargeCurrentA;
   if (data.chargePowerKw != null && heroEnergy.charging) heroEnergy.chargePowerKw = data.chargePowerKw;
-  if (data.battery12vVoltage != null || data.battery12vPct != null || data.battery12vStatus) {
-    window.__buickBattery12v = {
-      voltage: data.battery12vVoltage ?? window.__buickBattery12v?.voltage ?? null,
-      pct: data.battery12vPct ?? window.__buickBattery12v?.pct ?? null,
-      status: data.battery12vStatus || window.__buickBattery12v?.status || null,
-    };
-    renderBattery12vUi();
-  }
   if (data.avgConsumption != null) {
     fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
   }
@@ -9845,61 +9837,6 @@ async function refreshWidgetStatus() {
     return !button.disabled;
   } catch { return false; }
 }
-function renderBattery12vUi() {
-  const info = window.__buickBattery12v || {};
-  const sub = document.querySelector('#battery12vSub');
-  const ico = document.querySelector('#battery12vIco');
-  const voltEl = document.querySelector('#battery12vVoltVal');
-  const pctEl = document.querySelector('#battery12vPctVal');
-  const tipEl = document.querySelector('#battery12vHealthTip');
-  const v = info.voltage;
-  const pct = info.pct;
-  let stateText = '状态正常';
-  let level = 'ok';
-  if (v != null) {
-    if (v < 11.8) { stateText = '电压过低 · 建议尽快补电'; level = 'low'; }
-    else if (v < 12.2) { stateText = '电压偏低 · 注意减少静置耗电'; level = 'warn'; }
-    else if (v > 13.4) { stateText = '发电机充电中 · 供电正常'; level = 'ok'; }
-    else { stateText = '电压健康 · 启动供电良好'; level = 'ok'; }
-  } else if (pct != null) {
-    if (pct < 20) { stateText = '电瓶电量偏低 · 建议启动补电'; level = 'low'; }
-    else if (pct < 50) { stateText = '电瓶电量中等'; level = 'warn'; }
-    else { stateText = '电瓶状态良好'; level = 'ok'; }
-  } else if (info.status) {
-    stateText = info.status;
-  }
-  if (sub) {
-    if (v != null && pct != null) sub.textContent = v.toFixed(1) + 'V · ' + pct + '%';
-    else if (v != null) sub.textContent = v.toFixed(1) + 'V · ' + (level === 'ok' ? '良好' : level === 'warn' ? '偏低' : '亏电');
-    else if (pct != null) sub.textContent = pct + '% · ' + (level === 'ok' ? '良好' : level === 'warn' ? '中等' : '偏低');
-    else if (info.status) sub.textContent = info.status;
-    else sub.textContent = '点击查看电瓶状态';
-  }
-  if (ico) {
-    ico.classList.toggle('is-warn', level === 'warn');
-    ico.classList.toggle('is-low', level === 'low');
-  }
-  if (voltEl) voltEl.textContent = v != null ? (v.toFixed(2) + ' V') : '-- V';
-  if (pctEl) pctEl.textContent = pct != null ? (pct + '%') : (info.status || '--');
-  if (tipEl) {
-    tipEl.textContent = (v != null || pct != null || info.status)
-      ? stateText + '。正常熄火静置电压约 12.2V–12.8V，发动后约 13.5V–14.8V。'
-      : '当前安吉星车况包未返回 12V 蓄电池电压/电量字段，可点击右上角刷新同步最新车况后再查看。';
-  }
-}
-document.querySelector('#openBattery12vCard')?.addEventListener('click', () => {
-  renderBattery12vUi();
-  const modal = document.querySelector('#battery12vModal');
-  if (modal) modal.hidden = false;
-});
-document.querySelector('#closeBattery12vModal')?.addEventListener('click', () => {
-  const modal = document.querySelector('#battery12vModal');
-  if (modal) modal.hidden = true;
-});
-document.querySelector('#battery12vModal')?.addEventListener('click', e => {
-  if (e.target === e.currentTarget) e.currentTarget.hidden = true;
-});
-
 let lastForegroundSyncAt = 0;
 function triggerForegroundAutoSync(minGapMs = 25000) {
   const now = Date.now();
@@ -9911,6 +9848,7 @@ function triggerForegroundAutoSync(minGapMs = 25000) {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     if (widgetPlugin?.widgetMode) refreshWidgetStatus();
+    if (state.ready) queueWidgetArtwork();
     triggerForegroundAutoSync(25000);
   }
 });
