@@ -774,10 +774,12 @@ public class DigitalKeyPlugin extends Plugin {
                 carMode = true;
             }
         } catch (Throwable ignored) {}
-        try {
-            io.github.shaonialife.carptocar.SessionController.INSTANCE.ensure(getContext().getApplicationContext());
-            interconnectActive = io.github.shaonialife.carptocar.SessionController.INSTANCE.isStreaming();
-        } catch (Throwable ignored) {}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                io.github.shaonialife.buicklinkplus.session.SessionController.INSTANCE.ensure(getContext().getApplicationContext());
+                interconnectActive = io.github.shaonialife.buicklinkplus.session.SessionController.INSTANCE.snapshot().getStreaming();
+            } catch (Throwable ignored) {}
+        }
         try {
             boolean hasBtPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
                 || ContextCompat.checkSelfPermission(getContext(), Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;

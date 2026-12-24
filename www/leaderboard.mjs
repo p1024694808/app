@@ -670,8 +670,8 @@ export function mountLeaderboard({
     let reason = '同步实车车况与行车报告后自动入榜';
     if (!ctx.vin) reason = '绑定安吉星实车后自动参与排行';
     else if (spec.excludeEv && payload.powerType === 'ev') reason = '纯电车型不参与油耗/油费榜，去看看里程与城市榜吧';
-    else if (spec.key === 'fuel') reason = '需累计里程 ≥ 100 km 且有油耗日报';
-    else if (spec.key === 'cost') reason = '需近 30 日里程 ≥ 50 km 且有油费记录';
+    else if (spec.key === 'fuel') reason = '同步近期行程后自动入榜';
+    else if (spec.key === 'cost') reason = '同步近期行程后自动入榜';
     else if (spec.key === 'speed' || spec.key === 'cities' || spec.key === 'score') reason = '在「行车报告」同步云端记录后即可上榜';
 
     el.myBar.innerHTML = `
@@ -809,7 +809,7 @@ export function mountLeaderboard({
       uiState.lastReportSig = '';
       showToast('已切换为隐身，您的车辆数据已从榜单移除');
       addActionLog('车友排行榜已切换为隐身模式', 'info');
-      await fetchRanks({ reportFirst: false });
+      await fetchRanks({ reportFirst: true });
     } else {
       showToast('已开启上榜，正在同步最新排行…');
       addActionLog('车友排行榜已开启上榜', 'ok');

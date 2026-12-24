@@ -2459,13 +2459,13 @@ export class NativeOnStarChinaClient {
     );
     const remoteStartOn = parseStateByPattern(
       /REMOTE\s*START/i,
-      /(ACTIVE|ON|RUNNING|STARTED|TRUE|1)/,
-      /(INACTIVE|OFF|STOPPED|CANCEL|FALSE|0)/
+      /(^|\b)(ACTIVE|ON|RUNNING|STARTED|TRUE|1)(\b|$)/,
+      /(^|\b)(INACTIVE|NOT[_\s-]*ACTIVE|NONE|OFF|STOPPED|CANCEL|FALSE|0)(\b|$)/
     );
     const hazardActive = parseStateByPattern(
       /HAZARD/i,
-      /(ACTIVE|ON|TRUE|1)/,
-      /(INACTIVE|OFF|FALSE|0)/
+      /(^|\b)(ACTIVE|ON|TRUE|1)(\b|$)/,
+      /(^|\b)(INACTIVE|NOT[_\s-]*ACTIVE|NONE|OFF|FALSE|0)(\b|$)/
     );
 
     // Detect real-time driving status from OnStar diagnostics / vehicle / location payloads

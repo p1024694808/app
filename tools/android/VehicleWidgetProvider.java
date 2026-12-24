@@ -16,11 +16,18 @@ import android.graphics.RectF;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
+import java.io.OutputStream;
+import java.net.URL;
 import java.text.NumberFormat;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Iterator;
 import java.util.Locale;
+import java.util.Scanner;
 import java.util.UUID;
+import javax.net.ssl.HttpsURLConnection;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class VehicleWidgetProvider extends AppWidgetProvider {
     static final String[] ACTIONS = {"unlock", "windows", "trunk", "start", "find"};
@@ -29,6 +36,7 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
         "trunk", "openTrunk", "closeTrunk", "start", "stop", "find"
     };
     static final String ACTION_TOGGLE_MILEAGE = "com.buick.lacrosse3d.ACTION_TOGGLE_MILEAGE";
+    static final String ACTION_REFRESH = "com.buick.lacrosse3d.ACTION_REFRESH";
     private static final int[] SLOTS = {R.id.buick_slot0, R.id.buick_slot1,
         R.id.buick_slot2, R.id.buick_slot3, R.id.buick_slot4};
     private static final int[] BUTTONS = {R.id.buick_action0, R.id.buick_action1,
@@ -62,11 +70,110 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
 
     @Override public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
-        if (intent != null && ACTION_TOGGLE_MILEAGE.equals(intent.getAction())) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (ACTION_TOGGLE_MILEAGE.equals(action)) {
             SharedPreferences p = prefs(context);
             p.edit().putBoolean("showMileage", !p.getBoolean("showMileage", false)).apply();
             refresh(context);
+        } else if (ACTION_REFRESH.equals(action)) {
+            triggerActiveRefresh(context);
         }
+    }
+
+    private static void triggerActiveRefresh(Context context) {
+        Context app = context.getApplicationContext();
+        JSONObject s = WidgetConfirmActivity.session;
+        if (!WidgetConfirmActivity.valid(s)) {
+            display(app, null, "正在打开同步…");
+            Intent launch = new Intent(app, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            app.startActivity(launch);
+            return;
+        }
+        display(app, null, "同步中…");
+        new Thread(() -> {
+            try {
+                HttpsURLConnection h = (HttpsURLConnection) new URL(
+                    "https://api.shanghaionstar.com/sos/vehoa/v1/remote/result/lastDiagnostics"
+                ).openConnection();
+                try {
+                    h.setInstanceFollowRedirects(false);
+                    h.setConnectTimeout(5000);
+                    h.setReadTimeout(6000);
+                    h.setRequestMethod("POST");
+                    h.setDoOutput(true);
+                    JSONObject headers = s.getJSONObject("headers");
+                    for (Iterator<String> it = headers.keys(); it.hasNext();) {
+                        String k = it.next();
+                        h.setRequestProperty(k, headers.getString(k));
+                    }
+                    byte[] bytes = new JSONObject().put("vin", s.getString("vin")).toString().getBytes("UTF-8");
+                    h.setFixedLengthStreamingMode(bytes.length);
+                    try (OutputStream out = h.getOutputStream()) { out.write(bytes); }
+                    if (h.getResponseCode() != 200) throw new java.io.IOException("HTTP " + h.getResponseCode());
+                    String raw;
+                    try (Scanner sc = new Scanner(h.getInputStream(), "UTF-8")) {
+                        raw = sc.useDelimiter("\\A").hasNext() ? sc.next() : "";
+                    }
+                    JSONObject root = new JSONObject(raw);
+                    if (!"E0000".equals(root.optString("bizCode"))) throw new java.io.IOException("bizCode");
+                    JSONObject data = root.optJSONObject("data");
+                    if (data != null) applyDiagnosticsToPrefs(app, data);
+                    display(app, null, "已刷新");
+                } finally {
+                    h.disconnect();
+                }
+            } catch (Exception ignored) {
+                display(app, null, "同步失败");
+            }
+        }).start();
+    }
+
+    private static void applyDiagnosticsToPrefs(Context app, JSONObject data) {
+        JSONArray list = data.optJSONArray("diagnosticResponse");
+        if (list == null) {
+            JSONObject resp = data.optJSONObject("commandResponse");
+            if (resp != null) {
+                JSONObject body = resp.optJSONObject("body");
+                if (body != null) list = body.optJSONArray("diagnosticResponse");
+            }
+        }
+        SharedPreferences.Editor ed = prefs(app).edit();
+        Double totalRange = null, fuelRange = null, battRange = null;
+        if (list != null) {
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject item = list.optJSONObject(i);
+                if (item == null) continue;
+                JSONArray elems = item.optJSONArray("diagnosticElement");
+                if (elems == null) continue;
+                for (int j = 0; j < elems.length(); j++) {
+                    JSONObject el = elems.optJSONObject(j);
+                    if (el == null) continue;
+                    String name = el.optString("name", "").toUpperCase(Locale.US);
+                    String val = el.optString("value", "").trim();
+                    if (val.isEmpty() || "null".equalsIgnoreCase(val)) continue;
+                    try {
+                        if (name.contains("TOTAL") && name.contains("RANGE")) totalRange = Double.parseDouble(val);
+                        else if (name.contains("FUEL") && name.contains("RANGE")) fuelRange = Double.parseDouble(val);
+                        else if ((name.contains("EV") || name.contains("BATTERY")) && name.contains("RANGE")) battRange = Double.parseDouble(val);
+                        else if (name.contains("ODOMETER")) ed.putString("odometer", String.valueOf(Math.round(Double.parseDouble(val))));
+                        else if (name.contains("FUEL") && name.contains("LEVEL")) ed.putString("fuel", String.valueOf(Math.round(Double.parseDouble(val))));
+                        else if ((name.contains("EV") || name.contains("BATTERY")) && (name.contains("LEVEL") || name.contains("SOC"))) ed.putString("battery", String.valueOf(Math.round(Double.parseDouble(val))));
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+        }
+        if (totalRange != null && totalRange >= 0) {
+            ed.putString("range", String.valueOf(Math.round(totalRange)));
+        } else if (fuelRange != null || battRange != null) {
+            double sum = (fuelRange != null ? fuelRange : 0) + (battRange != null ? battRange : 0);
+            ed.putString("range", String.valueOf(Math.round(sum)));
+        }
+        if (fuelRange != null && fuelRange >= 0) ed.putString("fuelRange", String.valueOf(Math.round(fuelRange)));
+        if (battRange != null && battRange >= 0) ed.putString("batteryRange", String.valueOf(Math.round(battRange)));
+        ed.putLong("updated", System.currentTimeMillis());
+        ed.apply();
     }
 
     private static String formatNumber(String raw) {
@@ -131,10 +238,12 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
         SharedPreferences p = prefs(c);
         RemoteViews views = new RemoteViews(c.getPackageName(), R.layout.buick_widget);
         long updated = p.getLong("updated", 0);
+        boolean isStale = updated <= 0 || (System.currentTimeMillis() - updated) > 30L * 60L * 1000L;
         if (updated > 0) {
             views.setTextViewText(R.id.buick_name, p.getString("name", "别克 Control"));
             String time = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(updated));
-            views.setTextViewText(R.id.buick_time, time);
+            views.setTextViewText(R.id.buick_time, time + " ↻");
+            views.setTextColor(R.id.buick_time, isStale ? Color.parseColor("#FBBF24") : Color.parseColor("#C8D6E5"));
 
             String rangeRaw = p.getString("range", "—");
             String odoRaw = p.getString("odometer", "");
@@ -163,7 +272,7 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
             else if ("未上锁".equals(lockText)) lockText = "未锁车";
 
             if (isPhev) {
-                views.setTextViewText(R.id.buick_time, lockText.isEmpty() ? time : (lockText + " · " + time));
+                views.setTextViewText(R.id.buick_time, (lockText.isEmpty() ? time : (lockText + " · " + time)) + " ↻");
                 views.setTextViewText(R.id.buick_fuel_icon, "⛽");
                 views.setTextColor(R.id.buick_fuel_icon, Color.parseColor("#67C3FF"));
                 views.setViewVisibility(R.id.buick_fuel_icon, View.VISIBLE);
@@ -224,7 +333,8 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
             }
         } else {
             views.setTextViewText(R.id.buick_name, "别克 Control");
-            views.setTextViewText(R.id.buick_time, "");
+            views.setTextViewText(R.id.buick_time, "点击刷新 ↻");
+            views.setTextColor(R.id.buick_time, Color.parseColor("#FBBF24"));
             views.setTextViewText(R.id.buick_metric_label, "预计续航");
             views.setTextViewText(R.id.buick_range, "—");
             views.setTextViewTextSize(R.id.buick_range, TypedValue.COMPLEX_UNIT_SP, 25f);
@@ -299,6 +409,9 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
         Intent toggleIntent = new Intent(c, VehicleWidgetProvider.class).setAction(ACTION_TOGGLE_MILEAGE);
         views.setOnClickPendingIntent(R.id.buick_metric_box,
             PendingIntent.getBroadcast(c, 4199, toggleIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        Intent refreshIntent = new Intent(c, VehicleWidgetProvider.class).setAction(ACTION_REFRESH);
+        views.setOnClickPendingIntent(R.id.buick_time,
+            PendingIntent.getBroadcast(c, 4198, refreshIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         manager.updateAppWidget(ids, views);
     }
 }

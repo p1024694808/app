@@ -39011,13 +39011,13 @@ void main() {
       );
       const remoteStartOn = parseStateByPattern(
         /REMOTE\s*START/i,
-        /(ACTIVE|ON|RUNNING|STARTED|TRUE|1)/,
-        /(INACTIVE|OFF|STOPPED|CANCEL|FALSE|0)/
+        /(^|\b)(ACTIVE|ON|RUNNING|STARTED|TRUE|1)(\b|$)/,
+        /(^|\b)(INACTIVE|NOT[_\s-]*ACTIVE|NONE|OFF|STOPPED|CANCEL|FALSE|0)(\b|$)/
       );
       const hazardActive = parseStateByPattern(
         /HAZARD/i,
-        /(ACTIVE|ON|TRUE|1)/,
-        /(INACTIVE|OFF|FALSE|0)/
+        /(^|\b)(ACTIVE|ON|TRUE|1)(\b|$)/,
+        /(^|\b)(INACTIVE|NOT[_\s-]*ACTIVE|NONE|OFF|FALSE|0)(\b|$)/
       );
       const rawSpeed = getVal("VEHICLE SPEED") ?? getVal("CURRENT SPEED") ?? getVal("SPEED") ?? (this.lastLocation && this.lastLocation.raw ? toNum(this.lastLocation.raw.speed) : null);
       let drivingHint = null;
@@ -40334,6 +40334,7 @@ void main() {
     return null;
   }
   function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
+    const explicitTotalRangeKm = widgetNumber(data.totalRangeKm ?? data.rangeKm, 3e3);
     const fuelRangeKm = widgetNumber(data.fuelRangeKm, 3e3);
     const fuelPercent = widgetNumber(data.fuelPct, 100);
     const batteryRangeKm = widgetNumber(data.batteryRangeKm, 3e3);
@@ -40344,13 +40345,13 @@ void main() {
     const trunkOpen = widgetBool(data.trunkOpen);
     const engineOn = widgetBool(data.engineOn);
     const updatedAt = timestamp(data.dataTime) ?? timestamp(data.updatedAt) ?? fallbackTime;
-    if ([fuelRangeKm, fuelPercent, batteryRangeKm, batteryPercent, odometerKm, locked, windowsOpen, trunkOpen, engineOn].every((value) => value == null) || updatedAt == null || updatedAt < (previous?.updatedAt ?? 0)) return previous;
+    if ([explicitTotalRangeKm, fuelRangeKm, fuelPercent, batteryRangeKm, batteryPercent, odometerKm, locked, windowsOpen, trunkOpen, engineOn].every((value) => value == null) || updatedAt == null || updatedAt < (previous?.updatedAt ?? 0)) return previous;
     const mergedFuelRangeKm = fuelRangeKm ?? previous?.fuelRangeKm ?? (previous?.batteryRangeKm == null && previous?.batteryPercent == null ? previous?.rangeKm ?? null : null);
     const mergedFuelPercent = fuelPercent ?? previous?.fuelPercent ?? null;
     const mergedBatteryRangeKm = batteryRangeKm ?? previous?.batteryRangeKm ?? null;
     const mergedBatteryPercent = batteryPercent ?? previous?.batteryPercent ?? null;
     const hasEv = mergedBatteryPercent != null || mergedBatteryRangeKm != null;
-    const rangeKm = mergedFuelRangeKm != null && mergedBatteryRangeKm != null ? mergedFuelRangeKm + mergedBatteryRangeKm : mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null;
+    const rangeKm = explicitTotalRangeKm ?? (mergedFuelRangeKm != null && mergedBatteryRangeKm != null ? mergedFuelRangeKm + mergedBatteryRangeKm : mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null);
     const mergedWindowsOpen = windowsOpen ?? previous?.windowsOpen ?? null;
     const mergedTrunkOpen = trunkOpen ?? previous?.trunkOpen ?? null;
     const mergedEngineOn = engineOn ?? previous?.engineOn ?? null;
@@ -46328,8 +46329,8 @@ void main() {
       let reason = "\u540C\u6B65\u5B9E\u8F66\u8F66\u51B5\u4E0E\u884C\u8F66\u62A5\u544A\u540E\u81EA\u52A8\u5165\u699C";
       if (!ctx.vin) reason = "\u7ED1\u5B9A\u5B89\u5409\u661F\u5B9E\u8F66\u540E\u81EA\u52A8\u53C2\u4E0E\u6392\u884C";
       else if (spec.excludeEv && payload.powerType === "ev") reason = "\u7EAF\u7535\u8F66\u578B\u4E0D\u53C2\u4E0E\u6CB9\u8017/\u6CB9\u8D39\u699C\uFF0C\u53BB\u770B\u770B\u91CC\u7A0B\u4E0E\u57CE\u5E02\u699C\u5427";
-      else if (spec.key === "fuel") reason = "\u9700\u7D2F\u8BA1\u91CC\u7A0B \u2265 100 km \u4E14\u6709\u6CB9\u8017\u65E5\u62A5";
-      else if (spec.key === "cost") reason = "\u9700\u8FD1 30 \u65E5\u91CC\u7A0B \u2265 50 km \u4E14\u6709\u6CB9\u8D39\u8BB0\u5F55";
+      else if (spec.key === "fuel") reason = "\u540C\u6B65\u8FD1\u671F\u884C\u7A0B\u540E\u81EA\u52A8\u5165\u699C";
+      else if (spec.key === "cost") reason = "\u540C\u6B65\u8FD1\u671F\u884C\u7A0B\u540E\u81EA\u52A8\u5165\u699C";
       else if (spec.key === "speed" || spec.key === "cities" || spec.key === "score") reason = "\u5728\u300C\u884C\u8F66\u62A5\u544A\u300D\u540C\u6B65\u4E91\u7AEF\u8BB0\u5F55\u540E\u5373\u53EF\u4E0A\u699C";
       el.myBar.innerHTML = `
       <div class="lb-my-left">
@@ -46454,7 +46455,7 @@ void main() {
         uiState.lastReportSig = "";
         showToast2("\u5DF2\u5207\u6362\u4E3A\u9690\u8EAB\uFF0C\u60A8\u7684\u8F66\u8F86\u6570\u636E\u5DF2\u4ECE\u699C\u5355\u79FB\u9664");
         addActionLog2("\u8F66\u53CB\u6392\u884C\u699C\u5DF2\u5207\u6362\u4E3A\u9690\u8EAB\u6A21\u5F0F", "info");
-        await fetchRanks({ reportFirst: false });
+        await fetchRanks({ reportFirst: true });
       } else {
         showToast2("\u5DF2\u5F00\u542F\u4E0A\u699C\uFF0C\u6B63\u5728\u540C\u6B65\u6700\u65B0\u6392\u884C\u2026");
         addActionLog2("\u8F66\u53CB\u6392\u884C\u699C\u5DF2\u5F00\u542F\u4E0A\u699C", "ok");
@@ -50912,6 +50913,8 @@ void main() {
     chargeVoltageV: null,
     chargeCurrentA: null,
     chargePowerKw: null,
+    chargeConfirmedAt: 0,
+    chargeStartOdometerKm: null,
     totalMode: true,
     canToggle: false
   };
@@ -50940,9 +50943,12 @@ void main() {
         demo: true
       };
     }
+    const chargeExpired = Boolean(
+      heroEnergy.charging && heroEnergy.chargeConfirmedAt > 0 && Date.now() - heroEnergy.chargeConfirmedAt > 10 * 60 * 1e3
+    );
     return {
-      charging: Boolean(heroEnergy.charging),
-      full: Boolean(heroEnergy.chargeFull),
+      charging: Boolean(heroEnergy.charging) && !chargeExpired,
+      full: Boolean(heroEnergy.chargeFull) && !chargeExpired,
       tier: heroEnergy.chargeTier === "dc" ? "dc" : "ac",
       voltageV: energyNumber(heroEnergy.chargeVoltageV),
       currentA: energyNumber(heroEnergy.chargeCurrentA),
@@ -51355,19 +51361,42 @@ void main() {
         heroEnergy[key] = data[key];
       }
     }
-    if (typeof data.charging === "boolean") {
-      heroEnergy.charging = data.charging;
-      if (data.charging) state.chargingDemo = "off";
+    const clearChargingState = () => {
+      heroEnergy.charging = false;
+      heroEnergy.chargePowerKw = null;
+      heroEnergy.chargeCurrentA = null;
+      heroEnergy.chargeConfirmedAt = 0;
+      heroEnergy.chargeStartOdometerKm = null;
+    };
+    const odometerMoved = Boolean(
+      heroEnergy.charging && data.odometerKm != null && heroEnergy.chargeStartOdometerKm != null && Number(data.odometerKm) > Number(heroEnergy.chargeStartOdometerKm) + 0.05
+    );
+    if (reportedDriving || odometerMoved) {
+      clearChargingState();
+      heroEnergy.chargePluggedIn = false;
+      heroEnergy.chargeFull = false;
+    } else if (data.charging === true) {
+      heroEnergy.charging = true;
+      heroEnergy.chargeConfirmedAt = Date.now();
+      if (data.odometerKm != null && heroEnergy.chargeStartOdometerKm == null) {
+        heroEnergy.chargeStartOdometerKm = Number(data.odometerKm);
+      }
+      state.chargingDemo = "off";
+    } else if (data.charging === false || data.chargePluggedIn === false) {
+      clearChargingState();
+    } else if (heroEnergy.charging && !(data.chargePowerKw != null && Number(data.chargePowerKw) >= 0.3)) {
+      clearChargingState();
     }
-    if (typeof data.chargePluggedIn === "boolean") heroEnergy.chargePluggedIn = data.chargePluggedIn;
-    if (typeof data.chargeFull === "boolean") heroEnergy.chargeFull = data.chargeFull;
+    if (typeof data.chargePluggedIn === "boolean" && !reportedDriving && !odometerMoved) {
+      heroEnergy.chargePluggedIn = data.chargePluggedIn;
+    }
+    if (typeof data.chargeFull === "boolean" && !reportedDriving && !odometerMoved) {
+      heroEnergy.chargeFull = data.chargeFull;
+    }
     if (data.chargeTier === "ac" || data.chargeTier === "dc") heroEnergy.chargeTier = data.chargeTier;
     if (data.chargeVoltageV != null) heroEnergy.chargeVoltageV = data.chargeVoltageV;
-    if (data.chargeCurrentA != null) heroEnergy.chargeCurrentA = data.chargeCurrentA;
-    if (data.chargePowerKw != null) heroEnergy.chargePowerKw = data.chargePowerKw;
-    if (data.charging === false && data.chargePowerKw == null) {
-      heroEnergy.chargePowerKw = null;
-    }
+    if (data.chargeCurrentA != null && heroEnergy.charging) heroEnergy.chargeCurrentA = data.chargeCurrentA;
+    if (data.chargePowerKw != null && heroEnergy.charging) heroEnergy.chargePowerKw = data.chargePowerKw;
     if (data.avgConsumption != null) {
       fuelVehicleAverage = fuelNumber(data.avgConsumption, Number.MIN_VALUE);
     }
@@ -55300,40 +55329,70 @@ void main() {
       if (Number.isFinite(avg) && avg > 0 && avg < 25 && s > 180) return false;
       return true;
     };
-    const todayStr = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-    const weekCutoff = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
-    const monthCutoff = cutoff;
+    const fmtLocalDate = (ms) => {
+      const d = new Date(ms);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+    const normDate = (raw) => {
+      if (typeof raw === "number" && Number.isFinite(raw) && raw > 1e11) return fmtLocalDate(raw);
+      const s = String(raw || "").trim();
+      if (/^\d{13}$/.test(s)) return fmtLocalDate(Number(s));
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+      if (/^\d{8}/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+      return "";
+    };
+    const todayStr = fmtLocalDate(Date.now());
+    const weekCutoff = fmtLocalDate(Date.now() - 6 * 864e5);
+    const monthCutoff = fmtLocalDate(Date.now() - 29 * 864e5);
     const allTripsList = [...view?.trips?.values() || []];
-    const calcPeriodStats = (cutStr) => {
+    const calcPeriodStats = (cutStr, exactDay = false) => {
       const p = view && typeof summarizeFuelPeriod === "function" ? summarizeFuelPeriod(view.fuelDays || [], allTripsList, cutStr) : null;
-      const rows = p?.rows || [];
+      const rows = (p?.rows || []).filter((r) => {
+        const rd = normDate(r?.date || r?.day);
+        if (!cutStr) return true;
+        return exactDay ? rd === cutStr : !rd || rd >= cutStr;
+      });
       let liters = 0, distL = 0, econSum = 0, econCnt = 0;
       for (const r of rows) {
-        if (r.liters > 0 && (r.distance ?? r.mileage) > 0) {
-          liters += r.liters;
-          distL += r.distance ?? r.mileage;
+        const dVal = Number(r.distance ?? r.mileage ?? 0);
+        if (r.liters > 0 && dVal > 0) {
+          liters += Number(r.liters);
+          distL += dVal;
         }
         if (r.economy > 1 && r.economy < 40) {
-          econSum += r.economy;
+          econSum += Number(r.economy);
           econCnt++;
         }
       }
-      const fuelL100P = liters > 0 && distL >= 5 ? liters / distL * 100 : econCnt > 0 ? econSum / econCnt : null;
-      const distP = p?.distance ?? null;
-      const costP = p?.cost ?? (liters > 0 && Number.isFinite(fuelUnitPrice) ? liters * fuelUnitPrice : null);
-      let maxSpd = null;
+      let tripDist = 0, tripFuel = 0, tripEconSum = 0, tripEconCnt = 0, maxSpd = null;
       const groups = cloudReportState.tripsData && cloudReportState.tripsData.trips || [];
       for (const g of groups) {
-        const gDate = String(g?.date || g?.day || "").slice(0, 10);
+        const gDate = normDate(g?.date || g?.day);
         for (const item of g && g.list || []) {
-          const iDate = String(item?.startTime || item?.date || gDate || "").slice(0, 10);
-          if (cutStr && iDate && iDate < cutStr) continue;
+          const iDate = normDate(item?._date || item?.firstRecordTimstm || item?.startTime || item?.date || gDate);
+          if (cutStr && iDate) {
+            if (exactDay ? iDate !== cutStr : iDate < cutStr) continue;
+          } else if (exactDay) {
+            continue;
+          }
+          const dKm = Number(item?.tripMileage ?? item?.distance ?? item?.mileage ?? 0);
+          const fL = Number(item?.fuelConsumption ?? item?.oilConsumption ?? item?.tripOil ?? item?.fuel ?? 0);
+          const avgEcon = Number(item?.averageFuelConsumption ?? item?.avgOilConsumption ?? item?.avgFuel ?? item?.fuelEconomy ?? 0);
+          if (Number.isFinite(dKm) && dKm > 0) tripDist += dKm;
+          if (Number.isFinite(fL) && fL > 0) tripFuel += fL;
+          if (Number.isFinite(avgEcon) && avgEcon > 1 && avgEcon < 40) {
+            tripEconSum += avgEcon;
+            tripEconCnt++;
+          }
           const s = Number(item?.speedMaximum);
           const avg = Number(item?.speedAverage);
-          const dKm = Number(item?.distance ?? item?.mileage);
           if (isPlausibleSpeed(s, avg, dKm) && (maxSpd == null || s > maxSpd)) maxSpd = s;
         }
       }
+      const fuelL100P = liters > 0 && distL > 0 ? liters / distL * 100 : tripFuel > 0 && tripDist > 0 ? tripFuel / tripDist * 100 : tripEconCnt > 0 ? tripEconSum / tripEconCnt : econCnt > 0 ? econSum / econCnt : tripDist > 0 ? fuelL100 ?? fuelVehicleAverage ?? null : null;
+      const distP = p?.distance && !exactDay ? p.distance : tripDist > 0 ? tripDist : distL > 0 ? distL : null;
+      const useLiters = tripFuel > 0 ? tripFuel : liters > 0 ? liters : tripDist > 0 && fuelL100P > 0 ? tripDist * fuelL100P / 100 : 0;
+      const costP = p?.cost && !exactDay ? p.cost : useLiters > 0 && Number.isFinite(fuelUnitPrice) ? useLiters * fuelUnitPrice : null;
       return {
         fuelL100: fuelL100P != null ? Math.round(fuelL100P * 100) / 100 : null,
         monthFuelCost: costP != null ? Math.round(costP) : null,
@@ -55342,10 +55401,10 @@ void main() {
       };
     };
     const periods = {
-      day: calcPeriodStats(todayStr),
-      week: calcPeriodStats(weekCutoff),
-      month: calcPeriodStats(monthCutoff),
-      all: calcPeriodStats("")
+      day: calcPeriodStats(todayStr, true),
+      week: calcPeriodStats(weekCutoff, false),
+      month: calcPeriodStats(monthCutoff, false),
+      all: calcPeriodStats("", false)
     };
     let maxSpeedKmh = periods.all.maxSpeedKmh;
     const behMax = Number(cloudReportState.behavior?.daily?.DailyBehaviorStatistic?.speed_max);
@@ -55375,6 +55434,7 @@ void main() {
       citiesCount: cityNames.length || null,
       city: currentCity,
       drivingScore,
+      periods,
       licenseCode: appLicense.getStoredCode(),
       deviceId: appLicense.deviceId
     };
@@ -55897,11 +55957,24 @@ void main() {
       return false;
     }
   }
+  var lastForegroundSyncAt = 0;
+  function triggerForegroundAutoSync(minGapMs = 25e3) {
+    const now2 = Date.now();
+    if (document.hidden || !isBound() || !useNativeChinaDirect() || commandBusy || nativeTelemetryRequests) return;
+    if (now2 - lastForegroundSyncAt < minGapMs) return;
+    lastForegroundSyncAt = now2;
+    void syncVehicleTelemetry(false).catch(() => {
+    });
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      if (widgetPlugin?.widgetMode) refreshWidgetStatus();
+      triggerForegroundAutoSync(25e3);
+    }
+  });
+  setTimeout(() => triggerForegroundAutoSync(0), 1800);
   if (widgetPlugin?.widgetMode) {
     refreshWidgetStatus();
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) refreshWidgetStatus();
-    });
     document.querySelector('[data-jump="me"]')?.addEventListener("click", refreshWidgetStatus);
     document.querySelector('[data-tab="me"]')?.addEventListener("click", refreshWidgetStatus);
     document.querySelector("#widgetPairBtn").addEventListener("click", async () => {

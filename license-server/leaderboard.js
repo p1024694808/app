@@ -192,7 +192,7 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
     const fuelL100 = powerType === 'ev'
       ? null
       : (eligibleFuel ? (boundedNum(payload.fuelL100, METRIC_SPECS.fuel.min, METRIC_SPECS.fuel.max, 2) ?? prev.fuelL100 ?? null) : (prev.fuelL100 ?? null));
-    const eligibleCost = powerType !== 'ev' && (monthMileageKm == null || monthMileageKm >= 50);
+    const eligibleCost = powerType !== 'ev';
     const monthFuelCost = powerType === 'ev'
       ? null
       : (eligibleCost ? (boundedNum(payload.monthFuelCost, METRIC_SPECS.cost.min, METRIC_SPECS.cost.max, 0) ?? prev.monthFuelCost ?? null) : (prev.monthFuelCost ?? null));
@@ -259,15 +259,12 @@ function createLeaderboardService({ directory, secret = '', writeFileAtomic } = 
       if (spec.excludeEv && rec.powerType === 'ev') continue;
       const usePeriod = ['day', 'week', 'month'].includes(period) ? period : 'all';
       const periodBucket = usePeriod !== 'all' ? rec.periods?.[usePeriod] : null;
-      const nowMs = Date.now();
-      const updatedMs = Number(rec.updatedAt || 0);
-      const inWindow = usePeriod === 'all'
-        || (usePeriod === 'day' && updatedMs >= nowMs - 86400000)
-        || (usePeriod === 'week' && updatedMs >= nowMs - 7 * 86400000)
-        || (usePeriod === 'month' && updatedMs >= nowMs - 30 * 86400000);
-      const val = (periodBucket && typeof periodBucket[spec.field] === 'number')
-        ? periodBucket[spec.field]
-        : (inWindow ? rec[spec.field] : null);
+      const isLifetimeField = ['odometerKm', 'citiesCount', 'drivingScore'].includes(spec.field);
+      const val = (usePeriod === 'all' || isLifetimeField)
+        ? rec[spec.field]
+        : (periodBucket && typeof periodBucket[spec.field] === 'number'
+            ? periodBucket[spec.field]
+            : (usePeriod === 'month' && ['fuelL100', 'monthFuelCost', 'monthMileageKm'].includes(spec.field) ? rec[spec.field] : null));
       if (typeof val !== 'number' || !Number.isFinite(val)) continue;
       const effPower = normalizeLegacyPowerType(rec.powerType, rec.modelName);
       if (spec.excludeEv && effPower === 'ev') continue;

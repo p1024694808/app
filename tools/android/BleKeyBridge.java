@@ -756,12 +756,44 @@ public final class BleKeyBridge {
                     return false;
                 }
                 byte[] bytes = hexToBytes(hex);
-                // 与 iOS 官方 HCI 对齐：FFFD 上全部用 Write Command（无响应），不再等 ATT 写回调。
+                // 与 iOS 官方 HCI 对齐：FFFD 上用 Write Command（无响应）；
+                // 但 Android BluetoothGatt 在无响应写期间仍会持有内部 mDeviceBusy 锁直到 onCharacteristicWrite 返回，
+                // 因此高频连续发帧时必须等待回调释放并在返回 false(忙) 时短暂重试，避免弱信号下写入误报失败。
                 if ((ch.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
                     ch.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
                     ch.setValue(bytes);
-                    boolean started = g.writeCharacteristic(ch);
-                    return started && connected;
+                    CountDownLatch latch = new CountDownLatch(1);
+                    writeLatch = latch;
+                    lastWriteStatus = -1;
+                    boolean started = false;
+                    for (int attempt = 0; attempt < 8 && connected; attempt++) {
+                        started = g.writeCharacteristic(ch);
+                        if (started) {
+                            break;
+                        }
+                        try {
+                            Thread.sleep(25);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                    if (!started) {
+                        if (writeLatch == latch) {
+                            writeLatch = null;
+                        }
+                        return false;
+                    }
+                    try {
+                        latch.await(350, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                    } finally {
+                        if (writeLatch == latch) {
+                            writeLatch = null;
+                        }
+                    }
+                    return connected;
                 }
                 CountDownLatch latch = new CountDownLatch(1);
                 writeLatch = latch;

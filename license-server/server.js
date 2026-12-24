@@ -532,7 +532,7 @@ const server = http.createServer(async (req, res) => {
       if (isRateLimited(`lb-report:${info.id}`, 30)) {
         return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', message: '上报过于频繁，请稍后再试' });
       }
-      const body = await readJsonBody(req, 4096);
+      const body = await readJsonBody(req, 65536);
       const effectiveVin = vin || String(body.vin || '').trim().toUpperCase();
       const result = leaderboard.report(effectiveVin, body);
       return sendJson(res, 200, { ok: true, ...result });

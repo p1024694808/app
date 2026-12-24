@@ -27,6 +27,7 @@ function deriveWindowsOpen(data) {
 }
 
 export function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
+  const explicitTotalRangeKm = widgetNumber(data.totalRangeKm ?? data.rangeKm, 3000);
   const fuelRangeKm = widgetNumber(data.fuelRangeKm, 3000);
   const fuelPercent = widgetNumber(data.fuelPct, 100);
   const batteryRangeKm = widgetNumber(data.batteryRangeKm, 3000);
@@ -37,7 +38,7 @@ export function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
   const trunkOpen = widgetBool(data.trunkOpen);
   const engineOn = widgetBool(data.engineOn);
   const updatedAt = timestamp(data.dataTime) ?? timestamp(data.updatedAt) ?? fallbackTime;
-  if ([fuelRangeKm, fuelPercent, batteryRangeKm, batteryPercent, odometerKm, locked, windowsOpen, trunkOpen, engineOn].every(value => value == null) ||
+  if ([explicitTotalRangeKm, fuelRangeKm, fuelPercent, batteryRangeKm, batteryPercent, odometerKm, locked, windowsOpen, trunkOpen, engineOn].every(value => value == null) ||
       updatedAt == null || updatedAt < (previous?.updatedAt ?? 0)) return previous;
 
   const mergedFuelRangeKm = fuelRangeKm ?? previous?.fuelRangeKm ?? (previous?.batteryRangeKm == null && previous?.batteryPercent == null ? previous?.rangeKm ?? null : null);
@@ -45,9 +46,9 @@ export function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
   const mergedBatteryRangeKm = batteryRangeKm ?? previous?.batteryRangeKm ?? null;
   const mergedBatteryPercent = batteryPercent ?? previous?.batteryPercent ?? null;
   const hasEv = mergedBatteryPercent != null || mergedBatteryRangeKm != null;
-  const rangeKm = (mergedFuelRangeKm != null && mergedBatteryRangeKm != null)
+  const rangeKm = explicitTotalRangeKm ?? ((mergedFuelRangeKm != null && mergedBatteryRangeKm != null)
     ? (mergedFuelRangeKm + mergedBatteryRangeKm)
-    : (mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null);
+    : (mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null));
 
   const mergedWindowsOpen = windowsOpen ?? previous?.windowsOpen ?? null;
   const mergedTrunkOpen = trunkOpen ?? previous?.trunkOpen ?? null;
