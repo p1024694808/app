@@ -83,14 +83,21 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
 
     private static void triggerActiveRefresh(Context context) {
         Context app = context.getApplicationContext();
-        JSONObject s = WidgetConfirmActivity.session;
-        if (!WidgetConfirmActivity.valid(s)) {
+        JSONObject s = WidgetConfirmActivity.valid(WidgetConfirmActivity.session) ? WidgetConfirmActivity.session : null;
+        if (s == null) {
+            try {
+                String saved = prefs(app).getString("refreshCreds", null);
+                if (saved != null && !saved.isEmpty()) s = new JSONObject(saved);
+            } catch (Exception ignored) {}
+        }
+        if (s == null || s.optString("vin", "").isEmpty() || s.optJSONObject("headers") == null) {
             display(app, null, "正在打开同步…");
             Intent launch = new Intent(app, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             app.startActivity(launch);
             return;
         }
+        final JSONObject reqSession = s;
         display(app, null, "同步中…");
         new Thread(() -> {
             try {
@@ -103,12 +110,12 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
                     h.setReadTimeout(6000);
                     h.setRequestMethod("POST");
                     h.setDoOutput(true);
-                    JSONObject headers = s.getJSONObject("headers");
+                    JSONObject headers = reqSession.getJSONObject("headers");
                     for (Iterator<String> it = headers.keys(); it.hasNext();) {
                         String k = it.next();
                         h.setRequestProperty(k, headers.getString(k));
                     }
-                    byte[] bytes = new JSONObject().put("vin", s.getString("vin")).toString().getBytes("UTF-8");
+                    byte[] bytes = new JSONObject().put("vin", reqSession.getString("vin")).toString().getBytes("UTF-8");
                     h.setFixedLengthStreamingMode(bytes.length);
                     try (OutputStream out = h.getOutputStream()) { out.write(bytes); }
                     if (h.getResponseCode() != 200) throw new java.io.IOException("HTTP " + h.getResponseCode());

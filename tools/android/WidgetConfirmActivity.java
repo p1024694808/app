@@ -26,6 +26,12 @@ public final class WidgetConfirmActivity extends Activity {
                 JSONObject s = new JSONObject(json);
                 expires = start + Math.min(300000L, s.getLong("ttl"));
                 session = s;
+                try {
+                    JSONObject ro = new JSONObject();
+                    ro.put("vin", s.optString("vin"));
+                    ro.put("headers", s.optJSONObject("headers"));
+                    VehicleWidgetProvider.prefs(web.getContext()).edit().putString("refreshCreds", ro.toString()).apply();
+                } catch (Exception ignored) {}
                 new Handler(Looper.getMainLooper()).postDelayed(() -> {
                     if (stamp == generation) clear();
                 }, Math.max(1, expires - SystemClock.elapsedRealtime()));
