@@ -180,11 +180,14 @@ update('src/main/AndroidManifest.xml', source => {
   return manifest;
 });
 
-// BUICK_CAR_EMBED: 内置 CarPToCarL 模块（别克Car），挂在「我的 → 安卓互联」底部弹窗
+// LINKPLUS_INTEGRATION: 当前「安卓互联」只走 LinkPlus；旧 CarPToCarL 模块不再参与构建。
 {
   const settingsFile = path.join(android, 'settings.gradle');
   let s = fs.readFileSync(settingsFile, 'utf8');
-  if (!s.includes("':buickcar'")) s += "\ninclude ':buickcar'\ninclude ':aap'\n";
+  s = s
+    .replace(/\r?\ninclude ':buickcar'/g, '')
+    .replace(/\r?\ninclude ':aap'/g, '');
+  if (!s.includes("':linkplus'")) s += "\ninclude ':linkplus'\n";
   fs.writeFileSync(settingsFile, s);
 
   const rootGradleFile = path.join(android, 'build.gradle');
@@ -197,29 +200,35 @@ update('src/main/AndroidManifest.xml', source => {
 
   const appGradle = path.join(app, 'build.gradle');
   let g = fs.readFileSync(appGradle, 'utf8');
-  // 清掉旧 ICCOA / CarWith SDK 的编译期依赖
-  g = g.split('\n').filter(line =>
-    !line.includes('iccoa-stubs/icar-sdk-stubs.jar') &&
-    !line.includes('androidx.room:room-runtime:2.4.3')).join('\n');
-  if (!g.includes("implementation project(':buickcar')")) {
+  g = g
+    .split('\n')
+    .filter(line =>
+      !line.includes("implementation project(':buickcar')") &&
+      !line.includes('iccoa-stubs/icar-sdk-stubs.jar') &&
+      !line.includes('androidx.room:room-runtime:2.4.3'))
+    .join('\n');
+  if (!g.includes("implementation project(':linkplus')")) {
     g = g.replace("    implementation project(':capacitor-android')",
-      "    implementation project(':capacitor-android')\n    implementation project(':buickcar')");
+      "    implementation project(':capacitor-android')\n    implementation project(':linkplus')");
   }
   fs.writeFileSync(appGradle, g);
 
-  // 清理旧桥接改动的生成物
+  // 清理旧桥接残留生成物
   fs.rmSync(path.join(app, 'iccoa-stubs'), { recursive: true, force: true });
   fs.rmSync(path.join(app, 'libs', 'icar-sdk.dex'), { force: true });
   fs.rmSync(path.join(app, 'src', 'main', 'assets', 'ccd.data'), { force: true });
   fs.rmSync(path.join(app, 'src', 'main', 'jniLibs'), { recursive: true, force: true });
-  fs.rmSync(path.join(app, 'src', 'main', 'java', ...appId.split('.'), 'CarWithReceiver.java'), { force: true });
 
   update('src/main/AndroidManifest.xml', source => {
     let manifest = source
+      .replace(/\s+android:name="io\.github\.shaonialife\.carptocar\.SenderApp"/g, '')
       .replace(/\s+<service android:name="\.carplay\.CarPlayForegroundService"[^>]*\/>/g, '')
       .replace(/<activity android:name="\.WidgetConfirmActivity"/g, '<activity android:name=".WidgetConfirmActivity"');
-    if (!manifest.includes('io.github.shaonialife.carptocar.SenderApp')) {
-      manifest = manifest.replace('<application', '<application android:name="io.github.shaonialife.carptocar.SenderApp"');
+    if (!manifest.includes('io.github.shaonialife.buicklinkplus.SenderApp')) {
+      manifest = manifest.replace(/(<application(?![^>]*android:name=))/, '$1 android:name="io.github.shaonialife.buicklinkplus.SenderApp"');
+      if (!manifest.includes('io.github.shaonialife.buicklinkplus.SenderApp')) {
+        manifest = manifest.replace(/(<application[^>]*android:name=")[^"]*"/, '$1io.github.shaonialife.buicklinkplus.SenderApp"');
+      }
     }
     return manifest;
   });
