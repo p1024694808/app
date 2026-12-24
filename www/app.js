@@ -150,12 +150,14 @@ function showBootShowroom() {
 
 // The homepage, health view and garage preview share the same scene.
 function finishVehicleArrival() {
-  if (!introAnim.active) return;
+  const wasActive = introAnim.active;
   introAnim.active = false;
   introAnim.done = true;
+  introAnim.played = true;
   root.position.z = 0;
-  controls.autoRotate = state.autoRotate && !state.inCabin && state.activeView !== 'top';
   renderer.shadowMap.needsUpdate = true;
+  if (!wasActive) return;
+  controls.autoRotate = state.autoRotate && !state.inCabin && state.activeView !== 'top';
   renderedLights = null;
 }
 
@@ -10059,13 +10061,16 @@ renderer.setAnimationLoop(() => {
   // Count only frames where the arrival can be seen, so a stall cannot consume the animation.
   if (introAnim.active && !arrivalVisible) finishVehicleArrival();
   if (introAnim.active) {
-    introAnim.elapsedMs += dt * 1000;
-    const progress = Math.min(1, introAnim.elapsedMs / startupMotion.vehicleMs);
+    const durMs = (Number.isFinite(startupMotion.vehicleMs) && startupMotion.vehicleMs > 0) ? startupMotion.vehicleMs : 1;
+    const stepMs = (Number.isFinite(dt) && dt > 0) ? Math.min(dt * 1000, 100) : 16.67;
+    introAnim.elapsedMs += stepMs;
+    const progress = Math.min(1, introAnim.elapsedMs / durMs);
     const approach = THREE.MathUtils.smoothstep(progress, 0.03, 0.98);
     const nextZ = introAnim.startZ * (1 - approach);
     const distance = introAnim.prevZ - nextZ;
     introAnim.prevZ = nextZ;
     root.position.z = nextZ;
+    renderer.shadowMap.needsUpdate = true;
     for (const wheel of Object.values(wheelPivots)) {
       wheel.rotation.x -= distance / (activeRig.wheelRadiusM || WHEEL_RADIUS_M);
     }
