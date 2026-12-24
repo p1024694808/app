@@ -353,7 +353,22 @@ private struct VehicleWidgetView: View {
                         .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(result.pending ? accent : (result.confirmed ? .green : .orange))
                 } else if entry.date >= snapshot.staleDate {
-                    Text("数据较旧").font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
+                    if #available(iOSApplicationExtension 17.0, *) {
+                        Button(intent: RefreshBuickWidget()) {
+                            HStack(spacing: 3) {
+                                Text("数据较旧")
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.16), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("刷新车况")
+                    } else {
+                        Text("数据较旧").font(.system(size: 9, weight: .medium)).foregroundStyle(.orange)
+                    }
                 } else if medium {
                     HStack(spacing: 4) {
                         if snapshot.isPHEV, snapshot.locked != nil {
@@ -362,6 +377,15 @@ private struct VehicleWidgetView: View {
                         }
                         (Text("更新于 ") + Text(snapshot.syncDate, style: .time))
                             .font(.system(size: 9)).foregroundStyle(muted).monospacedDigit()
+                        if #available(iOSApplicationExtension 17.0, *) {
+                            Button(intent: RefreshBuickWidget()) {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(accent)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("刷新车况")
+                        }
                     }
                 }
             } else if medium {

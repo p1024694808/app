@@ -412,3 +412,73 @@ struct BuickDesktopCommand: AppIntent {
         #endif
     }
 }
+
+@available(iOS 17.0, *)
+struct RefreshBuickWidget: AppIntent {
+    static var title: LocalizedStringResource = "刷新别克车况"
+    static var isDiscoverable: Bool { false }
+    static var openAppWhenRun: Bool { false }
+
+    @MainActor func perform() async throws -> some IntentResult {
+        #if !BUICK_WIDGET_EXTENSION
+        guard let s = BuickDesktopSession.current, s.valid else {
+            VehicleReceipt(action: "车况", confirmed: false, date: Date(), status: "请点卡片打开同步").publish()
+            return .result()
+        }
+        VehicleReceipt(action: "车况", confirmed: false, date: Date(), status: "同步中…", pending: true).publish()
+        do {
+            if let data = try await s.post("vehoa/v1/remote/result/lastDiagnostics", [:]),
+               var snap = VehicleWidgetStorage.load() {
+                let groups = (data["diagnosticResponse"] as? [[String: Any]])
+                    ?? (((data["commandResponse"] as? [String: Any])?["body"] as? [String: Any])?["diagnosticResponse"] as? [[String: Any]])
+                    ?? []
+                var totalRange: Double?
+                var fuelRange: Double?
+                var battRange: Double?
+                var odo: Double?
+                var fuelPct: Double?
+                var battPct: Double?
+                for g in groups {
+                    guard let elems = g["diagnosticElement"] as? [[String: Any]] else { continue }
+                    for el in elems {
+                        let name = String(describing: el["name"] ?? "").uppercased()
+                        let rawVal = String(describing: el["value"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard let num = Double(rawVal), num.isFinite else { continue }
+                        if name.contains("TOTAL") && name.contains("RANGE") { totalRange = num }
+                        else if name.contains("FUEL") && name.contains("RANGE") { fuelRange = num }
+                        else if (name.contains("EV") || name.contains("BATTERY")) && name.contains("RANGE") { battRange = num }
+                        else if name.contains("ODOMETER") { odo = num }
+                        else if name.contains("FUEL") && name.contains("LEVEL") { fuelPct = num }
+                        else if (name.contains("EV") || name.contains("BATTERY")) && (name.contains("LEVEL") || name.contains("SOC")) { battPct = num }
+                    }
+                }
+                let nextRange: Int? = totalRange.map { Int($0.rounded()) }
+                    ?? ((fuelRange != nil || battRange != nil) ? Int(((fuelRange ?? 0) + (battRange ?? 0)).rounded()) : snap.rangeKm)
+                snap = VehicleWidgetSnapshot(
+                    name: snap.name,
+                    rangeKm: nextRange,
+                    fuelPercent: fuelPct.map { max(0, min(100, Int($0.rounded()))) } ?? snap.fuelPercent,
+                    odometerKm: odo.map { Int($0.rounded()) } ?? snap.odometerKm,
+                    locked: snap.locked,
+                    updatedAt: Date().timeIntervalSince1970 * 1000,
+                    batteryPercent: battPct.map { max(0, min(100, Int($0.rounded()))) } ?? snap.batteryPercent,
+                    batteryRangeKm: battRange.map { Int($0.rounded()) } ?? snap.batteryRangeKm,
+                    fuelRangeKm: fuelRange.map { Int($0.rounded()) } ?? snap.fuelRangeKm,
+                    windowsOpen: snap.windowsOpen,
+                    trunkOpen: snap.trunkOpen,
+                    engineOn: snap.engineOn
+                )
+                try? VehicleWidgetStorage.save(snap)
+                VehicleReceipt(action: "车况", confirmed: true, date: Date(), status: "已刷新").publish()
+            } else {
+                VehicleReceipt(action: "车况", confirmed: false, date: Date(), status: "同步失败").publish()
+            }
+        } catch {
+            VehicleReceipt(action: "车况", confirmed: false, date: Date(), status: "同步失败").publish()
+        }
+        #else
+        WidgetCenter.shared.reloadTimelines(ofKind: VehicleWidgetStorage.kind)
+        #endif
+        return .result()
+    }
+}
