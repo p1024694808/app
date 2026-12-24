@@ -51403,8 +51403,9 @@ void main() {
     }
     const hasRealFuel = heroEnergy.fuelPct != null && heroEnergy.fuelPct >= 5 || heroEnergy.fuelAmountL != null && heroEnergy.fuelAmountL >= 2;
     const isBogusZeroFuelRange = data.fuelRangeKm === 0 && hasRealFuel;
-    if (data.fuelRangeKm != null && data.fuelRangeEstimated !== true && !isBogusZeroFuelRange) {
-      heroEnergy.fuelRangeKm = data.fuelRangeKm;
+    const officialRangeKm = data.fuelRangeKm != null && !isBogusZeroFuelRange ? data.fuelRangeKm : heroEnergy.batteryRangeKm == null && data.totalRangeKm != null && data.totalRangeKm > 0 ? data.totalRangeKm : heroEnergy.batteryRangeKm == null && data.rangeKm != null && data.rangeKm > 0 ? data.rangeKm : null;
+    if (officialRangeKm != null && data.fuelRangeEstimated !== true) {
+      heroEnergy.fuelRangeKm = officialRangeKm;
       heroEnergy.fuelRangeOfficial = true;
     } else if (data.fuelPct != null || data.fuelAmountL != null) {
       if (isBogusZeroFuelRange) heroEnergy.fuelRangeOfficial = false;
