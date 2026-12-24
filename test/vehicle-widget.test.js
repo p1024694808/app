@@ -1,6 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+test('widget uses the home screen range when raw telemetry reports a different total', async () => {
+  const { mergeWidgetSnapshot } = await import('../www/vehicle-widget.mjs');
+  const now = Date.parse('2026-12-24T14:47:00Z');
+  const data = { fuelPct: 8, fuelRangeKm: 55, totalRangeKm: 50 };
+  const snapshot = mergeWidgetSnapshot(null, data, '别克 威朗Pro', now, 55);
+  assert.equal(snapshot.rangeKm, 55);
+
+  const partialUpdate = { fuelPct: 8, totalRangeKm: 50, locked: true };
+  assert.equal(mergeWidgetSnapshot(snapshot, partialUpdate, '别克 威朗Pro', now + 1000, 55).rangeKm, 55);
+  assert.equal(mergeWidgetSnapshot(null, { fuelRangeKm: 58 }, '别克 威朗Pro', now, 0).rangeKm, 0);
+  assert.equal(mergeWidgetSnapshot(null, { fuelRangeKm: 0 }, '别克 威朗Pro', now, null).rangeKm, null);
+});
+
 test('widget shares only display data and keeps zero and unlocked values', async () => {
   const { mergeWidgetSnapshot } = await import('../www/vehicle-widget.mjs');
   const timestamp = Date.parse('2026-12-11T09:30:00Z');

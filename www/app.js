@@ -4610,7 +4610,8 @@ function applyOdometerFallback(candidate, syncWidget = true) {
         engineOn: realVehicleStatus.engineOn,
       },
       accountBinding.modelName,
-      Date.now()
+      Date.now(),
+      getHeroTotalRange()
     );
     if (snap && snap !== vehicleWidgetSnapshot) {
       vehicleWidgetSnapshot = snap;
@@ -4655,7 +4656,8 @@ function applyDailyFuelRangeFallback(syncWidget = false) {
           locked: realVehicleStatus.locked,
         },
         accountBinding.modelName,
-        Date.now()
+        Date.now(),
+        getHeroTotalRange()
       );
       if (snap && snap !== vehicleWidgetSnapshot) {
         vehicleWidgetSnapshot = snap;
@@ -4740,15 +4742,6 @@ function resetTelemetryDisplayToUnbound() {
 function applyRemoteTelemetry(data, persist = true) {
   if (!data || typeof data !== 'object') return;
   applyRealVehicleStatus(data);
-  if (isBound() && (!data.vin || !accountBinding.vin ||
-      String(data.vin).toUpperCase() === String(accountBinding.vin).toUpperCase())) {
-    const snapshot = mergeWidgetSnapshot(
-      vehicleWidgetSnapshot, data, data.modelName || accountBinding.modelName, persist ? Date.now() : null);
-    if (snapshot !== vehicleWidgetSnapshot) {
-      vehicleWidgetSnapshot = snapshot;
-      publishWidgetSnapshot(snapshot);
-    }
-  }
 
   if (persist) {
     try {
@@ -4912,6 +4905,16 @@ function applyRemoteTelemetry(data, persist = true) {
     }
   }
   renderHeroEnergy();
+  if (isBound() && (!data.vin || !accountBinding.vin ||
+      String(data.vin).toUpperCase() === String(accountBinding.vin).toUpperCase())) {
+    const snapshot = mergeWidgetSnapshot(
+      vehicleWidgetSnapshot, data, data.modelName || accountBinding.modelName,
+      persist ? Date.now() : null, getHeroTotalRange());
+    if (snapshot !== vehicleWidgetSnapshot) {
+      vehicleWidgetSnapshot = snapshot;
+      publishWidgetSnapshot(snapshot);
+    }
+  }
   if (!heroEnergy.fuelRangeOfficial && (heroEnergy.fuelAmountL != null || heroEnergy.fuelPct != null) &&
       isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
     requestAnimationFrame(() => {
@@ -6851,7 +6854,7 @@ function fuelViewState() {
     for (const row of view.fuelDays) days.set(row.date,row);
     view.fuelDays = [...days.values()].sort((a,b) => b.date.localeCompare(a.date));
     for (const row of rows) if (row.id && !view.trips.has(String(row.id))) view.trips.set(String(row.id),row);
-    applyDailyFuelRangeFallback(false);
+    applyDailyFuelRangeFallback(true);
     renderFuelReport();
   }).catch(() => {view.archiveFailed = true;});
   return view;

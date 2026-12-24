@@ -40356,7 +40356,7 @@ void main() {
     }
     return null;
   }
-  function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
+  function mergeWidgetSnapshot(previous, data, name, fallbackTime, homeRangeKm) {
     const explicitTotalRangeKm = widgetNumber(data.totalRangeKm ?? data.rangeKm, 3e3);
     const fuelRangeKm = widgetNumber(data.fuelRangeKm, 3e3);
     const fuelPercent = widgetNumber(data.fuelPct, 100);
@@ -40375,7 +40375,7 @@ void main() {
     const mergedBatteryRangeKm = isFreshFuelOnly ? null : batteryRangeKm ?? previous?.batteryRangeKm ?? null;
     const mergedBatteryPercent = isFreshFuelOnly ? null : batteryPercent ?? previous?.batteryPercent ?? null;
     const hasEv = mergedBatteryPercent != null || mergedBatteryRangeKm != null;
-    const rangeKm = explicitTotalRangeKm ?? (mergedFuelRangeKm != null && mergedBatteryRangeKm != null ? mergedFuelRangeKm + mergedBatteryRangeKm : mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null);
+    const rangeKm = homeRangeKm !== void 0 ? homeRangeKm : explicitTotalRangeKm ?? (mergedFuelRangeKm != null && mergedBatteryRangeKm != null ? mergedFuelRangeKm + mergedBatteryRangeKm : mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null);
     const mergedWindowsOpen = windowsOpen ?? previous?.windowsOpen ?? null;
     const mergedTrunkOpen = trunkOpen ?? previous?.trunkOpen ?? null;
     const mergedEngineOn = engineOn ?? previous?.engineOn ?? null;
@@ -40542,8 +40542,8 @@ void main() {
   }
 
   // www/ota.js
-  var APP_BASE_VERSION = "6.3.5";
-  var APP_BUILD = "249";
+  var APP_BASE_VERSION = "6.3.49";
+  var APP_BUILD = "260";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -51148,7 +51148,8 @@ void main() {
           engineOn: realVehicleStatus.engineOn
         },
         accountBinding.modelName,
-        Date.now()
+        Date.now(),
+        getHeroTotalRange()
       );
       if (snap && snap !== vehicleWidgetSnapshot) {
         vehicleWidgetSnapshot = snap;
@@ -51192,7 +51193,8 @@ void main() {
             locked: realVehicleStatus.locked
           },
           accountBinding.modelName,
-          Date.now()
+          Date.now(),
+          getHeroTotalRange()
         );
         if (snap && snap !== vehicleWidgetSnapshot) {
           vehicleWidgetSnapshot = snap;
@@ -51288,18 +51290,6 @@ void main() {
   function applyRemoteTelemetry(data, persist = true) {
     if (!data || typeof data !== "object") return;
     applyRealVehicleStatus(data);
-    if (isBound() && (!data.vin || !accountBinding.vin || String(data.vin).toUpperCase() === String(accountBinding.vin).toUpperCase())) {
-      const snapshot = mergeWidgetSnapshot(
-        vehicleWidgetSnapshot,
-        data,
-        data.modelName || accountBinding.modelName,
-        persist ? Date.now() : null
-      );
-      if (snapshot !== vehicleWidgetSnapshot) {
-        vehicleWidgetSnapshot = snapshot;
-        publishWidgetSnapshot(snapshot);
-      }
-    }
     if (persist) {
       try {
         const prev = JSON.parse(localStorage.getItem(TELEMETRY_STORAGE_KEY) || "{}");
@@ -51448,6 +51438,19 @@ void main() {
       }
     }
     renderHeroEnergy();
+    if (isBound() && (!data.vin || !accountBinding.vin || String(data.vin).toUpperCase() === String(accountBinding.vin).toUpperCase())) {
+      const snapshot = mergeWidgetSnapshot(
+        vehicleWidgetSnapshot,
+        data,
+        data.modelName || accountBinding.modelName,
+        persist ? Date.now() : null,
+        getHeroTotalRange()
+      );
+      if (snapshot !== vehicleWidgetSnapshot) {
+        vehicleWidgetSnapshot = snapshot;
+        publishWidgetSnapshot(snapshot);
+      }
+    }
     if (!heroEnergy.fuelRangeOfficial && (heroEnergy.fuelAmountL != null || heroEnergy.fuelPct != null) && isBound() && !cloudReportState.loaded && !cloudReportState.loading) {
       requestAnimationFrame(() => {
         if (isBound() && !cloudReportState.loaded && !cloudReportState.loading) loadCloudDrivingReports(true);
@@ -53229,7 +53232,7 @@ void main() {
       for (const row of view.fuelDays) days.set(row.date, row);
       view.fuelDays = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
       for (const row of rows) if (row.id && !view.trips.has(String(row.id))) view.trips.set(String(row.id), row);
-      applyDailyFuelRangeFallback(false);
+      applyDailyFuelRangeFallback(true);
       renderFuelReport();
     }).catch(() => {
       view.archiveFailed = true;

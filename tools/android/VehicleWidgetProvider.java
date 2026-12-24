@@ -146,8 +146,11 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
                 if (body != null) list = body.optJSONArray("diagnosticResponse");
             }
         }
-        SharedPreferences.Editor ed = prefs(app).edit();
+        SharedPreferences saved = prefs(app);
+        SharedPreferences.Editor ed = saved.edit();
         Double totalRange = null, fuelRange = null, battRange = null;
+        Double fuelLiters = null;
+        int fuelPct = parseFuelPercent(saved.getString("fuel", ""));
         boolean foundEvBatt = false;
         if (list != null) {
             for (int i = 0; i < list.length(); i++) {
@@ -166,17 +169,31 @@ public class VehicleWidgetProvider extends AppWidgetProvider {
                         else if (name.contains("FUEL") && name.contains("RANGE")) fuelRange = Double.parseDouble(val);
                         else if (!name.contains("FUEL") && (name.startsWith("EV ") || name.contains(" EV ") || name.contains("EV_") || name.contains("HIGH VOLTAGE") || name.contains("HV ") || name.contains("BATTERY")) && name.contains("RANGE")) battRange = Double.parseDouble(val);
                         else if (name.contains("ODOMETER")) ed.putString("odometer", String.valueOf(Math.round(Double.parseDouble(val))));
-                        else if (name.contains("FUEL") && name.contains("LEVEL") && !name.contains("AMOUNT") && !name.contains("VOLUME") && !el.optString("unit", "").toUpperCase(Locale.US).matches(".*(LITER|LITRE|GAL|^L$).*")) ed.putString("fuel", String.valueOf(Math.round(Double.parseDouble(val))));
+                        else if (name.contains("FUEL") && name.contains("LEVEL") && !name.contains("AMOUNT") && !name.contains("VOLUME")) {
+                            String unit = el.optString("unit", "").trim().toUpperCase(Locale.US);
+                            if (unit.equals("L") || unit.contains("LITER") || unit.contains("LITRE")) {
+                                fuelLiters = Double.parseDouble(val);
+                            } else if (unit.isEmpty() || unit.contains("%") || unit.contains("PCT") || unit.contains("PERCENT")) {
+                                fuelPct = parseFuelPercent(val);
+                                if (fuelPct >= 0) ed.putString("fuel", String.valueOf(fuelPct));
+                            }
+                        }
                         else if (!name.contains("FUEL") && (name.startsWith("EV ") || name.contains(" EV ") || name.contains("EV_") || name.contains("HIGH VOLTAGE") || name.contains("HV ")) && !name.contains("12V") && !name.contains("AUX") && !name.contains("FOB") && !name.contains("KEY") && (name.contains("LEVEL") || name.contains("SOC"))) { ed.putString("battery", String.valueOf(Math.round(Double.parseDouble(val)))); foundEvBatt = true; }
                     } catch (NumberFormatException ignored) {}
                 }
             }
         }
-        if (totalRange != null && totalRange >= 0) {
+        boolean hasFuel = fuelPct >= 5 || (fuelLiters != null && fuelLiters >= 2);
+        if (fuelRange != null && (!Double.isFinite(fuelRange) || fuelRange < 0 || (fuelRange == 0 && hasFuel))) {
+            fuelRange = null;
+        }
+        if (battRange != null && (!Double.isFinite(battRange) || battRange < 0)) battRange = null;
+        if (fuelRange != null || battRange != null) {
+            long sum = (fuelRange != null ? Math.round(fuelRange) : 0)
+                    + (battRange != null ? Math.round(battRange) : 0);
+            ed.putString("range", String.valueOf(sum));
+        } else if (totalRange != null && Double.isFinite(totalRange) && totalRange > 0 && !foundEvBatt) {
             ed.putString("range", String.valueOf(Math.round(totalRange)));
-        } else if (fuelRange != null || battRange != null) {
-            double sum = (fuelRange != null ? fuelRange : 0) + (battRange != null ? battRange : 0);
-            ed.putString("range", String.valueOf(Math.round(sum)));
         }
         if (fuelRange != null && fuelRange >= 0) ed.putString("fuelRange", String.valueOf(Math.round(fuelRange)));
         if (battRange != null && battRange >= 0) { ed.putString("batteryRange", String.valueOf(Math.round(battRange))); foundEvBatt = true; }

@@ -26,7 +26,7 @@ function deriveWindowsOpen(data) {
   return null;
 }
 
-export function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
+export function mergeWidgetSnapshot(previous, data, name, fallbackTime, homeRangeKm) {
   const explicitTotalRangeKm = widgetNumber(data.totalRangeKm ?? data.rangeKm, 3000);
   const fuelRangeKm = widgetNumber(data.fuelRangeKm, 3000);
   const fuelPercent = widgetNumber(data.fuelPct, 100);
@@ -47,9 +47,10 @@ export function mergeWidgetSnapshot(previous, data, name, fallbackTime) {
   const mergedBatteryRangeKm = isFreshFuelOnly ? null : (batteryRangeKm ?? previous?.batteryRangeKm ?? null);
   const mergedBatteryPercent = isFreshFuelOnly ? null : (batteryPercent ?? previous?.batteryPercent ?? null);
   const hasEv = mergedBatteryPercent != null || mergedBatteryRangeKm != null;
-  const rangeKm = explicitTotalRangeKm ?? ((mergedFuelRangeKm != null && mergedBatteryRangeKm != null)
-    ? (mergedFuelRangeKm + mergedBatteryRangeKm)
-    : (mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null));
+  const rangeKm = homeRangeKm !== undefined ? homeRangeKm
+    : explicitTotalRangeKm ?? ((mergedFuelRangeKm != null && mergedBatteryRangeKm != null)
+      ? (mergedFuelRangeKm + mergedBatteryRangeKm)
+      : (mergedFuelRangeKm ?? mergedBatteryRangeKm ?? previous?.rangeKm ?? null));
 
   const mergedWindowsOpen = windowsOpen ?? previous?.windowsOpen ?? null;
   const mergedTrunkOpen = trunkOpen ?? previous?.trunkOpen ?? null;

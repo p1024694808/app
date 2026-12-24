@@ -476,6 +476,7 @@ struct RefreshBuickWidget: AppIntent {
             var battRange: Double?
             var odo: Double?
             var fuelPct: Double?
+            var fuelLiters: Double?
             var battPct: Double?
             for g in groups {
                 guard let elems = g["diagnosticElement"] as? [[String: Any]] else { continue }
@@ -487,16 +488,32 @@ struct RefreshBuickWidget: AppIntent {
                     else if name.contains("FUEL") && name.contains("RANGE") { fuelRange = num }
                     else if !name.contains("FUEL") && (name.hasPrefix("EV ") || name.contains(" EV ") || name.contains("EV_") || name.contains("HIGH VOLTAGE") || name.contains("HV ") || name.contains("BATTERY")) && name.contains("RANGE") { battRange = num }
                     else if name.contains("ODOMETER") { odo = num }
-                    else if name.contains("FUEL") && name.contains("LEVEL") && !name.contains("AMOUNT") && !name.contains("VOLUME") { let u = String(describing: el["unit"] ?? "").uppercased(); if u.isEmpty || u.contains("%") || u.contains("PCT") || u.contains("PERCENT") { fuelPct = num } }
+                    else if name.contains("FUEL") && name.contains("LEVEL") && !name.contains("AMOUNT") && !name.contains("VOLUME") {
+                        let unit = String(describing: el["unit"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        if unit == "L" || unit.contains("LITER") || unit.contains("LITRE") { fuelLiters = num }
+                        else if unit.isEmpty || unit.contains("%") || unit.contains("PCT") || unit.contains("PERCENT") { fuelPct = num }
+                    }
                     else if !name.contains("FUEL") && (name.hasPrefix("EV ") || name.contains(" EV ") || name.contains("EV_") || name.contains("HIGH VOLTAGE") || name.contains("HV ")) && !name.contains("12V") && !name.contains("AUX") && !name.contains("FOB") && !name.contains("KEY") && (name.contains("LEVEL") || name.contains("SOC")) { battPct = num }
                 }
             }
-            let nextRange: Int? = totalRange.map { Int($0.rounded()) }
-                ?? ((fuelRange != nil || battRange != nil) ? Int(((fuelRange ?? 0) + (battRange ?? 0)).rounded()) : snap.rangeKm)
+            let resolvedFuelPct = fuelPct.map { max(0, min(100, Int($0.rounded()))) } ?? snap.fuelPercent
+            if fuelRange == 0, (fuelPct ?? Double(snap.fuelPercent ?? 0)) >= 5 || (fuelLiters ?? 0) >= 2 {
+                fuelRange = nil
+            }
+            let nextRange: Int?
+            if fuelRange != nil || battRange != nil {
+                let fuel = fuelRange.map { Int($0.rounded()) } ?? snap.fuelRangeKm ?? 0
+                let battery = battRange.map { Int($0.rounded()) } ?? snap.batteryRangeKm ?? 0
+                nextRange = fuel + battery
+            } else if snap.batteryRangeKm == nil, let totalRange, totalRange > 0 {
+                nextRange = Int(totalRange.rounded())
+            } else {
+                nextRange = snap.rangeKm
+            }
             snap = VehicleWidgetSnapshot(
                 name: snap.name,
                 rangeKm: nextRange,
-                fuelPercent: fuelPct.map { max(0, min(100, Int($0.rounded()))) } ?? snap.fuelPercent,
+                fuelPercent: resolvedFuelPct,
                 odometerKm: odo.map { Int($0.rounded()) } ?? snap.odometerKm,
                 locked: snap.locked,
                 updatedAt: Date().timeIntervalSince1970 * 1000,
