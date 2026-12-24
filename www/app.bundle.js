@@ -47024,14 +47024,13 @@ void main() {
     worldEnvGroup.visible = state.sceneMode !== "studio" && state.activeView !== "top";
   }
   function finishVehicleArrival() {
-    const wasActive = introAnim.active;
+    if (!introAnim.active) return;
     introAnim.active = false;
     introAnim.done = true;
     introAnim.played = true;
     root.position.z = 0;
-    renderer.shadowMap.needsUpdate = true;
-    if (!wasActive) return;
     controls.autoRotate = state.autoRotate && !state.inCabin && state.activeView !== "top";
+    renderer.shadowMap.needsUpdate = true;
     renderedLights = null;
   }
   function finishBootShowroomReveal() {
@@ -56338,7 +56337,8 @@ void main() {
     if (shadowDirty) {
       renderer.shadowMap.needsUpdate = true;
     }
-    floorReflector.visible = state.sceneMode === "studio" && !driving && !introAnim.active && touchMode === "none";
+    const isIos15 = /iP(?:hone|ad|od)[^;]*OS\s+15_/i.test(navigator.userAgent || "");
+    floorReflector.visible = !isIos15 && state.sceneMode === "studio" && !driving && !introAnim.active && touchMode === "none";
     const speedMs = state.currentSpeedKmh / 3.6;
     const worldScrollStep = driving ? Math.min(speedMs * 0.42, 18) * dt : 0;
     worldEnvGroup.visible = (introAnim.done || introAnim.active) && state.sceneMode !== "studio" && state.activeView !== "top";

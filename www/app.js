@@ -150,14 +150,13 @@ function showBootShowroom() {
 
 // The homepage, health view and garage preview share the same scene.
 function finishVehicleArrival() {
-  const wasActive = introAnim.active;
+  if (!introAnim.active) return;
   introAnim.active = false;
   introAnim.done = true;
   introAnim.played = true;
   root.position.z = 0;
-  renderer.shadowMap.needsUpdate = true;
-  if (!wasActive) return;
   controls.autoRotate = state.autoRotate && !state.inCabin && state.activeView !== 'top';
+  renderer.shadowMap.needsUpdate = true;
   renderedLights = null;
 }
 
@@ -10261,7 +10260,9 @@ renderer.setAnimationLoop(() => {
   }
 
   // Only render expensive second-pass floor reflector when stationary in studio mode & not dragging
-  floorReflector.visible = state.sceneMode === 'studio' && !driving && !introAnim.active && touchMode === 'none';
+  // Disable on iOS 15.x where WebKit Metal/WebGL2 Reflector corrupts depth/projection when finger is released
+  const isIos15 = /iP(?:hone|ad|od)[^;]*OS\s+15_/i.test(navigator.userAgent || '');
+  floorReflector.visible = !isIos15 && state.sceneMode === 'studio' && !driving && !introAnim.active && touchMode === 'none';
 
   // 5.5 Clean Ground Environments (Pure Seamless Asphalt / Snow / Desert + Gentle Atmospheric Particles)
   const speedMs = state.currentSpeedKmh / 3.6;
