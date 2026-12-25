@@ -383,15 +383,27 @@ static int64_t CPKEscapeBySymlink(NSString *target, NSString **linkOut) {
         return -2;
     }
 
-    // iOS 27.3 changed which class-7 operation flags produce a usable
-    // sandbox extension. Try the combinations CarPlayMaker uses on 27.3
-    // (0x8000000000 / 0x800000000), then keep the older KAMUI flag as a
-    // compatibility fallback. A consumed token is only accepted after
-    // opening the resolved target directory, since a token can be consumed
-    // while the target remains sandbox-denied.
-    uint64_t flagCandidates[] = { 0x8000000000ULL, 0x800000000ULL, 0x8100000000ULL };
+    // Match the working CarPlayWallpaperStudio 1.9.84 query sequence. Its
+    // class7 query tries 0x8000000000 then 0x8100000000 on iOS 27, while the
+    // iOS 26 branch additionally tries 0x800000000. The target is the private
+    // /private/var path, as in the Studio scan; passing /var to MCM did not
+    // produce a usable sandbox token on iOS 27.3. A consumed token is only
+    // accepted after opening the resolved target directory.
+    NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
+    uint64_t flagCandidates[3];
+    size_t flagCount = 0;
+    if (os.majorVersion == 26) {
+        flagCandidates[flagCount++] = 0x8000000000ULL;
+        flagCandidates[flagCount++] = 0x800000000ULL;
+        flagCandidates[flagCount++] = 0x8100000000ULL;
+    } else if (os.majorVersion >= 27) {
+        flagCandidates[flagCount++] = 0x8000000000ULL;
+        flagCandidates[flagCount++] = 0x8100000000ULL;
+    } else {
+        flagCandidates[flagCount++] = 0x8100000000ULL;
+    }
     int64_t lastError = -5;
-    for (size_t i = 0; i < sizeof(flagCandidates) / sizeof(flagCandidates[0]); i++) {
+    for (size_t i = 0; i < flagCount; i++) {
         NSString *resolvedPath = nil;
         int64_t handle = CPKQueryEscape(7, groupId, YES, 3, @"", flagCandidates[i], &resolvedPath);
         if (handle < 0) {
