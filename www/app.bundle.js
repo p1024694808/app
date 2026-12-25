@@ -40543,7 +40543,7 @@ void main() {
 
   // www/ota.js
   var APP_BASE_VERSION = "6.4.0";
-  var APP_BUILD = "263";
+  var APP_BUILD = "264";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -44553,6 +44553,8 @@ void main() {
       factoryOpen: false,
       busy: false,
       supported: false,
+      iosVersion: "",
+      appGroup: "",
       nativeMessage: "",
       sourceLoading: false,
       catalogError: ""
@@ -44744,7 +44746,15 @@ void main() {
         st.supported = Boolean(caps?.supported);
         st.connected = Boolean(caps?.carPlayConnected);
         st.cacheAccessible = Boolean(caps?.cacheAccessible);
-        if (typeof caps?.reason === "string") st.nativeMessage = caps.reason;
+        st.iosVersion = typeof caps?.iosVersion === "string" ? caps.iosVersion : "";
+        st.appGroup = typeof caps?.appGroup === "string" ? caps.appGroup : "";
+        const capsReason = typeof caps?.reason === "string" ? caps.reason : "";
+        st.nativeMessage = capsReason;
+        if (!st.supported) {
+          st.targets = [];
+          renderState();
+          return;
+        }
         const list = await plugin.listTargets();
         st.targets = Array.isArray(list?.targets) ? list.targets : [];
         if (typeof list?.carPlayConnected === "boolean") st.connected = list.carPlayConnected;
@@ -44754,6 +44764,7 @@ void main() {
           st.nativeMessage = "\u672A\u8BFB\u53D6\u5230 CarPlay \u7CFB\u7EDF\u58C1\u7EB8\u69FD\u4F4D\uFF0C\u8BF7\u5148\u8FDE\u63A5 CarPlay \u5E76\u5728\u8F66\u673A\u8BBE\u7F6E\u4E2D\u9009\u62E9\u4E00\u6B21\u7CFB\u7EDF\u58C1\u7EB8";
         }
       } catch (err) {
+        st.supported = false;
         st.targets = [];
         st.nativeMessage = err?.message || "\u8BFB\u53D6 CarPlay \u58C1\u7EB8\u7F13\u5B58\u5931\u8D25";
       }
@@ -44832,7 +44843,7 @@ void main() {
       }
       const target = pickTargetForMode();
       if (!target) {
-        notify("\u672A\u8BFB\u53D6\u5230 CarPlay \u7CFB\u7EDF\u58C1\u7EB8\u69FD\u4F4D\uFF0C\u8BF7\u5148\u8FDE\u63A5\u4E00\u6B21 CarPlay", "error");
+        notify(st.nativeMessage || "\u672A\u8BFB\u53D6\u5230 CarPlay \u7CFB\u7EDF\u58C1\u7EB8\u69FD\u4F4D\uFF0C\u8BF7\u5148\u8FDE\u63A5\u4E00\u6B21 CarPlay", "error");
         return;
       }
       st.busy = true;
@@ -44863,7 +44874,7 @@ void main() {
       }
       const target = pickTargetForMode();
       if (!target) {
-        notify("\u672A\u8BFB\u53D6\u5230 CarPlay \u7CFB\u7EDF\u58C1\u7EB8\u69FD\u4F4D\uFF0C\u8BF7\u5148\u8FDE\u63A5\u4E00\u6B21 CarPlay", "error");
+        notify(st.nativeMessage || "\u672A\u8BFB\u53D6\u5230 CarPlay \u7CFB\u7EDF\u58C1\u7EB8\u69FD\u4F4D\uFF0C\u8BF7\u5148\u8FDE\u63A5\u4E00\u6B21 CarPlay", "error");
         return;
       }
       st.busy = true;

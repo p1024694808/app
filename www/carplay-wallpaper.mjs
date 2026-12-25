@@ -90,6 +90,8 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     factoryOpen: false,
     busy: false,
     supported: false,
+    iosVersion: '',
+    appGroup: '',
     nativeMessage: '',
     sourceLoading: false,
     catalogError: '',
@@ -296,7 +298,18 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
       st.supported = Boolean(caps?.supported);
       st.connected = Boolean(caps?.carPlayConnected);
       st.cacheAccessible = Boolean(caps?.cacheAccessible);
-      if (typeof caps?.reason === 'string') st.nativeMessage = caps.reason;
+      st.iosVersion = typeof caps?.iosVersion === 'string' ? caps.iosVersion : '';
+      st.appGroup = typeof caps?.appGroup === 'string' ? caps.appGroup : '';
+      const capsReason = typeof caps?.reason === 'string' ? caps.reason : '';
+      st.nativeMessage = capsReason;
+
+      // 版本或 App Group 不满足时保留能力检查的原因；继续调用 listTargets 会把更底层的“缓存缺失”盖掉。
+      if (!st.supported) {
+        st.targets = [];
+        renderState();
+        return;
+      }
+
       const list = await plugin.listTargets();
       st.targets = Array.isArray(list?.targets) ? list.targets : [];
       if (typeof list?.carPlayConnected === 'boolean') st.connected = list.carPlayConnected;
@@ -306,6 +319,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
         st.nativeMessage = '未读取到 CarPlay 系统壁纸槽位，请先连接 CarPlay 并在车机设置中选择一次系统壁纸';
       }
     } catch (err) {
+      st.supported = false;
       st.targets = [];
       st.nativeMessage = err?.message || '读取 CarPlay 壁纸缓存失败';
     }
@@ -393,7 +407,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     }
     const target = pickTargetForMode();
     if (!target) {
-      notify('未读取到 CarPlay 系统壁纸槽位，请先连接一次 CarPlay', 'error');
+      notify(st.nativeMessage || '未读取到 CarPlay 系统壁纸槽位，请先连接一次 CarPlay', 'error');
       return;
     }
     st.busy = true;
@@ -425,7 +439,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     }
     const target = pickTargetForMode();
     if (!target) {
-      notify('未读取到 CarPlay 系统壁纸槽位，请先连接一次 CarPlay', 'error');
+      notify(st.nativeMessage || '未读取到 CarPlay 系统壁纸槽位，请先连接一次 CarPlay', 'error');
       return;
     }
     st.busy = true;

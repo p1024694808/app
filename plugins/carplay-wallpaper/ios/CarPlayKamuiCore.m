@@ -36,6 +36,18 @@ static NSString *const kCPKContainerDefaultsKey = @"CarPlayKamuiContainerPathV1"
 static NSString *gCPKGroupID;
 static NSString *gCPKGroupRoot;
 
+// Lightweight counters used only to make a failed container scan explainable
+// on-device. They do not expose any file content to JavaScript.
+static NSString *gCPKCarPlayContainerPath;
+static NSString *gCPKScanSummary;
+static NSInteger gCPKFastEscapes;
+static NSInteger gCPKFastItems;
+static NSInteger gCPKInodeRoots;
+static NSInteger gCPKInodeCandidates;
+static NSInteger gCPKEscapedCandidates;
+static NSInteger gCPKCarPlayCandidates;
+static int64_t gCPKLastEscapeError;
+
 #pragma mark - App group resolution
 
 static NSString *CPKGroupID(void) {
@@ -426,7 +438,28 @@ static BOOL CPKPrepare(void) {
 
 #pragma mark - CarPlay container discovery
 
+static NSString *CPKContainerIdentifier(NSString *link) {
+    if (!link.length) return nil;
+    NSString *metadataPath = [link stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
+    NSData *data = [NSData dataWithContentsOfFile:metadataPath];
+    if (!data.length) return nil;
+    id plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
+    if (![plist isKindOfClass:[NSDictionary class]]) return nil;
+    id identifier = ((NSDictionary *)plist)[@"MCMMetadataIdentifier"];
+    return [identifier isKindOfClass:[NSString class]] ? identifier : nil;
+}
+
 static NSString *CPKFindCarPlayContainer(void) {
+    gCPKCarPlayContainerPath = nil;
+    gCPKScanSummary = nil;
+    gCPKFastEscapes = 0;
+    gCPKFastItems = 0;
+    gCPKInodeRoots = 0;
+    gCPKInodeCandidates = 0;
+    gCPKEscapedCandidates = 0;
+    gCPKCarPlayCandidates = 0;
+    gCPKLastEscapeError = 0;
+
     // Fast path: the container path found on a previous run.
     NSString *cached = [[NSUserDefaults standardUserDefaults] stringForKey:kCPKContainerDefaultsKey];
     if (cached.length) {
@@ -444,6 +477,8 @@ static NSString *CPKFindCarPlayContainer(void) {
 
     NSArray<NSString *> *roots = @[
         @"/var/mobile/Containers/Data/Application",
+        @"/var/mobile/Containers/Shared/AppGroup",
+        @"/var/containers/Shared/SystemGroup",
         @"/var/containers/Data/System",
         @"/var/mobile/Containers/Data/InternalDaemon",
         @"/var/mobile/Containers/Data/PluginKitPlugin",
@@ -454,12 +489,17 @@ static NSString *CPKFindCarPlayContainer(void) {
     for (NSString *root in roots) {
         NSString *rootLink = nil;
         int64_t rootHandle = CPKEscape(root, &rootLink);
-        if (rootHandle < 0) continue;
+        if (rootHandle < 0) {
+            gCPKLastEscapeError = rootHandle;
+            continue;
+        }
+        gCPKFastEscapes += 1;
 
         NSMutableArray<NSString *> *children = [NSMutableArray array];
         NSError *listError = nil;
         NSArray<NSString *> *items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:rootLink error:&listError];
         if (items) {
+            gCPKFastItems += (NSInteger)items.count;
             for (NSString *item in items) {
                 NSString *candidate = [root stringByAppendingPathComponent:item];
                 NSString *cacheDir = [rootLink stringByAppendingPathComponent:item];
@@ -485,16 +525,29 @@ static NSString *CPKFindCarPlayContainer(void) {
         if (!listing) continue;
         NSString *listingString = [NSString stringWithUTF8String:listing];
         free(listing);
+        if (listingString.length) gCPKInodeRoots += 1;
         NSArray<NSString *> *candidates = [listingString componentsSeparatedByString:@"\n"];
         for (NSString *candidate in candidates) {
             if (!candidate.length) continue;
+            gCPKInodeCandidates += 1;
             @autoreleasepool {
                 NSString *link = nil;
                 int64_t handle = CPKEscape(candidate, &link);
-                if (handle < 0) continue;
+                if (handle < 0) {
+                    gCPKLastEscapeError = handle;
+                    continue;
+                }
+                gCPKEscapedCandidates += 1;
                 NSString *cacheDir = [link stringByAppendingPathComponent:kCPKCarPlayCacheRelative];
                 struct stat st;
                 BOOL present = stat(cacheDir.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode);
+                if (!present) {
+                    NSString *identifier = CPKContainerIdentifier(link);
+                    if ([identifier isEqualToString:@"com.apple.CarPlayApp"]) {
+                        gCPKCarPlayCandidates += 1;
+                        gCPKCarPlayContainerPath = [candidate copy];
+                    }
+                }
                 CPKEndEscape(handle);
                 if (present) {
                     [[NSUserDefaults standardUserDefaults] setObject:candidate forKey:kCPKContainerDefaultsKey];
@@ -504,6 +557,12 @@ static NSString *CPKFindCarPlayContainer(void) {
             }
         }
     }
+
+    gCPKScanSummary = [NSString stringWithFormat:
+        @"fastOK=%ld fastItems=%ld inodeRoots=%ld candidates=%ld tokens=%ld carPlayApps=%ld lastErr=%lld",
+        (long)gCPKFastEscapes, (long)gCPKFastItems, (long)gCPKInodeRoots,
+        (long)gCPKInodeCandidates, (long)gCPKEscapedCandidates,
+        (long)gCPKCarPlayCandidates, (long long)gCPKLastEscapeError];
     return nil;
 }
 
@@ -519,14 +578,25 @@ int64_t CarPlayKamuiOpenWallpaperDirectory(char **linkOut, char **errorOut) {
     if (linkOut) *linkOut = NULL;
     if (errorOut) *errorOut = NULL;
 
+    NSString *osVersion = NSProcessInfo.processInfo.operatingSystemVersionString;
     if (!CPKPrepare()) {
-        CPKSetError(errorOut, @"App Group 或系统容器接口不可用；请确认重签时保留了 App Group 权限，且运行在 iOS 27 环境");
+        NSString *group = CPKGroupID() ?: @"(none)";
+        NSString *message = [NSString stringWithFormat:
+            @"App Group 或系统容器接口不可用（iOS %@；App Group=%@；MCM=%@）",
+            osVersion, group, gCPKMCM.create ? @"loaded" : @"unavailable"];
+        CPKSetError(errorOut, message);
         return -2;
     }
 
     NSString *container = CPKFindCarPlayContainer();
     if (!container) {
-        CPKSetError(errorOut, @"未找到 CarPlayApp 的系统壁纸缓存；请先连接 CarPlay 并在 CarPlay 设置中选择一次系统壁纸以生成缓存");
+        NSString *summary = gCPKScanSummary ?: @"scan summary unavailable";
+        NSString *prefix = gCPKCarPlayContainerPath.length
+            ? @"已找到 CarPlayApp 容器，但未找到系统壁纸缓存目录"
+            : @"未找到 CarPlayApp 的容器或系统壁纸缓存";
+        NSString *message = [NSString stringWithFormat:
+            @"%@（%@；iOS %@）", prefix, summary, osVersion];
+        CPKSetError(errorOut, message);
         return -4;
     }
 

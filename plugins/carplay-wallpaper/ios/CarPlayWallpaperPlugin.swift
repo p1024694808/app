@@ -80,7 +80,7 @@ public final class CarPlayWallpaperPlugin: CAPPlugin, CAPBridgedPlugin {
             var reason = ""
 
             if major < Self.minSystemMajor {
-                reason = "CarPlay 壁纸功能需要 iOS 27 或更高版本"
+                reason = "CarPlay 壁纸功能需要 iOS 27 或更高版本（当前 iOS \(systemVersion)）"
             } else if appGroup == nil {
                 reason = "未检测到 App Group 权限；重签时请保留 App Group"
             } else {
