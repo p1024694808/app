@@ -244,6 +244,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
     private var pairingDisplayName = "BuickControl"
     private var activePairingID: UUID?
     private var listenerFD: Int32 = -1
+    private var pairingConnectionFD: Int32 = -1
     private var netService: NetService?
     private var audioPlayer: AVAudioPlayer?
     private var audioSessionActive = false
@@ -283,8 +284,12 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         ]
     }
 
-    private func setPairingState(_ state: String, message: String, active: Bool) {
+    private func setPairingState(_ state: String, message: String, active: Bool, runID: UUID? = nil) {
         stateLock.lock()
+        if let runID, activePairingID != runID {
+            stateLock.unlock()
+            return
+        }
         pairingState = state
         pairingMessage = message
         pairingActive = active
@@ -316,7 +321,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
 
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         if !startAudioKeepAlive() {
-            setPairingState("failed", message: "静音保活音频启动失败，请保持 App 在前台后重试", active: false)
+            setPairingState("failed", message: "静音保活音频启动失败，请保持 App 在前台后重试", active: false, runID: runID)
             stateLock.lock()
             if activePairingID == runID { activePairingID = nil }
             pairingWorkerRunning = false
@@ -337,9 +342,15 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         pairingMessage = "已取消本机配对"
         pairingPin = ""
         let fd = listenerFD
+        let connectionFD = pairingConnectionFD
         listenerFD = -1
+        pairingConnectionFD = -1
         stateLock.unlock()
 
+        if connectionFD >= 0 {
+            Darwin.shutdown(connectionFD, SHUT_RDWR)
+            Darwin.close(connectionFD)
+        }
         if fd >= 0 {
             Darwin.shutdown(fd, SHUT_RDWR)
             Darwin.close(fd)
@@ -363,6 +374,14 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
             if let host { pairable_host_free(host) }
             if let serviceIDPointer { idevice_string_free(serviceIDPointer) }
             if let txtPointer { idevice_data_free(txtPointer, txtLength) }
+            stateLock.lock()
+            let connectionFD = pairingConnectionFD
+            pairingConnectionFD = -1
+            stateLock.unlock()
+            if connectionFD >= 0 {
+                Darwin.shutdown(connectionFD, SHUT_RDWR)
+                Darwin.close(connectionFD)
+            }
             closeListener()
             DispatchQueue.main.async { [weak self] in
                 self?.netService?.stop()
@@ -468,7 +487,21 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         }
         defer { Darwin.close(connection) }
         guard isCurrentPairing(runID) else { return }
-        setPairingState("confirming", message: "已连接系统配对服务，正在完成配对…", active: true)
+        // Keep a duplicate descriptor so cancelPairing can interrupt the
+        // blocking pairing handshake. Closing only the listener leaves the
+        // pairing queue stuck after the user leaves the Settings code prompt.
+        let cancelFD = Darwin.dup(connection)
+        stateLock.lock()
+        let installed = activePairingID == runID
+        if installed {
+            pairingConnectionFD = cancelFD
+        }
+        stateLock.unlock()
+        guard installed else {
+            if cancelFD >= 0 { Darwin.close(cancelFD) }
+            return
+        }
+        setPairingState("confirming", message: "已连接系统配对服务，正在完成配对…", active: true, runID: runID)
 
         var peer: UnsafeMutablePointer<RpPairingPeerDeviceC>?
         var pairingFile: OpaquePointer?
@@ -530,7 +563,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
 
     private func failPairing(_ runID: UUID, message: String) {
         guard isCurrentPairing(runID) else { return }
-        setPairingState("failed", message: message, active: false)
+        setPairingState("failed", message: message, active: false, runID: runID)
         stateLock.lock()
         activePairingID = nil
         stateLock.unlock()
@@ -545,7 +578,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
             return
         }
         pairingPin = pin
-        pairingMessage = "收到配对码，请在系统设置中输入：\(pin)"
+        pairingMessage = "配对码 \(pin)：请切回系统设置的配对输入框填写，不在本 App 输入"
         stateLock.unlock()
         postPairingPinNotification(pin)
     }
@@ -585,7 +618,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
             return
         }
         pairingState = "waiting"
-        pairingMessage = "请打开系统设置，进入“隐私与安全性 → 开发者模式”，选择与 \(pairingDisplayName) 配对并输入配对码"
+        pairingMessage = "请打开系统设置，进入“隐私与安全性 → 开发者模式”，选择与 \(pairingDisplayName) 配对；系统要求配对码时，请留在设置输入框填写通知/本页显示的 6 位码"
         stateLock.unlock()
     }
 
@@ -730,8 +763,8 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
 
     private func postPairingPinNotification(_ pin: String) {
         let content = UNMutableNotificationContent()
-        content.title = "CarPlay 本机配对码"
-        content.body = "请在系统设置输入：\(pin)"
+        content.title = "配对码 \(pin)"
+        content.body = "请留在或切回系统设置的配对输入框填写；不要点此通知，不要在本 App 输入。"
         content.sound = .default
         let request = UNNotificationRequest(identifier: "cpr.pairing.pin", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)

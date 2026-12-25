@@ -40543,7 +40543,7 @@ void main() {
 
   // www/ota.js
   var APP_BASE_VERSION = "6.4.0";
-  var APP_BUILD = "276";
+  var APP_BUILD = "277";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -44544,6 +44544,7 @@ void main() {
     const openSettingsBtn = modal.querySelector("#cpwpOpenSettingsBtn");
     const cancelPairBtn = modal.querySelector("#cpwpCancelPairBtn");
     const pairCodeEl = modal.querySelector("#cpwpPairCode");
+    const pairHintEl = modal.querySelector("#cpwpPairHint");
     const reloadCacheBtn = modal.querySelector("#cpwpReloadCacheBtn");
     const st = {
       mode: "dark",
@@ -44596,6 +44597,17 @@ void main() {
       showToast2(text);
       setActionMessage(text, kind);
     };
+    let announcedPairingPin = "";
+    const announcePairingPin = () => {
+      const pin = st.refresh.pairingPin;
+      if (!pin) {
+        announcedPairingPin = "";
+        return;
+      }
+      if (modal.hidden || document.hidden || !st.refresh.pairingActive || pin === announcedPairingPin) return;
+      announcedPairingPin = pin;
+      notify(`\u914D\u5BF9\u7801 ${pin} \u8981\u586B\u5728\u7CFB\u7EDF\u8BBE\u7F6E\uFF0C\u4E0D\u8981\u5728\u672C\u9875\u8F93\u5165\uFF1B\u5982\u679C\u8BBE\u7F6E\u91CC\u7684\u914D\u5BF9\u9875\u5DF2\u5173\u95ED\uFF0C\u8BF7\u53D6\u6D88\u914D\u5BF9\u540E\u91CD\u65B0\u914D\u5BF9`, "info");
+    };
     const renderDockTime = () => {
       const el = modal.querySelector("#cpwpDockTime");
       if (!el) return;
@@ -44628,6 +44640,9 @@ void main() {
         pairCodeEl.hidden = !r.pairingPin;
         pairCodeEl.textContent = r.pairingPin ? `\u914D\u5BF9\u7801  ${r.pairingPin}` : "";
       }
+      if (pairHintEl) {
+        pairHintEl.hidden = !r.pairingPin;
+      }
       if (pairBtn) {
         pairBtn.hidden = r.pairingActive;
         pairBtn.textContent = r.paired ? "\u91CD\u65B0\u914D\u5BF9" : "\u672C\u673A\u914D\u5BF9";
@@ -44639,9 +44654,10 @@ void main() {
         refreshCarPlayBtn.textContent = st.refreshBusy ? "\u6B63\u5728\u5237\u65B0 CarPlay\u2026" : "\u5237\u65B0 CarPlay";
       }
       if (openSettingsBtn) {
-        const waiting = r.pairingActive && ["waiting", "confirming"].includes(r.pairingState);
+        const waiting = r.pairingActive && !r.pairingPin && ["waiting", "confirming"].includes(r.pairingState);
         openSettingsBtn.hidden = !waiting;
         openSettingsBtn.disabled = !waiting || st.busy || st.refreshBusy;
+        openSettingsBtn.textContent = "\u6253\u5F00\u7CFB\u7EDF\u8BBE\u7F6E";
       }
       if (cancelPairBtn) {
         cancelPairBtn.hidden = !r.pairingActive;
@@ -44866,6 +44882,7 @@ void main() {
       } finally {
         refreshStatusGuard.inFlight = false;
         renderRefreshState();
+        announcePairingPin();
       }
     };
     const startRefreshPolling = () => {
@@ -44880,6 +44897,10 @@ void main() {
       clearInterval(refreshPollTimer);
       refreshPollTimer = null;
     };
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden || modal.hidden) return;
+      refreshRefreshStatus();
+    });
     const performRefreshCarPlay = async ({ quiet = false } = {}) => {
       const plugin = getCarPlayPlugin();
       if (!plugin?.refreshCarPlay) {
@@ -44954,7 +44975,7 @@ void main() {
       try {
         await plugin.startRefreshPairing();
         await refreshRefreshStatus();
-        notify("\u6B63\u5728\u51C6\u5907\u672C\u673A\u914D\u5BF9\uFF0C\u8BF7\u6309\u63D0\u793A\u6253\u5F00\u7CFB\u7EDF\u8BBE\u7F6E\u5E76\u5B8C\u6210\u914D\u5BF9", "info");
+        notify("\u6B63\u5728\u51C6\u5907\u672C\u673A\u914D\u5BF9\u3002\u770B\u5230 6 \u4F4D\u7801\u540E\u8BF7\u7559\u5728\u7CFB\u7EDF\u8BBE\u7F6E\u8F93\u5165\uFF0C\u4E0D\u8981\u70B9\u901A\u77E5\u8FD4\u56DE\u672C\u9875", "info");
       } catch (err) {
         notify(err?.message || "\u542F\u52A8\u672C\u673A\u914D\u5BF9\u5931\u8D25", "error");
       }

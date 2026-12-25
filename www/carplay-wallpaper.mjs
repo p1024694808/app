@@ -81,6 +81,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
   const openSettingsBtn = modal.querySelector('#cpwpOpenSettingsBtn');
   const cancelPairBtn = modal.querySelector('#cpwpCancelPairBtn');
   const pairCodeEl = modal.querySelector('#cpwpPairCode');
+  const pairHintEl = modal.querySelector('#cpwpPairHint');
   const reloadCacheBtn = modal.querySelector('#cpwpReloadCacheBtn');
 
   const st = {
@@ -134,6 +135,17 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     showToast(text);
     setActionMessage(text, kind);
   };
+  let announcedPairingPin = '';
+  const announcePairingPin = () => {
+    const pin = st.refresh.pairingPin;
+    if (!pin) {
+      announcedPairingPin = '';
+      return;
+    }
+    if (modal.hidden || document.hidden || !st.refresh.pairingActive || pin === announcedPairingPin) return;
+    announcedPairingPin = pin;
+    notify(`配对码 ${pin} 要填在系统设置，不要在本页输入；如果设置里的配对页已关闭，请取消配对后重新配对`, 'info');
+  };
 
   const renderDockTime = () => {
     const el = modal.querySelector('#cpwpDockTime');
@@ -169,6 +181,9 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
       pairCodeEl.hidden = !r.pairingPin;
       pairCodeEl.textContent = r.pairingPin ? `配对码  ${r.pairingPin}` : '';
     }
+    if (pairHintEl) {
+      pairHintEl.hidden = !r.pairingPin;
+    }
     if (pairBtn) {
       pairBtn.hidden = r.pairingActive;
       pairBtn.textContent = r.paired ? '重新配对' : '本机配对';
@@ -181,9 +196,10 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
       refreshCarPlayBtn.textContent = st.refreshBusy ? '正在刷新 CarPlay…' : '刷新 CarPlay';
     }
     if (openSettingsBtn) {
-      const waiting = r.pairingActive && ['waiting', 'confirming'].includes(r.pairingState);
+      const waiting = r.pairingActive && !r.pairingPin && ['waiting', 'confirming'].includes(r.pairingState);
       openSettingsBtn.hidden = !waiting;
       openSettingsBtn.disabled = !waiting || st.busy || st.refreshBusy;
+      openSettingsBtn.textContent = '打开系统设置';
     }
     if (cancelPairBtn) {
       cancelPairBtn.hidden = !r.pairingActive;
@@ -427,6 +443,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     } finally {
       refreshStatusGuard.inFlight = false;
       renderRefreshState();
+      announcePairingPin();
     }
   };
 
@@ -443,6 +460,11 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     clearInterval(refreshPollTimer);
     refreshPollTimer = null;
   };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || modal.hidden) return;
+    refreshRefreshStatus();
+  });
 
   const performRefreshCarPlay = async ({ quiet = false } = {}) => {
     const plugin = getCarPlayPlugin();
@@ -522,7 +544,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     try {
       await plugin.startRefreshPairing();
       await refreshRefreshStatus();
-      notify('正在准备本机配对，请按提示打开系统设置并完成配对', 'info');
+      notify('正在准备本机配对。看到 6 位码后请留在系统设置输入，不要点通知返回本页', 'info');
     } catch (err) {
       notify(err?.message || '启动本机配对失败', 'error');
     }
