@@ -47,6 +47,10 @@ static NSInteger gCPKInodeCandidates;
 static NSInteger gCPKEscapedCandidates;
 static NSInteger gCPKCarPlayCandidates;
 static NSInteger gCPKRejectedTokens;
+static NSInteger gCPKSwapFailures;
+static NSInteger gCPKQueryNilCount;
+static NSInteger gCPKTokenNilCount;
+static NSInteger gCPKConsumeFailureCount;
 static int64_t gCPKLastEscapeError;
 
 #pragma mark - App group resolution
@@ -323,8 +327,17 @@ static int64_t CPKQueryEscape(uint64_t containerClass, NSString *identifier, BOO
         if (path) resolvedPath = [NSString stringWithUTF8String:path];
     }
     char *token = (result && gCPKMCM.copyToken) ? gCPKMCM.copyToken(result) : NULL;
-    int64_t handle = (token && gCPKMCM.consume) ? gCPKMCM.consume(token) : -5;
-    if (!result) CPKLogQueryError(query);
+    if (!result) {
+        gCPKQueryNilCount += 1;
+        CPKLogQueryError(query);
+    } else if (!token) {
+        gCPKTokenNilCount += 1;
+    }
+    int64_t handle = -5;
+    if (token && gCPKMCM.consume) {
+        handle = gCPKMCM.consume(token);
+        if (handle < 0) gCPKConsumeFailureCount += 1;
+    }
     if (token) free(token);
     gCPKMCM.queryFree(query);
     if (handle >= 0 && pathOut) *pathOut = resolvedPath;
@@ -341,6 +354,13 @@ static BOOL CPKCanOpenPath(NSString *path) {
     return NO;
 }
 
+static NSString *CPKCanonicalTargetPath(NSString *path) {
+    if (!path.length) return path;
+    if ([path hasPrefix:@"/private/var/"]) return path;
+    if ([path hasPrefix:@"/var/"]) return [@"/private" stringByAppendingString:path];
+    return path;
+}
+
 static int64_t CPKEscapeBySymlink(NSString *target, NSString **linkOut) {
     NSString *groupRoot = CPKGroupRoot();
     NSString *groupId = CPKGroupID();
@@ -350,13 +370,15 @@ static int64_t CPKEscapeBySymlink(NSString *target, NSString **linkOut) {
     NSString *library = [groupRoot stringByAppendingPathComponent:@"Library"];
     NSString *caches = [library stringByAppendingPathComponent:@"Caches"];
     NSString *backup = [library stringByAppendingPathComponent:@"Caches.bqtool"];
+    NSString *canonicalTarget = CPKCanonicalTargetPath(target);
     [fm createDirectoryAtPath:library withIntermediateDirectories:YES attributes:nil error:nil];
     CPKRecover(library, [groupRoot stringByAppendingPathComponent:@"Library.bq_orig"]);
     CPKRecover(caches, backup);
     if (![fm fileExistsAtPath:caches]) {
         [fm createDirectoryAtPath:caches withIntermediateDirectories:YES attributes:nil error:nil];
     }
-    if (!CPKSwapPath(caches, target, backup)) {
+    if (!CPKSwapPath(caches, canonicalTarget, backup)) {
+        gCPKSwapFailures += 1;
         CPKRestorePath(caches, backup);
         return -2;
     }
@@ -376,10 +398,7 @@ static int64_t CPKEscapeBySymlink(NSString *target, NSString **linkOut) {
             lastError = handle;
             continue;
         }
-        BOOL authorized = CPKCanOpenPath(target) || CPKCanOpenPath(caches);
-        if (!authorized && [target hasPrefix:@"/var/"]) {
-            authorized = CPKCanOpenPath([@"/private" stringByAppendingString:target]);
-        }
+        BOOL authorized = CPKCanOpenPath(canonicalTarget) || CPKCanOpenPath(target) || CPKCanOpenPath(caches);
         if (authorized) {
             if (linkOut) *linkOut = caches;
             return handle;
@@ -489,6 +508,10 @@ static NSString *CPKFindCarPlayContainer(void) {
     gCPKEscapedCandidates = 0;
     gCPKCarPlayCandidates = 0;
     gCPKRejectedTokens = 0;
+    gCPKSwapFailures = 0;
+    gCPKQueryNilCount = 0;
+    gCPKTokenNilCount = 0;
+    gCPKConsumeFailureCount = 0;
     gCPKLastEscapeError = 0;
 
     // Fast path: the container path found on a previous run.
@@ -590,10 +613,12 @@ static NSString *CPKFindCarPlayContainer(void) {
     }
 
     gCPKScanSummary = [NSString stringWithFormat:
-        @"fastOK=%ld fastItems=%ld inodeRoots=%ld candidates=%ld tokens=%ld rejected=%ld carPlayApps=%ld lastErr=%lld",
+        @"fastOK=%ld fastItems=%ld inodeRoots=%ld candidates=%ld tokens=%ld rejected=%ld swapFail=%ld qNil=%ld tNil=%ld cFail=%ld carPlayApps=%ld lastErr=%lld",
         (long)gCPKFastEscapes, (long)gCPKFastItems, (long)gCPKInodeRoots,
         (long)gCPKInodeCandidates, (long)gCPKEscapedCandidates,
-        (long)gCPKRejectedTokens, (long)gCPKCarPlayCandidates,
+        (long)gCPKRejectedTokens, (long)gCPKSwapFailures,
+        (long)gCPKQueryNilCount, (long)gCPKTokenNilCount,
+        (long)gCPKConsumeFailureCount, (long)gCPKCarPlayCandidates,
         (long long)gCPKLastEscapeError];
     return nil;
 }

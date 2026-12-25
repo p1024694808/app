@@ -2,7 +2,7 @@ name: Build Unsigned iOS IPA (For WanNengQian / Sideload)
 
 env:
   IOS_VERSION: '6.4.0'
-  IOS_BUILD: '266'
+  IOS_BUILD: '267'
 
 on:
   push:
@@ -11,7 +11,7 @@ on:
 
 jobs:
   build-ios-ipa:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 25
 
     steps:
