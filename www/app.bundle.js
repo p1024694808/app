@@ -40543,7 +40543,7 @@ void main() {
 
   // www/ota.js
   var APP_BASE_VERSION = "6.4.0";
-  var APP_BUILD = "270";
+  var APP_BUILD = "271";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -44639,7 +44639,7 @@ void main() {
         refreshCarPlayBtn.textContent = st.refreshBusy ? "\u6B63\u5728\u5237\u65B0 CarPlay\u2026" : "\u5237\u65B0 CarPlay";
       }
       if (openSettingsBtn) {
-        const waiting = r.pairingActive && ["preparing", "waiting", "confirming"].includes(r.pairingState);
+        const waiting = r.pairingActive && ["waiting", "confirming"].includes(r.pairingState);
         openSettingsBtn.hidden = !waiting;
         openSettingsBtn.disabled = !waiting || st.busy || st.refreshBusy;
       }

@@ -28,6 +28,76 @@ private let cprPairingPinCallback: @convention(c) (UnsafePointer<CChar>?, Unsafe
     CarPlayRefreshBridge.shared.recordPairingPin(String(cString: pin))
 }
 
+// Bonjour advertising needs Local Network permission. Publishing the pairing
+// service alone does not give the UI a reliable success/failure signal, so
+// probe with the same listener/browser pair used by StikDebug before starting
+// a pairing run. This also brings up the system permission prompt if needed.
+private final class CPRLocalNetworkProbe {
+    private let queue = DispatchQueue(label: "com.buick.carplayrefresh.localnetwork")
+    private let completion = DispatchSemaphore(value: 0)
+    private var listener: NWListener?
+    private var browser: NWBrowser?
+    private var authorized = false
+    private var finished = false
+
+    func request(timeout: TimeInterval = 30) -> Bool {
+        queue.async { [weak self] in self?.start() }
+        _ = completion.wait(timeout: .now() + timeout)
+        return queue.sync {
+            finish(false)
+            return authorized
+        }
+    }
+
+    private func start() {
+        let parameters = NWParameters.tcp
+        parameters.includePeerToPeer = true
+
+        let listener = try? NWListener(using: parameters)
+        listener?.service = NWListener.Service(
+            name: "BuickControlPairingProbe",
+            type: "_stikpairprobe._tcp"
+        )
+        listener?.newConnectionHandler = { $0.cancel() }
+        listener?.stateUpdateHandler = { [weak self] state in
+            if case .failed = state {
+                self?.finish(false)
+            }
+        }
+        self.listener = listener
+
+        let browser = NWBrowser(
+            for: .bonjour(type: "_stikpairprobe._tcp", domain: nil),
+            using: parameters
+        )
+        browser.stateUpdateHandler = { [weak self] state in
+            if case .failed = state {
+                self?.finish(false)
+            }
+        }
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            if !results.isEmpty {
+                self?.finish(true)
+            }
+        }
+        self.browser = browser
+
+        listener?.start(queue: queue)
+        browser.start(queue: queue)
+    }
+
+    private func finish(_ result: Bool) {
+        guard !finished else { return }
+        finished = true
+        authorized = result
+        listener?.cancel()
+        listener = nil
+        browser?.cancel()
+        browser = nil
+        completion.signal()
+    }
+}
+
 // RemotePairing advertises its active port over Bonjour. The port is usually
 // 49152, but it is not guaranteed; resolving it (with 49152 as fallback)
 // avoids hard-failing when the system picks a different port.
@@ -279,6 +349,18 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
             stateLock.unlock()
         }
 
+        guard isCurrentPairing(runID) else { return }
+        stateLock.lock()
+        if activePairingID == runID {
+            pairingMessage = "正在确认本地网络权限…"
+        }
+        stateLock.unlock()
+        guard CPRLocalNetworkProbe().request() else {
+            failPairing(runID, message: "本地网络权限未开启，请在系统设置中允许“本地网络”后重新配对")
+            return
+        }
+        guard isCurrentPairing(runID) else { return }
+
         let prepareError = altIRK.withUnsafeMutableBufferPointer { buffer in
             hostName.withCString { name in
                 hostModel.withCString { model in
@@ -322,6 +404,9 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         }
         stateLock.lock()
         listenerFD = listener
+        if activePairingID == runID {
+            pairingMessage = "正在公布本机配对服务…"
+        }
         stateLock.unlock()
 
         startAdvertising(serviceID: serviceID, port: listenerPort(listener), txt: txt)

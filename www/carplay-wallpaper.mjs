@@ -181,7 +181,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
       refreshCarPlayBtn.textContent = st.refreshBusy ? '正在刷新 CarPlay…' : '刷新 CarPlay';
     }
     if (openSettingsBtn) {
-      const waiting = r.pairingActive && ['preparing', 'waiting', 'confirming'].includes(r.pairingState);
+      const waiting = r.pairingActive && ['waiting', 'confirming'].includes(r.pairingState);
       openSettingsBtn.hidden = !waiting;
       openSettingsBtn.disabled = !waiting || st.busy || st.refreshBusy;
     }
