@@ -15,6 +15,8 @@
 #import <UIKit/UIKit.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <dlfcn.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
 #import <dispatch/dispatch.h>
 #import <sys/stat.h>
 #import <sys/mount.h>
@@ -385,6 +387,57 @@ static BOOL CPKStatDirectory(NSString *path) {
     return stat(path.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+static id CPKObjCMsgSendId(id target, NSString *selectorName) {
+    SEL selector = NSSelectorFromString(selectorName);
+    if (!target || !selector || ![target respondsToSelector:selector]) return nil;
+    return ((id (*)(id, SEL))objc_msgSend)(target, selector);
+}
+
+static NSString *CPKLaunchServicesProxyContainer(id proxy, NSString *bundleID) {
+    if (!proxy || !bundleID.length) return nil;
+    NSString *identifier = CPKObjCMsgSendId(proxy, @"bundleIdentifier");
+    if (![identifier isEqualToString:bundleID]) return nil;
+    id url = CPKObjCMsgSendId(proxy, @"dataContainerURL");
+    if (![url isKindOfClass:[NSURL class]]) return nil;
+    NSString *path = ((NSURL *)url).path;
+    return path.length ? path : nil;
+}
+
+// LaunchServices is an additional read-only path source for system apps when
+// ContainerManager class-2 lookup is unavailable. It is only used to obtain a
+// candidate path; class-7 token ownership is still validated separately.
+static NSString *CPKLaunchServicesContainerPath(NSString *bundleID) {
+    if (!bundleID.length) return nil;
+    @try {
+        Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+        if (!workspaceClass) return nil;
+        SEL defaultSelector = NSSelectorFromString(@"defaultWorkspace");
+        if (![(id)workspaceClass respondsToSelector:defaultSelector]) return nil;
+        id workspace = ((id (*)(Class, SEL))objc_msgSend)(workspaceClass, defaultSelector);
+        if (!workspace) return nil;
+
+        NSArray *apps = CPKObjCMsgSendId(workspace, @"allInstalledApplications");
+        if (![apps isKindOfClass:[NSArray class]]) {
+            apps = CPKObjCMsgSendId(workspace, @"allApplications");
+        }
+        if (![apps isKindOfClass:[NSArray class]]) return nil;
+
+        for (id app in apps) {
+            NSString *path = CPKLaunchServicesProxyContainer(app, bundleID);
+            if (path.length) return path;
+            NSArray *plugins = CPKObjCMsgSendId(app, @"plugInKitPlugins");
+            if (![plugins isKindOfClass:[NSArray class]]) continue;
+            for (id plugin in plugins) {
+                path = CPKLaunchServicesProxyContainer(plugin, bundleID);
+                if (path.length) return path;
+            }
+        }
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+    return nil;
+}
+
 static BOOL CPKCanOpenPath(NSString *path) {
     if (!path.length) return NO;
     int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
@@ -633,6 +686,25 @@ static NSString *CPKFindCarPlayContainer(void) {
         NSString *lookupPath = CPKQueryContainerPath(2, identifier, 0, 0x900000000ULL);
         if (!lookupPath.length) continue;
         NSString *container = CPKCanonicalTargetPath(lookupPath);
+        gCPKPathLookupHits += 1;
+        gCPKCarPlayCandidates += 1;
+        if (!lookupFallback) lookupFallback = container;
+        gCPKCarPlayContainerPath = [container copy];
+        NSString *link = nil;
+        int64_t handle = 0;
+        if (CPKContainerCacheThroughEscape(container, &link, &handle)) {
+            CPKEndEscape(handle);
+            [[NSUserDefaults standardUserDefaults] setObject:container forKey:kCPKContainerDefaultsKey];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            return container;
+        }
+    }
+    // LaunchServices can still return the CarPlayWallpaper data container
+    // when the class-2 MCM path query is unavailable to a sideloaded app.
+    gCPKPathLookups += 1;
+    NSString *lsPath = CPKLaunchServicesContainerPath(@"com.apple.CarPlayWallpaper");
+    if (lsPath.length) {
+        NSString *container = CPKCanonicalTargetPath(lsPath);
         gCPKPathLookupHits += 1;
         gCPKCarPlayCandidates += 1;
         if (!lookupFallback) lookupFallback = container;
