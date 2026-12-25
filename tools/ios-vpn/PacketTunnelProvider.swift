@@ -14,7 +14,31 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var storeDir: URL?
     private let workerQueue = DispatchQueue(label: "buick.capturevpn.accept", attributes: .concurrent)
 
+    // CarPlay refresh loopback mode. RemotePairing listens on the phone's
+    // Wi-Fi address, while an on-device app has to reach it through a
+    // loopback route. Packets sent to 10.7.0.1 are reflected to that Wi-Fi
+    // address; reply packets are translated back to the app-facing address.
+    private var loopbackActive = false
+    private var loopbackWifiIP = ""
+    private let loopbackLocalIP = "10.7.1.1"
+    private let loopbackTargetIP = "10.7.0.1"
+    private var loopbackRemotePort: UInt16 = 49152
+    private var loopbackLocalBytes: [UInt8] = []
+    private var loopbackTargetBytes: [UInt8] = []
+    private var loopbackWifiBytes: [UInt8] = []
+    private let loopbackQueue = DispatchQueue(label: "buick.capturevpn.loopback")
+
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        let configuration = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
+        let mode = (options?["mode"] as? String) ?? (configuration?["mode"] as? String) ?? ""
+        if mode == "loopback" {
+            if let port = configuration?["remotePort"] as? Int, port > 0, port <= 65535 {
+                loopbackRemotePort = UInt16(port)
+            }
+            startLoopbackTunnel(completionHandler)
+            return
+        }
+
         setupSharedDir()
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
 
@@ -50,11 +74,204 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        loopbackActive = false
         if listenFD >= 0 {
             Darwin.close(listenFD)
             listenFD = -1
         }
         completionHandler()
+    }
+
+    // MARK: - CarPlay local refresh loopback
+
+    private func startLoopbackTunnel(_ completionHandler: @escaping (Error?) -> Void) {
+        guard let wifiIP = wifiIPv4Address(),
+              let wifiBytes = ipv4Bytes(wifiIP),
+              let localBytes = ipv4Bytes(loopbackLocalIP),
+              let targetBytes = ipv4Bytes(loopbackTargetIP) else {
+            let error = NSError(
+                domain: "CarPlayRefresh",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "请先连接 Wi-Fi，再准备 CarPlay 本机刷新"]
+            )
+            completionHandler(error)
+            return
+        }
+        loopbackWifiIP = wifiIP
+        loopbackWifiBytes = wifiBytes
+        loopbackLocalBytes = localBytes
+        loopbackTargetBytes = targetBytes
+
+        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: loopbackTargetIP)
+        let ipv4 = NEIPv4Settings(addresses: [loopbackLocalIP], subnetMasks: ["255.255.255.255"])
+        ipv4.includedRoutes = [
+            NEIPv4Route(destinationAddress: loopbackTargetIP, subnetMask: "255.255.255.255")
+        ]
+        ipv4.excludedRoutes = [NEIPv4Route.default()]
+        settings.ipv4Settings = ipv4
+
+        setTunnelNetworkSettings(settings) { [weak self] error in
+            guard let self else {
+                completionHandler(error)
+                return
+            }
+            if let error {
+                completionHandler(error)
+                return
+            }
+            self.loopbackActive = true
+            self.loopbackQueue.async { self.reflectLoopbackPackets() }
+            completionHandler(nil)
+        }
+    }
+
+    private func reflectLoopbackPackets() {
+        guard loopbackActive else { return }
+        packetFlow.readPackets { [weak self] packets, protocols in
+            guard let self, self.loopbackActive else { return }
+            var rewrittenPackets: [Data] = []
+            var rewrittenProtocols: [NSNumber] = []
+            for (index, packet) in packets.enumerated() {
+                guard let rewritten = self.rewriteLoopbackPacket(packet) else { continue }
+                rewrittenPackets.append(rewritten)
+                if index < protocols.count {
+                    rewrittenProtocols.append(protocols[index])
+                } else {
+                    rewrittenProtocols.append(NSNumber(value: Int32(AF_INET)))
+                }
+            }
+            if !rewrittenPackets.isEmpty {
+                self.packetFlow.writePackets(rewrittenPackets, withProtocols: rewrittenProtocols)
+            }
+            self.loopbackQueue.async { self.reflectLoopbackPackets() }
+        }
+    }
+
+    private func rewriteLoopbackPacket(_ packet: Data) -> Data? {
+        guard packet.count >= 20 else { return nil }
+        var bytes = [UInt8](packet)
+        let version = bytes[0] >> 4
+        let headerLength = Int(bytes[0] & 0x0f) * 4
+        guard version == 4, headerLength >= 20, bytes.count >= headerLength else { return nil }
+
+        // Drop fragments. The RemotePairing handshake uses small packets, so
+        // refusing fragments is safer than translating an incomplete TCP
+        // checksum input.
+        let fragment = UInt16(bytes[6]) << 8 | UInt16(bytes[7])
+        if (fragment & 0x3fff) != 0 { return nil }
+
+        let source = Array(bytes[12..<16])
+        let destination = Array(bytes[16..<20])
+        let outbound = source == loopbackLocalBytes && destination == loopbackTargetBytes
+        let inbound = source == loopbackWifiBytes && destination == loopbackTargetBytes
+        guard outbound || inbound else { return nil }
+
+        if outbound {
+            bytes.replaceSubrange(12..<16, with: loopbackTargetBytes)
+            bytes.replaceSubrange(16..<20, with: loopbackWifiBytes)
+        } else {
+            bytes.replaceSubrange(12..<16, with: loopbackTargetBytes)
+            bytes.replaceSubrange(16..<20, with: loopbackLocalBytes)
+        }
+
+        bytes[10] = 0
+        bytes[11] = 0
+        let ipChecksum = finishChecksum(sumBytes(bytes, 0, headerLength, initial: 0))
+        bytes[10] = UInt8(ipChecksum >> 8)
+        bytes[11] = UInt8(ipChecksum & 0xff)
+
+        let protocolNumber = bytes[9]
+        let transportLength = bytes.count - headerLength
+        let checksumOffset: Int
+        if protocolNumber == 6 {
+            checksumOffset = headerLength + 16
+        } else if protocolNumber == 17 {
+            checksumOffset = headerLength + 6
+        } else {
+            return Data(bytes)
+        }
+        guard checksumOffset + 2 <= bytes.count else { return nil }
+        bytes[checksumOffset] = 0
+        bytes[checksumOffset + 1] = 0
+        var transportSum = sumBytes(bytes, headerLength, bytes.count, initial: 0)
+        transportSum += sumAddressWords(Array(bytes[12..<16]))
+        transportSum += sumAddressWords(Array(bytes[16..<20]))
+        transportSum += UInt32(protocolNumber)
+        transportSum += UInt32(transportLength)
+        var transportChecksum = finishChecksum(transportSum)
+        if protocolNumber == 17 && transportChecksum == 0 {
+            transportChecksum = 0xffff
+        }
+        bytes[checksumOffset] = UInt8(transportChecksum >> 8)
+        bytes[checksumOffset + 1] = UInt8(transportChecksum & 0xff)
+        return Data(bytes)
+    }
+
+    private func sumBytes(_ bytes: [UInt8], _ start: Int, _ end: Int, initial: UInt32) -> UInt32 {
+        var sum = initial
+        var index = start
+        while index + 1 < end {
+            sum += UInt32(bytes[index]) << 8 | UInt32(bytes[index + 1])
+            index += 2
+        }
+        if index < end {
+            sum += UInt32(bytes[index]) << 8
+        }
+        return sum
+    }
+
+    private func sumAddressWords(_ bytes: [UInt8]) -> UInt32 {
+        guard bytes.count == 4 else { return 0 }
+        return ((UInt32(bytes[0]) << 8) | UInt32(bytes[1]))
+            + ((UInt32(bytes[2]) << 8) | UInt32(bytes[3]))
+    }
+
+    private func finishChecksum(_ input: UInt32) -> UInt16 {
+        var sum = input
+        while (sum >> 16) != 0 {
+            sum = (sum & 0xffff) + (sum >> 16)
+        }
+        return ~UInt16(sum & 0xffff)
+    }
+
+    private func ipv4Bytes(_ address: String) -> [UInt8]? {
+        var addr = in_addr()
+        guard inet_pton(AF_INET, address, &addr) == 1 else { return nil }
+        return withUnsafeBytes(of: &addr) { raw in
+            Array(raw.prefix(4))
+        }
+    }
+
+    private func wifiIPv4Address() -> String? {
+        var interfaces: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&interfaces) == 0 else { return nil }
+        defer { freeifaddrs(interfaces) }
+        var candidates: [(name: String, ip: String)] = []
+        var cursor = interfaces
+        while let current = cursor {
+            defer { cursor = current.pointee.ifa_next }
+            let flags = Int32(current.pointee.ifa_flags)
+            guard (flags & IFF_UP) != 0, (flags & IFF_LOOPBACK) == 0,
+                  let address = current.pointee.ifa_addr else { continue }
+            guard address.pointee.sa_family == sa_family_t(AF_INET) else { continue }
+            let name = String(cString: current.pointee.ifa_name)
+            let ip = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { pointer -> String? in
+                var value = pointer.pointee.sin_addr
+                var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                guard inet_ntop(AF_INET, &value, &buffer, socklen_t(INET_ADDRSTRLEN)) != nil else { return nil }
+                return String(cString: buffer)
+            }
+            if let ip {
+                candidates.append((name: name, ip: ip))
+            }
+        }
+        if let en0 = candidates.first(where: { $0.name == "en0" }) {
+            return en0.ip
+        }
+        if let en = candidates.first(where: { $0.name.hasPrefix("en") }) {
+            return en.ip
+        }
+        return nil
     }
 
     // MARK: - Setup

@@ -1776,6 +1776,18 @@
     .cpwp-action-msg.is-info { color: var(--text-secondary); }
     html[data-theme="light"] .cpwp-action-msg.is-success { color: #059669; }
     html[data-theme="light"] .cpwp-action-msg.is-error { color: #dc2626; }
+    .cpwp-refresh-card { padding: 12px 13px; }
+    .cpwp-refresh-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .cpwp-refresh-title { font-size: 14.5px; font-weight: 700; }
+    .cpwp-link-btn { border: 0; background: none; color: #60a5fa; font-size: 12px; font-weight: 600; padding: 5px 0; }
+    html[data-theme="light"] .cpwp-link-btn { color: #2563eb; }
+    .cpwp-refresh-state { margin-top: 5px; font-size: 11.5px; line-height: 1.5; color: var(--text-muted); }
+    .cpwp-refresh-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .cpwp-refresh-actions .cpwp-diy-btn { flex: 1 1 auto; min-width: 104px; }
+    .cpwp-refresh-actions [hidden] { display: none !important; }
+    .cpwp-pair-code { margin-top: 10px; text-align: center; font-size: 27px; font-weight: 800; letter-spacing: 3px; color: #fbbf24; user-select: text; }
+    .cpwp-pair-code[hidden] { display: none !important; }
+    .cpwp-refresh-note { margin-top: 9px; font-size: 11px; line-height: 1.55; color: var(--text-muted); }
     #climatePanel {
       position: fixed; inset: auto 0 0; z-index: 70; max-height: 64dvh; overflow: auto;
       padding: 16px 18px calc(18px + env(safe-area-inset-bottom));
@@ -6617,10 +6629,26 @@
           <div class="cpwp-grid" id="cpwpFactoryGrid"></div>
         </div>
       </div>
+
+      <div class="cpwp-card cpwp-refresh-card">
+        <div class="cpwp-refresh-head">
+          <div class="cpwp-refresh-title">免重启刷新</div>
+          <button class="cpwp-link-btn" id="cpwpReloadCacheBtn" type="button">重新读取缓存</button>
+        </div>
+        <div class="cpwp-refresh-state" id="cpwpRefreshState">首次使用需完成本机配对（仅一次），之后即可免重启刷新</div>
+        <div class="cpwp-refresh-actions">
+          <button class="cpwp-diy-btn" id="cpwpPairBtn" type="button">本机配对</button>
+          <button class="cpwp-diy-btn" id="cpwpRefreshCarPlayBtn" type="button" hidden>刷新 CarPlay</button>
+          <button class="cpwp-diy-btn" id="cpwpOpenSettingsBtn" type="button" hidden>打开系统设置</button>
+          <button class="cpwp-diy-btn" id="cpwpCancelPairBtn" type="button" hidden>取消配对</button>
+        </div>
+        <div class="cpwp-pair-code" id="cpwpPairCode" hidden></div>
+        <div class="cpwp-refresh-note">首次需在系统设置开启开发者模式并完成一次本机配对；配对后写入或恢复壁纸会自动刷新 CarPlay，不需要重启 App 或关机。配对时保持本页打开。</div>
+      </div>
     </div>
     <footer class="cpwp-foot">
       <button class="cpwp-apply-btn" id="cpwpApplyBtn" type="button">写入 CarPlay 壁纸</button>
-      <div class="cpwp-foot-note">写入前自动备份原厂槽位 · 重启 iPhone 或重连 CarPlay 后生效</div>
+      <div class="cpwp-foot-note">写入前自动备份原厂槽位 · 本机配对后自动刷新，无需重启 App 或关机</div>
       <div class="cpwp-action-msg" id="cpwpActionMsg" role="status" aria-live="polite" hidden></div>
     </footer>
   </section>

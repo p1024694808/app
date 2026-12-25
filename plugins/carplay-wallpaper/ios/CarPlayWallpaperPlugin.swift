@@ -58,6 +58,11 @@ public final class CarPlayWallpaperPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "listTargets", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "applyWallpaper", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "restoreTarget", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getRefreshStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startRefreshPairing", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelRefreshPairing", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openRefreshSettings", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "refreshCarPlay", returnType: CAPPluginReturnPromise),
     ]
 
     private static let targetRegex = try! NSRegularExpression(pattern: "^CARWallpaper[A-Za-z0-9]+-(Dark|Light)-([0-9]+)\\.cpbitmap$")
@@ -101,7 +106,8 @@ public final class CarPlayWallpaperPlugin: CAPPlugin, CAPBridgedPlugin {
                 "carPlayConnected": connected,
                 "cacheAccessible": cacheAccessible,
                 "reason": reason,
-                "requiresRestart": true,
+                "requiresRestart": false,
+                "refreshPaired": CarPlayRefreshBridge.shared.hasPairingFile,
             ])
         }
     }
@@ -256,8 +262,8 @@ public final class CarPlayWallpaperPlugin: CAPPlugin, CAPBridgedPlugin {
                     "targetId": targetId,
                     "canvasWidth": width,
                     "canvasHeight": height,
-                    "needsRestart": true,
-                    "message": "已写入 CarPlay 壁纸（原槽位已备份），重启 iPhone 后生效",
+                    "needsRestart": false,
+                    "message": "已写入 CarPlay 壁纸（原槽位已备份）",
                 ])
             } catch {
                 call.reject(self.describe(error))
@@ -296,11 +302,41 @@ public final class CarPlayWallpaperPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve([
                     "ok": true,
                     "targetId": targetId,
-                    "needsRestart": true,
-                    "message": "已恢复原厂系统壁纸，重启 iPhone 后生效",
+                    "needsRestart": false,
+                    "message": "已恢复原厂系统壁纸",
                 ])
             } catch {
                 call.reject(self.describe(error))
+            }
+        }
+    }
+
+    @objc public func getRefreshStatus(_ call: CAPPluginCall) {
+        call.resolve(CarPlayRefreshBridge.shared.status())
+    }
+
+    @objc public func startRefreshPairing(_ call: CAPPluginCall) {
+        CarPlayRefreshBridge.shared.startPairing()
+        call.resolve(CarPlayRefreshBridge.shared.status())
+    }
+
+    @objc public func cancelRefreshPairing(_ call: CAPPluginCall) {
+        CarPlayRefreshBridge.shared.cancelPairing()
+        call.resolve(CarPlayRefreshBridge.shared.status())
+    }
+
+    @objc public func openRefreshSettings(_ call: CAPPluginCall) {
+        CarPlayRefreshBridge.shared.openPairingSettings()
+        call.resolve(["ok": true])
+    }
+
+    @objc public func refreshCarPlay(_ call: CAPPluginCall) {
+        Self.operationQueue.async {
+            do {
+                let result = try CarPlayRefreshBridge.shared.refreshCarPlay()
+                call.resolve(result)
+            } catch {
+                call.reject(error.localizedDescription)
             }
         }
     }

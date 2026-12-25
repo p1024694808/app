@@ -40543,7 +40543,7 @@ void main() {
 
   // www/ota.js
   var APP_BASE_VERSION = "6.4.0";
-  var APP_BUILD = "268";
+  var APP_BUILD = "269";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -44538,6 +44538,13 @@ void main() {
     const factoryGrid = modal.querySelector("#cpwpFactoryGrid");
     const applyBtn = modal.querySelector("#cpwpApplyBtn");
     const actionMsg = modal.querySelector("#cpwpActionMsg");
+    const refreshStateEl = modal.querySelector("#cpwpRefreshState");
+    const pairBtn = modal.querySelector("#cpwpPairBtn");
+    const refreshCarPlayBtn = modal.querySelector("#cpwpRefreshCarPlayBtn");
+    const openSettingsBtn = modal.querySelector("#cpwpOpenSettingsBtn");
+    const cancelPairBtn = modal.querySelector("#cpwpCancelPairBtn");
+    const pairCodeEl = modal.querySelector("#cpwpPairCode");
+    const reloadCacheBtn = modal.querySelector("#cpwpReloadCacheBtn");
     const st = {
       mode: "dark",
       // 'dark' | 'light'
@@ -44557,9 +44564,21 @@ void main() {
       appGroup: "",
       nativeMessage: "",
       sourceLoading: false,
-      catalogError: ""
+      catalogError: "",
+      refresh: {
+        supported: false,
+        paired: false,
+        pairingActive: false,
+        pairingState: "idle",
+        pairingPin: "",
+        pairingMessage: "",
+        hostName: "BuickControl"
+      },
+      refreshBusy: false,
+      refreshLastError: ""
     };
     let sourceRequestSeq = 0;
+    let refreshPollTimer = null;
     const setActionMessage = (text, kind = "error") => {
       if (!actionMsg) return;
       const message = String(text || "");
@@ -44585,8 +44604,50 @@ void main() {
       st.activeTarget = match;
       return match;
     };
+    const renderRefreshState = () => {
+      const r = st.refresh;
+      if (refreshStateEl) {
+        if (!r.supported) {
+          refreshStateEl.textContent = "\u5F53\u524D\u5B89\u88C5\u5305\u672A\u5305\u542B\u672C\u673A\u5237\u65B0\u6A21\u5757";
+        } else if (r.pairingActive) {
+          refreshStateEl.textContent = r.pairingMessage || "\u6B63\u5728\u51C6\u5907\u672C\u673A\u914D\u5BF9\u2026";
+        } else if (r.paired) {
+          refreshStateEl.textContent = "\u672C\u673A\u5237\u65B0\u5DF2\u51C6\u5907\uFF0C\u6362\u58C1\u7EB8\u4E0D\u9700\u8981\u91CD\u542F App \u6216\u5173\u673A";
+        } else if (r.pairingState === "failed" && r.pairingMessage) {
+          refreshStateEl.textContent = r.pairingMessage;
+        } else {
+          refreshStateEl.textContent = "\u9996\u6B21\u4F7F\u7528\u9700\u5B8C\u6210\u672C\u673A\u914D\u5BF9\uFF08\u4EC5\u4E00\u6B21\uFF09\uFF0C\u4E4B\u540E\u5373\u53EF\u514D\u91CD\u542F\u5237\u65B0";
+        }
+      }
+      if (pairCodeEl) {
+        pairCodeEl.hidden = !r.pairingPin;
+        pairCodeEl.textContent = r.pairingPin ? `\u914D\u5BF9\u7801  ${r.pairingPin}` : "";
+      }
+      if (pairBtn) {
+        pairBtn.hidden = r.pairingActive || r.paired;
+        pairBtn.disabled = !r.supported || st.refreshBusy;
+      }
+      if (refreshCarPlayBtn) {
+        refreshCarPlayBtn.hidden = !r.paired;
+        refreshCarPlayBtn.disabled = !r.supported || !r.paired || st.refreshBusy;
+        refreshCarPlayBtn.textContent = st.refreshBusy ? "\u6B63\u5728\u5237\u65B0 CarPlay\u2026" : "\u5237\u65B0 CarPlay";
+      }
+      if (openSettingsBtn) {
+        const waiting = r.pairingActive && ["preparing", "waiting", "confirming"].includes(r.pairingState);
+        openSettingsBtn.hidden = !waiting;
+        openSettingsBtn.disabled = !waiting;
+      }
+      if (cancelPairBtn) {
+        cancelPairBtn.hidden = !r.pairingActive;
+        cancelPairBtn.disabled = !r.pairingActive;
+      }
+      if (reloadCacheBtn) {
+        reloadCacheBtn.disabled = st.busy || st.refreshBusy;
+      }
+    };
     const renderState = () => {
       renderDockTime();
+      renderRefreshState();
       if (connBadge) {
         connBadge.classList.toggle("is-online", st.connected);
         connBadge.textContent = st.connected ? "\u25CF CarPlay \u5DF2\u8FDE\u63A5" : "\u25CB \u672A\u8FDE\u63A5\u8F66\u673A";
@@ -44770,17 +44831,134 @@ void main() {
       }
       renderState();
     };
+    const refreshRefreshStatus = async () => {
+      const plugin = getCarPlayPlugin();
+      if (!plugin?.getRefreshStatus) {
+        st.refresh.supported = false;
+        renderRefreshState();
+        return;
+      }
+      st.refresh.supported = true;
+      try {
+        const status = await plugin.getRefreshStatus();
+        st.refresh = {
+          supported: true,
+          paired: Boolean(status?.paired),
+          pairingActive: Boolean(status?.pairingActive),
+          pairingState: String(status?.pairingState || "idle"),
+          pairingPin: String(status?.pairingPin || ""),
+          pairingMessage: String(status?.pairingMessage || ""),
+          hostName: String(status?.hostName || "BuickControl")
+        };
+      } catch (err) {
+        st.refresh.supported = false;
+        st.refresh.pairingMessage = err?.message || "\u8BFB\u53D6\u672C\u673A\u5237\u65B0\u72B6\u6001\u5931\u8D25";
+      }
+      renderRefreshState();
+    };
+    const startRefreshPolling = () => {
+      if (refreshPollTimer) return;
+      refreshPollTimer = setInterval(() => {
+        if (modal.hidden) return;
+        refreshRefreshStatus();
+      }, 1e3);
+    };
+    const stopRefreshPolling = () => {
+      if (!refreshPollTimer) return;
+      clearInterval(refreshPollTimer);
+      refreshPollTimer = null;
+    };
+    const performRefreshCarPlay = async ({ quiet = false } = {}) => {
+      const plugin = getCarPlayPlugin();
+      if (!plugin?.refreshCarPlay) {
+        if (!quiet) notify("\u5F53\u524D\u5B89\u88C5\u5305\u672A\u5305\u542B\u672C\u673A\u5237\u65B0\u6A21\u5757", "error");
+        return false;
+      }
+      if (!st.refresh.paired) {
+        if (!quiet) {
+          setActionMessage("\u8BF7\u5148\u70B9\u300C\u672C\u673A\u914D\u5BF9\u300D\u5B8C\u6210\u4E00\u6B21\u914D\u5BF9\uFF0C\u4E4B\u540E\u65E0\u9700\u91CD\u542F App \u6216\u5173\u673A", "info");
+          notify("\u8BF7\u5148\u5B8C\u6210\u4E00\u6B21\u672C\u673A\u914D\u5BF9", "info");
+        }
+        return false;
+      }
+      if (st.refreshBusy) return false;
+      st.refreshBusy = true;
+      st.refreshLastError = "";
+      setActionMessage("\u6B63\u5728\u5237\u65B0 CarPlay \u58C1\u7EB8\u8FDB\u7A0B\u2026", "info");
+      renderState();
+      try {
+        const res = await plugin.refreshCarPlay();
+        const message = String(res?.message || "CarPlay \u58C1\u7EB8\u8FDB\u7A0B\u5DF2\u5237\u65B0\uFF0C\u8BF7\u67E5\u770B\u8F66\u673A\u684C\u9762");
+        setActionMessage(message, "success");
+        if (!quiet) notify(message, "success");
+        return true;
+      } catch (err) {
+        const message = String(err?.message || "\u5237\u65B0 CarPlay \u5931\u8D25");
+        st.refreshLastError = message;
+        setActionMessage(message, "error");
+        if (!quiet) notify(message, "error");
+        return false;
+      } finally {
+        st.refreshBusy = false;
+        renderState();
+      }
+    };
     entryBtn.addEventListener("click", async () => {
       modal.hidden = false;
       clearActionMessage();
       renderState();
       const catalogError = await loadCatalog();
-      await refreshNativeState();
+      await Promise.all([refreshNativeState(), refreshRefreshStatus()]);
+      startRefreshPolling();
       const message = catalogError || st.nativeMessage;
       if (message) notify(message, "error");
     });
     closeBtn?.addEventListener("click", () => {
       modal.hidden = true;
+      stopRefreshPolling();
+    });
+    reloadCacheBtn?.addEventListener("click", async () => {
+      if (st.busy || st.refreshBusy) return;
+      setActionMessage("\u6B63\u5728\u91CD\u65B0\u8BFB\u53D6 CarPlay \u7F13\u5B58\u2026", "info");
+      await refreshNativeState();
+      notify("\u5DF2\u91CD\u65B0\u8BFB\u53D6 CarPlay \u7F13\u5B58", "success");
+    });
+    pairBtn?.addEventListener("click", async () => {
+      const plugin = getCarPlayPlugin();
+      if (!plugin?.startRefreshPairing) {
+        notify("\u5F53\u524D\u5B89\u88C5\u5305\u672A\u5305\u542B\u672C\u673A\u914D\u5BF9\u6A21\u5757", "error");
+        return;
+      }
+      try {
+        await plugin.startRefreshPairing();
+        await refreshRefreshStatus();
+        notify("\u6B63\u5728\u51C6\u5907\u672C\u673A\u914D\u5BF9\uFF0C\u8BF7\u6309\u63D0\u793A\u6253\u5F00\u7CFB\u7EDF\u8BBE\u7F6E\u5E76\u5B8C\u6210\u914D\u5BF9", "info");
+      } catch (err) {
+        notify(err?.message || "\u542F\u52A8\u672C\u673A\u914D\u5BF9\u5931\u8D25", "error");
+      }
+    });
+    openSettingsBtn?.addEventListener("click", async () => {
+      const plugin = getCarPlayPlugin();
+      if (!plugin?.openRefreshSettings) return;
+      try {
+        await plugin.openRefreshSettings();
+      } catch {
+      }
+    });
+    cancelPairBtn?.addEventListener("click", async () => {
+      const plugin = getCarPlayPlugin();
+      if (!plugin?.cancelRefreshPairing) return;
+      try {
+        await plugin.cancelRefreshPairing();
+        await refreshRefreshStatus();
+        notify("\u5DF2\u53D6\u6D88\u672C\u673A\u914D\u5BF9", "info");
+      } catch (err) {
+        notify(err?.message || "\u53D6\u6D88\u914D\u5BF9\u5931\u8D25", "error");
+      }
+    });
+    refreshCarPlayBtn?.addEventListener("click", async () => {
+      const ok = await performRefreshCarPlay();
+      if (ok) await refreshNativeState();
     });
     modeDarkBtn?.addEventListener("click", () => {
       st.mode = "dark";
@@ -44856,8 +45034,15 @@ void main() {
           imageBase64: st.selectedImageDataUrl,
           geometry: target.geometry || {}
         });
-        notify(res?.message || "\u5DF2\u5199\u5165 CarPlay \u58C1\u7EB8\uFF0C\u91CD\u542F iPhone \u540E\u751F\u6548", "success");
+        notify(res?.message || "\u5DF2\u5199\u5165 CarPlay \u58C1\u7EB8", "success");
         await refreshNativeState();
+        if (st.refresh.paired && st.connected) {
+          await performRefreshCarPlay();
+        } else if (!st.refresh.paired) {
+          notify("\u5DF2\u5199\u5165\u3002\u9996\u6B21\u4F7F\u7528\u8BF7\u70B9\u300C\u672C\u673A\u914D\u5BF9\u300D\u5B8C\u6210\u4E00\u6B21\u8BBE\u7F6E\uFF0C\u4E4B\u540E\u514D\u91CD\u542F\u5237\u65B0", "info");
+        } else {
+          notify("\u5DF2\u5199\u5165\u3002\u8FDE\u63A5 CarPlay \u540E\u70B9\u51FB\u300C\u5237\u65B0 CarPlay\u300D\u5373\u53EF", "info");
+        }
       } catch (err) {
         notify(err?.message || "\u5199\u5165\u5931\u8D25\uFF0C\u8BF7\u786E\u8BA4 App Group \u7B7E\u540D\u4E0E CarPlay \u7F13\u5B58", "error");
       } finally {
@@ -44890,6 +45075,9 @@ void main() {
         st.sourceLoading = false;
         notify(res?.message || "\u5DF2\u6062\u590D\u539F\u5382\u7CFB\u7EDF\u58C1\u7EB8", "success");
         await refreshNativeState();
+        if (st.refresh.paired && st.connected) {
+          await performRefreshCarPlay();
+        }
       } catch (err) {
         notify(err?.message || "\u6062\u590D\u539F\u5382\u5931\u8D25", "error");
       } finally {

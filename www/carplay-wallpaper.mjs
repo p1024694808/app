@@ -75,6 +75,13 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
   const factoryGrid = modal.querySelector('#cpwpFactoryGrid');
   const applyBtn = modal.querySelector('#cpwpApplyBtn');
   const actionMsg = modal.querySelector('#cpwpActionMsg');
+  const refreshStateEl = modal.querySelector('#cpwpRefreshState');
+  const pairBtn = modal.querySelector('#cpwpPairBtn');
+  const refreshCarPlayBtn = modal.querySelector('#cpwpRefreshCarPlayBtn');
+  const openSettingsBtn = modal.querySelector('#cpwpOpenSettingsBtn');
+  const cancelPairBtn = modal.querySelector('#cpwpCancelPairBtn');
+  const pairCodeEl = modal.querySelector('#cpwpPairCode');
+  const reloadCacheBtn = modal.querySelector('#cpwpReloadCacheBtn');
 
   const st = {
     mode: 'dark', // 'dark' | 'light'
@@ -95,8 +102,20 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     nativeMessage: '',
     sourceLoading: false,
     catalogError: '',
+    refresh: {
+      supported: false,
+      paired: false,
+      pairingActive: false,
+      pairingState: 'idle',
+      pairingPin: '',
+      pairingMessage: '',
+      hostName: 'BuickControl',
+    },
+    refreshBusy: false,
+    refreshLastError: '',
   };
   let sourceRequestSeq = 0;
+  let refreshPollTimer = null;
 
   const setActionMessage = (text, kind = 'error') => {
     if (!actionMsg) return;
@@ -126,8 +145,51 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     return match;
   };
 
+  const renderRefreshState = () => {
+    const r = st.refresh;
+    if (refreshStateEl) {
+      if (!r.supported) {
+        refreshStateEl.textContent = '当前安装包未包含本机刷新模块';
+      } else if (r.pairingActive) {
+        refreshStateEl.textContent = r.pairingMessage || '正在准备本机配对…';
+      } else if (r.paired) {
+        refreshStateEl.textContent = '本机刷新已准备，换壁纸不需要重启 App 或关机';
+      } else if (r.pairingState === 'failed' && r.pairingMessage) {
+        refreshStateEl.textContent = r.pairingMessage;
+      } else {
+        refreshStateEl.textContent = '首次使用需完成本机配对（仅一次），之后即可免重启刷新';
+      }
+    }
+    if (pairCodeEl) {
+      pairCodeEl.hidden = !r.pairingPin;
+      pairCodeEl.textContent = r.pairingPin ? `配对码  ${r.pairingPin}` : '';
+    }
+    if (pairBtn) {
+      pairBtn.hidden = r.pairingActive || r.paired;
+      pairBtn.disabled = !r.supported || st.refreshBusy;
+    }
+    if (refreshCarPlayBtn) {
+      refreshCarPlayBtn.hidden = !r.paired;
+      refreshCarPlayBtn.disabled = !r.supported || !r.paired || st.refreshBusy;
+      refreshCarPlayBtn.textContent = st.refreshBusy ? '正在刷新 CarPlay…' : '刷新 CarPlay';
+    }
+    if (openSettingsBtn) {
+      const waiting = r.pairingActive && ['preparing', 'waiting', 'confirming'].includes(r.pairingState);
+      openSettingsBtn.hidden = !waiting;
+      openSettingsBtn.disabled = !waiting;
+    }
+    if (cancelPairBtn) {
+      cancelPairBtn.hidden = !r.pairingActive;
+      cancelPairBtn.disabled = !r.pairingActive;
+    }
+    if (reloadCacheBtn) {
+      reloadCacheBtn.disabled = st.busy || st.refreshBusy;
+    }
+  };
+
   const renderState = () => {
     renderDockTime();
+    renderRefreshState();
     if (connBadge) {
       connBadge.classList.toggle('is-online', st.connected);
       connBadge.textContent = st.connected ? '● CarPlay 已连接' : '○ 未连接车机';
@@ -326,18 +388,145 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     renderState();
   };
 
+  const refreshRefreshStatus = async () => {
+    const plugin = getCarPlayPlugin();
+    if (!plugin?.getRefreshStatus) {
+      st.refresh.supported = false;
+      renderRefreshState();
+      return;
+    }
+    st.refresh.supported = true;
+    try {
+      const status = await plugin.getRefreshStatus();
+      st.refresh = {
+        supported: true,
+        paired: Boolean(status?.paired),
+        pairingActive: Boolean(status?.pairingActive),
+        pairingState: String(status?.pairingState || 'idle'),
+        pairingPin: String(status?.pairingPin || ''),
+        pairingMessage: String(status?.pairingMessage || ''),
+        hostName: String(status?.hostName || 'BuickControl'),
+      };
+    } catch (err) {
+      st.refresh.supported = false;
+      st.refresh.pairingMessage = err?.message || '读取本机刷新状态失败';
+    }
+    renderRefreshState();
+  };
+
+  const startRefreshPolling = () => {
+    if (refreshPollTimer) return;
+    refreshPollTimer = setInterval(() => {
+      if (modal.hidden) return;
+      refreshRefreshStatus();
+    }, 1000);
+  };
+
+  const stopRefreshPolling = () => {
+    if (!refreshPollTimer) return;
+    clearInterval(refreshPollTimer);
+    refreshPollTimer = null;
+  };
+
+  const performRefreshCarPlay = async ({ quiet = false } = {}) => {
+    const plugin = getCarPlayPlugin();
+    if (!plugin?.refreshCarPlay) {
+      if (!quiet) notify('当前安装包未包含本机刷新模块', 'error');
+      return false;
+    }
+    if (!st.refresh.paired) {
+      if (!quiet) {
+        setActionMessage('请先点「本机配对」完成一次配对，之后无需重启 App 或关机', 'info');
+        notify('请先完成一次本机配对', 'info');
+      }
+      return false;
+    }
+    if (st.refreshBusy) return false;
+    st.refreshBusy = true;
+    st.refreshLastError = '';
+    setActionMessage('正在刷新 CarPlay 壁纸进程…', 'info');
+    renderState();
+    try {
+      const res = await plugin.refreshCarPlay();
+      const message = String(res?.message || 'CarPlay 壁纸进程已刷新，请查看车机桌面');
+      setActionMessage(message, 'success');
+      if (!quiet) notify(message, 'success');
+      return true;
+    } catch (err) {
+      const message = String(err?.message || '刷新 CarPlay 失败');
+      st.refreshLastError = message;
+      setActionMessage(message, 'error');
+      if (!quiet) notify(message, 'error');
+      return false;
+    } finally {
+      st.refreshBusy = false;
+      renderState();
+    }
+  };
+
   entryBtn.addEventListener('click', async () => {
     modal.hidden = false;
     clearActionMessage();
     renderState();
     const catalogError = await loadCatalog();
-    await refreshNativeState();
+    await Promise.all([refreshNativeState(), refreshRefreshStatus()]);
+    startRefreshPolling();
     const message = catalogError || st.nativeMessage;
     if (message) notify(message, 'error');
   });
 
   closeBtn?.addEventListener('click', () => {
     modal.hidden = true;
+    stopRefreshPolling();
+  });
+
+  reloadCacheBtn?.addEventListener('click', async () => {
+    if (st.busy || st.refreshBusy) return;
+    setActionMessage('正在重新读取 CarPlay 缓存…', 'info');
+    await refreshNativeState();
+    notify('已重新读取 CarPlay 缓存', 'success');
+  });
+
+  pairBtn?.addEventListener('click', async () => {
+    const plugin = getCarPlayPlugin();
+    if (!plugin?.startRefreshPairing) {
+      notify('当前安装包未包含本机配对模块', 'error');
+      return;
+    }
+    try {
+      await plugin.startRefreshPairing();
+      await refreshRefreshStatus();
+      notify('正在准备本机配对，请按提示打开系统设置并完成配对', 'info');
+    } catch (err) {
+      notify(err?.message || '启动本机配对失败', 'error');
+    }
+  });
+
+  openSettingsBtn?.addEventListener('click', async () => {
+    const plugin = getCarPlayPlugin();
+    if (!plugin?.openRefreshSettings) return;
+    try {
+      await plugin.openRefreshSettings();
+    } catch {
+      // 系统没有打开目标页面时，按页面说明手动进入。
+    }
+  });
+
+  cancelPairBtn?.addEventListener('click', async () => {
+    const plugin = getCarPlayPlugin();
+    if (!plugin?.cancelRefreshPairing) return;
+    try {
+      await plugin.cancelRefreshPairing();
+      await refreshRefreshStatus();
+      notify('已取消本机配对', 'info');
+    } catch (err) {
+      notify(err?.message || '取消配对失败', 'error');
+    }
+  });
+
+  refreshCarPlayBtn?.addEventListener('click', async () => {
+    const ok = await performRefreshCarPlay();
+    if (ok) await refreshNativeState();
   });
 
   modeDarkBtn?.addEventListener('click', () => {
@@ -420,8 +609,15 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
         imageBase64: st.selectedImageDataUrl,
         geometry: target.geometry || {},
       });
-      notify(res?.message || '已写入 CarPlay 壁纸，重启 iPhone 后生效', 'success');
+      notify(res?.message || '已写入 CarPlay 壁纸', 'success');
       await refreshNativeState();
+      if (st.refresh.paired && st.connected) {
+        await performRefreshCarPlay();
+      } else if (!st.refresh.paired) {
+        notify('已写入。首次使用请点「本机配对」完成一次设置，之后免重启刷新', 'info');
+      } else {
+        notify('已写入。连接 CarPlay 后点击「刷新 CarPlay」即可', 'info');
+      }
     } catch (err) {
       notify(err?.message || '写入失败，请确认 App Group 签名与 CarPlay 缓存', 'error');
     } finally {
@@ -455,6 +651,9 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
       st.sourceLoading = false;
       notify(res?.message || '已恢复原厂系统壁纸', 'success');
       await refreshNativeState();
+      if (st.refresh.paired && st.connected) {
+        await performRefreshCarPlay();
+      }
     } catch (err) {
       notify(err?.message || '恢复原厂失败', 'error');
     } finally {
