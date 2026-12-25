@@ -18,6 +18,7 @@ import { fetchCloudModelCatalog, fetchOrLoadCloudModelGlb, getCloudModelRevision
 import { createVehicleFraming } from './vehicle-framing.js';
 import { mountAndroidInterconnect } from './android-interconnect.js';
 import { mountDigitalKey } from './digital-key.js';
+import { mountCarPlayWallpaper } from './carplay-wallpaper.mjs';
 import { mountBleScenes } from './ble-scenes.js';
 import { mountLeaderboard, getOwnerAvatar, saveOwnerAvatar } from './leaderboard.mjs';
 import { createChargingRig3D, formatChargingSummary, normalizeBuickAppSnapshot, isElectrifiedVehicleText } from './ev-charging.mjs';
@@ -9838,6 +9839,8 @@ async function refreshWidgetStatus() {
     return !button.disabled;
   } catch { return false; }
 }
+mountCarPlayWallpaper({ showToast });
+
 let lastForegroundSyncAt = 0;
 function triggerForegroundAutoSync(minGapMs = 25000) {
   const now = Date.now();

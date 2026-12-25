@@ -44476,6 +44476,271 @@ void main() {
     };
   }
 
+  // www/carplay-wallpaper.mjs
+  function getCarPlayPlugin() {
+    return window.Capacitor?.Plugins?.CarPlayWallpaper || null;
+  }
+  function isIosPlatform() {
+    try {
+      const cap = window.Capacitor;
+      if (cap?.getPlatform) return cap.getPlatform() === "ios";
+    } catch {
+    }
+    return /iP(?:hone|ad|od)/i.test(navigator.userAgent || "");
+  }
+  function mountCarPlayWallpaper({ showToast: showToast2 = () => {
+  } } = {}) {
+    const entryBtn = document.querySelector("#openCarPlayWallpaper");
+    const entrySub = document.querySelector("#carplayWallpaperSub");
+    const modal = document.querySelector("#carplayWallpaperModal");
+    if (!entryBtn || !modal) return;
+    if (!isIosPlatform()) {
+      entryBtn.hidden = true;
+      return;
+    }
+    entryBtn.hidden = false;
+    const closeBtn = modal.querySelector("#cpwpCloseBtn");
+    const restoreBtn = modal.querySelector("#cpwpRestoreBtn");
+    const screenImg = modal.querySelector("#cpwpScreenImg");
+    const screenDock = modal.querySelector("#cpwpScreenDock");
+    const connBadge = modal.querySelector("#cpwpConnBadge");
+    const slotCaption = modal.querySelector("#cpwpSlotCaption");
+    const modeDarkBtn = modal.querySelector("#cpwpModeDark");
+    const modeLightBtn = modal.querySelector("#cpwpModeLight");
+    const diyBtn = modal.querySelector("#cpwpDiyBtn");
+    const diyInput = modal.querySelector("#cpwpDiyInput");
+    const factoryToggle = modal.querySelector("#cpwpFactoryToggle");
+    const factoryBody = modal.querySelector("#cpwpFactoryBody");
+    const factoryGrid = modal.querySelector("#cpwpFactoryGrid");
+    const applyBtn = modal.querySelector("#cpwpApplyBtn");
+    const st = {
+      mode: "dark",
+      // 'dark' | 'light'
+      connected: false,
+      cacheAccessible: false,
+      targets: [],
+      activeTarget: null,
+      selectedImageDataUrl: "",
+      selectedTitle: "",
+      selectedFactoryId: "",
+      catalog: null,
+      factoryOpen: false,
+      busy: false
+    };
+    const renderDockTime = () => {
+      const el = modal.querySelector("#cpwpDockTime");
+      if (!el) return;
+      const d = /* @__PURE__ */ new Date();
+      el.textContent = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    };
+    const pickTargetForMode = () => {
+      const match = st.targets.find((t) => t.mode === st.mode) || st.targets[0] || null;
+      st.activeTarget = match;
+      return match;
+    };
+    const renderState = () => {
+      renderDockTime();
+      if (connBadge) {
+        connBadge.classList.toggle("is-online", st.connected);
+        connBadge.textContent = st.connected ? "\u25CF CarPlay \u5DF2\u8FDE\u63A5" : "\u25CB \u672A\u8FDE\u63A5\u8F66\u673A";
+      }
+      if (entrySub) {
+        entrySub.textContent = st.connected ? "CarPlay \u5DF2\u8FDE\u63A5 \xB7 \u70B9\u6B64\u66F4\u6362" : "\u539F\u5382\u58C1\u7EB8\u4E0E\u81EA\u5B9A\u4E49 DIY";
+      }
+      if (modeDarkBtn) modeDarkBtn.classList.toggle("active", st.mode === "dark");
+      if (modeLightBtn) modeLightBtn.classList.toggle("active", st.mode === "light");
+      if (screenDock) screenDock.classList.toggle("is-light", st.mode === "light");
+      const target = pickTargetForMode();
+      const previewSrc = st.selectedImageDataUrl || target?.preview || "./carplay-previews/wp-1-1.jpg";
+      if (screenImg && previewSrc) screenImg.src = previewSrc;
+      if (slotCaption) {
+        const modeLabel = st.mode === "dark" ? "\u6DF1\u8272\u69FD\u4F4D" : "\u6D45\u8272\u69FD\u4F4D";
+        if (target) {
+          const g = target.geometry || {};
+          const dims = g.canvasWidth && g.canvasHeight ? ` \xB7 ${g.canvasWidth}\xD7${g.canvasHeight}` : "";
+          const selNote = st.selectedTitle ? ` \xB7 \u9884\u89C8\u300C${st.selectedTitle}\u300D` : "";
+          slotCaption.textContent = `\u5F53\u524D\u8BFB\u53D6 \xB7 ${modeLabel} ${String(target.index || 1).padStart(2, "0")}${dims}${selNote}`;
+        } else {
+          const selNote = st.selectedTitle ? ` \xB7 \u9884\u89C8\u300C${st.selectedTitle}\u300D` : " \xB7 \u8FDE\u63A5 CarPlay \u540E\u8BFB\u53D6\u69FD\u4F4D\u5750\u6807";
+          slotCaption.textContent = `${modeLabel}${selNote}`;
+        }
+      }
+      if (restoreBtn) {
+        restoreBtn.disabled = !target || !target.hasBackup || st.busy;
+        restoreBtn.style.opacity = !target || !target.hasBackup ? "0.45" : "1";
+      }
+      if (applyBtn) {
+        applyBtn.disabled = st.busy;
+        applyBtn.textContent = st.busy ? "\u6B63\u5728\u5199\u5165 CarPlay\u2026" : "\u5199\u5165 CarPlay \u58C1\u7EB8";
+      }
+    };
+    const renderFactoryGrid = () => {
+      if (!factoryGrid || !st.catalog?.themes) return;
+      const items = [];
+      for (const theme of st.catalog.themes) {
+        for (const it of theme.items || []) {
+          items.push({ ...it, themeName: theme.name });
+        }
+      }
+      factoryGrid.innerHTML = items.map((it) => {
+        const active = st.selectedFactoryId === it.id ? " active" : "";
+        const modeTag = it.mode === "light" ? "\u6D45\u8272" : "\u6DF1\u8272";
+        return `<button type="button" class="cpwp-thumb${active}" data-id="${it.id}" data-preview="${it.preview}" data-title="${it.title}">
+        <img src="${it.preview}" alt="${it.title}" loading="lazy" />
+        <div class="cpwp-thumb-meta">
+          <span class="cpwp-thumb-title">${it.title}</span>
+          <span class="cpwp-thumb-tag">${modeTag}</span>
+        </div>
+      </button>`;
+      }).join("");
+    };
+    const loadCatalog = async () => {
+      if (st.catalog) return;
+      try {
+        const res = await fetch("./carplay-wallpaper-catalog.json");
+        if (res.ok) {
+          st.catalog = await res.json();
+          renderFactoryGrid();
+        }
+      } catch {
+      }
+    };
+    const refreshNativeState = async () => {
+      const plugin = getCarPlayPlugin();
+      if (!plugin) {
+        renderState();
+        return;
+      }
+      try {
+        const caps = await plugin.getCapabilities();
+        st.connected = Boolean(caps?.carPlayConnected);
+        st.cacheAccessible = Boolean(caps?.cacheAccessible);
+        const list = await plugin.listTargets();
+        st.targets = Array.isArray(list?.targets) ? list.targets : [];
+        if (typeof list?.carPlayConnected === "boolean") st.connected = list.carPlayConnected;
+      } catch {
+      }
+      renderState();
+    };
+    entryBtn.addEventListener("click", async () => {
+      modal.hidden = false;
+      await loadCatalog();
+      await refreshNativeState();
+    });
+    closeBtn?.addEventListener("click", () => {
+      modal.hidden = true;
+    });
+    modeDarkBtn?.addEventListener("click", () => {
+      st.mode = "dark";
+      renderState();
+    });
+    modeLightBtn?.addEventListener("click", () => {
+      st.mode = "light";
+      renderState();
+    });
+    factoryToggle?.addEventListener("click", () => {
+      st.factoryOpen = !st.factoryOpen;
+      if (factoryBody) factoryBody.hidden = !st.factoryOpen;
+      factoryToggle.setAttribute("aria-expanded", String(st.factoryOpen));
+      const chev = factoryToggle.querySelector(".cpwp-chev");
+      if (chev) chev.textContent = st.factoryOpen ? "\u2303" : "\u2304";
+    });
+    factoryGrid?.addEventListener("click", async (e) => {
+      const btn = e.target.closest(".cpwp-thumb");
+      if (!btn) return;
+      const previewUrl = btn.dataset.preview || "";
+      st.selectedFactoryId = btn.dataset.id || "";
+      st.selectedTitle = btn.dataset.title || "";
+      try {
+        const res = await fetch(previewUrl);
+        const blob = await res.blob();
+        const reader = new FileReader();
+        reader.onload = () => {
+          st.selectedImageDataUrl = String(reader.result || "");
+          renderFactoryGrid();
+          renderState();
+        };
+        reader.readAsDataURL(blob);
+      } catch {
+        st.selectedImageDataUrl = previewUrl;
+        renderFactoryGrid();
+        renderState();
+      }
+    });
+    diyBtn?.addEventListener("click", () => diyInput?.click());
+    diyInput?.addEventListener("change", () => {
+      const file = diyInput.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        st.selectedImageDataUrl = String(reader.result || "");
+        st.selectedFactoryId = "";
+        st.selectedTitle = "\u81EA\u5B9A\u4E49\u56FE\u7247";
+        renderFactoryGrid();
+        renderState();
+        showToast2("\u5DF2\u8F7D\u5165 DIY \u56FE\u7247\uFF0C\u53EF\u5728\u4E0A\u65B9\u8F66\u673A\u5C4F\u9884\u89C8");
+      };
+      reader.readAsDataURL(file);
+      diyInput.value = "";
+    });
+    applyBtn?.addEventListener("click", async () => {
+      if (st.busy) return;
+      const plugin = getCarPlayPlugin();
+      if (!plugin?.applyWallpaper) {
+        showToast2("\u5F53\u524D\u73AF\u5883\u672A\u52A0\u8F7D iOS CarPlay \u58C1\u7EB8\u539F\u751F\u63D2\u4EF6");
+        return;
+      }
+      if (!st.selectedImageDataUrl) {
+        showToast2("\u8BF7\u5148\u9009\u62E9\u4E00\u5F20\u539F\u5382\u58C1\u7EB8\u6216\u81EA\u5B9A\u4E49\u56FE\u7247");
+        return;
+      }
+      const target = pickTargetForMode();
+      if (!target) {
+        showToast2("\u672A\u8BFB\u53D6\u5230 CarPlay \u7CFB\u7EDF\u58C1\u7EB8\u69FD\u4F4D\uFF0C\u8BF7\u5148\u8FDE\u63A5\u4E00\u6B21 CarPlay");
+        return;
+      }
+      st.busy = true;
+      renderState();
+      try {
+        const res = await plugin.applyWallpaper({
+          targetId: target.id,
+          mode: st.mode,
+          imageBase64: st.selectedImageDataUrl,
+          geometry: target.geometry || {}
+        });
+        showToast2(res?.message || "\u5DF2\u5199\u5165 CarPlay \u58C1\u7EB8\uFF0C\u91CD\u542F iPhone \u6216\u91CD\u8FDE\u8F66\u673A\u540E\u751F\u6548");
+        await refreshNativeState();
+      } catch (err) {
+        showToast2(err?.message || "\u5199\u5165\u5931\u8D25\uFF0C\u8BF7\u786E\u8BA4 App Group \u7B7E\u540D\u4E0E CarPlay \u7F13\u5B58");
+      } finally {
+        st.busy = false;
+        renderState();
+      }
+    });
+    restoreBtn?.addEventListener("click", async () => {
+      if (st.busy) return;
+      const plugin = getCarPlayPlugin();
+      const target = pickTargetForMode();
+      if (!plugin?.restoreTarget || !target) return;
+      st.busy = true;
+      renderState();
+      try {
+        const res = await plugin.restoreTarget({ targetId: target.id });
+        st.selectedImageDataUrl = "";
+        st.selectedFactoryId = "";
+        st.selectedTitle = "";
+        showToast2(res?.message || "\u5DF2\u6062\u590D\u539F\u5382\u7CFB\u7EDF\u58C1\u7EB8");
+        await refreshNativeState();
+      } catch (err) {
+        showToast2(err?.message || "\u6062\u590D\u539F\u5382\u5931\u8D25");
+      } finally {
+        st.busy = false;
+        renderState();
+      }
+    });
+    void refreshNativeState();
+  }
+
   // www/ble-scenes.js
   var STORAGE_KEY2 = "buick.bleScenes";
   var INIT_FLAG_KEY = "buick.bleScenes.init";
@@ -55547,9 +55812,9 @@ void main() {
       const homeDkPill = document.querySelector("#homeDkPill");
       const homeDkPillText = document.querySelector("#homeDkPillText");
       const dkBadgeTxt = (document.querySelector("#dkBadge")?.textContent || "").trim();
-      const isIosPlatform = ["ios", "macos"].includes(String(window.Capacitor?.getPlatform?.() || "").toLowerCase());
+      const isIosPlatform2 = ["ios", "macos"].includes(String(window.Capacitor?.getPlatform?.() || "").toLowerCase());
       if (homeDkPill && homeDkPillText) {
-        const showPill = !isIosPlatform && Boolean(dkBadgeTxt) && !/未配置|已关闭/.test(dkBadgeTxt);
+        const showPill = !isIosPlatform2 && Boolean(dkBadgeTxt) && !/未配置|已关闭/.test(dkBadgeTxt);
         homeDkPill.hidden = !showPill;
         if (showPill) {
           homeDkPillText.textContent = dkBadgeTxt === "\u5DF2\u8FDE\u63A5" ? "\u84DD\u7259\u94A5\u5319\u5DF2\u8FDE" : `\u94A5\u5319${dkBadgeTxt}`;
@@ -55984,6 +56249,7 @@ void main() {
       return false;
     }
   }
+  mountCarPlayWallpaper({ showToast });
   var lastForegroundSyncAt = 0;
   function triggerForegroundAutoSync(minGapMs = 25e3) {
     const now2 = Date.now();

@@ -61,7 +61,9 @@ jobs:
       - name: Add WidgetKit extension and shared App Group
         env:
           BUICK_WIDGET_APP_GROUP: ${{ vars.BUICK_WIDGET_APP_GROUP }}
-        run: node tools/prepare-ios-widget.js
+        run: |
+          node tools/prepare-ios-widget.js
+          node tools/prepare-ios-carplay-wallpaper.js
 
       - name: Add CaptureVPN Packet Tunnel extension
         run: node tools/prepare-ios-vpn.js

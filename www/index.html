@@ -1650,8 +1650,125 @@
     .onstar-tile span { font-size: 13.5px; font-weight: 650; line-height: 1.2; color: var(--text-primary); }
     .onstar-tile small { font-size: 10.5px; font-weight: 500; color: var(--text-muted); line-height: 1.2; }
 
-    #openClimateCockpit { width: 100%; text-align: left; margin-bottom: 12px; color: var(--text-primary); }
-    #openClimateCockpit[hidden], #climatePanel[hidden], #climateAirflow[hidden] { display: none; }
+    .home-feature-row { display: flex; gap: 10px; margin-bottom: 12px; width: 100%; }
+    .home-feature-row:has(> [hidden]:first-child):has(> [hidden]:last-child) { display: none; }
+    #openClimateCockpit, #openCarPlayWallpaper { flex: 1 1 0; min-width: 0; width: 100%; text-align: left; margin-bottom: 0; color: var(--text-primary); }
+    #openClimateCockpit[hidden], #openCarPlayWallpaper[hidden], #climatePanel[hidden], #climateAirflow[hidden], #carplayWallpaperModal[hidden] { display: none; }
+    .cpwp-ico { background: rgba(59, 130, 246, 0.16) !important; color: #60a5fa !important; }
+    #carplayWallpaperModal {
+      position: fixed; inset: 0; z-index: 88; display: flex; flex-direction: column;
+      background: radial-gradient(ellipse 90% 45% at 50% 0%, rgba(37, 99, 235, 0.22) 0%, #080b12 58%);
+      color: #f8fafc; overflow: hidden;
+    }
+    html[data-theme="light"] #carplayWallpaperModal {
+      background: linear-gradient(180deg, #eff4fc 0%, #f8fafc 45%, #f1f5f9 100%);
+      color: #0f172a;
+    }
+    .cpwp-hdr {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: calc(12px + env(safe-area-inset-top)) 16px 12px; flex-shrink: 0;
+    }
+    .cpwp-hdr h2 { font-size: 17px; font-weight: 700; margin: 0; }
+    .cpwp-pill-btn {
+      border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.08);
+      color: inherit; border-radius: 999px; padding: 6px 12px; font-size: 12.5px; font-weight: 600;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    }
+    html[data-theme="light"] .cpwp-pill-btn {
+      border-color: rgba(15, 23, 42, 0.10); background: rgba(255, 255, 255, 0.85); color: #0f172a;
+    }
+    .cpwp-scroll { flex: 1; overflow-y: auto; padding: 4px 16px 24px; display: flex; flex-direction: column; gap: 14px; }
+    .cpwp-hero-card {
+      border-radius: 22px; padding: 12px;
+      background: rgba(18, 24, 38, 0.72); border: 1px solid rgba(255, 255, 255, 0.10);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+    }
+    html[data-theme="light"] .cpwp-hero-card {
+      background: rgba(255, 255, 255, 0.92); border-color: rgba(15, 23, 42, 0.08);
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+    }
+    .cpwp-bezel {
+      position: relative; width: 100%; aspect-ratio: 16 / 6.6; border-radius: 14px; overflow: hidden;
+      background: #0b101b; border: 2px solid rgba(255, 255, 255, 0.14);
+    }
+    html[data-theme="light"] .cpwp-bezel { border-color: rgba(15, 23, 42, 0.14); }
+    .cpwp-bezel img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .cpwp-dock {
+      position: absolute; left: 0; top: 0; bottom: 0; width: 44px;
+      background: rgba(10, 14, 22, 0.72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      padding: 8px 4px; color: #f8fafc; font-size: 9px; font-weight: 700;
+      border-right: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .cpwp-dock.is-light {
+      background: rgba(255, 255, 255, 0.78); color: #0f172a;
+      border-right-color: rgba(15, 23, 42, 0.10);
+    }
+    .cpwp-dock-icons { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+    .cpwp-conn {
+      position: absolute; top: 8px; right: 8px; padding: 3px 9px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 700; background: rgba(15, 23, 42, 0.72); color: #cbd5e1;
+      border: 1px solid rgba(255, 255, 255, 0.16); backdrop-filter: blur(10px);
+    }
+    .cpwp-conn.is-online { color: #34d399; border-color: rgba(52, 211, 153, 0.45); }
+    .cpwp-slot-caption { margin-top: 9px; font-size: 11.5px; color: var(--text-muted); text-align: center; }
+    .cpwp-seg {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border-radius: 14px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    html[data-theme="light"] .cpwp-seg { background: rgba(255, 255, 255, 0.85); border-color: rgba(15, 23, 42, 0.08); }
+    .cpwp-seg button {
+      border: 0; background: transparent; color: var(--text-secondary); padding: 9px 10px;
+      border-radius: 10px; font-size: 13px; font-weight: 650;
+    }
+    .cpwp-seg button.active {
+      background: linear-gradient(135deg, #2563eb, #3b82f6); color: #ffffff;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.32);
+    }
+    .cpwp-card {
+      border-radius: 18px; padding: 14px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+    html[data-theme="light"] .cpwp-card { background: rgba(255, 255, 255, 0.92); border-color: rgba(15, 23, 42, 0.08); }
+    .cpwp-diy-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .cpwp-diy-title { font-size: 14.5px; font-weight: 700; }
+    .cpwp-diy-sub { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+    .cpwp-diy-btn {
+      border: 0; border-radius: 999px; padding: 8px 14px; font-size: 12.5px; font-weight: 700;
+      background: linear-gradient(135deg, #2563eb, #3b82f6); color: #fff; flex-shrink: 0;
+    }
+    .cpwp-acc-hdr {
+      width: 100%; border: 0; background: transparent; color: inherit; padding: 0;
+      display: flex; align-items: center; justify-content: space-between; font-size: 14.5px; font-weight: 700;
+    }
+    .cpwp-acc-badge {
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      background: rgba(59, 130, 246, 0.16); color: #60a5fa; margin-left: 8px;
+    }
+    html[data-theme="light"] .cpwp-acc-badge { color: #2563eb; background: rgba(37, 99, 235, 0.10); }
+    .cpwp-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px;
+    }
+    .cpwp-thumb {
+      border: 1.5px solid transparent; border-radius: 12px; overflow: hidden; padding: 0;
+      background: rgba(255, 255, 255, 0.05); text-align: left; color: inherit;
+    }
+    html[data-theme="light"] .cpwp-thumb { background: #f8fafc; border-color: rgba(15, 23, 42, 0.08); }
+    .cpwp-thumb.active { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.28); }
+    .cpwp-thumb img { width: 100%; aspect-ratio: 16 / 6.2; object-fit: cover; display: block; }
+    .cpwp-thumb-meta { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; font-size: 11.5px; font-weight: 600; }
+    .cpwp-thumb-tag { font-size: 10px; color: var(--text-muted); }
+    .cpwp-foot {
+      padding: 10px 16px calc(14px + env(safe-area-inset-bottom));
+      border-top: 1px solid rgba(255, 255, 255, 0.08); flex-shrink: 0;
+    }
+    html[data-theme="light"] .cpwp-foot { border-top-color: rgba(15, 23, 42, 0.08); background: rgba(255, 255, 255, 0.85); }
+    .cpwp-apply-btn {
+      width: 100%; border: 0; border-radius: 16px; padding: 13px; font-size: 15px; font-weight: 700;
+      background: linear-gradient(135deg, #1d4ed8, #3b82f6); color: #ffffff;
+      box-shadow: 0 8px 22px rgba(37, 99, 235, 0.34);
+    }
+    .cpwp-foot-note { text-align: center; font-size: 11px; color: var(--text-muted); margin-top: 7px; }
     #climatePanel {
       position: fixed; inset: auto 0 0; z-index: 70; max-height: 64dvh; overflow: auto;
       padding: 16px 18px calc(18px + env(safe-area-inset-bottom));
@@ -5390,11 +5507,18 @@
         </div>
 
         <!-- 2-Column Flagship Bento Cards: 车辆位置 + 全车体检 -->
-        <button class="climate-cockpit-bar" id="openClimateCockpit" type="button" hidden>
-          <span class="climate-cockpit-left"><span class="climate-cockpit-ico" aria-hidden="true">❄</span>
-          <span><span class="climate-cockpit-title">空调座舱</span><br><span class="climate-cockpit-sub">温度、风速与前挡除雾</span></span></span>
-          <span aria-hidden="true">›</span>
-        </button>
+        <div class="home-feature-row" id="homeFeatureRow">
+          <button class="climate-cockpit-bar" id="openClimateCockpit" type="button" hidden>
+            <span class="climate-cockpit-left"><span class="climate-cockpit-ico" aria-hidden="true">❄</span>
+            <span><span class="climate-cockpit-title">空调座舱</span><br><span class="climate-cockpit-sub">温度、风速与前挡除雾</span></span></span>
+            <span aria-hidden="true">›</span>
+          </button>
+          <button class="climate-cockpit-bar" id="openCarPlayWallpaper" type="button" hidden>
+            <span class="climate-cockpit-left"><span class="climate-cockpit-ico cpwp-ico" aria-hidden="true">🖼</span>
+            <span><span class="climate-cockpit-title">CarPlay 壁纸</span><br><span class="climate-cockpit-sub" id="carplayWallpaperSub">原厂壁纸与自定义 DIY</span></span></span>
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>
         <div class="home-bento-row">
           <div class="bento-card" data-jump="location">
             <svg class="loc-map-art" viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice">
@@ -6436,6 +6560,57 @@
       <button class="climate-send-btn" id="applyClimateCockpit" type="button">发送到车</button>
       <div class="climate-send-note">使用空调功能将启动车辆，关闭空调将取消远程启动</div>
     </fieldset>
+  </section>
+  <section id="carplayWallpaperModal" aria-label="CarPlay 壁纸" hidden>
+    <header class="cpwp-hdr">
+      <button class="cpwp-pill-btn" id="cpwpCloseBtn" type="button">‹ 爱车</button>
+      <h2>CarPlay 壁纸</h2>
+      <button class="cpwp-pill-btn" id="cpwpRestoreBtn" type="button">恢复原厂</button>
+    </header>
+    <div class="cpwp-scroll">
+      <div class="cpwp-hero-card">
+        <div class="cpwp-bezel">
+          <img id="cpwpScreenImg" src="./carplay-previews/wp-1-1.jpg" alt="CarPlay 壁纸预览" />
+          <div class="cpwp-dock" id="cpwpScreenDock" aria-hidden="true">
+            <span id="cpwpDockTime">11:30</span>
+            <div class="cpwp-dock-icons"><span>🗺</span><span>🎵</span><span>📞</span></div>
+            <span>5G</span>
+          </div>
+          <span class="cpwp-conn" id="cpwpConnBadge">○ 未连接车机</span>
+        </div>
+        <div class="cpwp-slot-caption" id="cpwpSlotCaption">深色槽位 · 连接 CarPlay 后读取槽位坐标</div>
+      </div>
+
+      <div class="cpwp-seg" role="tablist">
+        <button id="cpwpModeDark" type="button" class="active">🌙 深色模式</button>
+        <button id="cpwpModeLight" type="button">☀️ 浅色模式</button>
+      </div>
+
+      <div class="cpwp-card">
+        <div class="cpwp-diy-row">
+          <div>
+            <div class="cpwp-diy-title">自定义 DIY 壁纸</div>
+            <div class="cpwp-diy-sub">从相册选图 · 按目标槽位坐标自动对齐</div>
+          </div>
+          <button class="cpwp-diy-btn" id="cpwpDiyBtn" type="button">选择图片</button>
+          <input id="cpwpDiyInput" type="file" accept="image/*" hidden />
+        </div>
+      </div>
+
+      <div class="cpwp-card">
+        <button class="cpwp-acc-hdr" id="cpwpFactoryToggle" type="button" aria-expanded="false">
+          <span>原厂精选壁纸<span class="cpwp-acc-badge">12 主题 · 23 张</span></span>
+          <span class="cpwp-chev" aria-hidden="true">⌄</span>
+        </button>
+        <div id="cpwpFactoryBody" hidden>
+          <div class="cpwp-grid" id="cpwpFactoryGrid"></div>
+        </div>
+      </div>
+    </div>
+    <footer class="cpwp-foot">
+      <button class="cpwp-apply-btn" id="cpwpApplyBtn" type="button">写入 CarPlay 壁纸</button>
+      <div class="cpwp-foot-note">写入前自动备份原厂槽位 · 重启 iPhone 或重连 CarPlay 后生效</div>
+    </footer>
   </section>
   <div class="wizard-backdrop" id="confirmCmdModal" hidden>
     <div class="wizard-sheet" style="gap:10px">
