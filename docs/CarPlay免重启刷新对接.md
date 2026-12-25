@@ -153,7 +153,7 @@ refreshCarPlay
 ## 8. 构建和交付
 
 - 分支：`codex/ios-6.3.50`
-- 版本：`6.4.0`；当前构建号：`277`
+- 版本：`6.4.0`；当前构建号：`277`（由 `macos-latest` runner 构建；GitHub 的 `macos-15-intel`/`macos-15` 当时排队较久，workflow 已支持 `workflow_dispatch` 选择 runner，默认 `macos-latest`）
 - 触发：推送到该分支会触发 `.github/workflows/build-ios-ipa.yml`；runner 当前为 `macos-15-intel`。
 - 流水线：
   1. `npm run build:ios`（把 `www` 复制到 `dist/web`，用 `www/app.bundle.js`）
