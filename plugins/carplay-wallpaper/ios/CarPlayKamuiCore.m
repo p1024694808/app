@@ -46,6 +46,7 @@ static NSInteger gCPKInodeRoots;
 static NSInteger gCPKInodeCandidates;
 static NSInteger gCPKEscapedCandidates;
 static NSInteger gCPKCarPlayCandidates;
+static NSInteger gCPKRejectedTokens;
 static int64_t gCPKLastEscapeError;
 
 #pragma mark - App group resolution
@@ -350,18 +351,35 @@ static int64_t CPKEscapeBySymlink(NSString *target, NSString **linkOut) {
         return -2;
     }
 
-    NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
-    BOOL isIOS26AppGroup = os.majorVersion == 26 &&
-        [target containsString:@"/var/mobile/Containers/Shared/AppGroup"];
-    uint64_t flags = isIOS26AppGroup ? 0x800000000ULL : 0x8100000000ULL;
-    NSString *resolvedPath = nil;
-    int64_t handle = CPKQueryEscape(7, groupId, YES, 3, @"", flags, &resolvedPath);
-    if (handle >= 0) {
-        if (linkOut) *linkOut = caches;
-        return handle;
+    // iOS 27.3 changed which class-7 operation flags produce a usable
+    // sandbox extension. Try the combinations CarPlayMaker uses on 27.3
+    // (0x8000000000 / 0x800000000), then keep the older KAMUI flag as a
+    // compatibility fallback. A consumed token is only accepted after
+    // opening the resolved target directory, since a token can be consumed
+    // while the target remains sandbox-denied.
+    uint64_t flagCandidates[] = { 0x8000000000ULL, 0x800000000ULL, 0x8100000000ULL };
+    int64_t lastError = -5;
+    for (size_t i = 0; i < sizeof(flagCandidates) / sizeof(flagCandidates[0]); i++) {
+        NSString *resolvedPath = nil;
+        int64_t handle = CPKQueryEscape(7, groupId, YES, 3, @"", flagCandidates[i], &resolvedPath);
+        if (handle < 0) {
+            lastError = handle;
+            continue;
+        }
+        int fd = open(target.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+        if (fd >= 0) {
+            close(fd);
+            if (linkOut) *linkOut = caches;
+            return handle;
+        }
+        // The sandbox extension was issued but did not authorize this
+        // directory. Release it so the next candidate can be tried.
+        if (gCPKMCM.releaseToken) gCPKMCM.releaseToken(handle);
+        gCPKRejectedTokens += 1;
+        lastError = -5;
     }
     CPKRestorePath(caches, backup);
-    return handle;
+    return lastError;
 }
 
 static int64_t CPKEscape(NSString *target, NSString **linkOut) {
@@ -458,6 +476,7 @@ static NSString *CPKFindCarPlayContainer(void) {
     gCPKInodeCandidates = 0;
     gCPKEscapedCandidates = 0;
     gCPKCarPlayCandidates = 0;
+    gCPKRejectedTokens = 0;
     gCPKLastEscapeError = 0;
 
     // Fast path: the container path found on a previous run.
@@ -559,10 +578,11 @@ static NSString *CPKFindCarPlayContainer(void) {
     }
 
     gCPKScanSummary = [NSString stringWithFormat:
-        @"fastOK=%ld fastItems=%ld inodeRoots=%ld candidates=%ld tokens=%ld carPlayApps=%ld lastErr=%lld",
+        @"fastOK=%ld fastItems=%ld inodeRoots=%ld candidates=%ld tokens=%ld rejected=%ld carPlayApps=%ld lastErr=%lld",
         (long)gCPKFastEscapes, (long)gCPKFastItems, (long)gCPKInodeRoots,
         (long)gCPKInodeCandidates, (long)gCPKEscapedCandidates,
-        (long)gCPKCarPlayCandidates, (long long)gCPKLastEscapeError];
+        (long)gCPKRejectedTokens, (long)gCPKCarPlayCandidates,
+        (long long)gCPKLastEscapeError];
     return nil;
 }
 
