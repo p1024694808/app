@@ -40543,7 +40543,7 @@ void main() {
 
   // www/ota.js
   var APP_BASE_VERSION = "6.4.0";
-  var APP_BUILD = "262";
+  var APP_BUILD = "263";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -44537,6 +44537,7 @@ void main() {
     const factoryBody = modal.querySelector("#cpwpFactoryBody");
     const factoryGrid = modal.querySelector("#cpwpFactoryGrid");
     const applyBtn = modal.querySelector("#cpwpApplyBtn");
+    const actionMsg = modal.querySelector("#cpwpActionMsg");
     const st = {
       mode: "dark",
       // 'dark' | 'light'
@@ -44557,6 +44558,20 @@ void main() {
       catalogError: ""
     };
     let sourceRequestSeq = 0;
+    const setActionMessage = (text, kind = "error") => {
+      if (!actionMsg) return;
+      const message = String(text || "");
+      actionMsg.hidden = !message;
+      actionMsg.textContent = message;
+      actionMsg.classList.toggle("is-success", Boolean(message) && kind === "success");
+      actionMsg.classList.toggle("is-error", Boolean(message) && kind === "error");
+      actionMsg.classList.toggle("is-info", Boolean(message) && kind === "info");
+    };
+    const clearActionMessage = () => setActionMessage("", "info");
+    const notify = (text, kind = "error") => {
+      showToast2(text);
+      setActionMessage(text, kind);
+    };
     const renderDockTime = () => {
       const el = modal.querySelector("#cpwpDockTime");
       if (!el) return;
@@ -44588,7 +44603,7 @@ void main() {
         if (target) {
           const g = target.geometry || {};
           const dims = g.canvasWidth && g.canvasHeight ? ` \xB7 ${g.canvasWidth}\xD7${g.canvasHeight}` : "";
-          const selNote = st.selectedTitle ? ` \xB7 \u9884\u89C8\u300C${st.selectedTitle}\u300D` : "";
+          const selNote = st.selectedTitle ? ` \xB7 \u9884\u89C8\u300C${st.selectedTitle}\u300D` : " \xB7 \u672A\u9009\u62E9\u65B0\u58C1\u7EB8";
           const loadingNote = st.sourceLoading ? " \xB7 \u6B63\u5728\u52A0\u8F7D\u539F\u56FE\u2026" : "";
           slotCaption.textContent = `\u5F53\u524D\u8BFB\u53D6 \xB7 ${modeLabel} ${String(target.index || 1).padStart(2, "0")}${dims}${selNote}${loadingNote}`;
         } else {
@@ -44601,7 +44616,7 @@ void main() {
         restoreBtn.style.opacity = !target || !target.hasBackup ? "0.45" : "1";
       }
       if (applyBtn) {
-        applyBtn.disabled = st.busy || st.sourceLoading;
+        applyBtn.disabled = st.busy;
         applyBtn.textContent = st.busy ? "\u6B63\u5728\u5199\u5165 CarPlay\u2026" : st.sourceLoading ? "\u6B63\u5728\u52A0\u8F7D\u58C1\u7EB8\u2026" : "\u5199\u5165 CarPlay \u58C1\u7EB8";
       }
     };
@@ -44693,6 +44708,7 @@ void main() {
       st.selectedPreviewUrl = item.previewUrl || "";
       st.selectedImageDataUrl = "";
       st.sourceLoading = true;
+      setActionMessage("\u6B63\u5728\u52A0\u8F7D\u5B8C\u6574\u56FE\u7247\u2026", "info");
       renderFactoryGrid();
       renderState();
       try {
@@ -44702,10 +44718,11 @@ void main() {
         const dataUrl = await readBlobAsDataUrl(blob);
         if (seq !== sourceRequestSeq) return;
         st.selectedImageDataUrl = dataUrl;
+        clearActionMessage();
       } catch {
         if (seq !== sourceRequestSeq) return;
         st.selectedImageDataUrl = "";
-        showToast2("\u52A0\u8F7D\u58C1\u7EB8\u539F\u56FE\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u6587\u4EF6\u6216\u7F51\u7EDC");
+        notify("\u52A0\u8F7D\u58C1\u7EB8\u539F\u56FE\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u6587\u4EF6\u6216\u7F51\u7EDC", "error");
       } finally {
         if (seq === sourceRequestSeq) {
           st.sourceLoading = false;
@@ -44744,11 +44761,12 @@ void main() {
     };
     entryBtn.addEventListener("click", async () => {
       modal.hidden = false;
+      clearActionMessage();
       renderState();
       const catalogError = await loadCatalog();
       await refreshNativeState();
       const message = catalogError || st.nativeMessage;
-      if (message) showToast2(message);
+      if (message) notify(message, "error");
     });
     closeBtn?.addEventListener("click", () => {
       modal.hidden = true;
@@ -44792,7 +44810,7 @@ void main() {
         st.selectedTitle = "\u81EA\u5B9A\u4E49\u56FE\u7247";
         renderFactoryGrid();
         renderState();
-        showToast2("\u5DF2\u8F7D\u5165 DIY \u56FE\u7247\uFF0C\u53EF\u5728\u4E0A\u65B9\u8F66\u673A\u5C4F\u9884\u89C8");
+        notify("\u5DF2\u8F7D\u5165 DIY \u56FE\u7247\uFF0C\u53EF\u5728\u4E0A\u65B9\u8F66\u673A\u5C4F\u9884\u89C8", "success");
       };
       reader.readAsDataURL(file);
       diyInput.value = "";
@@ -44800,24 +44818,25 @@ void main() {
     applyBtn?.addEventListener("click", async () => {
       if (st.busy) return;
       if (st.sourceLoading) {
-        showToast2("\u58C1\u7EB8\u539F\u56FE\u6B63\u5728\u52A0\u8F7D\uFF0C\u8BF7\u7A0D\u5019");
+        notify("\u58C1\u7EB8\u539F\u56FE\u6B63\u5728\u52A0\u8F7D\uFF0C\u8BF7\u7A0D\u5019", "info");
         return;
       }
       const plugin = getCarPlayPlugin();
       if (!plugin?.applyWallpaper) {
-        showToast2("\u5F53\u524D\u73AF\u5883\u672A\u52A0\u8F7D iOS CarPlay \u58C1\u7EB8\u539F\u751F\u63D2\u4EF6");
+        notify("\u5F53\u524D\u73AF\u5883\u672A\u52A0\u8F7D iOS CarPlay \u58C1\u7EB8\u539F\u751F\u63D2\u4EF6", "error");
         return;
       }
       if (!st.selectedImageDataUrl) {
-        showToast2("\u8BF7\u5148\u9009\u62E9\u4E00\u5F20\u5B8C\u6574\u58C1\u7EB8\u6216\u81EA\u5B9A\u4E49\u56FE\u7247");
+        notify("\u8BF7\u5148\u9009\u62E9\u4E00\u5F20\u5B8C\u6574\u58C1\u7EB8\u6216\u81EA\u5B9A\u4E49\u56FE\u7247", "error");
         return;
       }
       const target = pickTargetForMode();
       if (!target) {
-        showToast2("\u672A\u8BFB\u53D6\u5230 CarPlay \u7CFB\u7EDF\u58C1\u7EB8\u69FD\u4F4D\uFF0C\u8BF7\u5148\u8FDE\u63A5\u4E00\u6B21 CarPlay");
+        notify("\u672A\u8BFB\u53D6\u5230 CarPlay \u7CFB\u7EDF\u58C1\u7EB8\u69FD\u4F4D\uFF0C\u8BF7\u5148\u8FDE\u63A5\u4E00\u6B21 CarPlay", "error");
         return;
       }
       st.busy = true;
+      setActionMessage("\u6B63\u5728\u5199\u5165 CarPlay \u58C1\u7EB8\u2026", "info");
       renderState();
       try {
         const res = await plugin.applyWallpaper({
@@ -44826,10 +44845,10 @@ void main() {
           imageBase64: st.selectedImageDataUrl,
           geometry: target.geometry || {}
         });
-        showToast2(res?.message || "\u5DF2\u5199\u5165 CarPlay \u58C1\u7EB8\uFF0C\u91CD\u542F iPhone \u540E\u751F\u6548");
+        notify(res?.message || "\u5DF2\u5199\u5165 CarPlay \u58C1\u7EB8\uFF0C\u91CD\u542F iPhone \u540E\u751F\u6548", "success");
         await refreshNativeState();
       } catch (err) {
-        showToast2(err?.message || "\u5199\u5165\u5931\u8D25\uFF0C\u8BF7\u786E\u8BA4 App Group \u7B7E\u540D\u4E0E CarPlay \u7F13\u5B58");
+        notify(err?.message || "\u5199\u5165\u5931\u8D25\uFF0C\u8BF7\u786E\u8BA4 App Group \u7B7E\u540D\u4E0E CarPlay \u7F13\u5B58", "error");
       } finally {
         st.busy = false;
         renderState();
@@ -44838,9 +44857,17 @@ void main() {
     restoreBtn?.addEventListener("click", async () => {
       if (st.busy) return;
       const plugin = getCarPlayPlugin();
+      if (!plugin?.restoreTarget) {
+        notify("\u5F53\u524D\u73AF\u5883\u672A\u52A0\u8F7D iOS CarPlay \u58C1\u7EB8\u539F\u751F\u63D2\u4EF6", "error");
+        return;
+      }
       const target = pickTargetForMode();
-      if (!plugin?.restoreTarget || !target) return;
+      if (!target) {
+        notify("\u672A\u8BFB\u53D6\u5230 CarPlay \u7CFB\u7EDF\u58C1\u7EB8\u69FD\u4F4D\uFF0C\u8BF7\u5148\u8FDE\u63A5\u4E00\u6B21 CarPlay", "error");
+        return;
+      }
       st.busy = true;
+      setActionMessage("\u6B63\u5728\u6062\u590D\u539F\u5382\u7CFB\u7EDF\u58C1\u7EB8\u2026", "info");
       renderState();
       try {
         const res = await plugin.restoreTarget({ targetId: target.id });
@@ -44850,10 +44877,10 @@ void main() {
         st.selectedFactoryId = "";
         st.selectedTitle = "";
         st.sourceLoading = false;
-        showToast2(res?.message || "\u5DF2\u6062\u590D\u539F\u5382\u7CFB\u7EDF\u58C1\u7EB8");
+        notify(res?.message || "\u5DF2\u6062\u590D\u539F\u5382\u7CFB\u7EDF\u58C1\u7EB8", "success");
         await refreshNativeState();
       } catch (err) {
-        showToast2(err?.message || "\u6062\u590D\u539F\u5382\u5931\u8D25");
+        notify(err?.message || "\u6062\u590D\u539F\u5382\u5931\u8D25", "error");
       } finally {
         st.busy = false;
         renderState();

@@ -1769,6 +1769,13 @@
       box-shadow: 0 8px 22px rgba(37, 99, 235, 0.34);
     }
     .cpwp-foot-note { text-align: center; font-size: 11px; color: var(--text-muted); margin-top: 7px; }
+    .cpwp-action-msg { margin-top: 7px; text-align: center; font-size: 12px; line-height: 1.45; font-weight: 600; color: var(--text-muted); }
+    .cpwp-action-msg[hidden] { display: none; }
+    .cpwp-action-msg.is-success { color: #34d399; }
+    .cpwp-action-msg.is-error { color: #fda4af; }
+    .cpwp-action-msg.is-info { color: var(--text-secondary); }
+    html[data-theme="light"] .cpwp-action-msg.is-success { color: #059669; }
+    html[data-theme="light"] .cpwp-action-msg.is-error { color: #dc2626; }
     #climatePanel {
       position: fixed; inset: auto 0 0; z-index: 70; max-height: 64dvh; overflow: auto;
       padding: 16px 18px calc(18px + env(safe-area-inset-bottom));
@@ -3001,7 +3008,7 @@
       bottom: calc(92px + env(safe-area-inset-bottom));
       left: 50%;
       transform: translate(-50%, 12px);
-      z-index: 70;
+      z-index: 9500;
       padding: 9px 16px;
       border-radius: 999px;
       background: rgba(15, 20, 30, 0.94);
@@ -6614,6 +6621,7 @@
     <footer class="cpwp-foot">
       <button class="cpwp-apply-btn" id="cpwpApplyBtn" type="button">写入 CarPlay 壁纸</button>
       <div class="cpwp-foot-note">写入前自动备份原厂槽位 · 重启 iPhone 或重连 CarPlay 后生效</div>
+      <div class="cpwp-action-msg" id="cpwpActionMsg" role="status" aria-live="polite" hidden></div>
     </footer>
   </section>
   <div class="wizard-backdrop" id="confirmCmdModal" hidden>

@@ -74,6 +74,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
   const factoryBody = modal.querySelector('#cpwpFactoryBody');
   const factoryGrid = modal.querySelector('#cpwpFactoryGrid');
   const applyBtn = modal.querySelector('#cpwpApplyBtn');
+  const actionMsg = modal.querySelector('#cpwpActionMsg');
 
   const st = {
     mode: 'dark', // 'dark' | 'light'
@@ -94,6 +95,21 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     catalogError: '',
   };
   let sourceRequestSeq = 0;
+
+  const setActionMessage = (text, kind = 'error') => {
+    if (!actionMsg) return;
+    const message = String(text || '');
+    actionMsg.hidden = !message;
+    actionMsg.textContent = message;
+    actionMsg.classList.toggle('is-success', Boolean(message) && kind === 'success');
+    actionMsg.classList.toggle('is-error', Boolean(message) && kind === 'error');
+    actionMsg.classList.toggle('is-info', Boolean(message) && kind === 'info');
+  };
+  const clearActionMessage = () => setActionMessage('', 'info');
+  const notify = (text, kind = 'error') => {
+    showToast(text);
+    setActionMessage(text, kind);
+  };
 
   const renderDockTime = () => {
     const el = modal.querySelector('#cpwpDockTime');
@@ -131,7 +147,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
       if (target) {
         const g = target.geometry || {};
         const dims = (g.canvasWidth && g.canvasHeight) ? ` · ${g.canvasWidth}×${g.canvasHeight}` : '';
-        const selNote = st.selectedTitle ? ` · 预览「${st.selectedTitle}」` : '';
+        const selNote = st.selectedTitle ? ` · 预览「${st.selectedTitle}」` : ' · 未选择新壁纸';
         const loadingNote = st.sourceLoading ? ' · 正在加载原图…' : '';
         slotCaption.textContent = `当前读取 · ${modeLabel} ${String(target.index || 1).padStart(2, '0')}${dims}${selNote}${loadingNote}`;
       } else {
@@ -144,7 +160,8 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
       restoreBtn.style.opacity = (!target || !target.hasBackup) ? '0.45' : '1';
     }
     if (applyBtn) {
-      applyBtn.disabled = st.busy || st.sourceLoading;
+      // 只把真正正在写入时锁定；图片仍在加载时保留点击反馈，避免用户误以为按钮失效。
+      applyBtn.disabled = st.busy;
       applyBtn.textContent = st.busy ? '正在写入 CarPlay…' : st.sourceLoading ? '正在加载壁纸…' : '写入 CarPlay 壁纸';
     }
   };
@@ -241,6 +258,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
     st.selectedPreviewUrl = item.previewUrl || '';
     st.selectedImageDataUrl = '';
     st.sourceLoading = true;
+    setActionMessage('正在加载完整图片…', 'info');
     renderFactoryGrid();
     renderState();
 
@@ -251,10 +269,11 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
       const dataUrl = await readBlobAsDataUrl(blob);
       if (seq !== sourceRequestSeq) return;
       st.selectedImageDataUrl = dataUrl;
+      clearActionMessage();
     } catch {
       if (seq !== sourceRequestSeq) return;
       st.selectedImageDataUrl = '';
-      showToast('加载壁纸原图失败，请检查服务器文件或网络');
+      notify('加载壁纸原图失败，请检查服务器文件或网络', 'error');
     } finally {
       if (seq === sourceRequestSeq) {
         st.sourceLoading = false;
@@ -295,11 +314,12 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
 
   entryBtn.addEventListener('click', async () => {
     modal.hidden = false;
+    clearActionMessage();
     renderState();
     const catalogError = await loadCatalog();
     await refreshNativeState();
     const message = catalogError || st.nativeMessage;
-    if (message) showToast(message);
+    if (message) notify(message, 'error');
   });
 
   closeBtn?.addEventListener('click', () => {
@@ -350,7 +370,7 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
       st.selectedTitle = '自定义图片';
       renderFactoryGrid();
       renderState();
-      showToast('已载入 DIY 图片，可在上方车机屏预览');
+      notify('已载入 DIY 图片，可在上方车机屏预览', 'success');
     };
     reader.readAsDataURL(file);
     diyInput.value = '';
@@ -359,24 +379,25 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
   applyBtn?.addEventListener('click', async () => {
     if (st.busy) return;
     if (st.sourceLoading) {
-      showToast('壁纸原图正在加载，请稍候');
+      notify('壁纸原图正在加载，请稍候', 'info');
       return;
     }
     const plugin = getCarPlayPlugin();
     if (!plugin?.applyWallpaper) {
-      showToast('当前环境未加载 iOS CarPlay 壁纸原生插件');
+      notify('当前环境未加载 iOS CarPlay 壁纸原生插件', 'error');
       return;
     }
     if (!st.selectedImageDataUrl) {
-      showToast('请先选择一张完整壁纸或自定义图片');
+      notify('请先选择一张完整壁纸或自定义图片', 'error');
       return;
     }
     const target = pickTargetForMode();
     if (!target) {
-      showToast('未读取到 CarPlay 系统壁纸槽位，请先连接一次 CarPlay');
+      notify('未读取到 CarPlay 系统壁纸槽位，请先连接一次 CarPlay', 'error');
       return;
     }
     st.busy = true;
+    setActionMessage('正在写入 CarPlay 壁纸…', 'info');
     renderState();
     try {
       const res = await plugin.applyWallpaper({
@@ -385,10 +406,10 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
         imageBase64: st.selectedImageDataUrl,
         geometry: target.geometry || {},
       });
-      showToast(res?.message || '已写入 CarPlay 壁纸，重启 iPhone 后生效');
+      notify(res?.message || '已写入 CarPlay 壁纸，重启 iPhone 后生效', 'success');
       await refreshNativeState();
     } catch (err) {
-      showToast(err?.message || '写入失败，请确认 App Group 签名与 CarPlay 缓存');
+      notify(err?.message || '写入失败，请确认 App Group 签名与 CarPlay 缓存', 'error');
     } finally {
       st.busy = false;
       renderState();
@@ -398,9 +419,17 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
   restoreBtn?.addEventListener('click', async () => {
     if (st.busy) return;
     const plugin = getCarPlayPlugin();
+    if (!plugin?.restoreTarget) {
+      notify('当前环境未加载 iOS CarPlay 壁纸原生插件', 'error');
+      return;
+    }
     const target = pickTargetForMode();
-    if (!plugin?.restoreTarget || !target) return;
+    if (!target) {
+      notify('未读取到 CarPlay 系统壁纸槽位，请先连接一次 CarPlay', 'error');
+      return;
+    }
     st.busy = true;
+    setActionMessage('正在恢复原厂系统壁纸…', 'info');
     renderState();
     try {
       const res = await plugin.restoreTarget({ targetId: target.id });
@@ -410,10 +439,10 @@ export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl =
       st.selectedFactoryId = '';
       st.selectedTitle = '';
       st.sourceLoading = false;
-      showToast(res?.message || '已恢复原厂系统壁纸');
+      notify(res?.message || '已恢复原厂系统壁纸', 'success');
       await refreshNativeState();
     } catch (err) {
-      showToast(err?.message || '恢复原厂失败');
+      notify(err?.message || '恢复原厂失败', 'error');
     } finally {
       st.busy = false;
       renderState();
