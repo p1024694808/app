@@ -6,7 +6,7 @@ const root = fs.realpathSync(path.resolve(__dirname, '..'));
 const source = path.join(root, 'www');
 const dist = path.join(root, 'dist');
 const output = path.join(dist, 'web');
-const staticFiles = ['index.html', 'icon.svg', 'icon.png', 'buick-official-logo.png', 'startup-opening.mp4', 'manifest.webmanifest'];
+const staticFiles = ['index.html', 'icon.svg', 'icon.png', 'buick-official-logo.png', 'startup-opening.mp4', 'manifest.webmanifest', 'carplay-wallpaper-catalog.json'];
 const assetExtensions = new Set(['.glb', '.jpg', '.png']);
 
 function isRuntimeAsset(file) {
@@ -28,6 +28,9 @@ try {
     recursive: true,
     filter: isRuntimeAsset,
   });
+  if (fs.existsSync(path.join(source, 'carplay-previews'))) {
+    fs.cpSync(path.join(source, 'carplay-previews'), path.join(staged, 'carplay-previews'), { recursive: true });
+  }
   // 关于页的微信讨论群二维码（assets 根下的单张图）
   for (const name of ['about-wx-group-qr.png']) {
     fs.copyFileSync(path.join(source, 'assets', name), path.join(staged, 'assets', name));

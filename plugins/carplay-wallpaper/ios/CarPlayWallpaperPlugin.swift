@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import AVFoundation
 import Capacitor
 
 /// CarPlay 原厂壁纸 + DIY Capacitor 6 原生插件（仅 iOS）
@@ -47,11 +48,60 @@ public final class CarPlayWallpaperPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             if hasCarPlayScene { return true }
         }
+        let audioRoute = AVAudioSession.sharedInstance().currentRoute
+        if audioRoute.outputs.contains(where: { $0.portType == .carAudio }) ||
+           audioRoute.inputs.contains(where: { $0.portType == .carAudio }) {
+            return true
+        }
         return UIScreen.screens.count > 1
     }
 
     /// 尝试定位 CarPlayApp 壁纸缓存目录（优先直接容器路径，其次 App Group 共享路径）
+    private func queryCarPlayContainerViaKamui() -> URL? {
+        guard let cm = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_LAZY) else { return nil }
+        typealias QueryCreate = @convention(c) (UInt64, UInt64, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+        typealias QuerySetId = @convention(c) (UnsafeMutableRawPointer, UnsafePointer<CChar>) -> Void
+        typealias QuerySetFlags = @convention(c) (UnsafeMutableRawPointer, UInt64) -> Void
+        typealias QuerySingle = @convention(c) (UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?
+        typealias CopyToken = @convention(c) (UnsafeMutableRawPointer) -> UnsafeMutablePointer<CChar>?
+        typealias GetPath = @convention(c) (UnsafeMutableRawPointer) -> UnsafePointer<CChar>?
+        typealias ConsumeExt = @convention(c) (UnsafePointer<CChar>) -> Int64
+        guard let qCreateSym = dlsym(cm, "container_query_create"),
+              let qIdSym = dlsym(cm, "container_query_set_identifiers"),
+              let qSingleSym = dlsym(cm, "container_query_get_single_result"),
+              let getPathSym = dlsym(cm, "container_get_path") else { return nil }
+        let qCreate = unsafeBitCast(qCreateSym, to: QueryCreate.self)
+        let qId = unsafeBitCast(qIdSym, to: QuerySetId.self)
+        let qSingle = unsafeBitCast(qSingleSym, to: QuerySingle.self)
+        let getPath = unsafeBitCast(getPathSym, to: GetPath.self)
+        // Class 2 = app data container, Class 7 = app group / system data
+        for cls: UInt64 in [2, 7] {
+            guard let q = qCreate(1, cls, nil) else { continue }
+            "com.apple.CarPlayApp".withCString { qId(q, $0) }
+            if let qFlagsSym = dlsym(cm, "container_query_operation_set_flags") {
+                unsafeBitCast(qFlagsSym, to: QuerySetFlags.self)(q, 0x100000003)
+            }
+            if let res = qSingle(q) {
+                if let copyTokSym = dlsym(cm, "container_copy_sandbox_token"),
+                   let consumeSym = dlsym(dlopen(nil, RTLD_LAZY), "sandbox_extension_consume"),
+                   let tok = unsafeBitCast(copyTokSym, to: CopyToken.self)(res) {
+                    _ = unsafeBitCast(consumeSym, to: ConsumeExt.self)(tok)
+                    free(tok)
+                }
+                if let cPath = getPath(res) {
+                    let root = URL(fileURLWithPath: String(cString: cPath))
+                    let dir = root.appendingPathComponent(Self.cacheRelPath)
+                    if FileManager.default.fileExists(atPath: dir.path) {
+                        return dir
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
     private func resolveCarPlayWallpaperDir() -> URL? {
+        if let kamuiDir = queryCarPlayContainerViaKamui() { return kamuiDir }
         let fm = FileManager.default
         let candidates = [
             "/var/mobile/Containers/Data/Application",
