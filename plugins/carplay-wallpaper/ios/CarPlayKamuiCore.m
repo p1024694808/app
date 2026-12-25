@@ -331,6 +331,16 @@ static int64_t CPKQueryEscape(uint64_t containerClass, NSString *identifier, BOO
     return handle;
 }
 
+static BOOL CPKCanOpenPath(NSString *path) {
+    if (!path.length) return NO;
+    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        close(fd);
+        return YES;
+    }
+    return NO;
+}
+
 static int64_t CPKEscapeBySymlink(NSString *target, NSString **linkOut) {
     NSString *groupRoot = CPKGroupRoot();
     NSString *groupId = CPKGroupID();
@@ -366,9 +376,11 @@ static int64_t CPKEscapeBySymlink(NSString *target, NSString **linkOut) {
             lastError = handle;
             continue;
         }
-        int fd = open(target.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
-        if (fd >= 0) {
-            close(fd);
+        BOOL authorized = CPKCanOpenPath(target) || CPKCanOpenPath(caches);
+        if (!authorized && [target hasPrefix:@"/var/"]) {
+            authorized = CPKCanOpenPath([@"/private" stringByAppendingString:target]);
+        }
+        if (authorized) {
             if (linkOut) *linkOut = caches;
             return handle;
         }
