@@ -1,6 +1,6 @@
 # CarPlay 原厂壁纸 + DIY 插件 Implementation Plan / 对接文档
 
-> **2026-12-25 build 274 状态更新：** 当前分支已经实现本机配对、内建 loopback 隧道、idevice/RSD/CoreDevice 刷新以及 KAMUI 的 MCM class-2/class-7 缓存访问修改，免重启刷新不再是“未实施的 Phase 2”；build 273 加入 loopback 扩展状态诊断，build 274 补上 iOS 27.3 class-7 `0x800000000` flag 回退。下文保留的 Phase 1、`requiresRestart:true`、“重启生效”和“不申请 VPN/本地网络/通知权限”等句子属于历史计划，不再代表当前构建；最新实现、诊断字段和真机验收清单见 [CarPlay 免重启刷新对接](CarPlay免重启刷新对接.md)，逐槽位坐标记录见 [CarPlay 壁纸坐标实测](carplay-wallpaper-coordinates.md)。云端 Xcode 编译已通过，真机流程（尤其是 iOS 27.3 的 class-7 token、RemotePairing 反射和 CoreDevice AppService）仍以待用户测试结果为准。
+> **2026-12-25 build 275 状态更新：** 当前分支已经实现本机配对、内建 loopback 隧道、idevice/RSD/CoreDevice 刷新以及 KAMUI 的 MCM class-2/class-7 缓存访问修改，免重启刷新不再是“未实施的 Phase 2”；build 273 加入 loopback 扩展状态诊断，274 补上 iOS 27.3 class-7 `0x800000000` flag 回退，275 增加读包/转发计数。下文保留的 Phase 1、`requiresRestart:true`、“重启生效”和“不申请 VPN/本地网络/通知权限”等句子属于历史计划，不再代表当前构建；最新实现、诊断字段和真机验收清单见 [CarPlay 免重启刷新对接](CarPlay免重启刷新对接.md)，逐槽位坐标记录见 [CarPlay 壁纸坐标实测](carplay-wallpaper-coordinates.md)。云端 Xcode 编译已通过，真机流程（尤其是 iOS 27.3 的 class-7 token、RemotePairing 反射和 CoreDevice AppService）仍以待用户测试结果为准。
 >
 > **2026-12-25 最新变更（优先于下文固定素材描述）：** 壁纸已经改为服务器目录 `/root/buick-license/wallpaper` 动态扫描，接口为 `GET /api/wallpapers/catalog` 与 `GET /api/wallpapers/<文件名>`；客户端优先读取服务端目录，服务器不可达时才回退本地 23 张预览。下文关于固定 23 张本地素材、`getFactoryLibrary`、`WallpaperCatalog.json` 打包的要求以 [服务器壁纸目录对接](CarPlay壁纸服务器目录.md) 为准。原生 KAMUI 缓存写入链路现状见该文档末尾与本次实现说明。
 >

@@ -1,6 +1,6 @@
 # CarPlay 壁纸免重启刷新对接说明
 
-> 适用版本：`6.4.0` build `274`。本文件描述当前分支的真实实现状态，供后续接手的 AI 直接续做。build 273 增加了 loopback 扩展状态诊断；build 274 补上 iOS 27.3 的 class-7 `0x800000000`（bit 35）flag 回退。
+> 适用版本：`6.4.0` build `275`。本文件描述当前分支的真实实现状态，供后续接手的 AI 直接续做。build 273 增加了 loopback 扩展状态诊断；build 274 补上 iOS 27.3 的 class-7 `0x800000000`（bit 35）flag 回退；build 275 增加扩展读包/转发计数。
 >
 > **状态**：代码已实现并通过 GitHub Actions 的 Xcode 编译；真机的本机配对、RemotePairing 反射、CoreDevice 信号和旧系统兼容性仍需要逐项验收。不要把“编译通过”写成“真机刷新成功”。
 
@@ -25,7 +25,7 @@
 | `tools/prepare-ios-vpn.js` | 准备 CaptureVPN extension target 并注入 loopback 模式 |
 | `www/carplay-wallpaper.mjs` | 打开壁纸面板、读取缓存、写入/恢复、配对卡片、自动刷新 |
 | `www/index.html` | 壁纸面板和“免重启刷新”卡片 |
-| `www/ota.js` / `.github/workflows/build-ios-ipa.yml` | 版本与构建号（当前 `6.4.0` / `274`） |
+| `www/ota.js` / `.github/workflows/build-ios-ipa.yml` | 版本与构建号（当前 `6.4.0` / `275`） |
 | `deliverables/BuickControl-6.4.0-unsigned.ipa` | 最新交付 IPA；需要用户重签 |
 
 原厂/DIY 素材、服务端目录、列表 API 和 UI 仍按现有实现；不要在本刷新链路里重新引入固定 23 张本地素材作为唯一来源。
@@ -109,7 +109,7 @@ lookups=<class-2查询次数> lookupHits=<得到路径次数>
   - 端口是否解析正确；
   - WiFi+蜂窝并存是否需要暂停蜂窝；
   - extension 是否真的进入了 loopback 模式。
-- build 273 起，CaptureVPN 会把状态写到 App Group UserDefaults 的 `CarPlayLoopbackStatusV1`（`state=starting/ready/error/stopped`、`wifiIP`、`error`、`timestamp`）；主 App 在 VPN 超时或 RemotePairing 连接失败时会把 `扩展=... 扩展WiFi=... 状态年龄=...s` 附在错误末尾。`扩展状态=未上报` 表示扩展没有进入 loopback，或扩展版本没有该诊断。
+- build 273 起，CaptureVPN 会把状态写到 App Group UserDefaults 的 `CarPlayLoopbackStatusV1`（`state=starting/ready/error/stopped`、`wifiIP`、`error`、`timestamp`）；主 App 在 VPN 超时或 RemotePairing 连接失败时会把 `扩展=... 扩展WiFi=... 状态年龄=...s` 附在错误末尾。`扩展状态=未上报` 表示扩展没有进入 loopback，或扩展版本没有该诊断。build 275 起还带 `readBatches`、`packetsSeen`、`writtenPackets`，主 App 会显示 `扩展读包=... 扩展转发=...`；读包为 0 表示扩展没看到隧道流量，转发为 0 表示没有匹配 10.7.0.1 流向的包。
 
 ## 6. RSD / CoreDevice 刷新
 
@@ -150,7 +150,7 @@ refreshCarPlay
 ## 8. 构建和交付
 
 - 分支：`codex/ios-6.3.50`
-- 版本：`6.4.0`；当前构建号：`274`
+- 版本：`6.4.0`；当前构建号：`275`
 - 触发：推送到该分支会触发 `.github/workflows/build-ios-ipa.yml`；runner 当前为 `macos-15-intel`。
 - 流水线：
   1. `npm run build:ios`（把 `www` 复制到 `dist/web`，用 `www/app.bundle.js`）
@@ -159,7 +159,7 @@ refreshCarPlay
   4. `tools/prepare-ios-refresh.js`：`idevice` 模块搜索路径、`OTHER_LDFLAGS`、Info.plist 权限、AppDelegate 注入
   5. xcodebuild 构建 unsigned IPA，并给 App/扩展写 entitlements
 - 本地不要运行 `npm run build:ios` 时若 `dist/web` 被锁，仍可用 `npm run build:web` 更新 `www/app.bundle.js`；CI 会重新生成 `dist/web`。
-- 构建产物输出 `deliverables/BuickControl-6.4.0-unsigned.ipa` 前需要验证 `CFBundleShortVersionString=6.4.0`、`CFBundleVersion=274` 和 Info.plist 的 Bonjour 键。
+- 构建产物输出 `deliverables/BuickControl-6.4.0-unsigned.ipa` 前需要验证 `CFBundleShortVersionString=6.4.0`、`CFBundleVersion=275` 和 Info.plist 的 Bonjour 键。
 
 ## 9. 真机验收清单（尚未全部完成）
 

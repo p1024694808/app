@@ -3,7 +3,7 @@
 > 本文件按 [CarPlay 壁纸插件对接](CarPlay壁纸插件对接.md) 第 2.6 节建立。它的作用是记录**真机实测**的目标画布与坐标；没有实测就留空，不要把估算值或 UI 预览参数写进“实测坐标”。
 
 当前日期：2026-12-25  
-当前版本：`6.4.0` build `274`  
+当前版本：`6.4.0` build `275`  
 状态：**未完成逐槽位实测**。现有 `listTargets` 返回全画布默认 geometry，只保证输出尺寸与目标 CPBitmap 尺寸一致；尚未验证每个 `CARWallpaper*-Dark/Light-N.cpbitmap` 的内容矩形、偏移和方向。
 
 ## 1. 当前实现的真实行为
@@ -53,4 +53,4 @@
 - 不要把 Studio 的 `artworkRect`、`previewRatio`、`artworkRatio` 直接当作 CarPlay 目标坐标；它们属于壁纸工坊的 UI 预览。
 - 如果只做单张成品替换，就保留目标文件模板与元数据；如果以后要做“原厂底图 + DIY 叠加”，再补 `layerOrder`、`alpha`、`overlayRects`。
 - CarPlay 更新、深色/浅色切换或缓存重建后，重新读取并复核；旧坐标不能永久缓存。
-- 本文件尚未有实测数据时，不要把 build 274 视为坐标验收完成。
+- 本文件尚未有实测数据时，不要把 build 275 视为坐标验收完成。
