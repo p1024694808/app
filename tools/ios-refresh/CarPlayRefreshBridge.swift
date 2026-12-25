@@ -203,6 +203,34 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
     private let hostModel = "Mac17,7"
     private let targetIP = "10.7.0.1"
     private let tunnelDescription = "CarPlay 本机刷新"
+    private let loopbackStatusKey = "CarPlayLoopbackStatusV1"
+
+    private var loopbackStatusDefaults: UserDefaults? {
+        let group = (Bundle.main.object(forInfoDictionaryKey: "BuickWidgetAppGroup") as? String)
+            ?? "group.com.buick.lacrosse3d.widget"
+        return UserDefaults(suiteName: group)
+    }
+
+    private func clearLoopbackExtensionStatus() {
+        loopbackStatusDefaults?.removeObject(forKey: loopbackStatusKey)
+    }
+
+    private func loopbackExtensionStatusDescription() -> String {
+        guard let status = loopbackStatusDefaults?.dictionary(forKey: loopbackStatusKey) else {
+            return "扩展状态=未上报"
+        }
+        let state = (status["state"] as? String) ?? "?"
+        let wifi = (status["wifiIP"] as? String) ?? "-"
+        var parts = ["扩展=\(state)", "扩展WiFi=\(wifi)"]
+        if let error = status["error"] as? String, !error.isEmpty {
+            parts.append("扩展错误=\(error)")
+        }
+        if let timestamp = status["timestamp"] as? Double {
+            let age = Int(Date().timeIntervalSince1970 - timestamp)
+            parts.append("状态年龄=\(age)s")
+        }
+        return parts.joined(separator: " ")
+    }
 
     private var pairingActive = false
     private var pairingWorkerRunning = false
@@ -794,6 +822,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
             }
 
             do {
+                clearLoopbackExtensionStatus()
                 try manager.connection.startVPNTunnel()
             } catch {
                 throw CPRRefreshError(message: "启动本机刷新 VPN 失败：\(error.localizedDescription)")
@@ -812,7 +841,8 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
             usleep(250_000)
         }
         manager.connection.stopVPNTunnel()
-        throw CPRRefreshError(message: "本机刷新 VPN 连接超时，请确认已允许 VPN 配置并保持 Wi-Fi 连接")
+        let status = loopbackExtensionStatusDescription()
+        throw CPRRefreshError(message: "本机刷新 VPN 连接超时，请确认已允许 VPN 配置并保持 Wi-Fi 连接（\(status)）")
     }
 
     private func stopLoopbackTunnel(_ manager: NETunnelProviderManager) {
@@ -835,7 +865,14 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         let manager = try startLoopbackTunnel()
         defer { stopLoopbackTunnel(manager) }
 
-        let tunnelResult = try createCoreDeviceTunnel(pairingFile: pairingFile, port: remotePort)
+        let tunnelResult: CoreDeviceTunnel
+        do {
+            tunnelResult = try createCoreDeviceTunnel(pairingFile: pairingFile, port: remotePort)
+        } catch {
+            throw CPRRefreshError(message:
+                "\(error.localizedDescription)（port=\(remotePort)，\(loopbackExtensionStatusDescription())）"
+            )
+        }
         defer {
             if let handshake = tunnelResult.handshake { rsd_handshake_free(handshake) }
             if let adapter = tunnelResult.adapter { adapter_free(adapter) }

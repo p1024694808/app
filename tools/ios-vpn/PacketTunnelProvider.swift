@@ -26,6 +26,29 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var loopbackTargetBytes: [UInt8] = []
     private var loopbackWifiBytes: [UInt8] = []
     private let loopbackQueue = DispatchQueue(label: "buick.capturevpn.loopback")
+    private let loopbackStatusKey = "CarPlayLoopbackStatusV1"
+
+    private var loopbackGroupDefaults: UserDefaults? {
+        let group = (Bundle.main.object(forInfoDictionaryKey: "BuickWidgetAppGroup") as? String)
+            ?? "group.com.buick.lacrosse3d.widget"
+        return UserDefaults(suiteName: group)
+    }
+
+    private func writeLoopbackStatus(_ state: String, extra: [String: Any] = [:]) {
+        guard let defaults = loopbackGroupDefaults else { return }
+        var status: [String: Any] = [
+            "state": state,
+            "mode": "loopback",
+            "localIP": loopbackLocalIP,
+            "targetIP": loopbackTargetIP,
+            "timestamp": Date().timeIntervalSince1970,
+        ]
+        for (key, value) in extra {
+            status[key] = value
+        }
+        defaults.set(status, forKey: loopbackStatusKey)
+        defaults.synchronize()
+    }
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         let configuration = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
@@ -70,7 +93,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        let wasLoopback = loopbackActive
         loopbackActive = false
+        if wasLoopback {
+            writeLoopbackStatus("stopped", extra: ["reason": reason.rawValue])
+        }
         if listenFD >= 0 {
             Darwin.close(listenFD)
             listenFD = -1
@@ -90,6 +117,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "请先连接 Wi-Fi，再准备 CarPlay 本机刷新"]
             )
+            writeLoopbackStatus("error", extra: ["error": "no_wifi"])
             completionHandler(error)
             return
         }
@@ -97,6 +125,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         loopbackWifiBytes = wifiBytes
         loopbackLocalBytes = localBytes
         loopbackTargetBytes = targetBytes
+        writeLoopbackStatus("starting", extra: ["wifiIP": wifiIP])
 
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: loopbackTargetIP)
         let ipv4 = NEIPv4Settings(addresses: [loopbackLocalIP], subnetMasks: ["255.255.255.255"])
@@ -112,10 +141,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 return
             }
             if let error {
+                self.writeLoopbackStatus("error", extra: [
+                    "wifiIP": wifiIP,
+                    "error": error.localizedDescription,
+                ])
                 completionHandler(error)
                 return
             }
             self.loopbackActive = true
+            self.writeLoopbackStatus("ready", extra: ["wifiIP": wifiIP])
             self.loopbackQueue.async { self.reflectLoopbackPackets() }
             completionHandler(nil)
         }
