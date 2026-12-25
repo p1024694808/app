@@ -1,6 +1,6 @@
 # CarPlay 壁纸免重启刷新对接说明
 
-> 适用版本：`6.4.0` build `275`。本文件描述当前分支的真实实现状态，供后续接手的 AI 直接续做。build 273 增加了 loopback 扩展状态诊断；build 274 补上 iOS 27.3 的 class-7 `0x800000000`（bit 35）flag 回退；build 275 增加扩展读包/转发计数。
+> 适用版本：`6.4.0` build `276`。本文件描述当前分支的真实实现状态，供后续接手的 AI 直接续做。build 273 增加了 loopback 扩展状态诊断；build 274 补上 iOS 27.3 的 class-7 `0x800000000`（bit 35）flag 回退；build 275 增加扩展读包/转发计数；build 276 增加 LaunchServices 容器路径回退。
 >
 > **状态**：代码已实现并通过 GitHub Actions 的 Xcode 编译；真机的本机配对、RemotePairing 反射、CoreDevice 信号和旧系统兼容性仍需要逐项验收。不要把“编译通过”写成“真机刷新成功”。
 
@@ -25,7 +25,7 @@
 | `tools/prepare-ios-vpn.js` | 准备 CaptureVPN extension target 并注入 loopback 模式 |
 | `www/carplay-wallpaper.mjs` | 打开壁纸面板、读取缓存、写入/恢复、配对卡片、自动刷新 |
 | `www/index.html` | 壁纸面板和“免重启刷新”卡片 |
-| `www/ota.js` / `.github/workflows/build-ios-ipa.yml` | 版本与构建号（当前 `6.4.0` / `275`） |
+| `www/ota.js` / `.github/workflows/build-ios-ipa.yml` | 版本与构建号（当前 `6.4.0` / `276`） |
 | `deliverables/BuickControl-6.4.0-unsigned.ipa` | 最新交付 IPA；需要用户重签 |
 
 原厂/DIY 素材、服务端目录、列表 API 和 UI 仍按现有实现；不要在本刷新链路里重新引入固定 23 张本地素材作为唯一来源。
@@ -58,6 +58,7 @@
    - `com.apple.CarPlayWallpaper`
    - `com.apple.CarPlayApp`（回退）
    - 使用 `container_query_set_identifiers`、`container_query_operation_set_flags(0x900000000)`、`part=0`、`container_object_get_path`；不要求复制 sandbox token。
+   - **LaunchServices 回退**：MCM 路径查询没有返回时，通过 `LSApplicationWorkspace` 的 `allInstalledApplications`/`allApplications` 与 proxy 的 `dataContainerURL` 查找 `com.apple.CarPlayWallpaper` 容器；该路径只作为候选，权限仍由 class-7 token 验证。
 3. 对解析出的 container 路径，按以下顺序申请 class-7 token（`CPKContainerCacheThroughEscape`）：
    - `container/Library/Caches/MappedImageCache/com.apple.CarPlayApp.wallpaper-images`（精确壁纸目录）
    - `container/Library/Caches`（bound container caches）
@@ -66,7 +67,7 @@
    - class-7、group identifier、part 3、flags `0x8000000000` 与 `0x8100000000`，再回退 `0x800000000`（bit 35，当前 worse_query/CarCanvas 与 App Group 代码路径使用）；
    - 追加无 group identifier 的 `set_identifiers` 回退（对应 Studio 的 `class7-symlink/group-omitted`）；
    - consume token 后必须能实际打开目标目录，否则释放 token 并继续下一个组合。
-5. 只有 class-2 路径解析完全成功时才使用它；若解析到 container 但 class-7 仍拒绝，错误信息会带上诊断计数，而不是静默扫 1105 个容器。
+5. 只要 MCM class-2 或 LaunchServices 给出了容器路径，就优先使用它；若拿到容器但 class-7 仍拒绝，错误信息会带上诊断计数，并跳过 1105 个容器的 fsgetpath 扫描。只有两条路径解析都失败时才进行 inode 扫描。
 6. 关闭时释放 token 并把 App Group 的 `Caches` 恢复为原目录。
 
 诊断摘要新增字段：
@@ -150,7 +151,7 @@ refreshCarPlay
 ## 8. 构建和交付
 
 - 分支：`codex/ios-6.3.50`
-- 版本：`6.4.0`；当前构建号：`275`
+- 版本：`6.4.0`；当前构建号：`276`
 - 触发：推送到该分支会触发 `.github/workflows/build-ios-ipa.yml`；runner 当前为 `macos-15-intel`。
 - 流水线：
   1. `npm run build:ios`（把 `www` 复制到 `dist/web`，用 `www/app.bundle.js`）
@@ -159,7 +160,7 @@ refreshCarPlay
   4. `tools/prepare-ios-refresh.js`：`idevice` 模块搜索路径、`OTHER_LDFLAGS`、Info.plist 权限、AppDelegate 注入
   5. xcodebuild 构建 unsigned IPA，并给 App/扩展写 entitlements
 - 本地不要运行 `npm run build:ios` 时若 `dist/web` 被锁，仍可用 `npm run build:web` 更新 `www/app.bundle.js`；CI 会重新生成 `dist/web`。
-- 构建产物输出 `deliverables/BuickControl-6.4.0-unsigned.ipa` 前需要验证 `CFBundleShortVersionString=6.4.0`、`CFBundleVersion=275` 和 Info.plist 的 Bonjour 键。
+- 构建产物输出 `deliverables/BuickControl-6.4.0-unsigned.ipa` 前需要验证 `CFBundleShortVersionString=6.4.0`、`CFBundleVersion=276` 和 Info.plist 的 Bonjour 键。
 
 ## 9. 真机验收清单（尚未全部完成）
 
