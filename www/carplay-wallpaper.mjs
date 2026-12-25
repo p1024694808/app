@@ -1,7 +1,12 @@
 /**
- * Buick Control — CarPlay 原厂壁纸 + DIY 座舱工作室（仅 iOS 展示）
- * 遵循 Section 2.6：以目标 .cpbitmap 实测几何坐标为准，支持深/浅双主题与可折叠原厂库。
+ * Buick Control — CarPlay 壁纸 + DIY 座舱工作室（仅 iOS 展示）
+ *
+ * 壁纸清单来自 license-server 的 `/api/wallpapers/catalog`。服务器会每次扫描
+ * `/root/buick-license/wallpaper`，所以往服务器目录里放图片后重新打开本页面即可看到。
+ * 服务不可达时保留本地 23 张原厂壁纸作为离线回退。
  */
+
+import { LICENSE_SERVER_URL } from './license.js';
 
 function getCarPlayPlugin() {
   return window.Capacitor?.Plugins?.CarPlayWallpaper || null;
@@ -15,7 +20,33 @@ export function isIosPlatform() {
   return /iP(?:hone|ad|od)/i.test(navigator.userAgent || '');
 }
 
-export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[char]);
+}
+
+function absoluteUrl(base, value) {
+  const text = String(value || '');
+  if (!text) return '';
+  if (/^(https?:|data:|blob:)/i.test(text)) return text;
+  return `${base}${text.startsWith('/') ? '' : '/'}${text}`;
+}
+
+function readBlobAsDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('图片读取失败'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function mountCarPlayWallpaper({ showToast = () => {}, licenseServerUrl = LICENSE_SERVER_URL } = {}) {
   const entryBtn = document.querySelector('#openCarPlayWallpaper');
   const entrySub = document.querySelector('#carplayWallpaperSub');
   const modal = document.querySelector('#carplayWallpaperModal');
@@ -28,6 +59,7 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
   }
   entryBtn.hidden = false;
 
+  const serverBase = String(licenseServerUrl || LICENSE_SERVER_URL).replace(/\/+$/, '');
   const closeBtn = modal.querySelector('#cpwpCloseBtn');
   const restoreBtn = modal.querySelector('#cpwpRestoreBtn');
   const screenImg = modal.querySelector('#cpwpScreenImg');
@@ -50,12 +82,18 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
     targets: [],
     activeTarget: null,
     selectedImageDataUrl: '',
+    selectedPreviewUrl: '',
     selectedTitle: '',
     selectedFactoryId: '',
-    catalog: null,
+    wallpapers: [],
     factoryOpen: false,
     busy: false,
+    supported: false,
+    nativeMessage: '',
+    sourceLoading: false,
+    catalogError: '',
   };
+  let sourceRequestSeq = 0;
 
   const renderDockTime = () => {
     const el = modal.querySelector('#cpwpDockTime');
@@ -84,7 +122,8 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
     if (screenDock) screenDock.classList.toggle('is-light', st.mode === 'light');
 
     const target = pickTargetForMode();
-    const previewSrc = st.selectedImageDataUrl || target?.preview || './carplay-previews/wp-1-1.jpg';
+    const previewSrc = st.selectedPreviewUrl || st.selectedImageDataUrl ||
+      target?.preview || st.wallpapers[0]?.previewUrl || './carplay-previews/wp-1-1.jpg';
     if (screenImg && previewSrc) screenImg.src = previewSrc;
 
     if (slotCaption) {
@@ -93,10 +132,11 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
         const g = target.geometry || {};
         const dims = (g.canvasWidth && g.canvasHeight) ? ` · ${g.canvasWidth}×${g.canvasHeight}` : '';
         const selNote = st.selectedTitle ? ` · 预览「${st.selectedTitle}」` : '';
-        slotCaption.textContent = `当前读取 · ${modeLabel} ${String(target.index || 1).padStart(2, '0')}${dims}${selNote}`;
+        const loadingNote = st.sourceLoading ? ' · 正在加载原图…' : '';
+        slotCaption.textContent = `当前读取 · ${modeLabel} ${String(target.index || 1).padStart(2, '0')}${dims}${selNote}${loadingNote}`;
       } else {
-        const selNote = st.selectedTitle ? ` · 预览「${st.selectedTitle}」` : ' · 连接 CarPlay 后读取槽位坐标';
-        slotCaption.textContent = `${modeLabel}${selNote}`;
+        const selNote = st.selectedTitle ? ` · 预览「${st.selectedTitle}」` : ' · 连接 CarPlay 后读取槽位';
+        slotCaption.textContent = st.nativeMessage || `${modeLabel}${selNote}`;
       }
     }
     if (restoreBtn) {
@@ -104,26 +144,25 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
       restoreBtn.style.opacity = (!target || !target.hasBackup) ? '0.45' : '1';
     }
     if (applyBtn) {
-      applyBtn.disabled = st.busy;
-      applyBtn.textContent = st.busy ? '正在写入 CarPlay…' : '写入 CarPlay 壁纸';
+      applyBtn.disabled = st.busy || st.sourceLoading;
+      applyBtn.textContent = st.busy ? '正在写入 CarPlay…' : st.sourceLoading ? '正在加载壁纸…' : '写入 CarPlay 壁纸';
     }
   };
 
   const renderFactoryGrid = () => {
-    if (!factoryGrid || !st.catalog?.themes) return;
-    const items = [];
-    for (const theme of st.catalog.themes) {
-      for (const it of (theme.items || [])) {
-        items.push({ ...it, themeName: theme.name });
-      }
+    if (!factoryGrid) return;
+    if (!st.wallpapers.length) {
+      const message = st.catalogError || '服务器壁纸目录暂无图片，把图片放到服务器 wallpaper 目录后重新打开本页即可';
+      factoryGrid.innerHTML = `<div class="cpwp-slot-caption" style="grid-column:1/-1;text-align:center;">${escapeHtml(message)}</div>`;
+      return;
     }
-    factoryGrid.innerHTML = items.map(it => {
+    factoryGrid.innerHTML = st.wallpapers.map((it, index) => {
       const active = st.selectedFactoryId === it.id ? ' active' : '';
-      const modeTag = it.mode === 'light' ? '浅色' : '深色';
-      return `<button type="button" class="cpwp-thumb${active}" data-id="${it.id}" data-preview="${it.preview}" data-title="${it.title}">
-        <img src="${it.preview}" alt="${it.title}" loading="lazy" />
+      const modeTag = it.mode === 'light' ? '浅色' : it.mode === 'dark' ? '深色' : '通用';
+      return `<button type="button" class="cpwp-thumb${active}" data-index="${index}">
+        <img src="${escapeHtml(it.previewUrl)}" alt="${escapeHtml(it.title)}" loading="lazy" decoding="async" />
         <div class="cpwp-thumb-meta">
-          <span class="cpwp-thumb-title">${it.title}</span>
+          <span class="cpwp-thumb-title">${escapeHtml(it.title)}</span>
           <span class="cpwp-thumb-tag">${modeTag}</span>
         </div>
       </button>`;
@@ -131,37 +170,136 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
   };
 
   const loadCatalog = async () => {
-    if (st.catalog) return;
+    st.catalogError = '';
     try {
-      const res = await fetch('./carplay-wallpaper-catalog.json');
-      if (res.ok) {
-        st.catalog = await res.json();
-        renderFactoryGrid();
+      const res = await fetch(`${serverBase}/api/wallpapers/catalog?ts=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!Array.isArray(data?.wallpapers)) throw new Error('目录格式异常');
+      const wallpapers = data.wallpapers.map(item => {
+        const full = absoluteUrl(serverBase, item.url || item.full);
+        const preview = absoluteUrl(serverBase, item.previewUrl || item.preview || item.url || item.full);
+        if (!full || !preview) return null;
+        return {
+          id: String(item.id || item.file || full),
+          title: String(item.title || '壁纸'),
+          mode: item.mode || 'single',
+          url: full,
+          previewUrl: preview,
+        };
+      }).filter(Boolean);
+      st.wallpapers = wallpapers;
+      if (!wallpapers.length) {
+        st.catalogError = '服务器 wallpaper 目录暂时没有图片，上传图片后重新打开本页即可';
       }
-    } catch {}
+    } catch (serverError) {
+      try {
+        const fallback = await fetch('./carplay-wallpaper-catalog.json', { cache: 'no-store' });
+        if (!fallback.ok) throw serverError;
+        const data = await fallback.json();
+        const wallpapers = [];
+        for (const theme of (data?.themes || [])) {
+          for (const item of (theme.items || [])) {
+            const preview = String(item.preview || '');
+            if (!preview) continue;
+            wallpapers.push({
+              id: String(item.id || preview),
+              title: String(item.title || '壁纸'),
+              mode: item.mode || 'single',
+              url: preview,
+              previewUrl: preview,
+            });
+          }
+        }
+        st.wallpapers = wallpapers;
+        st.catalogError = '未能连接 CarPlay 壁纸服务，当前显示本地原厂壁纸';
+      } catch (fallbackError) {
+        st.wallpapers = [];
+        st.catalogError = '未能读取 CarPlay 壁纸目录，请检查网络';
+      }
+    }
+
+    if (st.selectedFactoryId && !st.wallpapers.some(item => item.id === st.selectedFactoryId)) {
+      sourceRequestSeq += 1;
+      st.selectedFactoryId = '';
+      st.selectedTitle = '';
+      st.selectedImageDataUrl = '';
+      st.selectedPreviewUrl = '';
+      st.sourceLoading = false;
+    }
+    // 首次加载只显示缩略图，不自动选中，避免误触后写入非预期图片。
+    renderFactoryGrid();
+    renderState();
+    return st.catalogError;
+  };
+
+  const selectFactory = async item => {
+    sourceRequestSeq += 1;
+    const seq = sourceRequestSeq;
+    st.selectedFactoryId = item.id;
+    st.selectedTitle = item.title;
+    st.selectedPreviewUrl = item.previewUrl || '';
+    st.selectedImageDataUrl = '';
+    st.sourceLoading = true;
+    renderFactoryGrid();
+    renderState();
+
+    try {
+      const res = await fetch(item.url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const dataUrl = await readBlobAsDataUrl(blob);
+      if (seq !== sourceRequestSeq) return;
+      st.selectedImageDataUrl = dataUrl;
+    } catch {
+      if (seq !== sourceRequestSeq) return;
+      st.selectedImageDataUrl = '';
+      showToast('加载壁纸原图失败，请检查服务器文件或网络');
+    } finally {
+      if (seq === sourceRequestSeq) {
+        st.sourceLoading = false;
+        renderState();
+      }
+    }
   };
 
   const refreshNativeState = async () => {
     const plugin = getCarPlayPlugin();
+    st.nativeMessage = '';
     if (!plugin) {
+      st.nativeMessage = '当前环境未加载 iOS CarPlay 壁纸原生插件';
+      st.targets = [];
       renderState();
       return;
     }
     try {
       const caps = await plugin.getCapabilities();
+      st.supported = Boolean(caps?.supported);
       st.connected = Boolean(caps?.carPlayConnected);
       st.cacheAccessible = Boolean(caps?.cacheAccessible);
+      if (typeof caps?.reason === 'string') st.nativeMessage = caps.reason;
       const list = await plugin.listTargets();
       st.targets = Array.isArray(list?.targets) ? list.targets : [];
       if (typeof list?.carPlayConnected === 'boolean') st.connected = list.carPlayConnected;
-    } catch {}
+      if (typeof list?.cacheAccessible === 'boolean') st.cacheAccessible = list.cacheAccessible;
+      if (typeof list?.error === 'string' && list.error) st.nativeMessage = list.error;
+      if (!st.targets.length && !st.nativeMessage) {
+        st.nativeMessage = '未读取到 CarPlay 系统壁纸槽位，请先连接 CarPlay 并在车机设置中选择一次系统壁纸';
+      }
+    } catch (err) {
+      st.targets = [];
+      st.nativeMessage = err?.message || '读取 CarPlay 壁纸缓存失败';
+    }
     renderState();
   };
 
   entryBtn.addEventListener('click', async () => {
     modal.hidden = false;
-    await loadCatalog();
+    renderState();
+    const catalogError = await loadCatalog();
     await refreshNativeState();
+    const message = catalogError || st.nativeMessage;
+    if (message) showToast(message);
   });
 
   closeBtn?.addEventListener('click', () => {
@@ -186,36 +324,28 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
     if (chev) chev.textContent = st.factoryOpen ? '⌃' : '⌄';
   });
 
-  factoryGrid?.addEventListener('click', async e => {
+  factoryGrid?.addEventListener('click', e => {
     const btn = e.target.closest('.cpwp-thumb');
     if (!btn) return;
-    const previewUrl = btn.dataset.preview || '';
-    st.selectedFactoryId = btn.dataset.id || '';
-    st.selectedTitle = btn.dataset.title || '';
-    try {
-      const res = await fetch(previewUrl);
-      const blob = await res.blob();
-      const reader = new FileReader();
-      reader.onload = () => {
-        st.selectedImageDataUrl = String(reader.result || '');
-        renderFactoryGrid();
-        renderState();
-      };
-      reader.readAsDataURL(blob);
-    } catch {
-      st.selectedImageDataUrl = previewUrl;
-      renderFactoryGrid();
-      renderState();
-    }
+    const index = Number(btn.dataset.index);
+    if (!Number.isInteger(index) || index < 0 || index >= st.wallpapers.length) return;
+    selectFactory(st.wallpapers[index]);
   });
 
-  diyBtn?.addEventListener('click', () => diyInput?.click());
+  diyBtn?.addEventListener('click', () => {
+    diyInput?.click();
+  });
+
   diyInput?.addEventListener('change', () => {
     const file = diyInput.files?.[0];
     if (!file) return;
+    sourceRequestSeq += 1;
+    st.sourceLoading = false;
     const reader = new FileReader();
     reader.onload = () => {
-      st.selectedImageDataUrl = String(reader.result || '');
+      const dataUrl = String(reader.result || '');
+      st.selectedImageDataUrl = dataUrl;
+      st.selectedPreviewUrl = dataUrl;
       st.selectedFactoryId = '';
       st.selectedTitle = '自定义图片';
       renderFactoryGrid();
@@ -228,13 +358,17 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
 
   applyBtn?.addEventListener('click', async () => {
     if (st.busy) return;
+    if (st.sourceLoading) {
+      showToast('壁纸原图正在加载，请稍候');
+      return;
+    }
     const plugin = getCarPlayPlugin();
     if (!plugin?.applyWallpaper) {
       showToast('当前环境未加载 iOS CarPlay 壁纸原生插件');
       return;
     }
     if (!st.selectedImageDataUrl) {
-      showToast('请先选择一张原厂壁纸或自定义图片');
+      showToast('请先选择一张完整壁纸或自定义图片');
       return;
     }
     const target = pickTargetForMode();
@@ -251,7 +385,7 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
         imageBase64: st.selectedImageDataUrl,
         geometry: target.geometry || {},
       });
-      showToast(res?.message || '已写入 CarPlay 壁纸，重启 iPhone 或重连车机后生效');
+      showToast(res?.message || '已写入 CarPlay 壁纸，重启 iPhone 后生效');
       await refreshNativeState();
     } catch (err) {
       showToast(err?.message || '写入失败，请确认 App Group 签名与 CarPlay 缓存');
@@ -270,9 +404,12 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
     renderState();
     try {
       const res = await plugin.restoreTarget({ targetId: target.id });
+      sourceRequestSeq += 1;
       st.selectedImageDataUrl = '';
+      st.selectedPreviewUrl = '';
       st.selectedFactoryId = '';
       st.selectedTitle = '';
+      st.sourceLoading = false;
       showToast(res?.message || '已恢复原厂系统壁纸');
       await refreshNativeState();
     } catch (err) {
@@ -283,5 +420,5 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
     }
   });
 
-  // Lazy refresh only when user opens CarPlay Wallpaper page
+  // 打开弹窗时重新向服务器请求目录，服务器目录中新增的图片会立即出现。
 }

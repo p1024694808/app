@@ -164,7 +164,7 @@ if [[ ! "$ONSTAR_RECOVERY_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
 fi
 
 echo "==> 1. 复制服务端代码到 $APP_DIR 并创建按 VIN 分目录的数据区 $DATA_DIR"
-mkdir -p "$APP_DIR" "$DATA_DIR" "/root/buick-license/models"
+mkdir -p "$APP_DIR" "$DATA_DIR" "/root/buick-license/models" "/root/buick-license/wallpaper"
 chmod 700 "$DATA_DIR"
 for source in "${SERVER_SOURCES[@]}"; do
   cp "$SCRIPT_DIR/$source" "$APP_DIR/"
@@ -184,6 +184,14 @@ if [[ -d "$SCRIPT_DIR/models" ]]; then
     fi
   done
   echo "已同步云端 3D 车型库到 /root/buick-license/models/"
+fi
+
+if [[ -d "$SCRIPT_DIR/wallpaper" ]]; then
+  for img in "$SCRIPT_DIR/wallpaper/"*.jpg "$SCRIPT_DIR/wallpaper/"*.jpeg "$SCRIPT_DIR/wallpaper/"*.png "$SCRIPT_DIR/wallpaper/"*.webp; do
+    [[ -f "$img" ]] || continue
+    cp -f "$img" "/root/buick-license/wallpaper/"
+  done
+  echo "已同步 CarPlay 壁纸目录到 /root/buick-license/wallpaper/"
 fi
 
 # 自动把旧目录 /var/lib/buick-license 里的已有记录按 VIN 分文件夹迁移到 /root/buick-license/序列号/
@@ -222,6 +230,7 @@ fi
 (umask 077; cat > "$APP_DIR/.env" <<EOF
 PORT=$PORT
 MODEL_DOWNLOAD_AUTH_REQUIRED=$MODEL_DOWNLOAD_AUTH_REQUIRED
+WALLPAPER_DATA_DIR=/root/buick-license/wallpaper
 HOST=0.0.0.0
 LICENSE_DATA_DIR=$DATA_DIR
 LICENSE_PUBLIC_KEY=$LICENSE_PUBLIC_KEY

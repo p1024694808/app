@@ -1,5 +1,8 @@
 node_modules/
 ios/
+# 本地 Capacitor 插件源码不是生成的 iOS 工程，保留在 Git 中。
+!plugins/carplay-wallpaper/ios/
+!plugins/carplay-wallpaper/ios/**
 /android/
 dist/
 *.ipa

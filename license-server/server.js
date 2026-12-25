@@ -14,6 +14,14 @@ const PUBLIC_KEY = (process.env.LICENSE_PUBLIC_KEY || '').trim();
 const DATA_DIR = process.env.LICENSE_DATA_DIR || path.resolve(__dirname, 'data');
 const OTA_DIR = process.env.OTA_DATA_DIR || path.join(path.dirname(DATA_DIR), 'ota');
 const MODELS_DIR = process.env.MODELS_DATA_DIR || path.join(path.dirname(DATA_DIR), 'models');
+// CarPlay 壁纸目录：部署在 /root/buick-license/wallpaper（与 DATA_DIR 同级的 wallpaper）。
+const WALLPAPER_DIR = process.env.WALLPAPER_DATA_DIR || path.join(path.dirname(DATA_DIR), 'wallpaper');
+const WALLPAPER_MIME = new Map([
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.png', 'image/png'],
+  ['.webp', 'image/webp'],
+]);
 const MODEL_DOWNLOAD_AUTH_REQUIRED = process.env.MODEL_DOWNLOAD_AUTH_REQUIRED !== '0';
 const MODEL_ID = /^[a-z0-9-]{2,64}$/i;
 const modelTickets = new Map();
@@ -132,7 +140,7 @@ function sendJson(res, status, body) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Methods': 'GET,HEAD,POST,OPTIONS',
     'Access-Control-Allow-Headers': CORS_HEADERS,
     'Cache-Control': 'no-store',
   });
@@ -252,6 +260,102 @@ function listCloudModels() {
   return out;
 }
 
+function wallpaperTitle(base) {
+  const spaced = base.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || base;
+  const withoutMode = spaced
+    .replace(/\b(dark|light|night|day)\b/gi, '')
+    .replace(/(深色|浅色|夜间|夜晚|白天)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return withoutMode || spaced;
+}
+
+function wallpaperMode(base) {
+  const text = base.toLowerCase();
+  const dark = /(dark|night|深色|夜间|夜晚)/.test(text);
+  const light = /(light|day|浅色|白天)/.test(text);
+  if (dark && !light) return 'dark';
+  if (light && !dark) return 'light';
+  return 'single';
+}
+
+function wallpaperPreviewName(base) {
+  for (const ext of ['.jpg', '.jpeg', '.png', '.webp']) {
+    const candidate = `${base}.preview${ext}`;
+    const full = path.join(WALLPAPER_DIR, candidate);
+    try {
+      if (fs.lstatSync(full).isFile()) return candidate;
+    } catch {}
+  }
+  return null;
+}
+
+// Scan /root/buick-license/wallpaper on every catalog request. Dropping an
+// image into the directory is enough to make it appear in the App; no catalog
+// JSON needs to be edited or server restarted.
+function listCloudWallpapers() {
+  let entries;
+  try {
+    entries = fs.readdirSync(WALLPAPER_DIR, { withFileTypes: true });
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw Object.assign(new Error('壁纸目录未能读取'), { code: 'WALLPAPER_DIR_INVALID', httpStatus: 503 });
+  }
+
+  const wallpapers = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || entry.name.startsWith('.')) continue;
+    const ext = path.extname(entry.name).toLowerCase();
+    if (!WALLPAPER_MIME.has(ext)) continue;
+    const base = entry.name.slice(0, -ext.length);
+    if (!base || base.toLowerCase().endsWith('.preview')) continue;
+
+    let stat;
+    try {
+      stat = fs.lstatSync(path.join(WALLPAPER_DIR, entry.name));
+    } catch {
+      continue;
+    }
+    if (!stat.isFile()) continue;
+
+    const previewName = wallpaperPreviewName(base) || entry.name;
+    const title = wallpaperTitle(base);
+    wallpapers.push({
+      id: entry.name,
+      file: entry.name,
+      title,
+      mode: wallpaperMode(base),
+      size: stat.size,
+      updatedAt: Math.round(stat.mtimeMs),
+      ext: ext.slice(1),
+      url: `/api/wallpapers/${encodeURIComponent(entry.name)}`,
+      previewUrl: `/api/wallpapers/${encodeURIComponent(previewName)}`,
+    });
+  }
+
+  wallpapers.sort((a, b) => {
+    const byTitle = a.title.localeCompare(b.title, 'zh-Hans-CN');
+    return byTitle || a.file.localeCompare(b.file);
+  });
+  return wallpapers;
+}
+
+function safeWallpaperPath(rawName) {
+  let name;
+  try {
+    name = decodeURIComponent(rawName);
+  } catch {
+    return null;
+  }
+  if (!name || name.startsWith('.') || name.includes('/') || name.includes('\\') || name.includes('\0')) return null;
+  if (path.basename(name) !== name) return null;
+  const ext = path.extname(name).toLowerCase();
+  if (!WALLPAPER_MIME.has(ext)) return null;
+  const full = path.resolve(WALLPAPER_DIR, name);
+  const root = path.resolve(WALLPAPER_DIR) + path.sep;
+  return full.startsWith(root) ? full : null;
+}
+
 function readRawBody(req, maxBytes = 40 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -315,14 +419,15 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+      'Access-Control-Allow-Methods': 'GET,HEAD,POST,OPTIONS',
       'Access-Control-Allow-Headers': CORS_HEADERS,
     });
     return res.end();
   }
 
-  const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
-  if (isRateLimited(`ip:${clientIp}`)) {
+  const clientIp = String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+  const isLoopbackIp = clientIp === '127.0.0.1' || clientIp === '::1' || clientIp === '::ffff:127.0.0.1';
+  if (isRateLimited(`ip:${clientIp}`, isLoopbackIp ? 6000 : 300)) {
     return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', message: '请求过于频繁，请稍后重试' });
   }
 
@@ -350,6 +455,42 @@ const server = http.createServer(async (req, res) => {
     // ---- Cloud 3D Model Delivery Endpoints (On-Demand GLB + IndexedDB Cache) ----
     if (req.method === 'GET' && pathname === '/api/models/catalog') {
       return sendJson(res, 200, { ok: true, models: listCloudModels() });
+    }
+
+    // ---- Cloud CarPlay Wallpaper Delivery Endpoints (filesystem driven) ----
+    if (req.method === 'GET' && pathname === '/api/wallpapers/catalog') {
+      const wallpapers = listCloudWallpapers();
+      return sendJson(res, 200, { ok: true, wallpapers, updatedAt: Date.now() });
+    }
+
+    if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith('/api/wallpapers/')) {
+      const rawName = pathname.slice('/api/wallpapers/'.length);
+      const full = safeWallpaperPath(rawName);
+      if (!full) {
+        return sendJson(res, 400, { ok: false, code: 'INVALID_WALLPAPER_NAME', message: '无效的壁纸文件名' });
+      }
+      let stat;
+      try {
+        stat = fs.lstatSync(full);
+      } catch (err) {
+        if (err.code === 'ENOENT') {
+          return sendJson(res, 404, { ok: false, code: 'WALLPAPER_NOT_FOUND', message: '服务器上未找到该壁纸' });
+        }
+        throw err;
+      }
+      if (!stat.isFile()) {
+        return sendJson(res, 404, { ok: false, code: 'WALLPAPER_NOT_FOUND', message: '服务器上未找到该壁纸' });
+      }
+      const ext = path.extname(full).toLowerCase();
+      res.writeHead(200, {
+        'Content-Type': WALLPAPER_MIME.get(ext) || 'application/octet-stream',
+        'Content-Length': stat.size,
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=60',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      if (req.method === 'HEAD') return res.end();
+      return fs.createReadStream(full).pipe(res);
     }
 
     if (req.method === 'POST' && pathname === '/api/models/access') {
@@ -656,9 +797,16 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+try {
+  fs.mkdirSync(WALLPAPER_DIR, { recursive: true });
+} catch (err) {
+  console.warn('[WARN] 壁纸目录未能创建:', err.message);
+}
+
 server.listen(PORT, HOST, () => {
   console.log(`[Buick License Server] Listening on http://${HOST}:${PORT}`);
   console.log(`[Buick License Server] Data Dir: ${DATA_DIR} | Ready: ${licenses.ready}`);
+  console.log(`[Buick License Server] Wallpaper Dir: ${WALLPAPER_DIR}`);
   if (!licenses.ready) {
     console.warn('[WARN] LICENSE_PUBLIC_KEY 未设置或无效，授权校验处于禁用状态！');
   }

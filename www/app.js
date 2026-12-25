@@ -9839,7 +9839,7 @@ async function refreshWidgetStatus() {
     return !button.disabled;
   } catch { return false; }
 }
-mountCarPlayWallpaper({ showToast });
+mountCarPlayWallpaper({ showToast, licenseServerUrl: appLicense.serverUrl });
 
 let lastForegroundSyncAt = 0;
 function triggerForegroundAutoSync(minGapMs = 25000) {
