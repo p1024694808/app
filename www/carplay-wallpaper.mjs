@@ -283,5 +283,5 @@ export function mountCarPlayWallpaper({ showToast = () => {} } = {}) {
     }
   });
 
-  void refreshNativeState();
+  // Lazy refresh only when user opens CarPlay Wallpaper page
 }
