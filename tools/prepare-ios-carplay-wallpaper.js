@@ -19,6 +19,7 @@ if (!fs.existsSync(pluginSrcPath)) {
 }
 
 let delegate = fs.readFileSync(appDelegatePath, 'utf8');
+if (!delegate.includes('import AVFoundation')) delegate = 'import AVFoundation\n' + delegate;
 if (!delegate.includes('class CarPlayWallpaperPlugin')) {
   const pluginCode = fs.readFileSync(pluginSrcPath, 'utf8')
     .replace(/^import\s+\w+\r?\n/gm, '')
