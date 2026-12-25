@@ -415,10 +415,14 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         let prepareError = altIRK.withUnsafeMutableBufferPointer { buffer in
             hostName.withCString { name in
                 hostModel.withCString { model in
+                    // Force the normal setup-PIN flow used by the working
+                    // Studio. Passing true advertises pinless pairing, which
+                    // can leave iOS 27 Settings without a code-entry screen
+                    // while the host callback still surfaces a setup code.
                     pairable_host_prepare(
                         name,
                         model,
-                        true,
+                        false,
                         &host,
                         &serviceIDPointer,
                         &txtPointer,

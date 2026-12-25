@@ -1,6 +1,6 @@
 # CarPlay 壁纸免重启刷新对接说明
 
-> 适用版本：`6.4.0` build `276`。本文件描述当前分支的真实实现状态，供后续接手的 AI 直接续做。build 273 增加了 loopback 扩展状态诊断；build 274 补上 iOS 27.3 的 class-7 `0x800000000`（bit 35）flag 回退；build 275 增加扩展读包/转发计数；build 276 增加 LaunchServices 容器路径回退。
+> 适用版本：`6.4.0` build `277`。本文件描述当前分支的真实实现状态，供后续接手的 AI 直接续做。build 273 增加了 loopback 扩展状态诊断；build 274 补上 iOS 27.3 的 class-7 `0x800000000`（bit 35）flag 回退；build 275 增加扩展读包/转发计数；build 276 增加 LaunchServices 容器路径回退；build 277 修复 pinless 配对与设置页配对码输入提示。
 >
 > **状态**：代码已实现并通过 GitHub Actions 的 Xcode 编译；真机的本机配对、RemotePairing 反射、CoreDevice 信号和旧系统兼容性仍需要逐项验收。不要把“编译通过”写成“真机刷新成功”。
 
@@ -25,7 +25,7 @@
 | `tools/prepare-ios-vpn.js` | 准备 CaptureVPN extension target 并注入 loopback 模式 |
 | `www/carplay-wallpaper.mjs` | 打开壁纸面板、读取缓存、写入/恢复、配对卡片、自动刷新 |
 | `www/index.html` | 壁纸面板和“免重启刷新”卡片 |
-| `www/ota.js` / `.github/workflows/build-ios-ipa.yml` | 版本与构建号（当前 `6.4.0` / `276`） |
+| `www/ota.js` / `.github/workflows/build-ios-ipa.yml` | 版本与构建号（当前 `6.4.0` / `277`） |
 | `deliverables/BuickControl-6.4.0-unsigned.ipa` | 最新交付 IPA；需要用户重签 |
 
 原厂/DIY 素材、服务端目录、列表 API 和 UI 仍按现有实现；不要在本刷新链路里重新引入固定 23 张本地素材作为唯一来源。
@@ -89,10 +89,12 @@ lookups=<class-2查询次数> lookupHits=<得到路径次数>
 - 入口：插件 `startRefreshPairing` → `CarPlayRefreshBridge.startPairing()`。
 - 先通过 `CPRLocalNetworkProbe` 用 `NWListener` + `NWBrowser` 触发/确认本地网络权限（`_stikpairprobe._tcp`）。
 - 使用 `pairable_host_prepare` 和 `pairable_host_accept_fd`；App 自己发布 `_remotepairing-pairable-host._tcp` Bonjour 服务，TXT 数据来自 FFI。
-- 同时使用静音音频保活，并发送配对 PIN 本地通知；WebView 在配对卡片中轮询 PIN。
+- build 277 起 `pairable_host_prepare` 的 `allows_pinless_pairing` 固定传 `false`，强制走随机 setup PIN 流程（对齐 Studio）；传 `true` 会广告 pinless，iOS 27.3 设置可能不出现配对码输入页，但 host 仍显示码，导致“没地方输入”。
+- 系统设置会要求输入 6 位配对码；这个码必须填在系统设置的配对输入框，不能在本 App 填。收到 PIN 后通知标题直接显示码，正文和 App 黄色提示框都会提醒不要点通知返回本 App；点通知返回后需从多任务切回设置输入完成。
+- 同时使用静音音频保活，并发送配对 PIN 本地通知；WebView 在配对卡片中轮询 PIN。取消配对会同时 shutdown 已 accept 的配对连接（见 277 修复），避免设置配对页关闭后 worker 永久阻塞。
 - 配对成功后把 record 写入 App 容器的 `Application Support/CarPlayRefresh/pairingFile.plist`；之后 `getRefreshStatus` 只按此文件存在判为 paired。
 - `Info.plist` 注册的 Bonjour 服务名不带尾点：`_remotepairing-pairable-host._tcp`、`_remotepairing._tcp`、`_remotepairing-manual-pairing._tcp`、`_stikpairprobe._tcp`；代码里的 `NetService` type 仍保留尾点。
-- 监听 socket 已改为非阻塞 accept 轮询，取消后不会卡住串行 `pairingQueue`；`pairingWorkerRunning` 会回传 UI，配对期间禁用写入/刷新。
+- 监听 socket 已改为非阻塞 accept 轮询，取消后不会卡住串行 `pairingQueue`；build 277 起取消还会 shutdown 已经接受的连接，即使系统配对页中途消失也能退出 worker 后重新配对。`pairingWorkerRunning` 会回传 UI，配对期间禁用写入/刷新。
 - 配对成功后 UI 显示“重新配对”；配对文件仍存在时也可重新配对，新的成功配对会覆盖旧 record。
 
 ## 5. loopback 隧道
@@ -151,7 +153,7 @@ refreshCarPlay
 ## 8. 构建和交付
 
 - 分支：`codex/ios-6.3.50`
-- 版本：`6.4.0`；当前构建号：`276`
+- 版本：`6.4.0`；当前构建号：`277`
 - 触发：推送到该分支会触发 `.github/workflows/build-ios-ipa.yml`；runner 当前为 `macos-15-intel`。
 - 流水线：
   1. `npm run build:ios`（把 `www` 复制到 `dist/web`，用 `www/app.bundle.js`）
@@ -160,7 +162,7 @@ refreshCarPlay
   4. `tools/prepare-ios-refresh.js`：`idevice` 模块搜索路径、`OTHER_LDFLAGS`、Info.plist 权限、AppDelegate 注入
   5. xcodebuild 构建 unsigned IPA，并给 App/扩展写 entitlements
 - 本地不要运行 `npm run build:ios` 时若 `dist/web` 被锁，仍可用 `npm run build:web` 更新 `www/app.bundle.js`；CI 会重新生成 `dist/web`。
-- 构建产物输出 `deliverables/BuickControl-6.4.0-unsigned.ipa` 前需要验证 `CFBundleShortVersionString=6.4.0`、`CFBundleVersion=276` 和 Info.plist 的 Bonjour 键。
+- 构建产物输出 `deliverables/BuickControl-6.4.0-unsigned.ipa` 前需要验证 `CFBundleShortVersionString=6.4.0`、`CFBundleVersion=277` 和 Info.plist 的 Bonjour 键。
 
 ## 9. 真机验收清单（尚未全部完成）
 
