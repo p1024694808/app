@@ -424,12 +424,12 @@ static int64_t CPKEscapeBySymlink(NSString *target, NSString **linkOut) {
         return -2;
     }
 
-    // Match the working CarPlayWallpaperStudio 1.9.84 query sequence. Its
-    // class7 query tries 0x8000000000 then 0x8100000000 on iOS 27, while the
-    // iOS 26 branch additionally tries 0x800000000. The target is the private
-    // /private/var path, as in the Studio scan; passing /var to MCM did not
-    // produce a usable sandbox token on iOS 27.3. A consumed token is only
-    // accepted after opening the resolved target directory.
+    // Match the working CarPlayWallpaperStudio 1.9.84 query sequence. On
+    // iOS 27 the known flag sets are 0x8000000000 and 0x8100000000; iOS 26
+    // additionally uses 0x800000000. Current worse_query/App Group code also
+    // tries 0x800000000, so keep it as a final 27.3 fallback. The target is
+    // the private /private/var path; a consumed token is only accepted after
+    // opening the resolved target directory.
     NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
     uint64_t flagCandidates[3];
     size_t flagCount = 0;
@@ -440,6 +440,10 @@ static int64_t CPKEscapeBySymlink(NSString *target, NSString **linkOut) {
     } else if (os.majorVersion >= 27) {
         flagCandidates[flagCount++] = 0x8000000000ULL;
         flagCandidates[flagCount++] = 0x8100000000ULL;
+        // iOS 27.3 can reject the two historical flag sets on app-group
+        // targets while still accepting the bit-35 operation used by the
+        // current worse_query / App Group code paths.
+        flagCandidates[flagCount++] = 0x800000000ULL;
     } else {
         flagCandidates[flagCount++] = 0x8100000000ULL;
     }
