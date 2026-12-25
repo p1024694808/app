@@ -51,6 +51,8 @@ static NSInteger gCPKSwapFailures;
 static NSInteger gCPKQueryNilCount;
 static NSInteger gCPKTokenNilCount;
 static NSInteger gCPKConsumeFailureCount;
+static NSInteger gCPKPathLookups;
+static NSInteger gCPKPathLookupHits;
 static int64_t gCPKLastEscapeError;
 
 #pragma mark - App group resolution
@@ -344,6 +346,45 @@ static int64_t CPKQueryEscape(uint64_t containerClass, NSString *identifier, BOO
     return handle;
 }
 
+// Class-2 container lookup by bundle identifier. This returns a container
+// path without requiring a sandbox token, so the plugin can use the live
+// container path even on builds where class-7 token issuance is restricted.
+// The query shape matches CarPlayWallpaperStudio's live-container lookup:
+// set_identifiers, flags 0x900000000, part 0, get_path.
+static NSString *CPKQueryContainerPath(uint64_t containerClass, NSString *identifier,
+                                       uint64_t part, uint64_t flags) {
+    if (!CPKMCMReady() || !identifier.length) return nil;
+    void *query = gCPKMCM.create();
+    if (!query) return nil;
+
+    gCPKMCM.setClass(query, containerClass);
+    CPKXPCObject xpcString = pCPKXPCStringCreate ? pCPKXPCStringCreate(identifier.UTF8String) : NULL;
+    if (gCPKMCM.setIdentifiers) gCPKMCM.setIdentifiers(query, xpcString);
+    else if (gCPKMCM.setGroupIdentifiers) gCPKMCM.setGroupIdentifiers(query, xpcString);
+    if (gCPKMCM.setFlags) gCPKMCM.setFlags(query, flags);
+    if (gCPKMCM.setPart) gCPKMCM.setPart(query, part);
+    if (xpcString && pCPKXPCRelease) pCPKXPCRelease(xpcString);
+
+    void *result = gCPKMCM.getOne(query);
+    NSString *resolvedPath = nil;
+    if (result && gCPKMCM.getPath) {
+        const char *path = gCPKMCM.getPath(result);
+        if (path) resolvedPath = [NSString stringWithUTF8String:path];
+    }
+    if (!result) {
+        gCPKQueryNilCount += 1;
+        CPKLogQueryError(query);
+    }
+    gCPKMCM.queryFree(query);
+    return resolvedPath;
+}
+
+static BOOL CPKStatDirectory(NSString *path) {
+    if (!path.length) return NO;
+    struct stat st;
+    return stat(path.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 static BOOL CPKCanOpenPath(NSString *path) {
     if (!path.length) return NO;
     int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
@@ -403,23 +444,28 @@ static int64_t CPKEscapeBySymlink(NSString *target, NSString **linkOut) {
         flagCandidates[flagCount++] = 0x8100000000ULL;
     }
     int64_t lastError = -5;
-    for (size_t i = 0; i < flagCount; i++) {
-        NSString *resolvedPath = nil;
-        int64_t handle = CPKQueryEscape(7, groupId, YES, 3, @"", flagCandidates[i], &resolvedPath);
-        if (handle < 0) {
-            lastError = handle;
-            continue;
+    for (size_t mode = 0; mode < 2; mode++) {
+        BOOL useGroupIdentifier = (mode == 0);
+        for (size_t i = 0; i < flagCount; i++) {
+            NSString *resolvedPath = nil;
+            int64_t handle = CPKQueryEscape(
+                7, groupId, useGroupIdentifier, 3, @"", flagCandidates[i], &resolvedPath
+            );
+            if (handle < 0) {
+                lastError = handle;
+                continue;
+            }
+            BOOL authorized = CPKCanOpenPath(canonicalTarget) || CPKCanOpenPath(target) || CPKCanOpenPath(caches);
+            if (authorized) {
+                if (linkOut) *linkOut = caches;
+                return handle;
+            }
+            // The sandbox extension was issued but did not authorize this
+            // directory. Release it so the next candidate can be tried.
+            if (gCPKMCM.releaseToken) gCPKMCM.releaseToken(handle);
+            gCPKRejectedTokens += 1;
+            lastError = -5;
         }
-        BOOL authorized = CPKCanOpenPath(canonicalTarget) || CPKCanOpenPath(target) || CPKCanOpenPath(caches);
-        if (authorized) {
-            if (linkOut) *linkOut = caches;
-            return handle;
-        }
-        // The sandbox extension was issued but did not authorize this
-        // directory. Release it so the next candidate can be tried.
-        if (gCPKMCM.releaseToken) gCPKMCM.releaseToken(handle);
-        gCPKRejectedTokens += 1;
-        lastError = -5;
     }
     CPKRestorePath(caches, backup);
     return lastError;
@@ -492,23 +538,57 @@ static void CPKEndEscape(int64_t handle) {
     CPKRestorePath(caches, backup);
 }
 
+// On newer builds the MCM token may only be issued when the app-group Caches
+// symlink points at a container part (or at the exact wallpaper directory),
+// not at a container root. Try the same scopes used by CarPlayWallpaperStudio:
+// exact wallpaper directory -> container Library/Caches -> container root.
+// The caller owns the returned sandbox handle and must call CPKEndEscape.
+static BOOL CPKContainerCacheThroughEscape(NSString *container, NSString **linkOut, int64_t *handleOut) {
+    if (!container.length) return NO;
+    NSString *exactTarget = [container stringByAppendingPathComponent:kCPKCarPlayCacheRelative];
+    NSString *cachesTarget = [container stringByAppendingPathComponent:@"Library/Caches"];
+    NSArray<NSArray<NSString *> *> *variants = @[
+        @[exactTarget, @""],
+        @[cachesTarget, @"MappedImageCache/com.apple.CarPlayApp.wallpaper-images"],
+        @[container, kCPKCarPlayCacheRelative],
+    ];
+
+    for (NSArray<NSString *> *variant in variants) {
+        NSString *link = nil;
+        int64_t handle = CPKEscape(variant[0], &link);
+        if (handle < 0) continue;
+        NSString *cacheDir = variant[1].length
+            ? [link stringByAppendingPathComponent:variant[1]]
+            : link;
+        if (CPKStatDirectory(cacheDir)) {
+            if (linkOut) *linkOut = cacheDir;
+            if (handleOut) *handleOut = handle;
+            else CPKEndEscape(handle);
+            return YES;
+        }
+        CPKEndEscape(handle);
+    }
+    return NO;
+}
+
 static BOOL CPKPrepare(void) {
     if (!CPKLoadMCM() || !CPKMCMReady()) return NO;
     return CPKGroupID().length > 0 && CPKGroupRoot().length > 0;
 }
 
-#pragma mark - CarPlay container discovery
-
-static NSString *CPKContainerIdentifier(NSString *link) {
-    if (!link.length) return nil;
-    NSString *metadataPath = [link stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
-    NSData *data = [NSData dataWithContentsOfFile:metadataPath];
-    if (!data.length) return nil;
-    id plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
-    if (![plist isKindOfClass:[NSDictionary class]]) return nil;
-    id identifier = ((NSDictionary *)plist)[@"MCMMetadataIdentifier"];
-    return [identifier isKindOfClass:[NSString class]] ? identifier : nil;
+static void CPKUpdateScanSummary(void) {
+    gCPKScanSummary = [NSString stringWithFormat:
+        @"fastOK=%ld fastItems=%ld inodeRoots=%ld candidates=%ld tokens=%ld rejected=%ld swapFail=%ld qNil=%ld tNil=%ld cFail=%ld carPlayApps=%ld lookups=%ld lookupHits=%ld lastErr=%lld",
+        (long)gCPKFastEscapes, (long)gCPKFastItems, (long)gCPKInodeRoots,
+        (long)gCPKInodeCandidates, (long)gCPKEscapedCandidates,
+        (long)gCPKRejectedTokens, (long)gCPKSwapFailures,
+        (long)gCPKQueryNilCount, (long)gCPKTokenNilCount,
+        (long)gCPKConsumeFailureCount, (long)gCPKCarPlayCandidates,
+        (long)gCPKPathLookups, (long)gCPKPathLookupHits,
+        (long long)gCPKLastEscapeError];
 }
+
+#pragma mark - CarPlay container discovery
 
 static NSString *CPKFindCarPlayContainer(void) {
     gCPKCarPlayContainerPath = nil;
@@ -524,21 +604,51 @@ static NSString *CPKFindCarPlayContainer(void) {
     gCPKQueryNilCount = 0;
     gCPKTokenNilCount = 0;
     gCPKConsumeFailureCount = 0;
+    gCPKPathLookups = 0;
+    gCPKPathLookupHits = 0;
     gCPKLastEscapeError = 0;
 
     // Fast path: the container path found on a previous run.
     NSString *cached = [[NSUserDefaults standardUserDefaults] stringForKey:kCPKContainerDefaultsKey];
     if (cached.length) {
         NSString *link = nil;
-        int64_t handle = CPKEscape(cached, &link);
-        if (handle >= 0) {
-            NSString *cacheDir = [link stringByAppendingPathComponent:kCPKCarPlayCacheRelative];
-            struct stat st;
-            BOOL present = stat(cacheDir.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode);
+        int64_t handle = 0;
+        if (CPKContainerCacheThroughEscape(CPKCanonicalTargetPath(cached), &link, &handle)) {
             CPKEndEscape(handle);
-            if (present) return cached;
+            return cached;
         }
         [[NSUserDefaults standardUserDefaults] removeObjectForKey:kCPKContainerDefaultsKey];
+    }
+
+    // Current ContainerManager builds allow a class-2 path lookup for system
+    // apps even when a class-7 sandbox token is refused. Studio resolves the
+    // helper/container this way before asking class 7 for the cache part.
+    NSString *lookupFallback = nil;
+    for (NSString *identifier in @[@"com.apple.CarPlayWallpaper", @"com.apple.CarPlayApp"]) {
+        gCPKPathLookups += 1;
+        NSString *lookupPath = CPKQueryContainerPath(2, identifier, 0, 0x900000000ULL);
+        if (!lookupPath.length) continue;
+        NSString *container = CPKCanonicalTargetPath(lookupPath);
+        gCPKPathLookupHits += 1;
+        gCPKCarPlayCandidates += 1;
+        if (!lookupFallback) lookupFallback = container;
+        gCPKCarPlayContainerPath = [container copy];
+        NSString *link = nil;
+        int64_t handle = 0;
+        if (CPKContainerCacheThroughEscape(container, &link, &handle)) {
+            CPKEndEscape(handle);
+            [[NSUserDefaults standardUserDefaults] setObject:container forKey:kCPKContainerDefaultsKey];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            return container;
+        }
+    }
+    // The class-2 identifier is the same one used by the working Studio. If
+    // its container was found but the class-7 lease was refused, continuing
+    // with a 1100-container fsgetpath scan would only hide the real error.
+    if (lookupFallback.length) {
+        gCPKCarPlayContainerPath = [lookupFallback copy];
+        CPKUpdateScanSummary();
+        return lookupFallback;
     }
 
     NSArray<NSString *> *roots = @[
@@ -598,40 +708,23 @@ static NSString *CPKFindCarPlayContainer(void) {
             gCPKInodeCandidates += 1;
             @autoreleasepool {
                 NSString *link = nil;
-                int64_t handle = CPKEscape(candidate, &link);
-                if (handle < 0) {
-                    gCPKLastEscapeError = handle;
+                int64_t handle = 0;
+                if (!CPKContainerCacheThroughEscape(CPKCanonicalTargetPath(candidate), &link, &handle)) {
+                    gCPKLastEscapeError = -5;
                     continue;
                 }
                 gCPKEscapedCandidates += 1;
-                NSString *cacheDir = [link stringByAppendingPathComponent:kCPKCarPlayCacheRelative];
-                struct stat st;
-                BOOL present = stat(cacheDir.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode);
-                if (!present) {
-                    NSString *identifier = CPKContainerIdentifier(link);
-                    if ([identifier isEqualToString:@"com.apple.CarPlayApp"]) {
-                        gCPKCarPlayCandidates += 1;
-                        gCPKCarPlayContainerPath = [candidate copy];
-                    }
-                }
+                gCPKCarPlayCandidates += 1;
+                gCPKCarPlayContainerPath = [candidate copy];
                 CPKEndEscape(handle);
-                if (present) {
-                    [[NSUserDefaults standardUserDefaults] setObject:candidate forKey:kCPKContainerDefaultsKey];
-                    [[NSUserDefaults standardUserDefaults] synchronize];
-                    return candidate;
-                }
+                [[NSUserDefaults standardUserDefaults] setObject:candidate forKey:kCPKContainerDefaultsKey];
+                [[NSUserDefaults standardUserDefaults] synchronize];
+                return candidate;
             }
         }
     }
 
-    gCPKScanSummary = [NSString stringWithFormat:
-        @"fastOK=%ld fastItems=%ld inodeRoots=%ld candidates=%ld tokens=%ld rejected=%ld swapFail=%ld qNil=%ld tNil=%ld cFail=%ld carPlayApps=%ld lastErr=%lld",
-        (long)gCPKFastEscapes, (long)gCPKFastItems, (long)gCPKInodeRoots,
-        (long)gCPKInodeCandidates, (long)gCPKEscapedCandidates,
-        (long)gCPKRejectedTokens, (long)gCPKSwapFailures,
-        (long)gCPKQueryNilCount, (long)gCPKTokenNilCount,
-        (long)gCPKConsumeFailureCount, (long)gCPKCarPlayCandidates,
-        (long long)gCPKLastEscapeError];
+    CPKUpdateScanSummary();
     return nil;
 }
 
@@ -661,24 +754,26 @@ int64_t CarPlayKamuiOpenWallpaperDirectory(char **linkOut, char **errorOut) {
     if (!container) {
         NSString *summary = gCPKScanSummary ?: @"scan summary unavailable";
         NSString *prefix = gCPKCarPlayContainerPath.length
-            ? @"已找到 CarPlayApp 容器，但未找到系统壁纸缓存目录"
-            : @"未找到 CarPlayApp 的容器或系统壁纸缓存";
+            ? @"已找到 CarPlay 容器，但未找到系统壁纸缓存目录"
+            : @"未找到 CarPlay 容器或系统壁纸缓存";
         NSString *message = [NSString stringWithFormat:
             @"%@（%@；iOS %@）", prefix, summary, osVersion];
         CPKSetError(errorOut, message);
         return -4;
     }
 
-    NSString *target = [container stringByAppendingPathComponent:kCPKCarPlayCacheRelative];
     NSString *link = nil;
-    int64_t handle = CPKEscape(target, &link);
-    if (handle < 0) {
-        CPKSetError(errorOut, @"CarPlay 壁纸缓存访问授权失败；请确认系统版本兼容并重试");
+    int64_t handle = 0;
+    if (!CPKContainerCacheThroughEscape(container, &link, &handle)) {
+        NSString *summary = gCPKScanSummary ?: @"scan summary unavailable";
+        NSString *message = [NSString stringWithFormat:
+            @"CarPlay 壁纸缓存访问授权失败（%@；iOS %@）",
+            summary, osVersion];
+        CPKSetError(errorOut, message);
         return -3;
     }
 
-    struct stat st;
-    if (!link.length || stat(link.fileSystemRepresentation, &st) != 0 || !S_ISDIR(st.st_mode)) {
+    if (!link.length || !CPKStatDirectory(link)) {
         CPKEndEscape(handle);
         CPKSetError(errorOut, @"CarPlay 壁纸缓存目录当前不存在或未能读取");
         return -5;
