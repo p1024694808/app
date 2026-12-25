@@ -4771,6 +4771,27 @@
     }
     html[data-theme="light"] #lbMyBar .lb-my-rank { color: #b45309 !important; }
 
+        /* Frosted Glass Podium Container (Always Crisp Over Custom Wallpapers) */
+    html.has-diy-bg .lb-podium {
+      background: linear-gradient(180deg, rgba(16, 20, 30, 0.78) 0%, rgba(10, 13, 20, 0.88) 100%) !important;
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.12) !important;
+      border-radius: 22px 22px 0 0 !important;
+      padding: 20px 8px 0 !important;
+      margin-bottom: -4px !important;
+    }
+    html[data-theme="light"] .lb-podium {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(248, 250, 252, 0.95) 100%) !important;
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(15, 23, 42, 0.08) !important;
+      border-radius: 22px 22px 0 0 !important;
+      padding: 20px 8px 0 !important;
+      margin-bottom: -4px !important;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08) !important;
+    }
+    html[data-theme="light"] .lb-podium-slot .lb-podium-name,
+    html[data-theme="light"] .lb-podium-slot .lb-podium-model { color: #1e293b !important; opacity: 1 !important; }
+
     /* Fix #lbMyBar bottom gap (no row peeking underneath) & seamless podium-to-list transition */
     #lbMyBar {
       bottom: 0 !important;
