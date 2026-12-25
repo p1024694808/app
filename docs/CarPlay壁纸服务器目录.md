@@ -9,11 +9,8 @@
 - 生产目录：`/root/buick-license/wallpaper`
 - 仓库目录：`license-server/wallpaper`
 - 服务端配置：`WALLPAPER_DATA_DIR`，默认取 `DATA_DIR` 同级的 `wallpaper` 目录
-- 部署脚本已创建目录并写入：
-
-```dotenv
-WALLPAPER_DATA_DIR=/root/buick-license/wallpaper
-```
+- 当前生产环境的 `LICENSE_DATA_DIR=/root/buick-license/序列号`，因此默认推导结果就是 `/root/buick-license/wallpaper`
+- 当前生产目录已预置 23 张原厂壁纸；这些文件来自 `www/carplay-previews` 的原厂预览图（960px），后续可以直接用更高分辨率的同名文件覆盖
 
 服务启动时也会自动执行 `mkdir -p`，目录不存在不会阻断服务启动。
 
@@ -106,21 +103,28 @@ GET /api/wallpapers/<URL 编码后的文件名>
 
 ## 5. 部署
 
-在服务器仓库执行已有部署脚本：
+当前生产服务实际运行的是：
 
-```bash
-bash license-server/deploy-centos.sh
+```text
+/root/buick-license/app/server.js
+/root/buick-license/app/.env
+systemd 服务名：buick-license
 ```
 
-脚本会：
+更新运行中的服务端文件：
 
-- 复制更新后的 `server.js` 到 `/opt/buick-license-server`
-- 创建 `/root/buick-license/wallpaper`
-- 把仓库 `license-server/wallpaper/` 下已有的图片同步到这里
-- 写入 `WALLPAPER_DATA_DIR=/root/buick-license/wallpaper`
-- 重启 `buick-license` 服务
+```bash
+scp license-server/server.js root@服务器:/root/buick-license/app/server.js
+ssh root@服务器 "systemctl restart buick-license"
+```
 
-若使用既有 `.env` 手工部署，请保留上文的环境变量；不设置时默认路径同样是 `DATA_DIR` 同级的 `wallpaper` 目录。
+重启后验证：
+
+```bash
+curl -sS https://buick-api.sunywonders.com/api/wallpapers/catalog
+```
+
+仓库里的 `license-server/deploy-centos.sh` 仍使用旧的 `/opt/buick-license-server` 目录布局；它与当前生产机器的服务路径不一致。在使用该脚本前，需要先按实际服务器布局核对，避免把服务装到错误目录。
 
 ## 6. 已完成的本地验证
 

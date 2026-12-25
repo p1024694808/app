@@ -262,9 +262,9 @@ function listCloudModels() {
 
 function wallpaperTitle(base) {
   const spaced = base.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || base;
+  // 只移除被分隔符包围的模式后缀，保留“秋天白天 / 过年晚上”这类原厂标题。
   const withoutMode = spaced
-    .replace(/\b(dark|light|night|day)\b/gi, '')
-    .replace(/(深色|浅色|夜间|夜晚|白天)/g, '')
+    .replace(/(^|\s+)(dark|light|night|day|深色|浅色|夜间|夜晚|白天)(?=$|\s+)/gi, '$1')
     .replace(/\s+/g, ' ')
     .trim();
   return withoutMode || spaced;
