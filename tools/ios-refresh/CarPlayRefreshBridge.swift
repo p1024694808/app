@@ -39,7 +39,7 @@ private final class CPRRemotePairingPortResolver {
     private var connection: NWConnection?
     private var resolvedPort: UInt16?
     private var finished = false
-    private var selectedService: NWEndpoint?
+    private var selectedService: Network.NWEndpoint?
     private var selectedLoopback = false
 
     static func resolve(timeout: TimeInterval = 4) -> UInt16 {
@@ -63,7 +63,7 @@ private final class CPRRemotePairingPortResolver {
         self.browser = browser
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self, !self.finished else { return }
-            let candidates = results.compactMap { result -> (endpoint: NWEndpoint, isLoopback: Bool)? in
+            let candidates = results.compactMap { result -> (endpoint: Network.NWEndpoint, isLoopback: Bool)? in
                 guard case .service = result.endpoint else { return nil }
                 let isLoopback = result.interfaces.contains { $0.name.hasPrefix("lo") }
                 return (endpoint: result.endpoint, isLoopback: isLoopback)
