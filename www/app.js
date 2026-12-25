@@ -139,7 +139,7 @@ function showBootShowroom() {
   document.documentElement.classList.remove('boot-dark');
   applyShowroomTheme();
   rimLight.intensity = 0.95;
-  fillLight.intensity = 0.24;
+  fillLight.intensity = 0.82;
   if (state.activeView === 'home') {
     camera.position.copy(cameraViews.home.pos);
     controls.target.copy(cameraViews.home.target);
@@ -594,7 +594,7 @@ scene.environment = envTextures[state.theme];
 scene.environmentIntensity = 1.0;
 
 // Sculpted Studio Lighting (controlled low diffuse so dark paint never washes out!)
-const hemiLight = new THREE.HemisphereLight(0xdceaff, 0x0c1018, 0.28);
+const hemiLight = new THREE.HemisphereLight(0xe4f0ff, 0x3a465c, 0.58);
 scene.add(hemiLight);
 
 const keyLight = new THREE.DirectionalLight(0xfff8f0, 1.35);
@@ -615,7 +615,7 @@ const rimLight = new THREE.DirectionalLight(0xaad0ff, 0.95);
 rimLight.position.set(4.8, 3.8, 5.6);
 scene.add(rimLight);
 
-const fillLight = new THREE.DirectionalLight(0xd0e3ff, 0.24);
+const fillLight = new THREE.DirectionalLight(0xdceaff, 0.82);
 fillLight.position.set(5.0, 2.0, -3.5);
 scene.add(fillLight);
 
@@ -8552,7 +8552,7 @@ function applyShowroomTheme() {
   scene.environment = envTextures[state.theme];
   scene.environmentIntensity = isLight ? 1.05 : 1.0;
   renderer.toneMappingExposure = isLight ? 1.0 : 0.96;
-  hemiLight.intensity = isLight ? 0.42 : 0.28;
+  hemiLight.intensity = isLight ? 0.78 : 0.58;
   keyLight.intensity = isLight ? 1.48 : 1.35;
   reflectionOpacityUniform.value = isLight ? 0.065 : 0.22;
   shadowMat.opacity = isLight ? 0.72 : 0.96;

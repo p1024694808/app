@@ -4284,8 +4284,8 @@
     /* Deep Obsidian Nighttime Backdrop for Metallic 3D Car Contrast */
     html[data-theme="dark"] body,
     html[data-theme="dark"] .app-shell,
-    html:not([data-theme="light"]) body,
-    html:not([data-theme="light"]) .app-shell {
+    html:not([data-theme="light"]):not(.has-diy-bg) body,
+    html:not([data-theme="light"]):not(.has-diy-bg) .app-shell {
       background: radial-gradient(circle at 50% 22%, #111827 0%, #070a10 56%, #030508 100%) !important;
     }
 
@@ -4721,6 +4721,55 @@
       color: #fde047 !important; font-size: 13px !important; font-weight: 800 !important;
     }
 
+
+    /* Light Theme Adaptation for Leaderboard */
+    html[data-theme="light"] .lb-podium {
+      background: radial-gradient(ellipse 68% 62% at 50% 14%, rgba(234, 179, 8, 0.20) 0%, rgba(251, 191, 36, 0.06) 46%, transparent 76%) !important;
+    }
+    html[data-theme="light"] .lb-podium-slot.r1 .lb-podium-stage {
+      background: linear-gradient(180deg, rgba(254, 240, 138, 0.78) 0%, rgba(253, 224, 71, 0.45) 45%, rgba(255, 255, 255, 0.92) 100%) !important;
+      border-top: 1.5px solid rgba(217, 119, 6, 0.55) !important;
+      border-left: 1px solid rgba(217, 119, 6, 0.22) !important;
+      border-right: 1px solid rgba(217, 119, 6, 0.22) !important;
+      box-shadow: 0 -6px 18px rgba(217, 119, 6, 0.12) !important;
+    }
+    html[data-theme="light"] .lb-podium-slot.r2 .lb-podium-stage {
+      background: linear-gradient(180deg, rgba(226, 232, 240, 0.85) 0%, rgba(203, 213, 225, 0.5) 45%, rgba(255, 255, 255, 0.92) 100%) !important;
+      border-top: 1.5px solid rgba(100, 116, 139, 0.45) !important;
+      border-left: 1px solid rgba(100, 116, 139, 0.2) !important;
+      border-right: 1px solid rgba(100, 116, 139, 0.2) !important;
+    }
+    html[data-theme="light"] .lb-podium-slot.r3 .lb-podium-stage {
+      background: linear-gradient(180deg, rgba(254, 215, 170, 0.82) 0%, rgba(253, 186, 116, 0.46) 45%, rgba(255, 255, 255, 0.92) 100%) !important;
+      border-top: 1.5px solid rgba(194, 65, 12, 0.45) !important;
+      border-left: 1px solid rgba(194, 65, 12, 0.2) !important;
+      border-right: 1px solid rgba(194, 65, 12, 0.2) !important;
+    }
+    html[data-theme="light"] .lb-podium-slot.r1 .lb-podium-glory,
+    html[data-theme="light"] .lb-podium-slot.r1 .lb-podium-val { color: #b45309 !important; }
+    html[data-theme="light"] .lb-podium-slot.r2 .lb-podium-glory,
+    html[data-theme="light"] .lb-podium-slot.r2 .lb-podium-val { color: #334155 !important; }
+    html[data-theme="light"] .lb-podium-slot.r3 .lb-podium-glory,
+    html[data-theme="light"] .lb-podium-slot.r3 .lb-podium-val { color: #9a3412 !important; }
+    html[data-theme="light"] #lbList {
+      background: rgba(255, 255, 255, 0.90) !important;
+      border: 1px solid rgba(15, 23, 42, 0.08) !important;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08) !important;
+    }
+    html[data-theme="light"] #lbList .lb-row {
+      border-bottom: 1px solid rgba(15, 23, 42, 0.06) !important;
+    }
+    html[data-theme="light"] #lbList .lb-row-rank,
+    html[data-theme="light"] #lbList .lb-row-city,
+    html[data-theme="light"] #lbList .lb-row-val span { color: #64748b !important; }
+    html[data-theme="light"] #lbList .lb-row-model,
+    html[data-theme="light"] #lbList .lb-row-val strong { color: #0f172a !important; }
+    html[data-theme="light"] #lbMyBar {
+      background: linear-gradient(135deg, rgba(255, 251, 235, 0.96) 0%, rgba(255, 255, 255, 0.98) 100%) !important;
+      border: 1px solid rgba(217, 119, 6, 0.35) !important;
+      box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.10) !important;
+    }
+    html[data-theme="light"] #lbMyBar .lb-my-rank { color: #b45309 !important; }
 
     /* Fix #lbMyBar bottom gap (no row peeking underneath) & seamless podium-to-list transition */
     #lbMyBar {

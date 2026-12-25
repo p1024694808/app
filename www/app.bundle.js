@@ -47039,7 +47039,7 @@ void main() {
     document.documentElement.classList.remove("boot-dark");
     applyShowroomTheme();
     rimLight.intensity = 0.95;
-    fillLight.intensity = 0.24;
+    fillLight.intensity = 0.82;
     if (state.activeView === "home") {
       camera.position.copy(cameraViews.home.pos);
       controls.target.copy(cameraViews.home.target);
@@ -47457,7 +47457,7 @@ void main() {
   };
   scene.environment = envTextures[state.theme];
   scene.environmentIntensity = 1;
-  var hemiLight = new HemisphereLight(14478079, 790552, 0.28);
+  var hemiLight = new HemisphereLight(15003903, 3819100, 0.58);
   scene.add(hemiLight);
   var keyLight = new DirectionalLight(16775408, 1.35);
   keyLight.position.set(-4.5, 8.2, -5.2);
@@ -47475,7 +47475,7 @@ void main() {
   var rimLight = new DirectionalLight(11194623, 0.95);
   rimLight.position.set(4.8, 3.8, 5.6);
   scene.add(rimLight);
-  var fillLight = new DirectionalLight(13689855, 0.24);
+  var fillLight = new DirectionalLight(14478079, 0.82);
   fillLight.position.set(5, 2, -3.5);
   scene.add(fillLight);
   var cabinLight = new PointLight(8176895, 0, 2.5, 2);
@@ -54776,7 +54776,7 @@ void main() {
     scene.environment = envTextures[state.theme];
     scene.environmentIntensity = isLight ? 1.05 : 1;
     renderer.toneMappingExposure = isLight ? 1 : 0.96;
-    hemiLight.intensity = isLight ? 0.42 : 0.28;
+    hemiLight.intensity = isLight ? 0.78 : 0.58;
     keyLight.intensity = isLight ? 1.48 : 1.35;
     reflectionOpacityUniform.value = isLight ? 0.065 : 0.22;
     shadowMat.opacity = isLight ? 0.72 : 0.96;
