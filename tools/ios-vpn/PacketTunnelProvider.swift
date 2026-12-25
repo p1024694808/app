@@ -27,6 +27,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var loopbackWifiBytes: [UInt8] = []
     private let loopbackQueue = DispatchQueue(label: "buick.capturevpn.loopback")
     private let loopbackStatusKey = "CarPlayLoopbackStatusV1"
+    private var loopbackReadBatches = 0
+    private var loopbackPacketsSeen = 0
+    private var loopbackWrittenPackets = 0
+    private var loopbackLastStatusFlush = 0.0
 
     private var loopbackGroupDefaults: UserDefaults? {
         let group = (Bundle.main.object(forInfoDictionaryKey: "BuickWidgetAppGroup") as? String)
@@ -48,6 +52,24 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         defaults.set(status, forKey: loopbackStatusKey)
         defaults.synchronize()
+    }
+
+    private func loopbackTrafficExtras() -> [String: Any] {
+        [
+            "readBatches": loopbackReadBatches,
+            "packetsSeen": loopbackPacketsSeen,
+            "writtenPackets": loopbackWrittenPackets,
+        ]
+    }
+
+    private func flushLoopbackTrafficStatusIfNeeded(force: Bool = false) {
+        guard loopbackActive else { return }
+        let now = Date().timeIntervalSince1970
+        guard force || now - loopbackLastStatusFlush >= 0.5 else { return }
+        loopbackLastStatusFlush = now
+        var extra = loopbackTrafficExtras()
+        if !loopbackWifiIP.isEmpty { extra["wifiIP"] = loopbackWifiIP }
+        writeLoopbackStatus("ready", extra: extra)
     }
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
@@ -96,7 +118,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let wasLoopback = loopbackActive
         loopbackActive = false
         if wasLoopback {
-            writeLoopbackStatus("stopped", extra: ["reason": reason.rawValue])
+            var extra = loopbackTrafficExtras()
+            extra["reason"] = reason.rawValue
+            if !loopbackWifiIP.isEmpty { extra["wifiIP"] = loopbackWifiIP }
+            writeLoopbackStatus("stopped", extra: extra)
         }
         if listenFD >= 0 {
             Darwin.close(listenFD)
@@ -108,6 +133,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     // MARK: - CarPlay local refresh loopback
 
     private func startLoopbackTunnel(_ completionHandler: @escaping (Error?) -> Void) {
+        loopbackReadBatches = 0
+        loopbackPacketsSeen = 0
+        loopbackWrittenPackets = 0
+        loopbackLastStatusFlush = 0
         guard let wifiIP = wifiIPv4Address(),
               let wifiBytes = ipv4Bytes(wifiIP),
               let localBytes = ipv4Bytes(loopbackLocalIP),
@@ -173,7 +202,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if !rewrittenPackets.isEmpty {
                 self.packetFlow.writePackets(rewrittenPackets, withProtocols: rewrittenProtocols)
             }
-            self.loopbackQueue.async { self.reflectLoopbackPackets() }
+            let seenCount = packets.count
+            let writtenCount = rewrittenPackets.count
+            self.loopbackQueue.async {
+                self.loopbackReadBatches += 1
+                self.loopbackPacketsSeen += seenCount
+                self.loopbackWrittenPackets += writtenCount
+                self.flushLoopbackTrafficStatusIfNeeded()
+                self.reflectLoopbackPackets()
+            }
         }
     }
 

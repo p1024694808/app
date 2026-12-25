@@ -222,6 +222,10 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         let state = (status["state"] as? String) ?? "?"
         let wifi = (status["wifiIP"] as? String) ?? "-"
         var parts = ["扩展=\(state)", "扩展WiFi=\(wifi)"]
+        if let seen = status["packetsSeen"] as? Int, let written = status["writtenPackets"] as? Int {
+            parts.append("扩展读包=\(seen)")
+            parts.append("扩展转发=\(written)")
+        }
         if let error = status["error"] as? String, !error.isEmpty {
             parts.append("扩展错误=\(error)")
         }
