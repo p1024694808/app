@@ -2,6 +2,8 @@
 
 > 适用版本：`6.4.0` build `277`。本文件描述当前分支的真实实现状态，供后续接手的 AI 直接续做。build 273 增加了 loopback 扩展状态诊断；build 274 补上 iOS 27.3 的 class-7 `0x800000000`（bit 35）flag 回退；build 275 增加扩展读包/转发计数；build 276 增加 LaunchServices 容器路径回退；build 277 修复 pinless 配对与设置页配对码输入提示。
 >
+> 最新产物：`deliverables/BuickControl-6.4.0-unsigned.ipa`，6.4.0 build 277，GitHub run [51774570303](https://github.com/p1024694808/app/actions/runs/51774570303)，源码提交 `db69f016`。277 的关键验证点：`allows_pinless_pairing=false`（系统设置必须出现随机 6 位配对码输入框）、取消配对能关闭已 accept 的连接、通知/UI 明确“不在本 App 输入”。**真机验收仍未完成**：需要用户安装 277 后确认系统设置出现配对码输入框并完成配对，再验证 KAMUI 的 `lookups/lookupHits/tokens`、loopback 的 `扩展读包/转发`、AppService 刷新和写入后的自动刷新。
+>
 > **状态**：代码已实现并通过 GitHub Actions 的 Xcode 编译；真机的本机配对、RemotePairing 反射、CoreDevice 信号和旧系统兼容性仍需要逐项验收。不要把“编译通过”写成“真机刷新成功”。
 
 ## 1. 范围和约束
