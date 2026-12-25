@@ -40543,7 +40543,7 @@ void main() {
 
   // www/ota.js
   var APP_BASE_VERSION = "6.4.0";
-  var APP_BUILD = "269";
+  var APP_BUILD = "270";
   var OTA_DB_NAME = "buick_ota_db_v1";
   var OTA_STORE_NAME = "bundles";
   var OTA_ACTIVE_KEY = "active";
@@ -44569,6 +44569,7 @@ void main() {
         supported: false,
         paired: false,
         pairingActive: false,
+        pairingWorkerRunning: false,
         pairingState: "idle",
         pairingPin: "",
         pairingMessage: "",
@@ -44579,6 +44580,8 @@ void main() {
     };
     let sourceRequestSeq = 0;
     let refreshPollTimer = null;
+    const refreshStatusGuard = { inFlight: false };
+    const writeInteractionLocked = () => st.busy || st.refreshBusy || st.refresh.pairingActive || st.refresh.pairingWorkerRunning;
     const setActionMessage = (text, kind = "error") => {
       if (!actionMsg) return;
       const message = String(text || "");
@@ -44611,10 +44614,12 @@ void main() {
           refreshStateEl.textContent = "\u5F53\u524D\u5B89\u88C5\u5305\u672A\u5305\u542B\u672C\u673A\u5237\u65B0\u6A21\u5757";
         } else if (r.pairingActive) {
           refreshStateEl.textContent = r.pairingMessage || "\u6B63\u5728\u51C6\u5907\u672C\u673A\u914D\u5BF9\u2026";
-        } else if (r.paired) {
-          refreshStateEl.textContent = "\u672C\u673A\u5237\u65B0\u5DF2\u51C6\u5907\uFF0C\u6362\u58C1\u7EB8\u4E0D\u9700\u8981\u91CD\u542F App \u6216\u5173\u673A";
         } else if (r.pairingState === "failed" && r.pairingMessage) {
           refreshStateEl.textContent = r.pairingMessage;
+        } else if (r.pairingWorkerRunning) {
+          refreshStateEl.textContent = r.pairingMessage || "\u6B63\u5728\u6536\u5C3E\u672C\u673A\u914D\u5BF9\u2026";
+        } else if (r.paired) {
+          refreshStateEl.textContent = "\u672C\u673A\u5237\u65B0\u5DF2\u51C6\u5907\uFF0C\u6362\u58C1\u7EB8\u4E0D\u9700\u8981\u91CD\u542F App \u6216\u5173\u673A";
         } else {
           refreshStateEl.textContent = "\u9996\u6B21\u4F7F\u7528\u9700\u5B8C\u6210\u672C\u673A\u914D\u5BF9\uFF08\u4EC5\u4E00\u6B21\uFF09\uFF0C\u4E4B\u540E\u5373\u53EF\u514D\u91CD\u542F\u5237\u65B0";
         }
@@ -44624,25 +44629,26 @@ void main() {
         pairCodeEl.textContent = r.pairingPin ? `\u914D\u5BF9\u7801  ${r.pairingPin}` : "";
       }
       if (pairBtn) {
-        pairBtn.hidden = r.pairingActive || r.paired;
-        pairBtn.disabled = !r.supported || st.refreshBusy;
+        pairBtn.hidden = r.pairingActive;
+        pairBtn.textContent = r.paired ? "\u91CD\u65B0\u914D\u5BF9" : "\u672C\u673A\u914D\u5BF9";
+        pairBtn.disabled = !r.supported || st.busy || st.refreshBusy || r.pairingWorkerRunning;
       }
       if (refreshCarPlayBtn) {
         refreshCarPlayBtn.hidden = !r.paired;
-        refreshCarPlayBtn.disabled = !r.supported || !r.paired || st.refreshBusy;
+        refreshCarPlayBtn.disabled = !r.supported || !r.paired || st.busy || st.refreshBusy || r.pairingActive || r.pairingWorkerRunning;
         refreshCarPlayBtn.textContent = st.refreshBusy ? "\u6B63\u5728\u5237\u65B0 CarPlay\u2026" : "\u5237\u65B0 CarPlay";
       }
       if (openSettingsBtn) {
         const waiting = r.pairingActive && ["preparing", "waiting", "confirming"].includes(r.pairingState);
         openSettingsBtn.hidden = !waiting;
-        openSettingsBtn.disabled = !waiting;
+        openSettingsBtn.disabled = !waiting || st.busy || st.refreshBusy;
       }
       if (cancelPairBtn) {
         cancelPairBtn.hidden = !r.pairingActive;
-        cancelPairBtn.disabled = !r.pairingActive;
+        cancelPairBtn.disabled = !r.pairingActive || st.busy || st.refreshBusy;
       }
       if (reloadCacheBtn) {
-        reloadCacheBtn.disabled = st.busy || st.refreshBusy;
+        reloadCacheBtn.disabled = writeInteractionLocked();
       }
     };
     const renderState = () => {
@@ -44675,12 +44681,12 @@ void main() {
         }
       }
       if (restoreBtn) {
-        restoreBtn.disabled = !target || !target.hasBackup || st.busy;
+        restoreBtn.disabled = !target || !target.hasBackup || writeInteractionLocked();
         restoreBtn.style.opacity = !target || !target.hasBackup ? "0.45" : "1";
       }
       if (applyBtn) {
-        applyBtn.disabled = st.busy;
-        applyBtn.textContent = st.busy ? "\u6B63\u5728\u5199\u5165 CarPlay\u2026" : st.sourceLoading ? "\u6B63\u5728\u52A0\u8F7D\u58C1\u7EB8\u2026" : "\u5199\u5165 CarPlay \u58C1\u7EB8";
+        applyBtn.disabled = writeInteractionLocked();
+        applyBtn.textContent = st.busy ? "\u6B63\u5728\u5199\u5165 CarPlay\u2026" : st.refreshBusy ? "\u6B63\u5728\u5237\u65B0 CarPlay\u2026" : st.refresh.pairingActive || st.refresh.pairingWorkerRunning ? "\u6B63\u5728\u672C\u673A\u914D\u5BF9\u2026" : st.sourceLoading ? "\u6B63\u5728\u52A0\u8F7D\u58C1\u7EB8\u2026" : "\u5199\u5165 CarPlay \u58C1\u7EB8";
       }
     };
     const renderFactoryGrid = () => {
@@ -44832,29 +44838,35 @@ void main() {
       renderState();
     };
     const refreshRefreshStatus = async () => {
-      const plugin = getCarPlayPlugin();
-      if (!plugin?.getRefreshStatus) {
-        st.refresh.supported = false;
-        renderRefreshState();
-        return;
-      }
-      st.refresh.supported = true;
+      if (refreshStatusGuard.inFlight) return;
+      refreshStatusGuard.inFlight = true;
       try {
-        const status = await plugin.getRefreshStatus();
-        st.refresh = {
-          supported: true,
-          paired: Boolean(status?.paired),
-          pairingActive: Boolean(status?.pairingActive),
-          pairingState: String(status?.pairingState || "idle"),
-          pairingPin: String(status?.pairingPin || ""),
-          pairingMessage: String(status?.pairingMessage || ""),
-          hostName: String(status?.hostName || "BuickControl")
-        };
-      } catch (err) {
-        st.refresh.supported = false;
-        st.refresh.pairingMessage = err?.message || "\u8BFB\u53D6\u672C\u673A\u5237\u65B0\u72B6\u6001\u5931\u8D25";
+        const plugin = getCarPlayPlugin();
+        if (!plugin?.getRefreshStatus) {
+          st.refresh.supported = false;
+          return;
+        }
+        st.refresh.supported = true;
+        try {
+          const status = await plugin.getRefreshStatus();
+          st.refresh = {
+            supported: true,
+            paired: Boolean(status?.paired),
+            pairingActive: Boolean(status?.pairingActive),
+            pairingWorkerRunning: Boolean(status?.pairingWorkerRunning),
+            pairingState: String(status?.pairingState || "idle"),
+            pairingPin: String(status?.pairingPin || ""),
+            pairingMessage: String(status?.pairingMessage || ""),
+            hostName: String(status?.hostName || "BuickControl")
+          };
+        } catch (err) {
+          st.refresh.supported = false;
+          st.refresh.pairingMessage = err?.message || "\u8BFB\u53D6\u672C\u673A\u5237\u65B0\u72B6\u6001\u5931\u8D25";
+        }
+      } finally {
+        refreshStatusGuard.inFlight = false;
+        renderRefreshState();
       }
-      renderRefreshState();
     };
     const startRefreshPolling = () => {
       if (refreshPollTimer) return;
@@ -44881,7 +44893,12 @@ void main() {
         }
         return false;
       }
-      if (st.refreshBusy) return false;
+      if (st.busy || st.refreshBusy || st.refresh.pairingActive || st.refresh.pairingWorkerRunning) {
+        if (!quiet && (st.refresh.pairingActive || st.refresh.pairingWorkerRunning)) {
+          notify("\u672C\u673A\u914D\u5BF9\u6B63\u5728\u8FDB\u884C\uFF0C\u8BF7\u7A0D\u5019", "info");
+        }
+        return false;
+      }
       st.refreshBusy = true;
       st.refreshLastError = "";
       setActionMessage("\u6B63\u5728\u5237\u65B0 CarPlay \u58C1\u7EB8\u8FDB\u7A0B\u2026", "info");
@@ -44918,12 +44935,17 @@ void main() {
       stopRefreshPolling();
     });
     reloadCacheBtn?.addEventListener("click", async () => {
-      if (st.busy || st.refreshBusy) return;
+      if (writeInteractionLocked()) return;
       setActionMessage("\u6B63\u5728\u91CD\u65B0\u8BFB\u53D6 CarPlay \u7F13\u5B58\u2026", "info");
       await refreshNativeState();
-      notify("\u5DF2\u91CD\u65B0\u8BFB\u53D6 CarPlay \u7F13\u5B58", "success");
+      if (st.nativeMessage) {
+        notify(st.nativeMessage, "error");
+      } else {
+        notify("\u5DF2\u91CD\u65B0\u8BFB\u53D6 CarPlay \u7F13\u5B58", "success");
+      }
     });
     pairBtn?.addEventListener("click", async () => {
+      if (st.busy || st.refreshBusy || st.refresh.pairingWorkerRunning) return;
       const plugin = getCarPlayPlugin();
       if (!plugin?.startRefreshPairing) {
         notify("\u5F53\u524D\u5B89\u88C5\u5305\u672A\u5305\u542B\u672C\u673A\u914D\u5BF9\u6A21\u5757", "error");
@@ -44946,6 +44968,7 @@ void main() {
       }
     });
     cancelPairBtn?.addEventListener("click", async () => {
+      if (st.busy || st.refreshBusy) return;
       const plugin = getCarPlayPlugin();
       if (!plugin?.cancelRefreshPairing) return;
       try {
@@ -45005,7 +45028,7 @@ void main() {
       diyInput.value = "";
     });
     applyBtn?.addEventListener("click", async () => {
-      if (st.busy) return;
+      if (writeInteractionLocked()) return;
       if (st.sourceLoading) {
         notify("\u58C1\u7EB8\u539F\u56FE\u6B63\u5728\u52A0\u8F7D\uFF0C\u8BF7\u7A0D\u5019", "info");
         return;
@@ -45036,6 +45059,8 @@ void main() {
         });
         notify(res?.message || "\u5DF2\u5199\u5165 CarPlay \u58C1\u7EB8", "success");
         await refreshNativeState();
+        st.busy = false;
+        renderState();
         if (st.refresh.paired && st.connected) {
           await performRefreshCarPlay();
         } else if (!st.refresh.paired) {
@@ -45051,7 +45076,7 @@ void main() {
       }
     });
     restoreBtn?.addEventListener("click", async () => {
-      if (st.busy) return;
+      if (writeInteractionLocked()) return;
       const plugin = getCarPlayPlugin();
       if (!plugin?.restoreTarget) {
         notify("\u5F53\u524D\u73AF\u5883\u672A\u52A0\u8F7D iOS CarPlay \u58C1\u7EB8\u539F\u751F\u63D2\u4EF6", "error");
@@ -45075,6 +45100,8 @@ void main() {
         st.sourceLoading = false;
         notify(res?.message || "\u5DF2\u6062\u590D\u539F\u5382\u7CFB\u7EDF\u58C1\u7EB8", "success");
         await refreshNativeState();
+        st.busy = false;
+        renderState();
         if (st.refresh.paired && st.connected) {
           await performRefreshCarPlay();
         }

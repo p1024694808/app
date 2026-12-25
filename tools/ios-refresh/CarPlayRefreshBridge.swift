@@ -28,6 +28,100 @@ private let cprPairingPinCallback: @convention(c) (UnsafePointer<CChar>?, Unsafe
     CarPlayRefreshBridge.shared.recordPairingPin(String(cString: pin))
 }
 
+// RemotePairing advertises its active port over Bonjour. The port is usually
+// 49152, but it is not guaranteed; resolving it (with 49152 as fallback)
+// avoids hard-failing when the system picks a different port.
+private final class CPRRemotePairingPortResolver {
+    static let fallback: UInt16 = 49152
+    private let queue = DispatchQueue(label: "com.buick.carplayrefresh.port")
+    private let completion = DispatchSemaphore(value: 0)
+    private var browser: NWBrowser?
+    private var connection: NWConnection?
+    private var resolvedPort: UInt16?
+    private var finished = false
+    private var selectedService: NWEndpoint?
+    private var selectedLoopback = false
+
+    static func resolve(timeout: TimeInterval = 4) -> UInt16 {
+        let worker = CPRRemotePairingPortResolver()
+        worker.queue.async { worker.startDiscovery() }
+        _ = worker.completion.wait(timeout: .now() + timeout)
+        return worker.queue.sync {
+            worker.finishDiscovery()
+            return worker.resolvedPort ?? fallback
+        }
+    }
+
+    private func startDiscovery() {
+        guard !finished else { return }
+        let parameters = NWParameters.tcp
+        parameters.includePeerToPeer = true
+        let browser = NWBrowser(
+            for: .bonjour(type: "_remotepairing._tcp", domain: "local."),
+            using: parameters
+        )
+        self.browser = browser
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            guard let self, !self.finished else { return }
+            let candidates = results.compactMap { result -> (endpoint: NWEndpoint, isLoopback: Bool)? in
+                guard case .service = result.endpoint else { return nil }
+                let isLoopback = result.interfaces.contains { $0.name.hasPrefix("lo") }
+                return (endpoint: result.endpoint, isLoopback: isLoopback)
+            }
+            guard let selected = candidates.first(where: { $0.isLoopback }) ?? candidates.first else { return }
+            if self.selectedService != nil && (self.selectedLoopback || !selected.isLoopback) {
+                return
+            }
+            self.selectedService = selected.endpoint
+            self.selectedLoopback = selected.isLoopback
+            self.connection?.cancel()
+            let connection = NWConnection(to: selected.endpoint, using: parameters)
+            self.connection = connection
+            connection.pathUpdateHandler = { [weak self, weak connection] path in
+                guard let self, let connection, self.connection === connection, !self.finished else { return }
+                if path.status == .satisfied {
+                    self.recordResolvedPort(from: connection)
+                }
+            }
+            connection.stateUpdateHandler = { [weak self, weak connection] state in
+                guard let self, let connection, self.connection === connection, !self.finished else { return }
+                switch state {
+                case .ready, .waiting:
+                    self.recordResolvedPort(from: connection)
+                case .failed:
+                    self.finishDiscovery()
+                default:
+                    break
+                }
+            }
+            connection.start(queue: self.queue)
+        }
+        browser.stateUpdateHandler = { [weak self] state in
+            if case .failed = state {
+                self?.finishDiscovery()
+            }
+        }
+        browser.start(queue: queue)
+    }
+
+    private func recordResolvedPort(from connection: NWConnection) {
+        guard case .hostPort(_, let port) = connection.currentPath?.remoteEndpoint,
+              port.rawValue != 0 else { return }
+        resolvedPort = port.rawValue
+        finishDiscovery()
+    }
+
+    private func finishDiscovery() {
+        guard !finished else { return }
+        finished = true
+        browser?.cancel()
+        browser = nil
+        connection?.cancel()
+        connection = nil
+        completion.signal()
+    }
+}
+
 final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
     static let shared = CarPlayRefreshBridge()
 
@@ -38,10 +132,10 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
     private let hostName = "BuickControl"
     private let hostModel = "Mac17,7"
     private let targetIP = "10.7.0.1"
-    private let remotePairingPort: UInt16 = 49152
     private let tunnelDescription = "CarPlay 本机刷新"
 
     private var pairingActive = false
+    private var pairingWorkerRunning = false
     private var pairingState = "idle"
     private var pairingMessage = ""
     private var pairingPin = ""
@@ -70,6 +164,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
     func status() -> [String: Any] {
         stateLock.lock()
         let active = pairingActive
+        let workerRunning = pairingWorkerRunning
         let state = pairingState
         let message = pairingMessage
         let pin = pairingPin
@@ -78,6 +173,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         return [
             "paired": hasPairingFile,
             "pairingActive": active,
+            "pairingWorkerRunning": workerRunning,
             "pairingState": state,
             "pairingPin": pin,
             "pairingMessage": message,
@@ -103,20 +199,29 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
 
     func startPairing() {
         stateLock.lock()
-        if pairingActive {
+        if pairingActive || pairingWorkerRunning {
             stateLock.unlock()
             return
         }
         let runID = UUID()
         activePairingID = runID
         pairingActive = true
+        pairingWorkerRunning = true
         pairingState = "preparing"
         pairingMessage = "正在准备本机配对服务…"
         pairingPin = ""
         stateLock.unlock()
 
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        startAudioKeepAlive()
+        if !startAudioKeepAlive() {
+            setPairingState("failed", message: "静音保活音频启动失败，请保持 App 在前台后重试", active: false)
+            stateLock.lock()
+            if activePairingID == runID { activePairingID = nil }
+            pairingWorkerRunning = false
+            stateLock.unlock()
+            removePairingPinNotification()
+            return
+        }
         pairingQueue.async { [weak self] in
             self?.runPairing(runID: runID)
         }
@@ -169,6 +274,9 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
                 stopAudioKeepAlive()
                 removePairingPinNotification()
             }
+            stateLock.lock()
+            pairingWorkerRunning = false
+            stateLock.unlock()
         }
 
         let prepareError = altIRK.withUnsafeMutableBufferPointer { buffer in
@@ -218,7 +326,23 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
 
         startAdvertising(serviceID: serviceID, port: listenerPort(listener), txt: txt)
 
-        let connection = Darwin.accept(listener, nil, nil)
+        // Poll a non-blocking listener so cancelling does not strand the
+        // serial pairing queue inside a blocking accept().
+        let currentFlags = fcntl(listener, F_GETFL, 0)
+        if currentFlags >= 0 {
+            _ = fcntl(listener, F_SETFL, currentFlags | O_NONBLOCK)
+        }
+        var connection: Int32 = -1
+        while isCurrentPairing(runID) {
+            connection = Darwin.accept(listener, nil, nil)
+            if connection >= 0 { break }
+            if errno == EAGAIN || errno == EWOULDBLOCK {
+                usleep(80_000)
+                continue
+            }
+            if errno == EINTR { continue }
+            break
+        }
         guard connection >= 0 else {
             if isCurrentPairing(runID) {
                 failPairing(runID, message: "本机配对监听已关闭")
@@ -350,12 +474,13 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
 
     func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
         stateLock.lock()
-        guard pairingActive, netService === sender else {
-            stateLock.unlock()
-            return
-        }
-        pairingMessage = "公布本机配对服务失败，请检查本地网络权限后重试"
+        let active = pairingActive
+        let runID = activePairingID
+        let matches = netService === sender
         stateLock.unlock()
+        guard active, matches, let runID else { return }
+        failPairing(runID, message: "公布本机配对服务失败，请检查本地网络权限后重试")
+        closeListener()
     }
 
     private func makePairingListener() throws -> Int32 {
@@ -422,8 +547,8 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
 
     // MARK: - Pairing audio and notifications
 
-    private func startAudioKeepAlive() {
-        guard audioPlayer == nil else { return }
+    private func startAudioKeepAlive() -> Bool {
+        guard audioPlayer == nil else { return true }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
@@ -435,10 +560,11 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
             player.play()
             audioPlayer = player
             audioSessionActive = true
+            return true
         } catch {
-            // Pairing still works while the app stays in the foreground.
             audioPlayer = nil
             audioSessionActive = false
+            return false
         }
     }
 
@@ -549,8 +675,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
             proto.providerBundleIdentifier = providerID
             proto.serverAddress = targetIP
             proto.providerConfiguration = [
-                "mode": "loopback",
-                "remotePort": Int(remotePairingPort)
+                "mode": "loopback"
             ]
             manager.protocolConfiguration = proto
             manager.localizedDescription = tunnelDescription
@@ -563,7 +688,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
                 saveError = error
                 saveSemaphore.signal()
             }
-            guard saveSemaphore.wait(timeout: .now() + 15) == .success else {
+            guard saveSemaphore.wait(timeout: .now() + 30) == .success else {
                 throw CPRRefreshError(message: "保存本机刷新 VPN 配置超时，请在系统弹窗中允许 VPN 配置")
             }
             if let saveError {
@@ -590,25 +715,14 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
             }
         }
 
-        let start = Date()
-        let deadline = start.addingTimeInterval(25)
-        var sawConnecting = false
+        // The first activation shows a system VPN permission prompt. Keep
+        // waiting while the prompt is open; the status may stay disconnected
+        // until the user responds.
+        let deadline = Date().addingTimeInterval(40)
         while Date() < deadline {
-            switch manager.connection.status {
-            case .connected:
+            if manager.connection.status == .connected {
                 usleep(250_000)
                 return manager
-            case .connecting, .reasserting:
-                sawConnecting = true
-            case .disconnecting:
-                sawConnecting = true
-            case .disconnected, .invalid:
-                if sawConnecting || Date().timeIntervalSince(start) > 2 {
-                    manager.connection.stopVPNTunnel()
-                    throw CPRRefreshError(message: "本机刷新 VPN 未能连接，请确认已允许 VPN 配置并保持 Wi-Fi 连接")
-                }
-            @unknown default:
-                break
             }
             usleep(250_000)
         }
@@ -632,10 +746,11 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         }
         let pairingFile = try readPairingFile()
         defer { rp_pairing_file_free(pairingFile) }
+        let remotePort = CPRRemotePairingPortResolver.resolve()
         let manager = try startLoopbackTunnel()
         defer { stopLoopbackTunnel(manager) }
 
-        let tunnelResult = try createCoreDeviceTunnel(pairingFile: pairingFile)
+        let tunnelResult = try createCoreDeviceTunnel(pairingFile: pairingFile, port: remotePort)
         defer {
             if let handshake = tunnelResult.handshake { rsd_handshake_free(handshake) }
             if let adapter = tunnelResult.adapter { adapter_free(adapter) }
@@ -646,7 +761,7 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         )
         defer { app_service_free(appService) }
 
-        var before = try listCarPlayWallpaperProcesses(appService)
+        let before = try listCarPlayWallpaperProcesses(appService)
         guard !before.isEmpty else {
             throw CPRRefreshError(message: "壁纸进程当前未运行。请先连接 CarPlay，并进入壁纸或桌面后重试")
         }
@@ -657,24 +772,33 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
 
         // SIGTERM lets the process exit cleanly; if it is still there, fall
         // back to SIGKILL so the service can be recreated immediately.
-        sendSignal(appService, pid: old.pid, signal: Int32(SIGTERM))
+        try sendSignal(appService, pid: old.pid, signal: Int32(SIGTERM))
         usleep(900_000)
-        var after = try? listCarPlayWallpaperProcesses(appService)
-        var afterPids = after?.map { $0.pid } ?? []
-        if afterPids.contains(old.pid) {
-            sendSignal(appService, pid: old.pid, signal: Int32(SIGKILL))
+        var after = try listCarPlayWallpaperProcesses(appService)
+        if after.contains(where: { $0.pid == old.pid }) {
+            try sendSignal(appService, pid: old.pid, signal: Int32(SIGKILL))
             usleep(650_000)
-            after = try? listCarPlayWallpaperProcesses(appService)
-            afterPids = after?.map { $0.pid } ?? []
+            after = try listCarPlayWallpaperProcesses(appService)
         }
-        if afterPids.contains(old.pid) {
+        if after.contains(where: { $0.pid == old.pid }) {
             throw CPRRefreshError(message: "刷新信号已发送，但旧壁纸进程仍未退出（PID: \(old.pid)）")
         }
+        if after.isEmpty {
+            for _ in 0..<6 {
+                usleep(250_000)
+                after = try listCarPlayWallpaperProcesses(appService)
+                if !after.isEmpty { break }
+            }
+        }
+        let afterPids = after.map { $0.pid }
+        let message = after.isEmpty
+            ? "刷新信号已发送，旧壁纸进程已退出；请返回 CarPlay 桌面查看"
+            : "CarPlay 壁纸进程已刷新，请返回 CarPlay 桌面查看新图片"
         return [
             "ok": true,
             "beforePid": Int(old.pid),
             "afterPids": afterPids.map { Int($0) },
-            "message": "CarPlay 壁纸进程已刷新，请返回 CarPlay 桌面查看新图片"
+            "message": message
         ]
     }
 
@@ -697,11 +821,11 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         var handshake: OpaquePointer?
     }
 
-    private func createCoreDeviceTunnel(pairingFile: OpaquePointer) throws -> CoreDeviceTunnel {
+    private func createCoreDeviceTunnel(pairingFile: OpaquePointer, port: UInt16) throws -> CoreDeviceTunnel {
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = remotePairingPort.bigEndian
+        address.sin_port = port.bigEndian
         guard inet_pton(AF_INET, targetIP, &address.sin_addr) == 1 else {
             throw CPRRefreshError(message: "本机刷新目标地址无效")
         }
@@ -775,10 +899,11 @@ final class CarPlayRefreshBridge: NSObject, NetServiceDelegate {
         return matches
     }
 
-    private func sendSignal(_ appService: OpaquePointer, pid: UInt32, signal: Int32) {
+    private func sendSignal(_ appService: OpaquePointer, pid: UInt32, signal: Int32) throws {
         var response: UnsafeMutablePointer<SignalResponseC>?
         if let error = app_service_send_signal(appService, pid, UInt32(signal), &response) {
-            _ = consumeFFIError(error, fallback: "发送刷新信号失败")
+            if let response { app_service_free_signal_response(response) }
+            throw CPRRefreshError(message: consumeFFIError(error, fallback: "发送刷新信号失败"))
         }
         if let response {
             app_service_free_signal_response(response)

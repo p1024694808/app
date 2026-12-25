@@ -65,12 +65,14 @@ if (fs.existsSync(infoPath)) {
   const backgroundModes = Array.isArray(info.UIBackgroundModes) ? info.UIBackgroundModes : [];
   info.UIBackgroundModes = [...new Set([...backgroundModes, 'audio'])];
 
-  const bonjour = Array.isArray(info.NSBonjourServices) ? info.NSBonjourServices : [];
+  const bonjour = (Array.isArray(info.NSBonjourServices) ? info.NSBonjourServices : [])
+    .filter(item => typeof item !== 'string' || !/^_(remotepairing|stikpairprobe).*_tcp\.?$/.test(item));
   info.NSBonjourServices = [...new Set([
     ...bonjour,
-    '_remotepairing-pairable-host._tcp.',
-    '_remotepairing._tcp.',
-    '_remotepairing-manual-pairing._tcp.',
+    '_remotepairing-pairable-host._tcp',
+    '_remotepairing._tcp',
+    '_remotepairing-manual-pairing._tcp',
+    '_stikpairprobe._tcp',
   ])];
   if (!info.NSLocalNetworkUsageDescription) {
     info.NSLocalNetworkUsageDescription = '用于在本机配对壁纸刷新服务，并向 CarPlay 壁纸进程发送刷新信号。';

@@ -22,7 +22,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var loopbackWifiIP = ""
     private let loopbackLocalIP = "10.7.1.1"
     private let loopbackTargetIP = "10.7.0.1"
-    private var loopbackRemotePort: UInt16 = 49152
     private var loopbackLocalBytes: [UInt8] = []
     private var loopbackTargetBytes: [UInt8] = []
     private var loopbackWifiBytes: [UInt8] = []
@@ -32,9 +31,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let configuration = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
         let mode = (options?["mode"] as? String) ?? (configuration?["mode"] as? String) ?? ""
         if mode == "loopback" {
-            if let port = configuration?["remotePort"] as? Int, port > 0, port <= 65535 {
-                loopbackRemotePort = UInt16(port)
-            }
             startLoopbackTunnel(completionHandler)
             return
         }
