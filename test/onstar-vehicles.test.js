@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
+const { createHash, createHmac, createDecipheriv } = require('node:crypto');
 const esbuild = require('esbuild');
 
 async function loadNativeClient() {
@@ -745,7 +745,8 @@ test('openTrunk sends microService openTrunk first and falls back to legacy unlo
 
   const sent = [];
   client._postWithAuthRetry = async (apiPath, body) => {
-    if (apiPath === '/sos/vehoa/v2/remote/control') {
+    if (apiPath === '/sos/vehoa/v3/remote/control') {
+      assert.equal(body.mqttSupported, true);
       sent.push({ type: body.type, channel: body.requestChannel });
       if (body.type === 'openTrunk') {
         return { bizCode: 'E7701', bizMsg: 'unsupported command' };
@@ -762,6 +763,94 @@ test('openTrunk sends microService openTrunk first and falls back to legacy unlo
   ]);
   assert.equal(res.requestId, 'req-fallback-1');
   assert.equal(res.usedCmd, 'unlockTrunk');
+});
+
+test('v3 token2 sends an AES-encrypted standard-base64 JWT with picId/x/y', async () => {
+  const Client = await loadNativeClient();
+  const client = new Client();
+  let captured;
+  globalThis.window = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        CapacitorHttp: {
+          request: async opts => {
+            captured = opts;
+            return { status: 200, headers: {}, data: { access_token: 'tok', idpUserId: 'IDPO99C63796' } };
+          },
+        },
+      },
+    },
+  };
+  try {
+    const payload = {
+      username: '13800000000',
+      password: 'A'.repeat(64),
+      device_id: 'device-1',
+      scope: 'msso onstar mag_subscriber mag_visitor',
+      grant_type: 'password',
+      timestamp: '2026-12-26T10:26:09.967Z',
+      client_id: 'ONSTAR_CHINA_MOBILE_AND_80',
+      nonce: '11111111-1111-4111-8111-111111111111',
+      assertion: null,
+    };
+    await client._postNativeOAuthJwt(payload, '?picId=p&x=1&y=2');
+    assert.equal(captured.url, 'https://api.shanghaionstar.com/api/v3/oauth2/token2?picId=p&x=1&y=2');
+    assert.equal(captured.headers['Content-Type'], 'application/json;charset=UTF-8');
+    const decipher = createDecipheriv(
+      'aes-128-cbc',
+      Buffer.from('360fe65ae392fec2'),
+      Buffer.from('360fe65ae392fec2')
+    );
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(captured.data, 'base64')),
+      decipher.final(),
+    ]).toString('utf8');
+    const [h, p, s] = decrypted.split('.');
+    assert.equal(Buffer.from(h, 'base64').toString('utf8'), '{"alg":"HS256","typ":"JWT"}');
+    assert.deepEqual(JSON.parse(Buffer.from(p, 'base64').toString('utf8')), payload);
+    const expected = createHmac('sha256', 'oNQYdymp6CdQM3fLHV80')
+      .update(`${h}.${p}`).digest('base64').replace(/=+$/g, '');
+    assert.equal(s, expected);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test('v3 remote control signs canonical JSON with the ONSTAR HMAC headers', async () => {
+  const Client = await loadNativeClient();
+  const client = new Client();
+  client.configure({
+    username: 'QWE962464',
+    vin: 'LSGZV8353PD145538',
+    accessSession: { accessToken: 'tok', expiresAt: Date.now() / 1000 + 1800 },
+  });
+  let captured;
+  client._sendHttp = async (method, url, body, headers) => {
+    captured = { method, url, body, headers };
+    return { bizCode: 'E0000' };
+  };
+  const body = {
+    vin: 'LSGZV8353PD145538',
+    type: 'diagnostics',
+    requestChannel: 'legacy',
+    mqttSupported: true,
+  };
+  await client._request('POST', '/sos/vehoa/v3/remote/control', body, {}, true);
+
+  const canonical = '{"mqttSupported":true,"requestChannel":"legacy","type":"diagnostics","vin":"LSGZV8353PD145538"}';
+  assert.equal(captured.url, 'https://api.shanghaionstar.com/sos/vehoa/v3/remote/control');
+  assert.equal(captured.body, canonical);
+  assert.equal(captured.headers.channel, 'ONSTAR');
+  assert.equal(captured.headers.idpUserId, 'QWE962464');
+  assert.equal(captured.headers.Authorization, 'Bearer tok');
+  const bodyHash = createHash('sha256').update(canonical).digest('hex');
+  const expected = createHmac('sha256', 'a060c797bf3c70e96b665340baf7cb3924f787788a3accb75ad93d8b24b14795')
+    .update('QWE962464' + bodyHash + captured.headers['x-api-timestamp'] + captured.headers['x-api-nonce'])
+    .digest('hex');
+  assert.equal(captured.headers['x-api-signature'], expected);
+  assert.equal(captured.headers.signature,
+    createHash('md5').update('ONSTAR' + captured.headers.ts + 'remotesdk_header_sgm1234').digest('hex'));
 });
 
 test('buildTelemetry parses HEADLIGHTS STATUS and CONTENT THEFT DETERRENT STATE from OnStar 11.2.2 diagnostics', async () => {

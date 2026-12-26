@@ -2,7 +2,7 @@
  * Native iOS CapacitorHttp OnStar China Client (Native iOS App Protocol)
  *
  * 直接通过 iPhone 原生 URLSession (CapacitorHttp) 请求 https://api.shanghaionstar.com，
- * 全链路采用安吉星原生 iOS 协议（/api/v1/oauth/token JWT 账号密码直登 + 原生车控/车况/档案接口），
+ * 全链路采用安吉星 v3 原生协议（/api/v3/oauth2/token2 AES-JWT 登录 + 带 HMAC 签名的 remote/control、remote/result），
  * 账号密码与 Token 仅留在本机，不经过任何第三方服务器。
  */
 
@@ -17,6 +17,14 @@ const CLIENT_INFO = 'IPHONE_LARGE_27.200001_110201_zh-CN_iPhone 16 Pro Max_Hcbwo
 const CLIENT_VERSION = '11.2.1';
 const NATIVE_USER_AGENT = 'SOSMAPP_onstar-ios_V.11.2.1__release/11.2.1 (iPhone; iOS 27.2.1; Scale/3.00)';
 const AES_KEY_STR = '360fe65ae392fec2';
+const ONSTAR_V3_JWT_SECRET = 'oNQYdymp6CdQM3fLHV80';
+const ONSTAR_V3_HMAC_SECRET = 'a060c797bf3c70e96b665340baf7cb3924f787788a3accb75ad93d8b24b14795';
+const ONSTAR_V3_CHANNEL = 'ONSTAR';
+const ONSTAR_V3_REMOTE_PATHS = new Set([
+  '/sos/vehoa/v3/remote/control',
+  '/sos/vehoa/v3/remote/result',
+  '/sos/vehoa/v3/remote/suite',
+]);
 const TOKEN_MARGIN_SEC = 180;
 const PIN_TTL_SEC = 300;
 const HTTP_TIMEOUT_MS = 30000;
@@ -281,6 +289,129 @@ function encodeOnStarJwt(payloadObj, secret = 'secret') {
   const p = base64UrlEncodeBytes(enc.encode(JSON.stringify(payloadObj)));
   const sig = base64UrlEncodeBytes(hmacSha256Bytes(enc.encode(secret), enc.encode(`${h}.${p}`)));
   return `${h}.${p}.${sig}`;
+}
+
+function base64NoPadBytes(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const b64 = typeof btoa === 'function' ? btoa(bin) : Buffer.from(bytes).toString('base64');
+  return b64.replace(/=+$/g, '');
+}
+
+// 官方安吉星 v3 OAuth 的 JWT：标准 Base64（+ 和 / 保留，只去掉 =），不是 base64url。
+function encodeOnStarJwtV3(payloadObj) {
+  const enc = new TextEncoder();
+  const h = base64NoPadBytes(enc.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+  const p = base64NoPadBytes(enc.encode(JSON.stringify(payloadObj)));
+  const sig = base64NoPadBytes(
+    hmacSha256Bytes(enc.encode(ONSTAR_V3_JWT_SECRET), enc.encode(`${h}.${p}`))
+  );
+  return `${h}.${p}.${sig}`;
+}
+
+function canonicalJson(value) {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) {
+    return `[${value.map(v => {
+      const item = canonicalJson(v);
+      return item === undefined ? 'null' : item;
+    }).join(',')}]`;
+  }
+  if (typeof value === 'object') {
+    const parts = [];
+    for (const key of Object.keys(value).sort()) {
+      const item = canonicalJson(value[key]);
+      if (item !== undefined) parts.push(`${JSON.stringify(key)}:${item}`);
+    }
+    return `{${parts.join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function hmacSha256Hex(secret, message) {
+  const enc = new TextEncoder();
+  const sig = hmacSha256Bytes(enc.encode(secret), enc.encode(message));
+  return Array.from(sig).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function uuidv4() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.floor(Math.random() * 16);
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+// 纯 JS MD5：只用于安吉星 v3 请求里的旧 `signature` 头。
+function md5Hex(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  const shifts = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+  ];
+  const K = new Uint32Array(64);
+  for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0;
+  const len = bytes.length;
+  const bitLen = BigInt(len) * 8n;
+  const paddedLen = (((len + 8) >> 6) + 1) << 6;
+  const data = new Uint8Array(paddedLen);
+  data.set(bytes);
+  data[len] = 0x80;
+  for (let i = 0; i < 8; i++) data[paddedLen - 8 + i] = Number((bitLen >> BigInt(8 * i)) & 0xffn);
+  let a0 = 0x67452301;
+  let b0 = 0xefcdab89;
+  let c0 = 0x98badcfe;
+  let d0 = 0x10325476;
+  for (let off = 0; off < paddedLen; off += 64) {
+    const M = new Uint32Array(16);
+    for (let i = 0; i < 16; i++) {
+      const j = off + i * 4;
+      M[i] = (data[j] | (data[j + 1] << 8) | (data[j + 2] << 16) | (data[j + 3] << 24)) >>> 0;
+    }
+    let A = a0;
+    let B = b0;
+    let C = c0;
+    let D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F;
+      let g;
+      if (i < 16) {
+        F = (B & C) | (~B & D);
+        g = i;
+      } else if (i < 32) {
+        F = (D & B) | (~D & C);
+        g = (5 * i + 1) % 16;
+      } else if (i < 48) {
+        F = B ^ C ^ D;
+        g = (3 * i + 5) % 16;
+      } else {
+        F = C ^ (B | ~D);
+        g = (7 * i) % 16;
+      }
+      const tmp = D;
+      D = C;
+      C = B;
+      const sum = (A + F + K[i] + M[g]) >>> 0;
+      B = (B + ((sum << shifts[i]) | (sum >>> (32 - shifts[i])))) >>> 0;
+      A = tmp;
+    }
+    a0 = (a0 + A) >>> 0;
+    b0 = (b0 + B) >>> 0;
+    c0 = (c0 + C) >>> 0;
+    d0 = (d0 + D) >>> 0;
+  }
+  const out = new Uint8Array(16);
+  [a0, b0, c0, d0].forEach((v, i) => {
+    out[i * 4] = v & 0xff;
+    out[i * 4 + 1] = (v >>> 8) & 0xff;
+    out[i * 4 + 2] = (v >>> 16) & 0xff;
+    out[i * 4 + 3] = (v >>> 24) & 0xff;
+  });
+  return Array.from(out).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
 function decodeJwtPayload(raw) {
@@ -666,10 +797,45 @@ export class NativeOnStarChinaClient {
     return data;
   }
 
+  _buildV3RemoteHeaders(bodyString) {
+    const timestamp = String(Date.now());
+    const nonce = uuidv4();
+    const bodyHash = sha256Hex(bodyString);
+    const hmac = hmacSha256Hex(
+      ONSTAR_V3_HMAC_SECRET,
+      `${this.username}${bodyHash}${timestamp}${nonce}`
+    );
+    const legacySignature = md5Hex(
+      `${ONSTAR_V3_CHANNEL}${timestamp}remotesdk_header_sgm1234`
+    );
+    return {
+      channel: ONSTAR_V3_CHANNEL,
+      idpUserId: this.username,
+      Connection: 'Keep-Alive',
+      signature: legacySignature,
+      ts: timestamp,
+      'x-api-nonce': nonce,
+      'x-api-timestamp': timestamp,
+      'x-api-signature': hmac,
+    };
+  }
+
   async _request(method, apiPath, body = null, extra = {}, auth = true) {
+    let wireBody = body;
+    if (auth && ONSTAR_V3_REMOTE_PATHS.has(apiPath)) {
+      // 官方 v3 Remote SDK 先对 body 做 canonical JSON，再按最终字符串计算 HMAC。
+      wireBody = canonicalJson(body ?? {});
+      extra = { ...extra, ...this._buildV3RemoteHeaders(wireBody) };
+    }
+    const traceId = uuidv4().replace(/-/g, '');
     const headers = {
       'CLIENT-INFO': CLIENT_INFO,
       'CLIENT-VERSION': CLIENT_VERSION,
+      'CLIENT-TRACE-ID': traceId,
+      'X-B3-TraceId': traceId,
+      'X-B3-SpanId': traceId.slice(0, 16),
+      'X-B3-ParentSpanId': traceId.slice(0, 16),
+      'X-B3-Sampled': '1',
       APPLICANT: 'ONSTAR_IOS',
       Accept: 'application/json',
       'Accept-Language': 'zh-CN',
@@ -688,7 +854,7 @@ export class NativeOnStarChinaClient {
     }
     Object.assign(headers, extra);
 
-    return this._sendHttp(method, `${BASE_URL}${apiPath}`, body, headers, auth, {
+    return this._sendHttp(method, `${BASE_URL}${apiPath}`, wireBody, headers, auth, {
       noPluginMsg: '当前环境不支持原生 CapacitorHttp，请在 iOS App 内使用或配置中转网关',
       netErrPrefix: '本机直连安吉星失败',
       nonJsonPrefix: '安吉星返回非 JSON 响应',
@@ -743,8 +909,12 @@ export class NativeOnStarChinaClient {
     if (!httpPlugin) {
       throw new Error('当前环境未检测到 CapacitorHttp 原生网络插件，请在 iPhone App 内登录');
     }
-    const jwtBody = encodeOnStarJwt(payloadObj);
-    const url = `${BASE_URL}/api/v1/oauth/token${qs}`;
+    const jwtBody = encodeOnStarJwtV3(payloadObj);
+    const encryptedBody = await encryptOnStarBody(jwtBody);
+    // v3 token2 的 query 三件套是服务端要求的；没有滑块时也带空值，避免 400。
+    const query = qs || '?picId=&x=&y=';
+    const url = `${BASE_URL}/api/v3/oauth2/token2${query}`;
+    const traceId = uuidv4().replace(/-/g, '');
     const reqHeaders = {
       'Content-Type': 'application/json;charset=UTF-8',
       Accept: 'text/plain, */*;q=0.8',
@@ -752,6 +922,11 @@ export class NativeOnStarChinaClient {
       APPLICANT: 'ONSTAR_IOS',
       'CLIENT-INFO': CLIENT_INFO,
       'CLIENT-VERSION': CLIENT_VERSION,
+      'CLIENT-TRACE-ID': traceId,
+      'X-B3-TraceId': traceId,
+      'X-B3-SpanId': traceId.slice(0, 16),
+      'X-B3-ParentSpanId': traceId.slice(0, 16),
+      'X-B3-Sampled': '1',
       'User-Agent': NATIVE_USER_AGENT,
     };
     const cookieHeader = this._cookieHeader();
@@ -763,7 +938,7 @@ export class NativeOnStarChinaClient {
         url,
         method: 'POST',
         headers: reqHeaders,
-        data: jwtBody,
+        data: encryptedBody,
         responseType: 'text',
         connectTimeout: HTTP_TIMEOUT_MS,
         readTimeout: HTTP_TIMEOUT_MS,
@@ -954,9 +1129,9 @@ export class NativeOnStarChinaClient {
       const renew = () => this._postNativeOAuthJwt({
         username,
         device_id: getPersistentOnStarDeviceId(),
-        timestamp: String(Date.now()),
+        timestamp: new Date().toISOString(),
         client_id: 'ONSTAR_CHINA_MOBILE_AND_80',
-        nonce: `${Date.now().toString(16)}${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0')}`,
+        nonce: uuidv4(),
         ...grant,
       }, '', checkSession);
       let outer;
@@ -1835,9 +2010,15 @@ export class NativeOnStarChinaClient {
           await this.verifyPin(targetCmd === CMD_LOCK ? '上锁·校验服务密码' : '车控·校验服务密码');
         }
         const d = await this._postWithAuthRetry(
-          '/sos/vehoa/v2/remote/control',
-          { type: targetCmd, vin: this.vin, requestChannel: reqChannel, ...(targetCmd === CMD_SET_HVAC && hvacSettings ? { hvacSettings } : {}) },
-          { 'client-user-id': this.username, channel: 'SOSWMP' }
+          '/sos/vehoa/v3/remote/control',
+          {
+            vin: this.vin,
+            type: targetCmd,
+            requestChannel: reqChannel,
+            mqttSupported: true,
+            ...(targetCmd === CMD_SET_HVAC && hvacSettings ? { hvacSettings } : {}),
+          },
+          {}
         );
         const code = d.bizCode;
         if (code === 'E0000' && d.data && d.data.requestId) {
@@ -1876,9 +2057,9 @@ export class NativeOnStarChinaClient {
   async getResult(requestId, cmd = '', overrideChannel = '') {
     const reqChannel = overrideChannel || CMD_REQUEST_CHANNELS[cmd] || 'legacy';
     const d = await this._postWithAuthRetry(
-      '/sos/vehoa/v2/remote/result',
+      '/sos/vehoa/v3/remote/result',
       { requestChannel: reqChannel, vin: this.vin, requestId },
-      { 'client-user-id': this.username, channel: 'SOSWMP' },
+      {},
       cmd === CMD_LOCK ? '上锁·查询回执' : undefined
     );
     return {
@@ -2589,10 +2770,9 @@ export class NativeOnStarChinaClient {
   }
 
   async _exchangePasswordSession({ phone, passwordProof, x = null, y = null, picId = '' }, checkSession) {
-    const nonce = `${Date.now().toString(16)}${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0')}`;
-    const qs = picId
-      ? `?x=${encodeURIComponent(String(x))}&y=${encodeURIComponent(String(y))}&picId=${encodeURIComponent(String(picId))}`
-      : '';
+    const nonce = uuidv4();
+    // v3 token2 需要 picId/x/y 三个 query；没有滑块时传空值，由服务端返回 invalid_verification_code 再触发验证码。
+    const qs = `?picId=${encodeURIComponent(String(picId ?? ''))}&x=${encodeURIComponent(String(x ?? ''))}&y=${encodeURIComponent(String(y ?? ''))}`;
     const { res, outer } = await this._postNativeOAuthJwt(
       {
         username: phone,
@@ -2600,7 +2780,7 @@ export class NativeOnStarChinaClient {
         device_id: getPersistentOnStarDeviceId(),
         scope: 'msso onstar mag_subscriber mag_visitor',
         grant_type: 'password',
-        timestamp: String(Date.now()),
+        timestamp: new Date().toISOString(),
         client_id: 'ONSTAR_CHINA_MOBILE_AND_80',
         nonce,
         assertion: null,
@@ -2612,7 +2792,9 @@ export class NativeOnStarChinaClient {
       const errCode = String((outer && (outer.error || outer.bizCode || outer.code)) || `HTTP_${res.status}`);
       const errDesc = String((outer && (outer.error_description || outer.bizMsg || outer.message || outer._rawText)) || '').trim();
       let friendly = errDesc || errCode;
-      if (/invalid_user_credentials|invalid_grant|bad_credentials/i.test(`${errCode} ${errDesc}`)) {
+      if (/invalid_verification_code/i.test(`${errCode} ${errDesc}`)) {
+        friendly = '请先完成图形验证码';
+      } else if (/invalid_user_credentials|invalid_grant|bad_credentials/i.test(`${errCode} ${errDesc}`)) {
         friendly = '安吉星账号或密码错误，请核对后重试';
       } else if (/user_locked|locked/i.test(`${errCode} ${errDesc}`)) {
         friendly = '安吉星账号错误次数过多已被临时锁定，请稍后再试';
