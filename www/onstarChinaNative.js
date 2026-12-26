@@ -977,6 +977,8 @@ export class NativeOnStarChinaClient {
     if (outer && typeof outer.data === 'string') {
       const nested = decodeJwtPayload(outer.data);
       if (nested && typeof nested === 'object') outer = nested;
+    } else if (outer && outer.data && typeof outer.data === 'object') {
+      outer = outer.data.data && typeof outer.data.data === 'object' ? outer.data.data : outer.data;
     } else if (outer && outer.bizData && typeof outer.bizData === 'object') {
       outer = outer.bizData.data && typeof outer.bizData.data === 'object' ? outer.bizData.data : outer.bizData;
     }
